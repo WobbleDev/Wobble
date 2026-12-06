@@ -46,7 +46,7 @@
 		class="transition-opacity duration-150 ease-out"
 		class:cursor-grab={grabbable && !grabbing}
 		class:cursor-grabbing={grabbable && grabbing}
-		opacity={regionOpacity(region.key)}
+		style:opacity={regionOpacity(region.key)}
 		data-group-hull={region.key}
 		onpointerdown={(event) => onGroupPress?.(event, region.key)}
 	>
@@ -64,7 +64,7 @@
 			{@const subCount = counts.get(subRegion.key)}
 			<g
 				class="transition-opacity duration-150 ease-out"
-				opacity={regionOpacity(subRegion.key)}
+				style:opacity={regionOpacity(subRegion.key)}
 				data-sub-hull={subRegion.key}
 			>
 				{#if subRegion.outlined}

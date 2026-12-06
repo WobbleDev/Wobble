@@ -60,6 +60,7 @@ export function createPanZoom() {
 	let layer = $state<SVGGElement | undefined>(undefined);
 	let animation = $state<number | undefined>();
 	let revision = $state(0);
+	let glideProgress = $state(1);
 	let dragStart:
 		| {
 				pointerId: number;
@@ -102,6 +103,7 @@ export function createPanZoom() {
 			revision += 1;
 			if (animation !== undefined) cancelAnimationFrame(animation);
 			animation = undefined;
+			glideProgress = 1;
 		});
 	}
 
@@ -401,6 +403,7 @@ export function createPanZoom() {
 		clock: { start: number; duration: number }
 	) {
 		cancelAnimation();
+		glideProgress = 0;
 		const startZoom = zoom;
 		const startX = panX;
 		const startY = panY;
@@ -411,10 +414,19 @@ export function createPanZoom() {
 			zoom = startZoom + (target.zoom - startZoom) * eased;
 			panX = startX + (target.panX - startX) * eased;
 			panY = startY + (target.panY - startY) * eased;
+			glideProgress = progress >= 1 ? 1 : eased;
 			animation = progress < 1 ? requestAnimationFrame(step) : undefined;
 		};
 
 		animation = requestAnimationFrame(step);
+	}
+
+	/** Arms a glide before the DOM updates so fading elements start at progress 0 without flashing. */
+	function prepareGlide() {
+		cancelAnimation();
+		untrack(() => {
+			glideProgress = 0;
+		});
 	}
 
 	return {
@@ -449,6 +461,12 @@ export function createPanZoom() {
 		get animating() {
 			return animation !== undefined;
 		},
+		get glideProgress() {
+			return glideProgress;
+		},
+		get highest() {
+			return highest();
+		},
 		get layer() {
 			return layer;
 		},
@@ -482,6 +500,7 @@ export function createPanZoom() {
 		animateFit,
 		easeTo,
 		glideTo,
+		prepareGlide,
 		targetFor
 	};
 }

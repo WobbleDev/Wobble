@@ -329,17 +329,14 @@ async function seedSmallNeighbourhood(request: APIRequestContext) {
 }
 
 /**
- * A drawn Worker's focus ring radius in map units. Isolate scales the dot with the fit
- * The radius arithmetic is unit-tested in map-view-model.spec.ts.
+ * A drawn Worker's rendered screen radius in CSS pixels. Isolate counter-scales
+ * the dot as the camera zooms in (capped at 1.25×) and restores its base size on exit.
  */
 async function radiusOf(page: Page, name: string): Promise<number> {
-	return Number(
-		await page
-			.getByRole('button', { name: new RegExp(`^${name}, `) })
-			.locator('circle')
-			.nth(1)
-			.getAttribute('r')
-	);
+	return await page
+		.getByRole('button', { name: new RegExp(`^${name}, `) })
+		.locator('circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])')
+		.evaluate((circle) => circle.getBoundingClientRect().width / 2);
 }
 
 /** The furthest a Worker sits from the selected one, in CSS pixels. */
