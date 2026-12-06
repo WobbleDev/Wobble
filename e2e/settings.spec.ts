@@ -170,6 +170,9 @@ test('people can choose a shared appearance that ignores old browser values', as
 });
 
 test('density scales the whole app and persists after reload', async ({ page }) => {
+	// Density is installation-wide and this test moves it, so start from the registry defaults:
+	// a rerun of this serial file — a retry included — must not start on the previous run's value.
+	await resetSettings(page);
 	await page.goto('/settings');
 	await appReady(page);
 	await expect(option(page, 'Standard')).toHaveAttribute('aria-checked', 'true');
@@ -325,7 +328,9 @@ test('jumping to a section scrolls the page, not the window frame', async ({ pag
 	const configurationTitle = page.getByRole('heading', { name: 'Configuration', exact: true });
 	await expect(configurationTitle).toBeVisible();
 	expect(await main.evaluate((node) => node.scrollTop)).toBe(0);
-	expect((await configurationTitle.boundingBox())!.y).toBe(titleTop);
+	// The page header is keyed on the route's title, so the landing route's heading replaces the
+	// last one; a single boundingBox can read that swap as no box at all.
+	await expect.poll(async () => (await configurationTitle.boundingBox())?.y ?? null).toBe(titleTop);
 });
 
 test('a failed preference save reports an error and restores the saved choice', async ({

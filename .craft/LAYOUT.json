@@ -1,0 +1,128 @@
+{
+	"version": 1,
+	"folders": {
+		"src": {
+			"purpose": "SvelteKit SPA: routes, vendored UI primitives, features, shared modules, generated client types",
+			"files": "any",
+			"folders": "any"
+		},
+		"crates": {
+			"purpose": "Rust core (SQLite, validation, persistence) and the dev shim that serves the SPA for e2e",
+			"files": "snake_case",
+			"folders": "kebab-case"
+		},
+		"src-tauri": {
+			"purpose": "Tauri shell that hosts the webview and forwards IPC to wobble-core",
+			"files": "any",
+			"folders": "kebab-case"
+		},
+		"e2e": {
+			"purpose": "Playwright suites, seeds, fixtures and recorded API responses",
+			"files": "kebab-case",
+			"folders": "kebab-case"
+		},
+		"contract": {
+			"purpose": "wire contract fixtures replayed by the Rust core and the client",
+			"files": "any",
+			"folders": "any"
+		},
+		"messages": {
+			"purpose": "inlang message catalogs per locale",
+			"files": "any",
+			"folders": "any"
+		},
+		"project.inlang": {
+			"purpose": "inlang project settings and plugin configuration",
+			"files": "any",
+			"folders": "any"
+		},
+		"scripts": {
+			"purpose": "guard, verify, e2e and release helper scripts",
+			"files": "kebab-case",
+			"folders": "kebab-case"
+		},
+		"docs": {
+			"purpose": "agent, product, design and decision docs, including ADRs",
+			"files": "any",
+			"folders": "any"
+		},
+		"static": {
+			"purpose": "static assets served as-is by the SPA",
+			"files": "any",
+			"folders": "any"
+		}
+	},
+	"rootFiles": [
+		"AGENTS.md",
+		"CLAUDE.md",
+		"DESIGN.md",
+		"GEMINI.md",
+		"GLOSSARY.md",
+		"NOTICE",
+		"PRODUCT.md",
+		"README.md",
+		"SECURITY.md",
+		"components.json",
+		"deny.toml",
+		"knip.jsonc",
+		"tsconfig.json",
+		"eslint.config.js",
+		"prettier.config.js",
+		"playwright.config.ts",
+		"vite.config.ts",
+		"package.json",
+		"package-lock.json",
+		"Cargo.toml",
+		"Cargo.lock"
+	],
+	"naming": {
+		"files": "any",
+		"folders": "kebab-case"
+	},
+	"config": [
+		"*.config.*",
+		"package.json",
+		"package-lock.json",
+		"tsconfig.json",
+		"knip.jsonc",
+		"components.json",
+		"deny.toml",
+		"Cargo.toml",
+		"Cargo.lock",
+		"project.inlang/**",
+		".github/**",
+		".githooks/**",
+		"src/lib/paraglide/**"
+	],
+	"tests": ["**/*.spec.ts", "**/*.test.ts", "events/**", "crates/**/tests/**"],
+	"ignore": [
+		"node_modules/**",
+		"build/**",
+		".svelte-kit/**",
+		"target/**",
+		"test-results/**",
+		".scratch/**",
+		"prototypes/**",
+		"e2e/recordings/**",
+		"contract/fixtures/**",
+		"src/lib/client/generated/**",
+		"src/lib/features/settings/licences.generated.json",
+		"messages/en-XA/**",
+		"messages/en-XA.json"
+	],
+	"limits": {
+		"maxDepth": 8,
+		"maxFilesPerFolder": 150,
+		"maxFileLines": 3000,
+		"complexity": 20,
+		"functionLines": 200,
+		"params": 8,
+		"duplicateLines": 6,
+		"duplicateTokens": 50
+	},
+	"allow": {
+		"numbers": [],
+		"strings": [],
+		"paths": []
+	}
+}

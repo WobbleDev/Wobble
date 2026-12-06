@@ -67,7 +67,11 @@ test('there is no visible Map/Table toggle and the table takes no layout space',
 	expect(box === null || (box.width <= 1 && box.height <= 1)).toBe(true);
 });
 
-test('keyboard users can Tab to the skip link and jump to the table', async ({ page, request }) => {
+test('keyboard users can Tab to the skip link and jump to the table', async ({
+	page,
+	request,
+	browserName
+}) => {
 	await seed(request);
 	await page.goto('/mapping');
 	await waitForMapReady(page);
@@ -75,15 +79,23 @@ test('keyboard users can Tab to the skip link and jump to the table', async ({ p
 	await expect(skip).toHaveCount(1);
 	await expect(skip).not.toHaveAttribute('tabindex');
 
-	let reached = false;
-	for (let step = 0; step < 30; step += 1) {
-		await page.keyboard.press('Tab');
-		if (await skip.evaluate((link) => link === document.activeElement)) {
-			reached = true;
-			break;
+	// Playwright's WebKit Tab reaches buttons but never links (the WKWebView tabFocusesLinks
+	// default), and Option does not change that in the harness, so no press lands on the skip
+	// link there and the tab order stays a Chromium check. WebKit still proves the link is
+	// focusable and that Enter jumps from it to the table.
+	if (browserName === 'webkit') {
+		await skip.focus();
+	} else {
+		let reached = false;
+		for (let step = 0; step < 30; step += 1) {
+			await page.keyboard.press('Tab');
+			if (await skip.evaluate((link) => link === document.activeElement)) {
+				reached = true;
+				break;
+			}
 		}
+		expect(reached, 'the skip link is reachable by Tab within 30 presses').toBe(true);
 	}
-	expect(reached, 'the skip link is reachable by Tab within 30 presses').toBe(true);
 	await expect(skip).toBeFocused();
 	const box = await skip.boundingBox();
 	expect(box !== null && box.width > 1 && box.height > 1).toBe(true);
