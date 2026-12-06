@@ -58,9 +58,15 @@ export function clippedNames(reading: NameReading, tolerancePx = 1): string[] {
 			box.right > usable.right + tolerancePx ||
 			box.top < usable.top - tolerancePx ||
 			box.bottom > usable.bottom + tolerancePx;
+		// The chrome is reserved with a screen-pixel gap, so a name resting against its edge can
+		// land a fraction of a pixel under it once the layer's transform rounds: allow the same
+		// tolerance the canvas edge gets, and still catch a name placed properly under the chrome.
 		const covered = reading.chrome.some(
 			({ box: c }) =>
-				box.left < c.right && box.right > c.left && box.top < c.bottom && box.bottom > c.top
+				box.left < c.right - tolerancePx &&
+				box.right > c.left + tolerancePx &&
+				box.top < c.bottom - tolerancePx &&
+				box.bottom > c.top + tolerancePx
 		);
 		return outside || covered ? [text] : [];
 	});
