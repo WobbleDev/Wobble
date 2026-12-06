@@ -36,7 +36,11 @@
 	import RecordPanelDelete from './record-panel-delete.svelte';
 	import RecordPanelField from './record-panel-field.svelte';
 	import type { DataTableEditReport } from '../data-table/features.ts';
-	import { deleteWorkerDraft, saveWorkerDraft } from '#lib/client/worker-drafts-api.ts';
+	import {
+		deleteWorkerDraft,
+		saveWorkerDraft,
+		type WorkerDraftInput
+	} from '#lib/client/worker-drafts-api.ts';
 	import { relativeTime } from '#lib/shared/text/format.ts';
 	import { buildPanelDraft, hasUnsavedInput } from './panel-draft.ts';
 	import { panelMode } from './panel-mode.ts';
@@ -218,6 +222,9 @@
 	let draftRevision = $state(0);
 	/** Runs the armed draft save at once, so a hide or unload does not lose it. */
 	let pendingSave: (() => void) | null = null;
+	/** The Worker the panel is showing, kept for the draft a selection change must store. */
+	let shownWorker: Worker | null = null;
+	let shownAttributes: readonly WorkerAttributeDefinition[] = [];
 
 	// Each newly selected Worker: the record shows at once, and its stored draft is
 	// read alongside. The reset runs before the render (pre), so the new record never
@@ -228,11 +235,53 @@
 		const id = selectedId;
 		untrack(() => {
 			// Moving off a Worker writes its pending draft before its editors unmount, so
-			// a half-typed field is still there when the organizer comes back.
-			pendingSave?.();
+			// a half-typed field is still there when the organizer comes back. It is the
+			// Worker being left, not the one already selected here: clearing the selection
+			// on the way out of the page would otherwise drop the draft.
+			flushDraft(shownWorker, shownAttributes);
 			void panelDraft.load(id === null ? null : worker, attributes);
+			shownWorker = id === null ? null : worker;
+			shownAttributes = attributes;
 		});
 	});
+
+	/** Writes one built draft. Only a write the core accepted counts as stored. */
+	function writeDraft(id: string, payload: WorkerDraftInput): void {
+		void saveWorkerDraft(id, payload).then(
+			() => {
+				if (panelDraft.workerId !== id) return;
+				panelDraft.stored = true;
+				panelDraft.status = 'stored';
+			},
+			() => {
+				if (panelDraft.workerId === id) panelDraft.status = 'failed';
+			}
+		);
+	}
+
+	/**
+	 * Stores what the open editors hold now, if anything is unsaved. The autosave timer is
+	 * only armed once the selected Worker's stored draft has been read, and only after its
+	 * effect runs, so a hide or an unmount can land before there is a timer to run.
+	 */
+	function storePendingDraft(
+		forWorker: Worker | null = worker,
+		forAttributes: readonly WorkerAttributeDefinition[] = attributes
+	): void {
+		if (!forWorker || panelDraft.workerId !== forWorker.id) return;
+		const open = $state.snapshot(panelDraft.open);
+		if (!hasUnsavedInput(forWorker, open)) return;
+		writeDraft(forWorker.id, buildPanelDraft(forWorker, forAttributes, open));
+	}
+
+	/** Leaves the page: run the armed save, or store the open editors when none is armed. */
+	function flushDraft(
+		forWorker: Worker | null = worker,
+		forAttributes: readonly WorkerAttributeDefinition[] = attributes
+	): void {
+		if (pendingSave) pendingSave();
+		else storePendingDraft(forWorker, forAttributes);
+	}
 
 	// About a second after the last keystroke, store what the open editors hold.
 	// With nothing left unsaved, a draft stored earlier is deleted at once.
@@ -253,20 +302,12 @@
 		}
 		const payload = buildPanelDraft(worker, attributes, open);
 		panelDraft.status = 'unsaved';
+		// The built draft, not the editors read again: a field that saves as the page
+		// leaves has already closed, and its typing is what this save must still hold.
 		const save = () => {
 			clearTimeout(timer);
 			pendingSave = null;
-			// Only a write the core accepted counts as stored; the next change retries.
-			void saveWorkerDraft(id, payload).then(
-				() => {
-					if (panelDraft.workerId !== id) return;
-					panelDraft.stored = true;
-					panelDraft.status = 'stored';
-				},
-				() => {
-					if (panelDraft.workerId === id) panelDraft.status = 'failed';
-				}
-			);
+			writeDraft(id, payload);
 		};
 		const timer = setTimeout(save, 1000);
 		pendingSave = save;
@@ -275,18 +316,18 @@
 
 	// Leaving the Workers page (nav rail, Worksite switch) unmounts the panel inside the
 	// autosave window; the pending draft is written then, not dropped with the timer.
-	$effect(() => () => pendingSave?.());
+	$effect(() => () => flushDraft());
 
 	// Hiding or unloading the page stores a pending draft immediately (best effort).
 	$effect(() => {
-		const flush = () => pendingSave?.();
 		const onVisibility = () => {
-			if (document.visibilityState === 'hidden') flush();
+			if (document.visibilityState === 'hidden') flushDraft();
 		};
-		window.addEventListener('pagehide', flush);
+		const onPageHide = () => flushDraft();
+		window.addEventListener('pagehide', onPageHide);
 		document.addEventListener('visibilitychange', onVisibility);
 		return () => {
-			window.removeEventListener('pagehide', flush);
+			window.removeEventListener('pagehide', onPageHide);
 			document.removeEventListener('visibilitychange', onVisibility);
 		};
 	});
