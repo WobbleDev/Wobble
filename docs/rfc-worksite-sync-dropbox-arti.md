@@ -1,6 +1,6 @@
 # Exploratory RFC: Two-Tier \$0 Worksite Collaboration (Dropbox API Always-Available Sync + Embedded Arti Tor Direct Sync)
 
-- **Status:** Exploratory Draft — Revision 3.2 (Not an ADR; **Spike 0 PASSED**; **Spike 1 and the 1.5 hardening pass implemented in `wobble-core`**)
+- **Status:** Exploratory Draft — Revision 3.3. Spike 0 passed. Spikes 1, 1.5 and 2 are implemented. Spike 2 validation uses disposable SQLCipher databases and in-process Dropbox fixtures. Live Dropbox review is pending.
 - **Target File:** `docs/rfc-worksite-sync-dropbox-arti.md`
 - **Hard Budget Constraint:** \$0 recurring infrastructure cost (no paid relays, no VPS, no credit-card cloud buckets, no paid OAuth security audits)
 - **Governance Model:** **No admins (equal peers)** — every authorized device in a Worksite holds equal authority to invite, approve, and revoke devices.
@@ -81,7 +81,9 @@ Every write handler (~10 handlers in `router.rs`) must emit explicit semantic do
 
 ## 3. Two-Tier \$0 Cross-Network Transport Layer (`crates/wobble-sync`)
 
-Both transports implement a shared `SyncTransport` trait (`publish`, `fetch_unseen`, `subscribe`, `fetch_rotations_since`) carrying identical immutable, content-addressed `.wbld` envelopes.
+Both transports use the shared `SyncTransport` trait (`publish`, `fetch_unseen`, `subscribe`, `fetch_rotations_since`, `delete_pruned_deltas`) carrying identical immutable, content-addressed `.wbld` envelopes.
+
+After successful unlock, the coordinator starts one task per active, configured Worksite. The shell obtains the public app key from `WOBBLE_DROPBOX_CLIENT_ID` at build time. Without that key or a linked account it starts no Dropbox worker. `Host::with_db` borrows the one unlocked connection synchronously. Quiescing cancels and drains listeners before the shell takes its request lock. Quit allows 2.2 seconds for shutdown and flush, then drops the open database and credential within a 2.7-second overall budget.
 
 ### 3.1 Tier 1 (Primary Daily): `DropboxApiTransport` — Always-Available Sync (\$0)
 
@@ -180,6 +182,8 @@ worksite_tag[n] = BLAKE3_keyed(epoch_key[n], b"wobble-tag-v1")[0..16]
 
 ### 4.3 Concurrent Rotations & Mutual Revocation ("No Admins")
 
+- A verified, uncontested rotation removing this device returns `SelfRevoked`, clears pending work, and sets `LifecycleState::Revoked`. Local editing continues without capture. `PeerConflictHalted` blocks local mutations with `sync_worksite_not_active` until the user adopts a verified branch or keeps a local-only copy.
+- Advancing the epoch re-signs and re-encrypts queued data under the new key in the same transaction. Peers discard stale acks and sign a fresh ack after advancing.
 - **Benign Concurrent Rotations:** One device mints the merge: the smallest `device_id` that was a member before the fork and that no branch revokes, so it holds a key in every branch. The merge (`n + 2`) names every branch; everyone else waits for it. A branch that arrives after the merge halts the Worksite if it conflicts, revokes or enrolls someone new, and is otherwise ignored. All branches are scanned before any merge.
 - **Mutual or Cross-Branch Peer Revocation:** If Peer A revokes Peer B while Peer B concurrently revokes Peer A (or either branch revokes the other's signer), halt automatic epoch progression immediately into `lifecycle_state = 'peer_conflict_halted'`, pause outgoing sync for that Worksite, and surface an explicit conflict dialog requiring out-of-band confirmation (verifying a 6-digit Safety Number in Signal and choosing which branch to trust).
 
@@ -196,7 +200,8 @@ All active peers persist the signed `KeyRotationEnvelope` chain in `sync_key_rot
 2. **TTL Separation:** Invite TTL (24–72 hours async Dropbox; 15–30 minutes live Arti) governs joiner submission only—not how long the inviting peer has to approve a submitted join request.
 3. **MAC-Bound `JoinRequest`:** Joiner submits fresh keys and a 256-bit `joiner_nonce` with a BLAKE3 keyed MAC under `bootstrap_secret`. Unusable keys or ids, and ids already active or revoked, are refused.
 4. **Mid-Flight Revocation Detection:** If a pending Dropbox invitee observes a `KeyRotationEnvelope` in folder `n` before receiving approval, abort immediately and prompt for a fresh invite.
-5. **Equal-Peer Approval:** At invite time the inviter signs the list of members who may approve it, bound to the invite secret. Any listed member holding the invite may approve. The signed `JoinApproval` carries that list and the member registry encrypted under the epoch key; the joiner verifies both and that the unwrapped key matches the invite's `worksite_tag`. The invite is stored in `sync_pending_invites` and burned in the same transaction that enrolls the joiner. Holding the invite link alone cannot forge an approval.
+5. Any active peer can issue an invite. Only the issuing installation can approve against its local `sync_pending_invites` row. The request MAC covers the optional Arti client public key and Dropbox account ID. The ticket contains a submission deadline. Dropbox uses its server modification time for submission and allows later approval.
+6. Approval burns the invite and queues a membership-adding `KeyRotationEnvelope` in one transaction. No peer is revoked. The Dropbox namespace stays the same. All active devices, including the joiner, receive sealed boxes for the fresh key. The signed approval binds the original invite tag and the starting epoch tag separately. `JoinApproval.encrypted_snapshot` is a signed `DataEnvelopeKind::Snapshot` under that starting key. A verified approval can also replace a disconnected restore atomically.
 
 ---
 
@@ -206,7 +211,7 @@ A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of tr
 
 ### 5.1 Loro Shallow Snapshot Compaction Rule
 
-- Shallow snapshots are used strictly for **initial joiner bootstrap**.
+- Shallow exports bootstrap joiners, recover missing history and repair remote deletions. Receiving a snapshot must preserve local edits. Remote delta GC waits for full local coverage at `F_ack`, successful local compaction and confirmed snapshot upload.
 - Local history compaction on active peers (and Dropbox folder delta GC) is gated to `F_ack`: every other active device has sent a signed ack covering it. Acks only rise, are clamped to what this device holds, and never move compaction behind `last_compacted_frontier`. A delta older than the compacted history fails with `sync_needs_snapshot`.
 - **Loro peer id:** `BLAKE3("wobble-loro-peer-v1" || device_id || worksite_id || enrollment_id)`. `enrollment_id` is random per enable, re-enable or join, so a device that rejoins never reuses operation numbers.
 - **Field-level writes:** an edit emits only the fields it changed and never writes `deleted` or `merged_into`.
@@ -219,11 +224,11 @@ Follow Wobble's verified encrypted pre-upgrade backup pattern, migrate `v28 → 
 
 - **`sync_device_identity`** _(device-private; stripped on export, wiped on restore)_: Installation-specific `Ed25519` + `X25519` keypair and immutable `device_id`.
 - **`sync_dropbox_account`** _(device-private; stripped on export, wiped on restore)_: App-wide Dropbox `account_id` (`dbid:...`), encrypted OAuth PKCE refresh token, and short-lived access token metadata.
-- **`sync_worksite_state`:** Per-Worksite `sync_mode`, `lifecycle_state` (`active | disconnected_after_restore | needs_relink | peer_conflict_halted`), `crdt_doc_blob`, `current_epoch`, `current_epoch_id`, `epoch_keys_blob`, `member_registry_blob`, `dropbox_shared_folder_id`, `dropbox_cursor`, `arti_hs_nickname`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `peer_ack_frontiers_blob`, `last_compacted_frontier`, `enrollment_id`.
-- **`sync_key_rotations`:** `(worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes)` persisting the signed `KeyRotationEnvelope` chain.
-- **`sync_envelopes_seen`:** `(worksite_id, envelope_id, received_at)` written only after verified commit.
+- **`sync_worksite_state`:** Per-Worksite `sync_mode`, `lifecycle_state` (`active | disconnected_after_restore | needs_relink | peer_conflict_halted | revoked`), `crdt_doc_blob`, `current_epoch`, `current_epoch_id`, `epoch_keys_blob`, `member_registry_blob`, `dropbox_shared_folder_id`, `dropbox_cursor`, `arti_hs_nickname`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `peer_ack_frontiers_blob`, `last_compacted_frontier`, `enrollment_id`.
+- **`sync_key_rotations`:** `(worksite_id, epoch, epoch_id, prev_epoch_id, previous_folder, envelope_bytes)` persisting the signed `KeyRotationEnvelope` chain.
+- **`sync_envelopes_seen`:** `(worksite_id, envelope_id, received_at, delta_for_gc)` recorded in the capture or verified apply transaction.
 - **`sync_outbox`** _(device-private; stripped on export, wiped on restore)_: `(envelope_id, worksite_id, envelope_bytes, pending_transports, retry_count, next_retry_at)`.
-- **`sync_pending_invites`:** `(worksite_id, invite_id, bootstrap_secret, delegation, created_at)`.
+- **`sync_pending_invites`:** `(worksite_id, invite_id, bootstrap_secret, delegation, created_at, dropbox_target, invite_folder, submitted)`.
 - **`sync_pending_envelopes`:** `(worksite_id, envelope_id, epoch, envelope_bytes)`.
 - The migration also replaces `worker_drafts_cascade_worker` with the Worksite-scoped form.
 
@@ -285,13 +290,13 @@ Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-cor
 ### Phased Implementation Plan
 
 - **Spike 1 + 1.5 (`wobble-core` — done):** CRDT capture, canonicalization, v29 lifecycle, equal-peer envelopes and the hardening above.
-- **Spike 2 (`wobble-sync` — Dropbox API + Pre-Beta Production Review):** `DropboxApiTransport` (`namespace_id` roots, fixed-pool loopback PKCE + URL guard, owner-safe 4-step revocation folder rotation, `F_ack` delta GC + pre-download size caps, cancel/expiry `remove_folder_member`, `email_unverified` & email-mismatch handling), `TauriHost::exit()` unified async flush + lock ordering, and submit Dropbox Production Status review.
+- **Spike 2 (locally validated)** covers the core APIs, mock Dropbox end-to-end flow, owner revocation and offline recovery, post-unlock startup, lifecycle barriers and bounded quit. Production Status submission and live service validation remain pre-beta work.
 - **Spike 3 (`wobble-sync` — Embedded Arti Direct Sync):** Isolated `=0.49.0` `ArtiTransport` adapter (ephemeral in-memory keystore, opaque `HsNickname`, Tor v3 Client Auth + `reconfigure()` + `.onion` rotation, `needs_relink` Reconnect Ticket, full `arti-state/` cleanup).
 - **Spike 4 (Frontend, Consent Gates & Scale):** `contract/` + Paraglide `messages/`, Sync & Devices UI, Join Shared Worksite, per-device consent gates, recovery/conflict dialogs, and 2,000-worker coalesced refresh benchmarks.
 
 ---
 
-## 9. Open Items Before or For Spike 2
+## 9. Open Items After Spike 2
 
 **Deferred review findings**
 
@@ -302,15 +307,10 @@ Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-cor
 
 **Protocol gaps**
 
-- **Membership propagation:** approving a join updates only the approver's registry. A rotation from a member who has not heard of the joiner is refused.
 - **Offline merger:** a fork waits until the elected device is online.
-- **Invite sharing:** nothing yet gives other members the invite secret and approver list. Invites have no expiry.
-- **`JoinRequest` carries no Arti client key**, so Direct Sync cannot enroll one.
 - **Mid-fork join:** a device that joins during a fork cannot follow that fork's merge and needs a new invite.
 - **Branch a device did not adopt:** its deltas are refused, so edits made on it before the merge do not reach that device.
 - **Held deltas whose parents never arrive** stay in the bounded buffer.
-- **No snapshot catch-up path** for `sync_needs_snapshot`.
-- **Restore relink:** a `disconnected_after_restore` Worksite cannot be joined again while it exists on the device.
 
 **Product and verification**
 

@@ -1,0 +1,167 @@
+//! The shell and sync workers share one unlocked App. The outer async barrier
+//! drains workers before any operation that can close or replace its connection.
+use crate::quit::{QuitHost, QUIT_REQUESTED_EVENT};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use std::time::Duration;
+use tauri::Emitter;
+use wobble_core::{
+    db::Db,
+    handle::{App, Request, Response},
+    id::RandomId,
+};
+use wobble_sync::{Host, SyncCoordinator};
+
+#[derive(Clone)]
+struct Core(Arc<Mutex<Option<App>>>);
+impl Host for Core {
+    fn with_db<T>(
+        &self,
+        work: impl FnOnce(&Db) -> wobble_core::Result<T>,
+    ) -> wobble_sync::Result<T> {
+        let app = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(app
+            .as_ref()
+            .ok_or(wobble_sync::Error::Inactive)?
+            .with_sync_db(work)?)
+    }
+}
+
+pub struct Desktop {
+    core: Core,
+    coordinator: SyncCoordinator<Core>,
+    exiting: AtomicBool,
+}
+impl Desktop {
+    pub fn new(app: App) -> Arc<Self> {
+        let core = Core(Arc::new(Mutex::new(Some(app))));
+        // Public application key only. An unconfigured build cannot contact Dropbox.
+        let key = option_env!("WOBBLE_DROPBOX_CLIENT_ID").unwrap_or_default();
+        let coordinator = SyncCoordinator::dropbox(core.clone(), key.to_owned());
+        Arc::new(Self {
+            core,
+            coordinator,
+            exiting: AtomicBool::new(false),
+        })
+    }
+
+    pub async fn dispatch(
+        &self,
+        request: Request,
+    ) -> Result<(Response, Option<bool>), &'static str> {
+        let route = (request.method.as_str(), request.path.as_str());
+        let unlock = route == ("POST", "/api/boot-unlock");
+        let destructive = matches!(
+            route,
+            (
+                "POST",
+                "/api/restore" | "/api/boot-change-passphrase" | "/api/erase"
+            ) | ("DELETE", "/api/worksite")
+        );
+        let barrier = if destructive || unlock {
+            Some(self.coordinator.quiesce().await)
+        } else {
+            None
+        };
+        let core = self.core.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let state = core
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let app = state.as_ref().ok_or("Wobble is closing.")?;
+            let response = app.handle(&request, &RandomId);
+            let preference = if unlock || request.path == "/api/boot-create" {
+                app.unlocked_window_preference().ok().flatten()
+            } else {
+                None
+            };
+            Ok((response, preference))
+        })
+        .await
+        .map_err(|_| "The database request could not complete.")?;
+        // A failed lifecycle request may have left the original database open.
+        // Re-read active enrollments in either case. Local deletion has no remote action.
+        if let Some(guard) = barrier {
+            let resumed = if unlock && matches!(&result,Ok((r,_)) if r.status==200) {
+                drop(guard);
+                self.coordinator.start_after_unlock().await
+            } else {
+                guard.resume()
+            };
+            if resumed.is_err() {
+                eprintln!("Wobble could not resume sync.");
+            }
+        }
+        result
+    }
+
+    async fn drain_and_scrub(&self) {
+        // Dropping the timed-out future discards all in-flight requests and
+        // zeroizing access tokens. Undelivered envelopes remain in SQLCipher.
+        let _ =
+            tokio::time::timeout(Duration::from_millis(2200), self.coordinator.shutdown()).await;
+        let _barrier = self.coordinator.quiesce().await;
+        // Closing the sole App drops OpenDatabase and its Zeroizing credential.
+        let core = self.core.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let app = core
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            drop(app);
+        })
+        .await;
+    }
+}
+
+pub trait Shell: Clone + Send + Sync + 'static {
+    fn request_quit(&self);
+    fn exit_now(&self);
+}
+impl Shell for tauri::AppHandle {
+    fn request_quit(&self) {
+        let _ = self.emit(QUIT_REQUESTED_EVENT, ());
+    }
+    fn exit_now(&self) {
+        self.exit(0);
+    }
+}
+
+pub struct TauriHost<S = tauri::AppHandle> {
+    pub shell: S,
+    pub desktop: Arc<Desktop>,
+}
+impl<S: Shell> QuitHost for TauriHost<S> {
+    fn emit_quit_requested(&self) {
+        self.shell.request_quit();
+    }
+    fn exit(&self) {
+        if self.desktop.exiting.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let desktop = self.desktop.clone();
+        let shell = self.shell.clone();
+        // Both QuitGate paths can call this, including from the macOS main thread.
+        tauri::async_runtime::spawn(async move {
+            let mut cleanup = tokio::spawn(async move { desktop.drain_and_scrub().await });
+            // Also bound a blocked filesystem or an already-running restore.
+            if tokio::time::timeout(Duration::from_millis(2700), &mut cleanup)
+                .await
+                .is_err()
+            {
+                cleanup.abort();
+            }
+            shell.exit_now();
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests;

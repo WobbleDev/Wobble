@@ -14,3 +14,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 wobble-core = { path = "../crates/wobble-core" }
 tauri-plugin-window-state = "2"
+wobble-sync = { path = "../crates/wobble-sync" }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+
+[dev-dependencies]
+wobble-sync = { path = "../crates/wobble-sync", features = ["test-fixtures"] }
+zeroize.workspace = true
+uuid.workspace = true

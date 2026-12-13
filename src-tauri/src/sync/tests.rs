@@ -1,0 +1,311 @@
+use super::*;
+use serde_json::{json, Value};
+use std::{path::PathBuf, sync::atomic::AtomicUsize};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    time::{sleep, timeout, Instant},
+};
+use wobble_core::{
+    key::Secret,
+    open_database::OpenDatabase,
+    persistence::worksite::create_worksite,
+    sync::{capture::*, SyncMode},
+};
+use wobble_sync::DropboxApiTransport;
+use zeroize::Zeroizing;
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("wobble-shell-sync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Clone, Default)]
+struct Mock(Arc<Mutex<Vec<String>>>);
+impl Mock {
+    fn count(&self, path: &str) -> usize {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| s.as_str() == path)
+            .count()
+    }
+    async fn start(&self) -> u16 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let calls = self.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let calls = calls.clone();
+                tokio::spawn(async move {
+                    let mut request = Zeroizing::new(Vec::new());
+                    let mut buf = Zeroizing::new([0; 4096]);
+                    loop {
+                        let Ok(n) = socket.read(&mut *buf).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        request.extend_from_slice(&buf[..n]);
+                        if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    let path = std::str::from_utf8(request.split(|&c| c == b'\n').next().unwrap())
+                        .unwrap()
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap()
+                        .to_owned();
+                    if path == "/2/files/upload" {
+                        let meta = request
+                            .split(|&b| b == b'\n')
+                            .filter_map(|line| std::str::from_utf8(line).ok())
+                            .filter_map(|line| line.split_once(": "))
+                            .find(|(key, _)| key.eq_ignore_ascii_case("dropbox-api-arg"))
+                            .unwrap()
+                            .1;
+                        let arg: Value = serde_json::from_str(meta).unwrap();
+                        calls
+                            .0
+                            .lock()
+                            .unwrap()
+                            .push(arg["path"].as_str().unwrap().to_owned());
+                    }
+                    calls.0.lock().unwrap().push(path.clone());
+                    // Leave all uploads and subscriptions stalled until the client drops them.
+                    let body = match path.as_str() {
+                        "/oauth2/token" => r#"{"access_token":"fixture"}"#,
+                        "/2/files/list_folder/get_latest_cursor" => r#"{"cursor":"0"}"#,
+                        "/2/files/list_folder" | "/2/files/list_folder/continue" => {
+                            r#"{"entries":[],"cursor":"0","has_more":false}"#
+                        }
+                        "/2/sharing/list_mountable_folders" => r#"{"entries":[]}"#,
+                        _ => {
+                            while matches!(socket.read(&mut *buf).await,Ok(n) if n>0) {}
+                            return;
+                        }
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        port
+    }
+}
+fn post(path: &str, body: Value) -> Request {
+    Request {
+        method: "POST".into(),
+        path: path.into(),
+        query: String::new(),
+        headers: vec![],
+        body: Some(body.to_string()),
+    }
+}
+fn unlock() -> Request {
+    post("/api/boot-unlock", json!({"passphrase":"local"}))
+}
+fn enroll(db: &Db) -> wobble_core::Result<String> {
+    let ws = create_worksite(db.conn(), &RandomId)?.id;
+    save_dropbox_account(
+        db.conn(),
+        &DropboxAccount {
+            account_id: "dbid:a".into(),
+            refresh_token: Zeroizing::new("fixture".into()),
+        },
+    )?;
+    enable_worksite_sync_on_db(db, &ws, SyncMode::AlwaysAvailableDropbox, Some("1".into()))?;
+    Ok(ws)
+}
+async fn fixture(temp: &Temp, enabled: bool) -> (Arc<Desktop>, Mock, String) {
+    let file = temp.0.join("workers.sqlite");
+    let source = OpenDatabase::create(&file, Secret::from_passphrase("local").unwrap()).unwrap();
+    let ws = if enabled {
+        enroll(source.db().unwrap()).unwrap()
+    } else {
+        create_worksite(source.db().unwrap().conn(), &RandomId)
+            .unwrap()
+            .id
+    };
+    drop(source);
+    let mock = Mock::default();
+    let port = mock.start().await;
+    let core = Core(Arc::new(Mutex::new(Some(App::locked(
+        file.to_str().unwrap(),
+    )))));
+    let coordinator = SyncCoordinator::new(core.clone(), move |host, _| {
+        Ok(Some(Arc::new(DropboxApiTransport::fixture(
+            host.clone(),
+            port,
+        )?)))
+    });
+    (
+        Arc::new(Desktop {
+            core,
+            coordinator,
+            exiting: AtomicBool::new(false),
+        }),
+        mock,
+        ws,
+    )
+}
+async fn wait_for(mut done: impl FnMut() -> bool) {
+    timeout(Duration::from_secs(5), async {
+        while !done() {
+            sleep(Duration::from_millis(10)).await
+        }
+    })
+    .await
+    .unwrap()
+}
+async fn dispatch(desktop: &Desktop, req: Request) {
+    let (reply, _) = desktop.dispatch(req).await.unwrap();
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn locked_failed_unlock_and_off_do_not_start_sync() {
+    let temp = Temp::new();
+    let (desktop, mock, _) = fixture(&temp, false).await;
+    assert_eq!(desktop.coordinator.worker_count().await, 0);
+    let (err, _) = desktop
+        .dispatch(post("/api/boot-unlock", json!({"passphrase":"wrong"})))
+        .await
+        .unwrap();
+    assert_ne!(err.status, 200);
+    assert_eq!(desktop.coordinator.worker_count().await, 0);
+    dispatch(&desktop, unlock()).await;
+    assert_eq!(desktop.coordinator.worker_count().await, 0);
+    assert!(mock.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn concurrent_sync_drains_before_rotate_delete_restore_and_erase() {
+    let temp = Temp::new();
+    let (desktop, mock, ws) = fixture(&temp, true).await;
+    let backup = temp.0.join("source.sqlite");
+    drop(OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap()).unwrap());
+    assert!(mock.0.lock().unwrap().is_empty());
+    dispatch(&desktop, unlock()).await;
+    let mut delete = post("/api/worksite", Value::Null);
+    delete.method = "DELETE".into();
+    delete.headers.push(("x-wobble-worksite".into(), ws));
+    let actions = [
+        post(
+            "/api/boot-change-passphrase",
+            json!({"current":"local","next":"next","confirm":"next"}),
+        ),
+        delete,
+        post(
+            "/api/restore",
+            json!({"path":backup,"sourcePassphrase":"backup"}),
+        ),
+        post("/api/erase", json!({"confirm":"erase"})),
+    ];
+    for (index, req) in actions.into_iter().enumerate() {
+        if desktop.coordinator.worker_count().await == 0 {
+            let barrier = desktop.coordinator.quiesce().await;
+            desktop.core.with_db(enroll).unwrap();
+            barrier.resume().unwrap();
+        }
+        wait_for(|| mock.count("/2/files/list_folder/longpoll") > index).await;
+        // The in-flight listener and repeated host reads compete with the actual request.
+        let core = desktop.core.clone();
+        let traffic = tokio::task::spawn_blocking(move || {
+            for _ in 0..64 {
+                core.with_db(|db| list_synced_worksites(db.conn())).unwrap();
+                std::thread::yield_now();
+            }
+        });
+        timeout(Duration::from_secs(40), dispatch(&desktop, req))
+            .await
+            .unwrap();
+        traffic.await.unwrap();
+        assert!(mock
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|path| !path.contains("delete")
+                && !path.contains("unshare")
+                && !path.contains("remove_folder_member")));
+    }
+    assert_eq!(desktop.coordinator.worker_count().await, 0);
+}
+
+#[derive(Clone, Default)]
+struct FakeShell(Arc<AtomicUsize>);
+impl Shell for FakeShell {
+    fn request_quit(&self) {}
+    fn exit_now(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tauri_exit_is_bounded_and_idempotent_on_stalled_dropbox() {
+    let temp = Temp::new();
+    let (desktop, mock, ws) = fixture(&temp, true).await;
+    dispatch(&desktop, unlock()).await;
+    // Initial catch-up sends an Ack. Identify the actual outbox snapshot by hash,
+    // so a second exit flush cannot hide behind this unrelated upload.
+    wait_for(|| mock.count("/2/files/upload") == 1).await;
+    let entry = desktop
+        .core
+        .with_db(|db| list_pending_outbox(db.conn(), &ws, 1))
+        .unwrap()
+        .pop()
+        .unwrap();
+    let hash: String = entry
+        .envelope_id
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let path = format!("/{hash}.wbld");
+    assert_eq!(mock.count(&path), 0);
+    let shell = FakeShell::default();
+    let host = TauriHost {
+        shell: shell.clone(),
+        desktop: desktop.clone(),
+    };
+    let start = Instant::now();
+    host.exit();
+    host.exit();
+    assert!(start.elapsed() < Duration::from_millis(250));
+    wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert_eq!(mock.count(&path), 1);
+    assert_eq!(shell.0.load(Ordering::SeqCst), 1);
+    assert_eq!(desktop.coordinator.worker_count().await, 0);
+    assert!(desktop.core.0.lock().unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hung_page_timeout_also_closes_the_database() {
+    let temp = Temp::new();
+    let (desktop, _, _) = fixture(&temp, false).await;
+    dispatch(&desktop, unlock()).await;
+    let shell = FakeShell::default();
+    let host = TauriHost {
+        shell: shell.clone(),
+        desktop: desktop.clone(),
+    };
+    let gate = crate::quit::QuitGate::new(host, Duration::from_millis(20));
+    gate.request();
+    wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
+    assert!(desktop.core.0.lock().unwrap().is_none());
+}
