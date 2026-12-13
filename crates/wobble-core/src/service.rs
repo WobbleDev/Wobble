@@ -254,9 +254,7 @@ pub fn update_worker(
         return Ok(WorkerUpdateResult::InvalidLanguages { message });
     }
 
-    let prev_rels = read_worker(&tx, &Some(worksite.clone()), worker_id)?
-        .map(|w| w.relationships)
-        .unwrap_or_default();
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
 
     tx.execute(
         "UPDATE workers SET name = ?1, email = ?2, phone = ?3, assessment = ?4, notes = ?5 \
@@ -280,11 +278,9 @@ pub fn update_worker(
     let Some(worker) = read_worker(&tx, &Some(worksite.clone()), worker_id)? else {
         return Ok(WorkerUpdateResult::NotFound);
     };
-    let crdt_update = crate::sync::capture::worker_to_update(&worker);
-    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-        crdt.upsert_worker(&worker.id, &crdt_update)?;
-        crdt.replace_worker_relationships(&worker.id, &prev_rels, &worker.relationships)
-    })?;
+    if let Some(before) = &before {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, &worker)?;
+    }
 
     tx.commit()?;
 
@@ -330,6 +326,7 @@ pub fn update_worker_assessment(
     };
 
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     let updated = tx.execute(
         "UPDATE workers SET assessment = ?1 WHERE id = ?2 AND worksite_id = ?3",
         params![assessment, worker_id, worksite.id],
@@ -339,11 +336,8 @@ pub fn update_worker_assessment(
     }
 
     let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let Some(ref w) = worker {
-        let crdt_update = crate::sync::capture::worker_to_update(w);
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.upsert_worker(&w.id, &crdt_update)
-        })?;
+    if let (Some(before), Some(after)) = (&before, &worker) {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
     }
     tx.commit()?;
     Ok(worker)
@@ -364,6 +358,7 @@ pub fn update_worker_field(
     };
 
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     let updated = tx.execute(
         &format!(
             "UPDATE workers SET {} = ?1 WHERE id = ?2 AND worksite_id = ?3",
@@ -376,11 +371,8 @@ pub fn update_worker_field(
     }
 
     let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let Some(ref w) = worker {
-        let crdt_update = crate::sync::capture::worker_to_update(w);
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.upsert_worker(&w.id, &crdt_update)
-        })?;
+    if let (Some(before), Some(after)) = (&before, &worker) {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
     }
     tx.commit()?;
     Ok(worker)
@@ -550,15 +542,14 @@ fn save_worker_notes(
     notes: &Value,
 ) -> Result<()> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     tx.execute(
         "UPDATE workers SET notes = ?1 WHERE id = ?2 AND worksite_id = ?3",
         params![notes.to_string(), worker_id, worksite.id],
     )?;
-    if let Some(worker) = read_worker(&tx, &Some(worksite.clone()), worker_id)? {
-        let crdt_update = crate::sync::capture::worker_to_update(&worker);
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.upsert_worker(&worker.id, &crdt_update)
-        })?;
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    if let (Some(before), Some(after)) = (&before, &worker) {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
     }
     tx.commit()?;
 
@@ -585,14 +576,12 @@ pub fn update_worker_agitations(
     }
 
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     save_worker_agitations(&tx, worksite, worker_id, ids)?;
 
     let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let Some(ref w) = worker {
-        let crdt_update = crate::sync::capture::worker_to_update(w);
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.upsert_worker(&w.id, &crdt_update)
-        })?;
+    if let (Some(before), Some(after)) = (&before, &worker) {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
     }
     tx.commit()?;
     match worker {
@@ -624,6 +613,7 @@ fn change_worker_agitation(
     }
 
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     if assign {
         assign_agitation(&tx, worker_id, agitation_id)?;
     } else {
@@ -631,11 +621,8 @@ fn change_worker_agitation(
     }
 
     let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let Some(ref w) = worker {
-        let crdt_update = crate::sync::capture::worker_to_update(w);
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.upsert_worker(&w.id, &crdt_update)
-        })?;
+    if let (Some(before), Some(after)) = (&before, &worker) {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
     }
     tx.commit()?;
     match worker {
@@ -686,14 +673,12 @@ pub fn update_worker_languages(
     }
 
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     save_worker_languages(&tx, worksite, worker_id, ids)?;
 
     let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let Some(ref w) = worker {
-        let crdt_update = crate::sync::capture::worker_to_update(w);
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.upsert_worker(&w.id, &crdt_update)
-        })?;
+    if let (Some(before), Some(after)) = (&before, &worker) {
+        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
     }
     tx.commit()?;
     match worker {

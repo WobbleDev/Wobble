@@ -229,7 +229,7 @@ pub(crate) fn put_worksite(db: &Db, request: &Request) -> Result<Response> {
     // Name and goal are written together or not at all: a failure on the second must not leave
     // the first saved behind a 500.
     let transaction = Transaction::new_unchecked(db.conn(), TransactionBehavior::Deferred)?;
-    let mut updated = active;
+    let mut updated = active.clone();
     if has_name {
         updated = save_worksite_name(&transaction, &updated, name)?;
     }
@@ -237,7 +237,13 @@ pub(crate) fn put_worksite(db: &Db, request: &Request) -> Result<Response> {
         updated = save_worksite_committee_goal(&transaction, &updated, target)?;
     }
     crate::sync::capture::capture_worksite_mutation(&transaction, &updated.id, |crdt| {
-        crdt.set_worksite_meta(&updated.name, updated.committee_goal)
+        if updated.name != active.name {
+            crdt.set_worksite_name(&updated.name)?;
+        }
+        if updated.committee_goal != active.committee_goal {
+            crdt.set_committee_goal(updated.committee_goal)?;
+        }
+        Ok(())
     })?;
     transaction.commit()?;
 

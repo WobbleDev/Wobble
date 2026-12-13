@@ -75,6 +75,8 @@ pub struct CanonicalWorker {
 /// Disambiguates a candidate label against `used` (compared by `.trim().to_lowercase()`),
 /// appending ` (2)`, ` (3)`, … until unique.
 fn allocate_unique_label(base: &str, fallback: &str, used: &mut HashSet<String>) -> String {
+    // Control characters are reserved for the parking names of the projection.
+    let base: String = base.chars().filter(|c| !c.is_control()).collect();
     let trimmed = base.trim();
     let root = if trimmed.is_empty() {
         fallback
@@ -101,6 +103,7 @@ fn allocate_unique_bounded_label(
     max_chars: usize,
     used: &mut HashSet<String>,
 ) -> String {
+    let base: String = base.chars().filter(|c| !c.is_control()).collect();
     let trimmed = base.trim();
     let root: String = if trimmed.is_empty() {
         fallback.to_owned()
@@ -430,7 +433,31 @@ fn prune_saved_view_snapshot(
 /// Deterministic post-merge canonicalization pass.
 ///
 /// Guarantees every SQLite constraint and Rust read-time validator will pass after projection.
+/// An id a peer may not use: blank, untrimmed, or `new`, which names the unsaved Worker draft.
+pub(crate) fn is_reserved_id(id: &str) -> bool {
+    id.is_empty() || id.trim() != id || id == "new"
+}
+
+/// The `folded answer -> surviving answer` map for the stored Attributes.
+pub(crate) fn answer_remap(
+    raw_merges: &BTreeMap<String, String>,
+    attributes: &[PositionedWorkerAttributeDefinition],
+) -> HashMap<String, String> {
+    let valid: HashSet<String> = attributes
+        .iter()
+        .flat_map(|a| a.options.iter().map(|o| o.id.clone()))
+        .collect();
+    resolve_merge_chains(raw_merges, &valid)
+}
+
 pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
+    let mut raw = raw.clone();
+    raw.attributes.retain(|a| !is_reserved_id(&a.id));
+    raw.agitations.retain(|a| !is_reserved_id(&a.id));
+    raw.languages.retain(|l| !is_reserved_id(&l.id));
+    raw.workers.retain(|w| !is_reserved_id(&w.id));
+    raw.saved_views.retain(|v| !is_reserved_id(&v.id));
+    let raw = &raw;
     // 1. Worksite metadata.
     let trimmed_ws_name = raw.name.trim();
     let name = if trimmed_ws_name.is_empty() {
@@ -732,7 +759,8 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
     let mut surviving_raw_workers: Vec<&RawWorker> = raw
         .workers
         .iter()
-        .filter(|w| !w.deleted && !w.id.trim().is_empty() && !worker_merge_map.contains_key(&w.id))
+        // A Worker whose name has not arrived yet (a bulk change split across deltas) waits.
+        .filter(|w| !w.deleted && !w.name.is_empty() && !worker_merge_map.contains_key(&w.id))
         .collect();
     surviving_raw_workers.sort_by(|a, b| a.id.cmp(&b.id));
 
@@ -974,6 +1002,77 @@ pub fn reconcile_worker_drafts(
     Ok(())
 }
 
+/// Ids in `canonical` that already belong to another Worksite on this device.
+pub(crate) fn foreign_ids(
+    conn: &Connection,
+    worksite_id: &str,
+    canonical: &CanonicalWorksiteState,
+) -> Result<HashSet<(&'static str, String)>> {
+    let groups: [(&'static str, Vec<&str>); 5] = [
+        (
+            "workers",
+            canonical.workers.iter().map(|w| w.id.as_str()).collect(),
+        ),
+        (
+            "worker_attributes",
+            canonical.attributes.iter().map(|a| a.id.as_str()).collect(),
+        ),
+        (
+            "agitations",
+            canonical.agitations.iter().map(|a| a.id.as_str()).collect(),
+        ),
+        (
+            "languages",
+            canonical.languages.iter().map(|l| l.id.as_str()).collect(),
+        ),
+        (
+            "saved_views",
+            canonical
+                .saved_views
+                .iter()
+                .map(|v| v.id.as_str())
+                .collect(),
+        ),
+    ];
+    let mut foreign = HashSet::new();
+    for (table, ids) in groups {
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT 1 FROM {table} WHERE id = ?1 AND worksite_id <> ?2"
+        ))?;
+        for id in ids {
+            if statement.exists(params![id, worksite_id])? {
+                foreign.insert((table, id.to_owned()));
+            }
+        }
+    }
+    Ok(foreign)
+}
+
+/// `canonical` without the `foreign` entities and without references to them: a peer cannot
+/// write into another Worksite by reusing one of its ids.
+fn without_ids(
+    canonical: &CanonicalWorksiteState,
+    foreign: &HashSet<(&'static str, String)>,
+) -> CanonicalWorksiteState {
+    let is = |table: &'static str, id: &str| foreign.contains(&(table, id.to_owned()));
+    let mut out = canonical.clone();
+    out.attributes.retain(|a| !is("worker_attributes", &a.id));
+    out.agitations.retain(|a| !is("agitations", &a.id));
+    out.languages.retain(|l| !is("languages", &l.id));
+    out.saved_views.retain(|v| !is("saved_views", &v.id));
+    out.workers.retain(|w| !is("workers", &w.id));
+    for worker in &mut out.workers {
+        worker
+            .attributes
+            .retain(|id, _| !is("worker_attributes", id));
+        worker.agitations.retain(|id| !is("agitations", id));
+        worker.languages.retain(|id| !is("languages", id));
+    }
+    out.relationships
+        .retain(|(a, b)| !is("workers", a) && !is("workers", b));
+    out
+}
+
 /// Atomically projects `canonical` into `worksite_id`'s relational tables inside the caller's
 /// active SQLite transaction.
 ///
@@ -985,6 +1084,14 @@ pub fn project_to_sqlite(
     worksite_id: &str,
     canonical: &CanonicalWorksiteState,
 ) -> Result<()> {
+    let foreign = foreign_ids(conn, worksite_id, canonical)?;
+    let isolated;
+    let canonical = if foreign.is_empty() {
+        canonical
+    } else {
+        isolated = without_ids(canonical, &foreign);
+        &isolated
+    };
     // 1. Worksite metadata.
     conn.execute(
         "UPDATE worksites SET name = ?1, committee_goal = ?2 WHERE id = ?3",
@@ -1012,7 +1119,7 @@ pub fn project_to_sqlite(
         }
     }
     conn.execute(
-        "UPDATE worker_attributes SET name = '__sync_tmp_' || id WHERE worksite_id = ?1",
+        "UPDATE worker_attributes SET name = char(1) || 'sync' || rowid WHERE worksite_id = ?1",
         params![worksite_id],
     )?;
     {
@@ -1023,7 +1130,8 @@ pub fn project_to_sqlite(
                name = excluded.name, \
                kind = excluded.kind, \
                options = excluded.options, \
-               position = excluded.position",
+               position = excluded.position \
+             WHERE worker_attributes.worksite_id = excluded.worksite_id",
         )?;
         for attr in &canonical.attributes {
             let options_json = serde_json::to_string(&attr.options)?;
@@ -1058,13 +1166,14 @@ pub fn project_to_sqlite(
         }
     }
     conn.execute(
-        "UPDATE agitations SET text = '__sync_tmp_' || id WHERE worksite_id = ?1",
+        "UPDATE agitations SET text = char(1) || 'sync' || rowid WHERE worksite_id = ?1",
         params![worksite_id],
     )?;
     {
         let mut upsert = conn.prepare_cached(
             "INSERT INTO agitations (id, worksite_id, text) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(id) DO UPDATE SET text = excluded.text",
+             ON CONFLICT(id) DO UPDATE SET text = excluded.text \
+             WHERE agitations.worksite_id = excluded.worksite_id",
         )?;
         for ag in &canonical.agitations {
             upsert.execute(params![ag.id, worksite_id, ag.text])?;
@@ -1091,13 +1200,14 @@ pub fn project_to_sqlite(
         }
     }
     conn.execute(
-        "UPDATE languages SET name = '__sync_tmp_' || id WHERE worksite_id = ?1",
+        "UPDATE languages SET name = char(1) || 'sync' || rowid WHERE worksite_id = ?1",
         params![worksite_id],
     )?;
     {
         let mut upsert = conn.prepare_cached(
             "INSERT INTO languages (id, worksite_id, name) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name",
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name \
+             WHERE languages.worksite_id = excluded.worksite_id",
         )?;
         for lang in &canonical.languages {
             upsert.execute(params![lang.id, worksite_id, lang.name])?;
@@ -1133,7 +1243,8 @@ pub fn project_to_sqlite(
                email = excluded.email, \
                phone = excluded.phone, \
                assessment = excluded.assessment, \
-               notes = excluded.notes",
+               notes = excluded.notes \
+             WHERE workers.worksite_id = excluded.worksite_id",
         )?;
         for w in &canonical.workers {
             let notes_json = serde_json::to_string(&w.notes)?;
@@ -1227,7 +1338,7 @@ pub fn project_to_sqlite(
         }
     }
     conn.execute(
-        "UPDATE saved_views SET name = '__sync_tmp_' || id WHERE worksite_id = ?1",
+        "UPDATE saved_views SET name = char(1) || 'sync' || rowid WHERE worksite_id = ?1",
         params![worksite_id],
     )?;
     {
@@ -1238,7 +1349,8 @@ pub fn project_to_sqlite(
                name = excluded.name, \
                kind = excluded.kind, \
                snapshot = excluded.snapshot, \
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at \
+             WHERE saved_views.worksite_id = excluded.worksite_id",
         )?;
         for v in &canonical.saved_views {
             let kind_str = match v.kind {
@@ -1263,103 +1375,56 @@ pub fn project_to_sqlite(
     Ok(())
 }
 
-/// Fast incremental projection for a single non-deleted, non-merged worker when a remote delta
-/// only touched that worker (no schema/attribute/vocabulary/merge/saved-view mutations).
-///
-/// Enforces every worker read-time invariant (`ASSESSMENT_OPTIONS`, `resolve_ids` + `shape_value`,
-/// agitations/languages filtering, note `(timestamp, id)` canonicalization, targeted upsert).
-pub fn project_single_worker_incremental(
+/// Fast incremental projection for Workers that were already live in this Worksite, when a
+/// remote delta changed only their scalar fields, notes or attribute values. Returns `false`,
+/// having written nothing, if any of them is not, so the caller projects in full.
+pub fn project_workers_incremental(
     conn: &Connection,
     worksite_id: &str,
-    raw_worker: &RawWorker,
-) -> Result<()> {
+    raw_workers: &[RawWorker],
+    answer_merges: &BTreeMap<String, String>,
+) -> Result<bool> {
+    let mut live =
+        conn.prepare_cached("SELECT 1 FROM workers WHERE id = ?1 AND worksite_id = ?2")?;
+    for worker in raw_workers {
+        if is_reserved_id(&worker.id) || !live.exists(params![worker.id, worksite_id])? {
+            return Ok(false);
+        }
+    }
     let worksite = crate::schema::Worksite::new(worksite_id.to_owned(), String::new(), 5);
-    let attrs =
-        crate::attribute_persistence::get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
-    let valid_agitations: HashSet<String> =
-        crate::agitation_persistence::get_agitations(conn, &Some(worksite.clone()))?
-            .into_iter()
-            .map(|a| a.id)
-            .collect();
-    let valid_languages: HashSet<String> =
-        crate::language_persistence::get_languages(conn, &Some(worksite))?
-            .into_iter()
-            .map(|l| l.id)
-            .collect();
+    let attrs = crate::attribute_persistence::get_stored_worker_attributes(conn, &Some(worksite))?;
+    let remap = answer_remap(answer_merges, &attrs);
 
-    let assessment = if ASSESSMENT_OPTIONS.contains(&raw_worker.assessment.as_str()) {
-        raw_worker.assessment.as_str()
-    } else {
-        "Unassessed"
-    };
-    let notes_json = serde_json::to_string(&canonicalize_notes(&raw_worker.notes))?;
-    let empty_merge = HashMap::new();
-    let canonical_attrs =
-        canonicalize_worker_attributes(&raw_worker.attributes, &attrs, &empty_merge);
-
-    // Targeted upsert — NEVER `INSERT OR REPLACE`!
-    conn.execute(
-        "INSERT INTO workers (id, worksite_id, name, email, phone, assessment, notes) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-         ON CONFLICT(id) DO UPDATE SET \
-           name = excluded.name, \
-           email = excluded.email, \
-           phone = excluded.phone, \
-           assessment = excluded.assessment, \
-           notes = excluded.notes",
-        params![
-            raw_worker.id,
-            worksite_id,
-            raw_worker.name,
-            raw_worker.email,
-            raw_worker.phone,
-            assessment,
-            notes_json
-        ],
-    )?;
-
-    conn.execute(
-        "DELETE FROM worker_attribute_values WHERE worker_id = ?1",
-        params![raw_worker.id],
-    )?;
-    {
-        let mut ins = conn.prepare_cached(
+    for worker in raw_workers {
+        let assessment = if ASSESSMENT_OPTIONS.contains(&worker.assessment.as_str()) {
+            worker.assessment.as_str()
+        } else {
+            "Unassessed"
+        };
+        let notes_json = serde_json::to_string(&canonicalize_notes(&worker.notes))?;
+        conn.execute(
+            "UPDATE workers SET name = ?1, email = ?2, phone = ?3, assessment = ?4, notes = ?5 \
+             WHERE id = ?6 AND worksite_id = ?7",
+            params![
+                worker.name,
+                worker.email,
+                worker.phone,
+                assessment,
+                notes_json,
+                worker.id,
+                worksite_id
+            ],
+        )?;
+        conn.execute(
+            "DELETE FROM worker_attribute_values WHERE worker_id = ?1",
+            params![worker.id],
+        )?;
+        let mut insert = conn.prepare_cached(
             "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) VALUES (?1, ?2, ?3)",
         )?;
-        for (attr_id, val) in &canonical_attrs {
-            ins.execute(params![raw_worker.id, attr_id, serde_json::to_string(val)?])?;
+        for (attr_id, val) in &canonicalize_worker_attributes(&worker.attributes, &attrs, &remap) {
+            insert.execute(params![worker.id, attr_id, serde_json::to_string(val)?])?;
         }
     }
-
-    conn.execute(
-        "DELETE FROM worker_agitations WHERE worker_id = ?1",
-        params![raw_worker.id],
-    )?;
-    {
-        let mut ins = conn.prepare_cached(
-            "INSERT INTO worker_agitations (worker_id, agitation_id) VALUES (?1, ?2)",
-        )?;
-        for ag_id in &raw_worker.agitations {
-            if valid_agitations.contains(ag_id) {
-                ins.execute(params![raw_worker.id, ag_id])?;
-            }
-        }
-    }
-
-    conn.execute(
-        "DELETE FROM worker_languages WHERE worker_id = ?1",
-        params![raw_worker.id],
-    )?;
-    {
-        let mut ins = conn.prepare_cached(
-            "INSERT INTO worker_languages (worker_id, language_id) VALUES (?1, ?2)",
-        )?;
-        for lang_id in &raw_worker.languages {
-            if valid_languages.contains(lang_id) {
-                ins.execute(params![raw_worker.id, lang_id])?;
-            }
-        }
-    }
-
-    Ok(())
+    Ok(true)
 }

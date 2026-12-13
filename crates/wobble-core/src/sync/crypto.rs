@@ -24,6 +24,7 @@ pub const SYNC_SCHEMA_VERSION: u32 = 1;
 /// Streaming zstd decompression hard caps (zip-bomb defense).
 pub const MAX_DELTA_DECOMPRESSED_BYTES: usize = 2 * 1024 * 1024; // 2 MiB
 pub const MAX_SNAPSHOT_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024; // 64 MiB
+pub const MAX_ACK_DECOMPRESSED_BYTES: usize = 64 * 1024; // 64 KiB
 
 const TAG_DOMAIN: &[u8] = b"wobble-tag-v1";
 const DATA_SIG_DOMAIN: &[u8] = b"wobble-data-envelope-sig-v1";
@@ -453,6 +454,8 @@ fn compress_zstd(data: &[u8]) -> Result<Vec<u8>> {
 pub enum DataEnvelopeKind {
     Delta = 1,
     Snapshot = 2,
+    /// A peer's signed statement of the version it holds.
+    Ack = 3,
 }
 
 impl DataEnvelopeKind {
@@ -460,6 +463,7 @@ impl DataEnvelopeKind {
         match self {
             Self::Delta => MAX_DELTA_DECOMPRESSED_BYTES,
             Self::Snapshot => MAX_SNAPSHOT_DECOMPRESSED_BYTES,
+            Self::Ack => MAX_ACK_DECOMPRESSED_BYTES,
         }
     }
 
@@ -526,6 +530,17 @@ fn data_signature_transcript(
 }
 
 impl DataEnvelope {
+    /// Size-capped canonical decoding of the outer envelope. Verifies and decrypts nothing.
+    pub fn decode(serialized: &[u8]) -> Result<Self> {
+        if serialized.len() > DataEnvelopeKind::Snapshot.max_serialized_bytes() {
+            return Err(Error::coded(
+                "sync_payload_too_large",
+                "DataEnvelope exceeds the size limit.",
+            ));
+        }
+        decode_canonical(serialized)
+    }
+
     /// Seals, zstd-compresses, fixed-bucket-pads, signs, and AEAD-encrypts a `DataEnvelope`.
     #[allow(clippy::too_many_arguments)]
     pub fn seal(
@@ -554,6 +569,12 @@ impl DataEnvelope {
         let signed_inner = SignedInner { body, signature };
         let inner_bytes = postcard::to_allocvec(&signed_inner)
             .map_err(|e| Error::Message(format!("Failed to encode signed inner: {e}")))?;
+        if inner_bytes.len() > kind.max_decompressed_bytes() {
+            return Err(Error::coded(
+                "sync_payload_too_large",
+                "The payload is larger than any peer would open.",
+            ));
+        }
         let compressed = compress_zstd(&inner_bytes)?;
         let padded = pad_to_bucket(&compressed)?;
 

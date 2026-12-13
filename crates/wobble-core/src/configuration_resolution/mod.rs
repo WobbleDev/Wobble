@@ -434,6 +434,7 @@ pub fn save_attributes_with_resolutions(
         definitions,
         lists_current,
     )?;
+    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
     apply_attribute_migration_plan(&tx, worksite, &plan, id_source)?;
     apply_prepared(&tx, worksite, &prepared)?;
     strip_moved_worker_drafts(
@@ -441,7 +442,13 @@ pub fn save_attributes_with_resolutions(
         worksite,
         &detect_attribute_moves(&existing, definitions),
     )?;
-    crate::sync::capture::capture_attributes_save(&tx, worksite, &existing, definitions)?;
+    crate::sync::capture::capture_attributes_save(
+        &tx,
+        worksite,
+        &existing,
+        definitions,
+        &workers_before,
+    )?;
     tx.commit()?;
     // Only the save that observes a stale revision records the new one; see
     // `replace_worker_attributes_in` for why the mark is conditional.

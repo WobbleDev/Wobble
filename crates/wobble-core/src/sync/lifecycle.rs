@@ -71,17 +71,31 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)
 );
+CREATE TABLE IF NOT EXISTS sync_pending_envelopes (
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  envelope_id BLOB NOT NULL,
+  epoch INTEGER NOT NULL,
+  envelope_bytes BLOB NOT NULL,
+  PRIMARY KEY (worksite_id, envelope_id)
+);
+DROP TRIGGER IF EXISTS worker_drafts_cascade_worker;
+CREATE TRIGGER worker_drafts_cascade_worker
+AFTER DELETE ON workers
+BEGIN
+  DELETE FROM worker_drafts WHERE worker_id = OLD.id AND worksite_id = OLD.worksite_id;
+END;
 "#;
 
 /// Tables holding keys, credentials or transport state. They are emptied in every exported copy
 /// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 6] = [
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 7] = [
     "sync_device_identity",
     "sync_dropbox_account",
     "sync_outbox",
     "sync_key_rotations",
     "sync_envelopes_seen",
     "sync_pending_invites",
+    "sync_pending_envelopes",
 ];
 
 /// `sync_worksite_state` columns reset in an exported or restored copy, with the SQL value
@@ -230,6 +244,7 @@ pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
         "sync_envelopes_seen",
         "sync_outbox",
         "sync_pending_invites",
+        "sync_pending_envelopes",
     ] {
         if !has_table(conn, table) {
             return Err(Error::Message(format!(

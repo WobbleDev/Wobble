@@ -13,9 +13,9 @@ use zeroize::{ZeroizeOnDrop, Zeroizing};
 use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::sync::canonicalize::{
-    canonicalize, project_single_worker_incremental, project_to_sqlite,
+    canonicalize, foreign_ids, project_to_sqlite, project_workers_incremental,
 };
-use crate::sync::crdt::WorksiteCrdt;
+use crate::sync::crdt::{stable_peer_id, WorksiteCrdt};
 use crate::sync::crypto::{
     elected_merger, merged_registry, revoked_by_any, rotation_conflict, BootstrapSecret,
     DataEnvelope, DataEnvelopeKind, DeviceIdentity, EpochKey, InviterDelegation, JoinApproval,
@@ -134,6 +134,10 @@ pub enum ApplyDataOutcome {
         workers_updated: usize,
     },
     AppliedFull {
+        envelope_id: [u8; 32],
+    },
+    /// Held until what it follows arrives; offered again by the retry after each apply.
+    Deferred {
         envelope_id: [u8; 32],
     },
 }
@@ -268,6 +272,7 @@ fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> 
         "sync_outbox",
         "sync_envelopes_seen",
         "sync_pending_invites",
+        "sync_pending_envelopes",
     ] {
         conn.execute(
             &format!("DELETE FROM {table} WHERE worksite_id = ?1"),
@@ -313,7 +318,11 @@ fn enable_in_transaction(
         ));
     }
     let identity = load_or_create_device_identity(conn)?;
-    let crdt = WorksiteCrdt::seed_from_sqlite(conn, worksite_id)?;
+    let crdt = WorksiteCrdt::seed_from_sqlite_as(
+        conn,
+        worksite_id,
+        stable_peer_id(&identity.device_id, worksite_id),
+    )?;
     let full_crdt = crdt.export_full_snapshot()?;
 
     let epoch: u64 = 1;
@@ -551,6 +560,12 @@ fn bootstrap_in_transaction(
         "INSERT INTO worksites (id, name, committee_goal) VALUES (?1, ?2, ?3)",
         params![worksite_id, canonical.name, canonical.committee_goal],
     )?;
+    if !foreign_ids(conn, worksite_id, &canonical)?.is_empty() {
+        return Err(Error::coded(
+            "sync_id_collision",
+            "This Worksite reuses ids that another Worksite on this device already holds.",
+        ));
+    }
     project_to_sqlite(conn, worksite_id, &canonical)?;
 
     let mut key_store = EpochKeyStore::default();
@@ -892,55 +907,189 @@ where
         Error::Message("Missing sync_device_identity for active sync.".to_owned())
     })?;
 
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
+    let crdt = WorksiteCrdt::from_bytes_with_peer_id(
+        &crdt_blob,
+        stable_peer_id(&identity.device_id, worksite_id),
+    )?;
     let before_vv = crdt.oplog_vv();
+    let before_parents = crdt.parents();
     mutate(&crdt)?;
-    let delta_bytes = crdt.export_delta_since(&before_vv)?;
-    if delta_bytes.is_empty() {
+    let chunks = crdt.export_delta_chunks(&before_vv, before_parents, MAX_DELTA_CRDT_BYTES)?;
+    if chunks.is_empty() {
         return Ok(None);
     }
 
-    let (_, serialized, envelope_id) = DataEnvelope::seal(
-        DataEnvelopeKind::Delta,
-        epoch,
-        epoch_id,
-        &epoch_key,
-        &identity,
-        worksite_id,
-        Vec::new(),
-        delta_bytes,
-    )?;
+    let mut last = None;
+    for chunk in chunks {
+        let (_, serialized, envelope_id) = DataEnvelope::seal(
+            DataEnvelopeKind::Delta,
+            epoch,
+            epoch_id,
+            &epoch_key,
+            &identity,
+            worksite_id,
+            chunk.parents,
+            chunk.bytes,
+        )?;
+        conn.execute(
+            "INSERT OR REPLACE INTO sync_outbox \
+               (envelope_id, worksite_id, envelope_bytes, pending_transports) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                envelope_id.as_slice(),
+                worksite_id,
+                serialized,
+                pending_transports_json(mode),
+            ],
+        )?;
+        last = Some(envelope_id);
+    }
 
-    let updated_crdt = crdt.export_full_snapshot()?;
     conn.execute(
         "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
-        params![updated_crdt, worksite_id],
-    )?;
-    conn.execute(
-        "INSERT OR REPLACE INTO sync_outbox \
-           (envelope_id, worksite_id, envelope_bytes, pending_transports) \
-         VALUES (?1, ?2, ?3, ?4)",
-        params![
-            envelope_id.as_slice(),
-            worksite_id,
-            serialized,
-            pending_transports_json(mode),
-        ],
+        params![crdt.export_full_snapshot()?, worksite_id],
     )?;
 
-    Ok(Some(envelope_id))
+    Ok(last)
+}
+
+/// CRDT bytes per delta, leaving room under the envelope cap for parents and the signature.
+const MAX_DELTA_CRDT_BYTES: usize = 1536 * 1024;
+/// Bounds on deltas held back until what they follow arrives. An epoch is read from an
+/// unverified header, so one too far ahead is refused rather than held forever.
+const MAX_EPOCHS_AHEAD: u64 = 16;
+const MAX_PENDING_ENVELOPES: i64 = 1024;
+const MAX_PENDING_BYTES: i64 = 32 * 1024 * 1024;
+
+/// Keeps a delta that cannot apply yet. It is not marked seen. When the buffer is full the
+/// delta is refused, so the transport keeps it and offers it again.
+fn hold_envelope(
+    conn: &Connection,
+    worksite_id: &str,
+    envelope_id: [u8; 32],
+    epoch: u64,
+    serialized: &[u8],
+) -> Result<ApplyDataOutcome> {
+    let held: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1 AND envelope_id = ?2",
+            params![worksite_id, envelope_id.as_slice()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if held.is_none() {
+        let (count, bytes): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(envelope_bytes)), 0) \
+             FROM sync_pending_envelopes WHERE worksite_id = ?1",
+            params![worksite_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if count >= MAX_PENDING_ENVELOPES || bytes + serialized.len() as i64 > MAX_PENDING_BYTES {
+            return Err(Error::coded(
+                "sync_pending_full",
+                "Too many changes are waiting for earlier ones.",
+            ));
+        }
+        conn.execute(
+            "INSERT INTO sync_pending_envelopes (worksite_id, envelope_id, epoch, envelope_bytes) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                worksite_id,
+                envelope_id.as_slice(),
+                i64::try_from(epoch).unwrap_or(i64::MAX),
+                serialized
+            ],
+        )?;
+    }
+    Ok(ApplyDataOutcome::Deferred { envelope_id })
+}
+
+fn drop_held(conn: &Connection, worksite_id: &str, envelope_id: &[u8]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_pending_envelopes WHERE worksite_id = ?1 AND envelope_id = ?2",
+        params![worksite_id, envelope_id],
+    )?;
+    Ok(())
+}
+
+/// Errors that mean the envelope itself can never be accepted.
+fn rejects_envelope(error: &Error) -> bool {
+    matches!(
+        error.code(),
+        Some(
+            "sync_malformed_envelope"
+                | "sync_invalid_signature"
+                | "sync_unauthorized_author"
+                | "sync_decrypt_failed"
+                | "sync_epoch_mismatch"
+                | "sync_worksite_mismatch"
+                | "sync_zip_bomb"
+                | "sync_payload_too_large"
+                | "sync_unexpected_snapshot"
+        )
+    )
+}
+
+/// Retries held deltas until a pass applies none. Those from an epoch already passed, or that
+/// turn out to be invalid, are dropped.
+fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> {
+    loop {
+        let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
+        let held: Vec<(Vec<u8>, i64, Vec<u8>)> = conn
+            .prepare(
+                "SELECT envelope_id, epoch, envelope_bytes FROM sync_pending_envelopes \
+                 WHERE worksite_id = ?1 ORDER BY epoch, rowid",
+            )?
+            .query_map(params![worksite_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut progressed = false;
+        for (envelope_id, epoch, bytes) in held {
+            if epoch < current as i64 {
+                drop_held(conn, worksite_id, &envelope_id)?;
+            } else if epoch == current as i64 {
+                match atomically(conn, |conn| apply_one(conn, worksite_id, &bytes)) {
+                    Ok(ApplyDataOutcome::Deferred { .. }) => {}
+                    Ok(_) => {
+                        drop_held(conn, worksite_id, &envelope_id)?;
+                        progressed = true;
+                    }
+                    Err(error) if rejects_envelope(&error) => {
+                        drop_held(conn, worksite_id, &envelope_id)?;
+                    }
+                    // Kept: a held delta must never undo the apply that triggered this retry.
+                    Err(_) => {}
+                }
+            }
+        }
+        if !progressed {
+            return Ok(());
+        }
+    }
 }
 
 /// Verifies, decrypts, imports, canonicalizes, and atomically projects a remote `DataEnvelope`
-/// onto `worksite_id` inside the caller's SQLite transaction.
+/// onto `worksite_id` inside the caller's SQLite transaction, then retries any held deltas.
 ///
-/// Never inserts into `sync_envelopes_seen` until AEAD decryption, streaming zstd cap, Ed25519
-/// signature verification, canonicalization, and SQLite projection all succeed.
+/// A delta from a later epoch, or one that follows operations not yet received, is held and
+/// reported as `Deferred`. Nothing is marked seen until it has been projected.
 pub fn apply_remote_data_envelope(
     conn: &Connection,
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyDataOutcome> {
+    let outcome = apply_one(conn, worksite_id, serialized)?;
+    if matches!(
+        outcome,
+        ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
+    ) {
+        drain_pending(conn, worksite_id)?;
+    }
+    Ok(outcome)
+}
+
+fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<ApplyDataOutcome> {
     if serialized.len() > DataEnvelopeKind::Delta.max_serialized_bytes() {
         return Err(Error::coded(
             "sync_payload_too_large",
@@ -972,6 +1121,14 @@ pub fn apply_remote_data_envelope(
     }
 
     let (epoch, epoch_id, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
+    // Its key has not arrived yet, so it can only be held unread.
+    let claimed = DataEnvelope::decode(serialized)?.header;
+    if claimed.epoch > epoch
+        && claimed.epoch - epoch <= MAX_EPOCHS_AHEAD
+        && claimed.kind == DataEnvelopeKind::Delta
+    {
+        return hold_envelope(conn, worksite_id, envelope_id, claimed.epoch, serialized);
+    }
     let (header, body, verified_id) = DataEnvelope::open(
         serialized,
         worksite_id,
@@ -984,29 +1141,40 @@ pub fn apply_remote_data_envelope(
     if header.kind != DataEnvelopeKind::Delta {
         return Err(Error::coded(
             "sync_unexpected_snapshot",
-            "A snapshot cannot be applied as a delta.",
+            "Only a delta can be applied as a delta.",
         ));
     }
 
     let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
-    let incremental_workers = crdt.import_bytes_inspect_scope(&body.crdt_bytes)?;
+    if crdt.is_missing_any(&body.parents)? {
+        return hold_envelope(conn, worksite_id, envelope_id, epoch, serialized);
+    }
+    let imported = crdt.import_delta(&body.crdt_bytes)?;
+    if imported.pending {
+        return hold_envelope(conn, worksite_id, envelope_id, epoch, serialized);
+    }
 
-    let outcome = if let Some(worker_ids) = incremental_workers {
-        for wid in &worker_ids {
-            if let Some(raw_worker) = crdt.extract_raw_worker(wid) {
-                project_single_worker_incremental(conn, worksite_id, &raw_worker)?;
+    let mut outcome = None;
+    if let Some(worker_ids) = imported.touched_workers {
+        let workers: Vec<_> = worker_ids
+            .iter()
+            .filter_map(|id| crdt.extract_raw_worker(id))
+            .collect();
+        if project_workers_incremental(conn, worksite_id, &workers, &crdt.answer_merges())? {
+            outcome = Some(ApplyDataOutcome::AppliedIncremental {
+                envelope_id: verified_id,
+                workers_updated: workers.len(),
+            });
+        }
+    }
+    let outcome = match outcome {
+        Some(outcome) => outcome,
+        None => {
+            let raw = crdt.extract_raw_state()?;
+            project_to_sqlite(conn, worksite_id, &canonicalize(&raw))?;
+            ApplyDataOutcome::AppliedFull {
+                envelope_id: verified_id,
             }
-        }
-        ApplyDataOutcome::AppliedIncremental {
-            envelope_id: verified_id,
-            workers_updated: worker_ids.len(),
-        }
-    } else {
-        let raw = crdt.extract_raw_state()?;
-        let canonical = canonicalize(&raw);
-        project_to_sqlite(conn, worksite_id, &canonical)?;
-        ApplyDataOutcome::AppliedFull {
-            envelope_id: verified_id,
         }
     };
 
@@ -1019,6 +1187,7 @@ pub fn apply_remote_data_envelope(
         "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id) VALUES (?1, ?2)",
         params![worksite_id, verified_id.as_slice()],
     )?;
+    drop_held(conn, worksite_id, &verified_id)?;
 
     Ok(outcome)
 }
@@ -1033,7 +1202,10 @@ pub fn apply_remote_data_envelope_on_db(
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
     let outcome = apply_remote_data_envelope(&tx, worksite_id, serialized)?;
     tx.commit()?;
-    if !matches!(outcome, ApplyDataOutcome::Duplicate) {
+    if matches!(
+        outcome,
+        ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
+    ) {
         db.set_merge_snapshot(None);
     }
     Ok(outcome)
@@ -1055,7 +1227,14 @@ pub fn apply_remote_key_rotation(
     serialized: &[u8],
 ) -> Result<ApplyRotationOutcome> {
     atomically(conn, |conn| {
-        apply_rotation_in_transaction(conn, worksite_id, serialized)
+        let outcome = apply_rotation_in_transaction(conn, worksite_id, serialized)?;
+        if matches!(
+            outcome,
+            ApplyRotationOutcome::Advanced { .. } | ApplyRotationOutcome::MergedConcurrent { .. }
+        ) {
+            drain_pending(conn, worksite_id)?;
+        }
+        Ok(outcome)
     })
 }
 
@@ -1065,7 +1244,9 @@ pub fn apply_remote_key_rotation_on_db(
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyRotationOutcome> {
-    apply_remote_key_rotation(db.conn(), worksite_id, serialized)
+    let outcome = apply_remote_key_rotation(db.conn(), worksite_id, serialized)?;
+    db.set_merge_snapshot(None);
+    Ok(outcome)
 }
 
 struct RotationContext<'a> {
@@ -1589,48 +1770,123 @@ pub fn export_joiner_bootstrap_snapshot(
     Ok((shallow_raw, shallow_zstd))
 }
 
-/// Records an active peer's acknowledged `VersionVector` in `peer_ack_frontiers_blob`.
-pub fn record_peer_ack_vv(
-    conn: &Connection,
-    worksite_id: &str,
-    peer_device_id: &str,
-    vv: &VersionVector,
-) -> Result<()> {
+/// This device's signed, encrypted statement of the version it holds, for its peers.
+pub fn seal_peer_ack(conn: &Connection, worksite_id: &str) -> Result<Vec<u8>> {
+    require_active(conn, worksite_id)?;
+    let identity = load_device_identity(conn)?
+        .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
+    let (epoch, epoch_id, epoch_key, _) = load_current_epoch_material(conn, worksite_id)?;
+    let (_, serialized, _) = DataEnvelope::seal(
+        DataEnvelopeKind::Ack,
+        epoch,
+        epoch_id,
+        &epoch_key,
+        &identity,
+        worksite_id,
+        Vec::new(),
+        load_crdt(conn, worksite_id)?.oplog_vv().encode(),
+    )?;
+    Ok(serialized)
+}
+
+/// Records a peer's ack. Only an active peer can have signed it, an ack never lowers what
+/// that peer already acknowledged, and it cannot claim more than this device holds.
+pub fn apply_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<()> {
+    if serialized.len() > DataEnvelopeKind::Ack.max_serialized_bytes() {
+        return Err(Error::coded(
+            "sync_payload_too_large",
+            "Ack envelope exceeds the size limit.",
+        ));
+    }
+    atomically(conn, |conn| {
+        require_active(conn, worksite_id)?;
+        let (epoch, epoch_id, epoch_key, registry) =
+            load_current_epoch_material(conn, worksite_id)?;
+        let (header, body, _) = DataEnvelope::open(
+            serialized,
+            worksite_id,
+            epoch,
+            &epoch_id,
+            &epoch_key,
+            &registry,
+        )?;
+        let claimed = (header.kind == DataEnvelopeKind::Ack)
+            .then(|| VersionVector::decode(&body.crdt_bytes).ok())
+            .flatten()
+            .ok_or_else(|| Error::coded("sync_malformed_envelope", "Not a peer ack."))?;
+
+        let blob: Vec<u8> = conn.query_row(
+            "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+            params![worksite_id],
+            |r| r.get(0),
+        )?;
+        let mut acks = PeerAckFrontiers::decode(&blob)?;
+        let mut held = match acks.vvs.get(&body.author_device_id) {
+            Some(bytes) => VersionVector::decode(bytes)
+                .map_err(|e| Error::Message(format!("Corrupt peer VersionVector: {e}")))?,
+            None => VersionVector::default(),
+        };
+        let local = load_crdt(conn, worksite_id)?.oplog_vv();
+        for (peer, &counter) in claimed.iter() {
+            let Some(&ours) = local.get(peer) else {
+                continue;
+            };
+            let counter = counter.min(ours).max(held.get(peer).copied().unwrap_or(0));
+            held.insert(*peer, counter);
+        }
+        acks.vvs.insert(body.author_device_id, held.encode());
+        conn.execute(
+            "UPDATE sync_worksite_state SET peer_ack_frontiers_blob = ?1 WHERE worksite_id = ?2",
+            params![acks.encode()?, worksite_id],
+        )?;
+        Ok(())
+    })
+}
+
+fn load_crdt(conn: &Connection, worksite_id: &str) -> Result<WorksiteCrdt> {
     let blob: Vec<u8> = conn.query_row(
-        "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+        "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
         |r| r.get(0),
     )?;
-    let mut acks = PeerAckFrontiers::decode(&blob)?;
-    acks.vvs.insert(peer_device_id.to_owned(), vv.encode());
-    let encoded = acks.encode()?;
-    conn.execute(
-        "UPDATE sync_worksite_state SET peer_ack_frontiers_blob = ?1 WHERE worksite_id = ?2",
-        params![encoded, worksite_id],
-    )?;
-    Ok(())
+    WorksiteCrdt::from_bytes(&blob)
 }
 
 /// Attempts `F_ack`-gated active-peer local history compaction.
 ///
-/// Returns `Ok(false)` (refusing compaction) unless **every** active device in
-/// `member_registry` has recorded an acknowledged `VersionVector` covering `f_ack`.
+/// Returns `Ok(false)` (refusing compaction) unless **every** other active device has
+/// acknowledged a `VersionVector` covering `f_ack`, and when `f_ack` is behind the last
+/// compaction.
 pub fn try_compact_local_history_at_f_ack(
     conn: &Connection,
     worksite_id: &str,
     f_ack: &Frontiers,
 ) -> Result<bool> {
-    let (crdt_blob, acks_blob): (Vec<u8>, Vec<u8>) = conn.query_row(
-        "SELECT crdt_doc_blob, peer_ack_frontiers_blob \
+    let (acks_blob, last): (Vec<u8>, Vec<u8>) = conn.query_row(
+        "SELECT peer_ack_frontiers_blob, last_compacted_frontier \
          FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    let crdt = load_crdt(conn, worksite_id)?;
+    if !last.is_empty() {
+        let last = Frontiers::decode(&last)
+            .map_err(|e| Error::Message(format!("Corrupt last_compacted_frontier: {e}")))?;
+        if !crdt.covers(f_ack, &last) {
+            return Ok(false);
+        }
+    }
     let (_, _, _, registry) = load_current_epoch_material(conn, worksite_id)?;
     let acks = PeerAckFrontiers::decode(&acks_blob)?;
+    let identity = load_device_identity(conn)?
+        .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
 
     let mut peer_vvs: Vec<VersionVector> = Vec::with_capacity(registry.active_peers.len());
     for peer_id in registry.active_peers.keys() {
+        if peer_id == &identity.device_id {
+            peer_vvs.push(crdt.oplog_vv());
+            continue;
+        }
         let Some(encoded_vv) = acks.vvs.get(peer_id) else {
             return Ok(false);
         };
@@ -1639,16 +1895,14 @@ pub fn try_compact_local_history_at_f_ack(
         peer_vvs.push(vv);
     }
 
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
     let Some(compacted) = crdt.compact_at_acknowledged_frontier(f_ack, &peer_vvs)? else {
         return Ok(false);
     };
-    let frontier_bytes = f_ack.encode();
     conn.execute(
         "UPDATE sync_worksite_state \
          SET crdt_doc_blob = ?1, last_compacted_frontier = ?2 \
          WHERE worksite_id = ?3",
-        params![compacted, frontier_bytes, worksite_id],
+        params![compacted, f_ack.encode(), worksite_id],
     )?;
     Ok(true)
 }
@@ -1669,114 +1923,150 @@ pub(crate) fn worker_to_update(worker: &crate::assembly::Worker) -> crate::servi
     }
 }
 
-/// Emits explicit CRDT mutations for a `PUT /api/attributes` save (both legacy and resolved)
-/// inside the caller's active transaction, recording `mergedInto` pointers on folded answers
-/// and updating affected worker attribute values.
+/// Whether edits to this Worksite are being captured, so a caller knows to read the state
+/// its edit is about to change.
+pub(crate) fn sync_active(conn: &Connection, worksite_id: &str) -> Result<bool> {
+    let (mode, state) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
+    Ok(mode.is_enabled() && state == LifecycleState::Active)
+}
+
+/// Every Worker of the Worksite if edits are being captured, for diffing a bulk save.
+pub(crate) fn workers_before(
+    conn: &Connection,
+    worksite: &crate::schema::Worksite,
+) -> Result<Vec<crate::assembly::Worker>> {
+    if !sync_active(conn, &worksite.id)? {
+        return Ok(Vec::new());
+    }
+    crate::assembly::read_workers(conn, &Some(worksite.clone()))
+}
+
+/// Emits the fields one edit changed on one Worker, inside the caller's transaction.
+pub(crate) fn capture_worker_change(
+    tx: &Connection,
+    worksite_id: &str,
+    before: &crate::assembly::Worker,
+    after: &crate::assembly::Worker,
+) -> Result<()> {
+    capture_worksite_mutation(tx, worksite_id, |crdt| {
+        crdt.apply_worker_changes(
+            &after.id,
+            &worker_to_update(before),
+            &worker_to_update(after),
+        )?;
+        crdt.replace_worker_relationships(&after.id, &before.relationships, &after.relationships)
+    })?;
+    Ok(())
+}
+
+/// The changes a bulk save made to Workers. Call inside [`capture_worksite_mutation`].
+fn apply_worker_diffs(
+    crdt: &WorksiteCrdt,
+    before: &[crate::assembly::Worker],
+    after: &[crate::assembly::Worker],
+) -> Result<()> {
+    let before: std::collections::HashMap<&str, &crate::assembly::Worker> =
+        before.iter().map(|w| (w.id.as_str(), w)).collect();
+    for worker in after {
+        if let Some(prior) = before.get(worker.id.as_str()) {
+            crdt.apply_worker_changes(
+                &worker.id,
+                &worker_to_update(prior),
+                &worker_to_update(worker),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Emits the changes of a `PUT /api/attributes` save (both legacy and resolved) inside the
+/// caller's active transaction, recording `mergedInto` pointers on folded answers.
 pub(crate) fn capture_attributes_save(
     tx: &Connection,
     worksite: &crate::schema::Worksite,
     previous: &[crate::attribute_migration::PositionedWorkerAttributeDefinition],
     submitted: &[crate::attribute_migration::WorkerAttributeDefinition],
+    workers_before: &[crate::assembly::Worker],
 ) -> Result<()> {
-    // Fast-path check before reading updated definitions/workers.
-    let (mode, state) = crate::sync::lifecycle::worksite_sync_status(tx, &worksite.id)?;
-    if !mode.is_enabled() || state != LifecycleState::Active {
+    if !sync_active(tx, &worksite.id)? {
         return Ok(());
     }
     let next =
         crate::attribute_persistence::get_stored_worker_attributes(tx, &Some(worksite.clone()))?;
-    let mut merged_into_by_answer: BTreeMap<String, String> = BTreeMap::new();
-    for def in submitted {
-        for opt in &def.options {
-            if let Some(target) = opt.merged_into.as_deref() {
-                merged_into_by_answer.insert(opt.id.clone(), target.to_owned());
-            }
-        }
-    }
+    let merged_into_by_answer: BTreeMap<&str, &str> = submitted
+        .iter()
+        .flat_map(|def| def.options.iter())
+        .filter_map(|opt| Some((opt.id.as_str(), opt.merged_into.as_deref()?)))
+        .collect();
     let workers = crate::assembly::read_workers(tx, &Some(worksite.clone()))?;
     capture_worksite_mutation(tx, &worksite.id, |crdt| {
         crdt.apply_attributes_configuration(previous, &next)?;
         for (folded, target) in &merged_into_by_answer {
             crdt.delete_answer(folded, Some(target))?;
         }
-        for w in &workers {
-            if let Some(obj) = w.attributes.as_object() {
-                for (attr_id, val) in obj {
-                    crdt.set_worker_attribute_value(&w.id, attr_id, val)?;
-                }
-            }
-        }
-        Ok(())
+        apply_worker_diffs(crdt, workers_before, &workers)
     })?;
     Ok(())
 }
 
-/// Emits explicit CRDT mutations for `PUT /api/agitations` (including merges) inside `tx`.
+/// Emits the changes of `PUT /api/agitations` (including merges) inside `tx`.
 pub(crate) fn capture_agitations_replace(
     tx: &Connection,
     worksite: &crate::schema::Worksite,
-    previous_ids: &[String],
+    previous: &[crate::agitation_persistence::Agitation],
     kept: &[crate::agitation_persistence::Agitation],
-    had_merges: bool,
+    workers_before: &[crate::assembly::Worker],
 ) -> Result<()> {
-    let (mode, state) = crate::sync::lifecycle::worksite_sync_status(tx, &worksite.id)?;
-    if !mode.is_enabled() || state != LifecycleState::Active {
+    if !sync_active(tx, &worksite.id)? {
         return Ok(());
     }
-    let kept_ids: std::collections::HashSet<&str> = kept.iter().map(|a| a.id.as_str()).collect();
-    let workers = if had_merges {
-        crate::assembly::read_workers(tx, &Some(worksite.clone()))?
-    } else {
-        Vec::new()
-    };
+    let workers = crate::assembly::read_workers(tx, &Some(worksite.clone()))?;
     capture_worksite_mutation(tx, &worksite.id, |crdt| {
         for ag in kept {
-            crdt.upsert_agitation(&ag.id, &ag.text)?;
-        }
-        for old_id in previous_ids {
-            if !kept_ids.contains(old_id.as_str()) {
-                crdt.delete_agitation(old_id)?;
+            if !previous
+                .iter()
+                .any(|old| old.id == ag.id && old.text == ag.text)
+            {
+                crdt.upsert_agitation(&ag.id, &ag.text)?;
             }
         }
-        for w in &workers {
-            crdt.upsert_worker(&w.id, &worker_to_update(w))?;
+        for old in previous {
+            if !kept.iter().any(|ag| ag.id == old.id) {
+                crdt.delete_agitation(&old.id)?;
+            }
         }
-        Ok(())
+        apply_worker_diffs(crdt, workers_before, &workers)
     })?;
     Ok(())
 }
 
-/// Emits explicit CRDT mutations for `PUT /api/languages` (including merges) inside `tx`.
+/// Emits the changes of `PUT /api/languages` (including merges) inside `tx`.
 pub(crate) fn capture_languages_replace(
     tx: &Connection,
     worksite: &crate::schema::Worksite,
-    previous_ids: &[String],
+    previous: &[crate::language_persistence::Language],
     kept: &[crate::language_persistence::Language],
-    had_merges: bool,
+    workers_before: &[crate::assembly::Worker],
 ) -> Result<()> {
-    let (mode, state) = crate::sync::lifecycle::worksite_sync_status(tx, &worksite.id)?;
-    if !mode.is_enabled() || state != LifecycleState::Active {
+    if !sync_active(tx, &worksite.id)? {
         return Ok(());
     }
-    let kept_ids: std::collections::HashSet<&str> = kept.iter().map(|l| l.id.as_str()).collect();
-    let workers = if had_merges {
-        crate::assembly::read_workers(tx, &Some(worksite.clone()))?
-    } else {
-        Vec::new()
-    };
+    let workers = crate::assembly::read_workers(tx, &Some(worksite.clone()))?;
     capture_worksite_mutation(tx, &worksite.id, |crdt| {
         for lang in kept {
-            crdt.upsert_language(&lang.id, &lang.name)?;
-        }
-        for old_id in previous_ids {
-            if !kept_ids.contains(old_id.as_str()) {
-                crdt.delete_language(old_id)?;
+            if !previous
+                .iter()
+                .any(|old| old.id == lang.id && old.name == lang.name)
+            {
+                crdt.upsert_language(&lang.id, &lang.name)?;
             }
         }
-        for w in &workers {
-            crdt.upsert_worker(&w.id, &worker_to_update(w))?;
+        for old in previous {
+            if !kept.iter().any(|lang| lang.id == old.id) {
+                crdt.delete_language(&old.id)?;
+            }
         }
-        Ok(())
+        apply_worker_diffs(crdt, workers_before, &workers)
     })?;
     Ok(())
 }

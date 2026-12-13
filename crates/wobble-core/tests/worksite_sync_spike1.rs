@@ -27,16 +27,17 @@ use wobble_core::open_database::OpenDatabase;
 use wobble_core::router::dispatch;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
-    apply_remote_data_envelope_on_db, apply_remote_key_rotation, bootstrap_joined_worksite,
-    enable_worksite_sync, export_joiner_bootstrap_snapshot, load_current_epoch_material,
-    load_or_create_device_identity, record_peer_ack_vv, save_device_identity,
+    apply_peer_ack, apply_remote_data_envelope_on_db, apply_remote_key_rotation,
+    bootstrap_joined_worksite, enable_worksite_sync, export_joiner_bootstrap_snapshot,
+    load_current_epoch_material, load_or_create_device_identity, save_device_identity,
     try_compact_local_history_at_f_ack, update_member_registry, ApplyDataOutcome,
     ApplyRotationOutcome,
 };
 use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::{
-    BootstrapSecret, DataEnvelope, DataEnvelopeKind, DeviceIdentity, EpochKey, InviterDelegation,
-    JoinApproval, JoinRequest, KeyRotationEnvelope,
+    decompress_zstd_capped, BootstrapSecret, DataEnvelope, DataEnvelopeKind, DeviceIdentity,
+    EpochKey, InviterDelegation, JoinApproval, JoinRequest, KeyRotationEnvelope,
+    MAX_DELTA_DECOMPRESSED_BYTES,
 };
 use wobble_core::sync::lifecycle::worksite_sync_status;
 use wobble_core::sync::{LifecycleState, SyncMode};
@@ -899,32 +900,13 @@ fn crypto_zip_bomb_box_stripping_concurrent_rotations_and_join_auth() {
     reg_1.add_peer(dev_c.peer_record(None, None, None)).unwrap();
     reg_1.add_peer(dev_d.peer_record(None, None, None)).unwrap();
 
-    // 1. Streaming zstd zip-bomb rejection (5 MiB of zeros compresses to < 1 KiB, exceeds 2 MiB Delta cap).
-    let bomb_payload = vec![0u8; 5 * 1024 * 1024];
-    let (_, serialized_bomb, _) = DataEnvelope::seal(
-        DataEnvelopeKind::Delta,
-        1,
-        epoch_id_1,
-        &epoch_key_1,
-        &dev_a,
-        "ws-1",
-        Vec::new(),
-        bomb_payload,
-    )
-    .unwrap();
+    // 1. Streaming zstd zip-bomb rejection (5 MiB of zeros exceeds the 2 MiB `Delta` cap).
+    let bomb = zstd::bulk::compress(&vec![0u8; 5 * 1024 * 1024], 3).unwrap();
     assert!(
-        serialized_bomb.len() < 32 * 1024,
+        bomb.len() < 32 * 1024,
         "zip bomb should compress dramatically"
     );
-    let bomb_err = DataEnvelope::open(
-        &serialized_bomb,
-        "ws-1",
-        1,
-        &epoch_id_1,
-        &epoch_key_1,
-        &reg_1,
-    )
-    .unwrap_err();
+    let bomb_err = decompress_zstd_capped(&bomb, MAX_DELTA_DECOMPRESSED_BYTES).unwrap_err();
     assert_eq!(bomb_err.code(), Some("sync_zip_bomb"));
 
     // 2. Selective sealed-box stripping rejection on KeyRotationEnvelope.
@@ -1144,12 +1126,23 @@ fn crypto_zip_bomb_box_stripping_concurrent_rotations_and_join_auth() {
     let crdt_now = read_crdt(&db, &ws);
     let f_ack = crdt_now.oplog_frontiers();
     let vv_now = crdt_now.oplog_vv();
-    record_peer_ack_vv(db.conn(), &ws, &dev_a.device_id, &vv_now).unwrap();
     assert!(
         !try_compact_local_history_at_f_ack(db.conn(), &ws, &f_ack).unwrap(),
         "must refuse compaction before dev-beta acknowledges F_ack"
     );
-    record_peer_ack_vv(db.conn(), &ws, &dev_b.device_id, &vv_now).unwrap();
+    let (epoch, epoch_id, epoch_key, _) = load_current_epoch_material(db.conn(), &ws).unwrap();
+    let (_, ack, _) = DataEnvelope::seal(
+        DataEnvelopeKind::Ack,
+        epoch,
+        epoch_id,
+        &epoch_key,
+        &dev_b,
+        &ws,
+        Vec::new(),
+        vv_now.encode(),
+    )
+    .unwrap();
+    apply_peer_ack(db.conn(), &ws, &ack).unwrap();
     assert!(
         try_compact_local_history_at_f_ack(db.conn(), &ws, &f_ack).unwrap(),
         "must compact once every active peer acknowledges F_ack"
@@ -1611,8 +1604,15 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     let t_proj_only = Instant::now();
     {
         let tx = Transaction::new_unchecked(db_b.conn(), TransactionBehavior::Immediate).unwrap();
-        wobble_core::sync::canonicalize::project_single_worker_incremental(&tx, &ws, &raw_w500)
-            .unwrap();
+        assert!(
+            wobble_core::sync::canonicalize::project_workers_incremental(
+                &tx,
+                &ws,
+                std::slice::from_ref(&raw_w500),
+                &crdt_b.answer_merges(),
+            )
+            .unwrap()
+        );
         tx.commit().unwrap();
     }
     let proj_only_elapsed = t_proj_only.elapsed();

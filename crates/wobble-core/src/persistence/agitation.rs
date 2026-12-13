@@ -308,6 +308,8 @@ pub fn replace_agitations_with_merges(
     // Unlike the attribute replace, this check lives *inside* the transaction, as the
     // TS `db.transaction` callback does. The read-only preview calls the same helper.
     reject_foreign_agitation_ids(&tx, worksite, agitations)?;
+    let previous = get_agitations(&tx, &Some(worksite.clone()))?;
+    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
 
     let stored_ids = {
         let mut statement = tx.prepare("SELECT id FROM agitations WHERE worksite_id = ?1")?;
@@ -380,9 +382,9 @@ pub fn replace_agitations_with_merges(
     crate::sync::capture::capture_agitations_replace(
         &tx,
         worksite,
-        &stored_ids,
+        &previous,
         agitations,
-        !merges.is_empty(),
+        &workers_before,
     )?;
     tx.commit()?;
 

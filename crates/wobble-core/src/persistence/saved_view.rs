@@ -410,7 +410,7 @@ pub fn update_view(
     let view = get_view(&tx, worksite_id, id)?
         .ok_or_else(|| Error::Message("Saved view vanished after write.".to_owned()))?;
     crate::sync::capture::capture_worksite_mutation(&tx, worksite_id, |crdt| {
-        crdt.upsert_saved_view(&view)
+        crdt.apply_view_changes(&current, &view)
     })?;
     tx.commit()?;
     Ok(Ok(view))

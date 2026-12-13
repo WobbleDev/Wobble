@@ -516,6 +516,7 @@ pub fn replace_worker_attributes_in(
         definitions,
         lists_current,
     )?;
+    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
     apply_attribute_migration_plan(&tx, worksite, &plan, id_source)?;
     strip_moved_worker_drafts(
         &tx,
@@ -534,7 +535,13 @@ pub fn replace_worker_attributes_in(
         &existing,
         definitions,
     )?;
-    crate::sync::capture::capture_attributes_save(&tx, worksite, &existing, definitions)?;
+    crate::sync::capture::capture_attributes_save(
+        &tx,
+        worksite,
+        &existing,
+        definitions,
+        &workers_before,
+    )?;
     tx.commit()?;
     // Only the save that observes a stale revision records the new one, so a steady-state
     // save writes nothing it does not have to (a no-op UPDATE would still count as a write).

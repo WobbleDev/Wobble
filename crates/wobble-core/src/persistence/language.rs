@@ -286,6 +286,8 @@ pub fn replace_languages_with_merges(
     // TS `db.transaction` callback does. The read-only preview calls the same helper.
     reject_foreign_language_ids(&tx, worksite, languages)?;
 
+    let previous = get_languages(&tx, &Some(worksite.clone()))?;
+    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
     let stored_ids = {
         let mut statement = tx.prepare("SELECT id FROM languages WHERE worksite_id = ?1")?;
         let ids = statement
@@ -357,9 +359,9 @@ pub fn replace_languages_with_merges(
     crate::sync::capture::capture_languages_replace(
         &tx,
         worksite,
-        &stored_ids,
+        &previous,
         languages,
-        !merges.is_empty(),
+        &workers_before,
     )?;
     tx.commit()?;
 

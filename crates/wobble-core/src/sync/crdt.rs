@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use loro::{
-    ExportMode, Frontiers, LoroDoc, LoroMap, LoroTree, LoroValue, PeerID, TreeID, TreeParentId,
-    VersionVector,
+    ExportMode, Frontiers, IdSpan, LoroDoc, LoroError, LoroMap, LoroTree, LoroValue, PeerID,
+    TreeID, TreeParentId, VersionVector, ID,
 };
 use rusqlite::{params, Connection};
 use serde_json::Value;
@@ -33,6 +33,65 @@ fn random_peer_id() -> Result<PeerID> {
     getrandom::fill(&mut bytes)
         .map_err(|e| Error::Message(format!("OS randomness unavailable: {e}")))?;
     Ok(u64::from_le_bytes(bytes))
+}
+
+/// The one Loro peer id a device writes a Worksite under, so version vectors and acks grow with
+/// the number of devices, not the number of times the document was loaded.
+pub fn stable_peer_id(device_id: &str, worksite_id: &str) -> PeerID {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"wobble-loro-peer-v1");
+    hasher.update(device_id.as_bytes());
+    hasher.update(worksite_id.as_bytes());
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&hasher.finalize().as_bytes()[..8]);
+    // `PeerID::MAX` is reserved by Loro.
+    u64::from_le_bytes(bytes).min(PeerID::MAX - 1)
+}
+
+/// A Loro operation id as an `InnerBody.parents` entry.
+fn encode_parent(id: ID) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    out[..8].copy_from_slice(&id.peer.to_le_bytes());
+    out[8..12].copy_from_slice(&id.counter.to_le_bytes());
+    out
+}
+
+fn decode_parent(bytes: &[u8; 32]) -> Result<ID> {
+    let (head, rest) = bytes.split_at(12);
+    let counter = i32::from_le_bytes([head[8], head[9], head[10], head[11]]);
+    if rest.iter().any(|b| *b != 0) || counter < 0 {
+        return Err(Error::coded(
+            "sync_malformed_envelope",
+            "Invalid causal parent.",
+        ));
+    }
+    let mut peer = [0u8; 8];
+    peer.copy_from_slice(&head[..8]);
+    Ok(ID::new(u64::from_le_bytes(peer), counter))
+}
+
+fn import_error(e: LoroError) -> Error {
+    match e {
+        LoroError::ImportUpdatesThatDependsOnOutdatedVersion => Error::coded(
+            "sync_needs_snapshot",
+            "These changes depend on history this device has compacted away.",
+        ),
+        other => map_err(other),
+    }
+}
+
+/// One outbound slice of local operations and the operations it directly follows.
+pub struct DeltaChunk {
+    pub parents: Vec<[u8; 32]>,
+    pub bytes: Vec<u8>,
+}
+
+/// What an import left behind.
+pub struct ImportedDelta {
+    /// Some operations still wait for others, so the document must not be persisted.
+    pub pending: bool,
+    /// The Workers whose fields, notes or attribute values changed, when nothing else did.
+    pub touched_workers: Option<Vec<String>>,
 }
 
 fn map_err(e: impl std::fmt::Display) -> Error {
@@ -232,6 +291,79 @@ impl WorksiteCrdt {
             .map_err(map_err)
     }
 
+    /// Whether the version at `frontiers` includes everything at `earlier`.
+    pub fn covers(&self, frontiers: &Frontiers, earlier: &Frontiers) -> bool {
+        self.doc
+            .frontiers_to_vv(frontiers)
+            .is_some_and(|vv| earlier.iter().all(|id| vv.includes_id(id)))
+    }
+
+    /// The causal parents of whatever this device writes next.
+    pub fn parents(&self) -> Vec<[u8; 32]> {
+        self.doc.commit();
+        self.doc
+            .oplog_frontiers()
+            .iter()
+            .map(encode_parent)
+            .collect()
+    }
+
+    /// Whether any of `parents` has not reached this document.
+    pub fn is_missing_any(&self, parents: &[[u8; 32]]) -> Result<bool> {
+        let vv = self.doc.oplog_vv();
+        for parent in parents {
+            if !vv.includes_id(decode_parent(parent)?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The operations this document's own peer wrote after `from_vv`, cut into slices of at
+    /// most `max_bytes` that a peer applies in order.
+    pub fn export_delta_chunks(
+        &self,
+        from_vv: &VersionVector,
+        parents: Vec<[u8; 32]>,
+        max_bytes: usize,
+    ) -> Result<Vec<DeltaChunk>> {
+        self.doc.commit();
+        let peer = self.doc.peer_id();
+        let start = from_vv.get(&peer).copied().unwrap_or(0);
+        let end = self.doc.oplog_vv().get(&peer).copied().unwrap_or(0);
+        let mut out = Vec::new();
+        let mut ranges = if start < end {
+            vec![(start, end)]
+        } else {
+            Vec::new()
+        };
+        while let Some((from, to)) = ranges.pop() {
+            let span = vec![IdSpan::new(peer, from, to)];
+            let bytes = self
+                .doc
+                .export(ExportMode::updates_in_range(span))
+                .map_err(map_err)?;
+            if bytes.len() <= max_bytes {
+                let parents = if from == start {
+                    parents.clone()
+                } else {
+                    vec![encode_parent(ID::new(peer, from - 1))]
+                };
+                out.push(DeltaChunk { parents, bytes });
+            } else if to - from > 1 {
+                let middle = from + (to - from) / 2;
+                ranges.push((middle, to));
+                ranges.push((from, middle));
+            } else {
+                return Err(Error::coded(
+                    "sync_payload_too_large",
+                    "A single change is too large to sync.",
+                ));
+            }
+        }
+        Ok(out)
+    }
+
     /// Exports a shallow snapshot strictly for **initial joiner bootstrap** (keeping initial
     /// payloads compact even on 2,000-worker campaigns). Never use on active peers without `F_ack`.
     pub fn export_shallow_bootstrap_snapshot(&self) -> Result<Vec<u8>> {
@@ -275,40 +407,47 @@ impl WorksiteCrdt {
 
     pub fn import_bytes(&self, bytes: &[u8]) -> Result<()> {
         if !bytes.is_empty() {
-            self.doc.import(bytes).map_err(map_err)?;
+            self.doc.import(bytes).map_err(import_error)?;
         }
         Ok(())
     }
 
-    /// Imports remote CRDT bytes while inspecting which root containers changed.
-    ///
-    /// Returns `Some(worker_ids)` ONLY when the imported delta touched exclusively worker
-    /// sub-maps (with no `deleted` or `merged_into` set on those workers) and did not touch
-    /// attributes, answer_tree, agitations, languages, relationships, meta, or saved_views.
-    /// Otherwise returns `None` so the caller runs full canonicalization + projection.
-    pub fn import_bytes_inspect_scope(&self, bytes: &[u8]) -> Result<Option<Vec<String>>> {
+    /// Imports remote CRDT bytes and reports what they changed. `touched_workers` is `Some`
+    /// only when every change is inside Workers that already existed: their scalar fields,
+    /// notes or attribute values. Anything else needs full canonicalization.
+    pub fn import_delta(&self, bytes: &[u8]) -> Result<ImportedDelta> {
         if bytes.is_empty() {
-            return Ok(Some(Vec::new()));
+            return Ok(ImportedDelta {
+                pending: false,
+                touched_workers: Some(Vec::new()),
+            });
         }
         let before = self.doc.oplog_frontiers();
-        self.doc.import(bytes).map_err(map_err)?;
+        let status = self.doc.import(bytes).map_err(import_error)?;
+        if status.pending.is_some() {
+            return Ok(ImportedDelta {
+                pending: true,
+                touched_workers: None,
+            });
+        }
         let after = self.doc.oplog_frontiers();
-        let batch = self.doc.diff(&before, &after).map_err(map_err)?;
+        Ok(ImportedDelta {
+            pending: false,
+            touched_workers: self.workers_only_change(&before, &after)?,
+        })
+    }
 
+    fn workers_only_change(
+        &self,
+        before: &Frontiers,
+        after: &Frontiers,
+    ) -> Result<Option<Vec<String>>> {
+        let batch = self.doc.diff(before, after).map_err(map_err)?;
         let mut touched: BTreeSet<String> = BTreeSet::new();
-        for (cid, diff) in batch.iter() {
+        for (cid, _) in batch.iter() {
+            // A change to the Workers root itself adds or removes a Worker.
             if !cid.is_mergeable() {
-                if let loro::ContainerID::Root { name, .. } = cid {
-                    if name.as_str() == ROOT_WORKERS {
-                        if let loro::event::Diff::Map(map_diff) = diff {
-                            for key in map_diff.updated.keys() {
-                                touched.insert(key.to_string());
-                            }
-                            continue;
-                        }
-                    }
-                    return Ok(None);
-                }
+                return Ok(None);
             }
             let Some(path) = self.doc.get_path_to_container(cid) else {
                 return Ok(None);
@@ -322,23 +461,36 @@ impl WorksiteCrdt {
             let Some((_, loro::Index::Key(worker_id))) = path.get(1) else {
                 return Ok(None);
             };
+            match path.get(2) {
+                None => {}
+                Some((_, loro::Index::Key(part)))
+                    if matches!(part.as_str(), "attributes" | "notes") => {}
+                Some(_) => return Ok(None),
+            }
             touched.insert(worker_id.to_string());
         }
-
-        if touched.is_empty() {
-            return Ok(None);
-        }
-        let worker_ids: Vec<String> = touched.into_iter().collect();
-        // If any touched worker is deleted or has a merged_into pointer, run full canonicalize.
-        for wid in &worker_ids {
-            let Some(raw) = self.extract_raw_worker(wid) else {
+        for worker_id in &touched {
+            let Some(raw) = self.extract_raw_worker(worker_id) else {
                 return Ok(None);
             };
             if raw.deleted || raw.merged_into.is_some() {
                 return Ok(None);
             }
         }
-        Ok(Some(worker_ids))
+        Ok((!touched.is_empty()).then(|| touched.into_iter().collect()))
+    }
+
+    /// The raw `folded answer -> target` pointers.
+    pub fn answer_merges(&self) -> BTreeMap<String, String> {
+        let merges = self.doc.get_map(ROOT_ANSWER_MERGES);
+        merges
+            .keys()
+            .filter_map(|key| {
+                let id = key.to_string();
+                let target = get_str(&merges, &id).filter(|s| !s.is_empty())?;
+                Some((id, target))
+            })
+            .collect()
     }
 
     /// Extracts a single raw worker from `ROOT_WORKERS` without scanning the rest of the doc.
@@ -417,7 +569,19 @@ impl WorksiteCrdt {
 
     /// Seeds a fresh CRDT document from the current SQLite state of one Worksite.
     pub fn seed_from_sqlite(conn: &Connection, worksite_id: &str) -> Result<Self> {
-        let crdt = Self::new()?;
+        Self::seed_into(Self::new()?, conn, worksite_id)
+    }
+
+    /// [`Self::seed_from_sqlite`] written under `peer_id`.
+    pub fn seed_from_sqlite_as(
+        conn: &Connection,
+        worksite_id: &str,
+        peer_id: PeerID,
+    ) -> Result<Self> {
+        Self::seed_into(Self::new_with_peer_id(peer_id)?, conn, worksite_id)
+    }
+
+    fn seed_into(crdt: Self, conn: &Connection, worksite_id: &str) -> Result<Self> {
         let (name, committee_goal): (String, i64) = conn.query_row(
             "SELECT name, committee_goal FROM worksites WHERE id = ?1",
             params![worksite_id],
@@ -547,13 +711,27 @@ impl WorksiteCrdt {
         attribute_id: &str,
         answers: &[StoredAnswer],
     ) -> Result<()> {
+        self.place_answers(attribute_id, &[], answers)
+    }
+
+    /// Brings the tree to `answers`: their fields (only those that differ from `previous`),
+    /// parents and sibling order.
+    fn place_answers(
+        &self,
+        attribute_id: &str,
+        previous: &[StoredAnswer],
+        answers: &[StoredAnswer],
+    ) -> Result<()> {
         let tree = self.doc.get_tree(ROOT_ANSWER_TREE);
         let mut index = self.answer_tree_index();
 
-        // Pass 1: ensure every answer has a TreeID at root if not present yet.
+        // Every answer gets a node, at the root until it is placed.
         for answer in answers {
             if let Some(&existing) = index.get(&answer.id) {
-                Self::write_answer_meta(&tree, existing, attribute_id, answer)?;
+                match previous.iter().find(|old| old.id == answer.id) {
+                    Some(old) if old == answer => {}
+                    _ => Self::write_answer_meta(&tree, existing, attribute_id, answer)?,
+                }
             } else {
                 let node_id = tree.create(TreeParentId::Root).map_err(map_err)?;
                 Self::write_answer_meta(&tree, node_id, attribute_id, answer)?;
@@ -561,23 +739,57 @@ impl WorksiteCrdt {
             }
         }
 
-        // Pass 2: apply parent links in order using `LoroTree::mov`.
-        for answer in answers {
-            let Some(&node_id) = index.get(&answer.id) else {
-                continue;
-            };
-            let target_parent = match &answer.parent_id {
-                Some(pid) => index
-                    .get(pid)
-                    .copied()
-                    .map(TreeParentId::Node)
-                    .unwrap_or(TreeParentId::Root),
-                None => TreeParentId::Root,
-            };
-            if tree.parent(node_id) != Some(target_parent) {
-                // `LoroTree::mov` rejects cycles safely; if a cycle occurs we keep root.
-                let _ = tree.mov(node_id, target_parent);
+        let target = |answer: &StoredAnswer| {
+            answer
+                .parent_id
+                .as_ref()
+                .and_then(|id| index.get(id).copied())
+                .map_or(TreeParentId::Root, TreeParentId::Node)
+        };
+        let parents: HashMap<&str, &str> = answers
+            .iter()
+            .filter_map(|a| Some((a.id.as_str(), a.parent_id.as_deref()?)))
+            .collect();
+        let depth = |id: &str| {
+            std::iter::successors(parents.get(id), |parent| parents.get(*parent))
+                .take(answers.len())
+                .count()
+        };
+
+        // Detach everything that changes parent, then attach from the top down, so a parent
+        // and child can trade places without a cycle in between.
+        let moving: Vec<&StoredAnswer> = answers
+            .iter()
+            .filter(|a| tree.parent(index[&a.id]) != Some(target(a)))
+            .collect();
+        for answer in &moving {
+            if tree.parent(index[&answer.id]) != Some(TreeParentId::Root) {
+                tree.mov(index[&answer.id], TreeParentId::Root)
+                    .map_err(map_err)?;
             }
+        }
+        let mut ordered = moving;
+        ordered.sort_by_key(|a| depth(&a.id));
+        for answer in ordered {
+            let parent = target(answer);
+            if parent != TreeParentId::Root {
+                tree.mov(index[&answer.id], parent).map_err(map_err)?;
+            }
+        }
+
+        // Put siblings in list order, moving only those that are behind their predecessor.
+        let mut last_under: HashMap<TreeParentId, TreeID> = HashMap::new();
+        for answer in answers {
+            let node = index[&answer.id];
+            let parent = target(answer);
+            if let Some(&before) = last_under.get(&parent) {
+                let siblings = tree.children(parent).unwrap_or_default();
+                let position = |id: TreeID| siblings.iter().position(|s| *s == id);
+                if position(node) < position(before) {
+                    tree.mov_after(node, before).map_err(map_err)?;
+                }
+            }
+            last_under.insert(parent, node);
         }
         Ok(())
     }
@@ -594,7 +806,7 @@ impl WorksiteCrdt {
         if let Some(&existing) = index.get(&answer.id) {
             Self::write_answer_meta(&tree, existing, attribute_id, answer)?;
             if tree.parent(existing) != Some(parent) {
-                let _ = tree.mov(existing, parent);
+                tree.mov(existing, parent).map_err(map_err)?;
             }
         } else {
             let node_id = tree.create(parent).map_err(map_err)?;
@@ -622,7 +834,7 @@ impl WorksiteCrdt {
             .map(TreeParentId::Node)
             .unwrap_or(TreeParentId::Root);
         if tree.parent(node_id) != Some(parent) {
-            let _ = tree.mov(node_id, parent);
+            tree.mov(node_id, parent).map_err(map_err)?;
         }
         Ok(())
     }
@@ -645,22 +857,45 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    /// Emits explicit semantic CRDT mutations for a `PUT /api/attributes` save.
+    /// Emits the changes a `PUT /api/attributes` save made: only fields that differ.
     pub fn apply_attributes_configuration(
         &self,
         previous: &[PositionedWorkerAttributeDefinition],
         next: &[PositionedWorkerAttributeDefinition],
     ) -> Result<()> {
         let next_attr_ids: BTreeSet<&str> = next.iter().map(|a| a.id.as_str()).collect();
-        let mut next_answer_ids: BTreeSet<&str> = BTreeSet::new();
+        let next_answer_ids: BTreeSet<&str> = next
+            .iter()
+            .flat_map(|a| a.options.iter().map(|o| o.id.as_str()))
+            .collect();
+        let previous_answers: Vec<StoredAnswer> = previous
+            .iter()
+            .flat_map(|a| a.options.iter().cloned())
+            .collect();
+        let attrs = self.doc.get_map(ROOT_ATTRIBUTES);
         for attr in next {
-            self.upsert_attribute(&attr.id, &attr.name, &attr.kind, attr.position)?;
-            self.insert_attribute_answers(&attr.id, &attr.options)?;
-            for opt in &attr.options {
-                next_answer_ids.insert(opt.id.as_str());
+            match previous.iter().find(|old| old.id == attr.id) {
+                None => self.upsert_attribute(&attr.id, &attr.name, &attr.kind, attr.position)?,
+                Some(old) => {
+                    let entry = get_or_create_submap(&attrs, &attr.id)?;
+                    if old.name != attr.name {
+                        entry.insert("name", attr.name.as_str()).map_err(map_err)?;
+                    }
+                    if old.kind != attr.kind {
+                        entry.insert("kind", attr.kind.as_str()).map_err(map_err)?;
+                    }
+                    if old.position != attr.position {
+                        entry.insert("position", attr.position).map_err(map_err)?;
+                    }
+                }
+            }
+            let unchanged = previous
+                .iter()
+                .any(|old| old.id == attr.id && old.options == attr.options);
+            if !unchanged {
+                self.place_answers(&attr.id, &previous_answers, &attr.options)?;
             }
         }
-        // Mark removed answers (and record mergedInto if present in previous/removed).
         for old_attr in previous {
             for old_opt in &old_attr.options {
                 if !next_answer_ids.contains(old_opt.id.as_str()) {
@@ -786,6 +1021,137 @@ impl WorksiteCrdt {
         Ok(())
     }
 
+    /// Emits only what differs between a Worker before and after an edit, so an edit never
+    /// restates fields it did not touch. It never writes `deleted` or `merged_into`.
+    pub fn apply_worker_changes(
+        &self,
+        worker_id: &str,
+        before: &WorkerUpdate,
+        after: &WorkerUpdate,
+    ) -> Result<()> {
+        if self.extract_raw_worker(worker_id).is_none() {
+            return self.upsert_worker(worker_id, after);
+        }
+        let workers = self.doc.get_map(ROOT_WORKERS);
+        let w = get_or_create_submap(&workers, worker_id)?;
+        for (key, old, new) in [
+            ("name", &before.name, &after.name),
+            ("email", &before.email, &after.email),
+            ("phone", &before.phone, &after.phone),
+            ("assessment", &before.assessment, &after.assessment),
+        ] {
+            if old != new {
+                w.insert(key, new.as_str()).map_err(map_err)?;
+            }
+        }
+        if let Some(values) = after.attributes.as_object() {
+            for (attribute_id, value) in values {
+                if before.attributes.get(attribute_id) != Some(value) {
+                    self.set_worker_attribute_value(worker_id, attribute_id, value)?;
+                }
+            }
+        }
+        for (part, old, new) in [
+            ("agitations", &before.agitations, &after.agitations),
+            ("languages", &before.languages, &after.languages),
+        ] {
+            let old: BTreeSet<&String> = old.iter().collect();
+            let new: BTreeSet<&String> = new.iter().collect();
+            if old == new {
+                continue;
+            }
+            let held = get_or_create_submap(&w, part)?;
+            for id in old.difference(&new) {
+                held.insert(id, false).map_err(map_err)?;
+            }
+            for id in new.difference(&old) {
+                held.insert(id, true).map_err(map_err)?;
+            }
+        }
+        self.apply_note_changes(&w, &before.notes, &after.notes)
+    }
+
+    fn apply_note_changes(&self, worker: &LoroMap, before: &Value, after: &Value) -> Result<()> {
+        let by_id = |notes: &Value| -> BTreeMap<String, [String; 3]> {
+            notes
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|note| {
+                    let text = |key: &str| {
+                        note.get(key)
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned()
+                    };
+                    let id = note.get("id")?.as_str()?.to_owned();
+                    Some((id, [text("text"), text("timestamp"), text("editedAt")]))
+                })
+                .collect()
+        };
+        let (old, new) = (by_id(before), by_id(after));
+        if old == new {
+            return Ok(());
+        }
+        let notes = get_or_create_submap(worker, "notes")?;
+        const KEYS: [&str; 3] = ["text", "timestamp", "edited_at"];
+        for (id, fields) in &new {
+            let entry = get_or_create_submap(&notes, id)?;
+            let prior = old.get(id);
+            for (i, key) in KEYS.iter().enumerate() {
+                if prior.map(|p| &p[i]) != Some(&fields[i]) {
+                    entry.insert(key, fields[i].as_str()).map_err(map_err)?;
+                }
+            }
+            // A note that was not there before is new, or explicitly restored.
+            if prior.is_none() {
+                entry.insert("deleted", false).map_err(map_err)?;
+            }
+        }
+        for id in old.keys().filter(|id| !new.contains_key(*id)) {
+            get_or_create_submap(&notes, id)?
+                .insert("deleted", true)
+                .map_err(map_err)?;
+        }
+        Ok(())
+    }
+
+    /// Emits only the changed fields of an edited saved view.
+    pub fn apply_view_changes(&self, before: &StoredView, after: &StoredView) -> Result<()> {
+        let views = self.doc.get_map(ROOT_SAVED_VIEWS);
+        let entry = get_or_create_submap(&views, &after.id)?;
+        if before.name != after.name {
+            entry.insert("name", after.name.as_str()).map_err(map_err)?;
+        }
+        if before.snapshot != after.snapshot {
+            entry
+                .insert("snapshot_json", serde_json::to_string(&after.snapshot)?)
+                .map_err(map_err)?;
+        }
+        if before.updated_at != after.updated_at {
+            entry
+                .insert("updated_at", after.updated_at.as_str())
+                .map_err(map_err)?;
+        }
+        Ok(())
+    }
+
+    pub fn set_worksite_name(&self, name: &str) -> Result<()> {
+        self.doc
+            .get_map(ROOT_META)
+            .insert("name", name)
+            .map_err(map_err)?;
+        Ok(())
+    }
+
+    pub fn set_committee_goal(&self, committee_goal: i64) -> Result<()> {
+        self.doc
+            .get_map(ROOT_META)
+            .insert("committee_goal", committee_goal)
+            .map_err(map_err)?;
+        Ok(())
+    }
+
     pub fn set_worker_attribute_value(
         &self,
         worker_id: &str,
@@ -814,46 +1180,43 @@ impl WorksiteCrdt {
         &self,
         survivor_id: &str,
         absorbed_id: &str,
-        survivor_update: &WorkerUpdate,
-        removed_edges: &[(String, String)],
-        added_edges: &[(String, String)],
+        survivor_before: &WorkerUpdate,
+        survivor_after: &WorkerUpdate,
+        edges_before: &[(String, String)],
+        edges_after: &[(String, String)],
     ) -> Result<()> {
-        self.upsert_worker(survivor_id, survivor_update)?;
+        self.apply_worker_changes(survivor_id, survivor_before, survivor_after)?;
         let workers = self.doc.get_map(ROOT_WORKERS);
         let absorbed = get_or_create_submap(&workers, absorbed_id)?;
         absorbed
             .insert("merged_into", survivor_id)
             .map_err(map_err)?;
-        for (a, b) in removed_edges {
-            self.set_relationship(a, b, false)?;
-        }
-        for (a, b) in added_edges {
-            self.set_relationship(a, b, true)?;
-        }
-        Ok(())
+        self.change_edges(edges_before, edges_after)
     }
 
-    /// Reverses a worker merge: clears `merged_into` on `absorbed_id` and restores both
-    /// workers' pre-image fields and relationship edges.
+    /// Reverses a worker merge: clears `merged_into` on `absorbed_id` and restores the
+    /// survivor's fields and the relationship edges.
     pub fn undo_worker_merge(
         &self,
         survivor_id: &str,
         absorbed_id: &str,
-        survivor_pre: &WorkerUpdate,
-        absorbed_pre: &WorkerUpdate,
-        post_edges: &[(String, String)],
-        pre_edges: &[(String, String)],
+        survivor_before: &WorkerUpdate,
+        survivor_after: &WorkerUpdate,
+        edges_before: &[(String, String)],
+        edges_after: &[(String, String)],
     ) -> Result<()> {
-        self.upsert_worker(survivor_id, survivor_pre)?;
-        self.upsert_worker(absorbed_id, absorbed_pre)?;
+        self.apply_worker_changes(survivor_id, survivor_before, survivor_after)?;
         let workers = self.doc.get_map(ROOT_WORKERS);
         let absorbed = get_or_create_submap(&workers, absorbed_id)?;
         absorbed.insert("merged_into", "").map_err(map_err)?;
-        absorbed.insert("deleted", false).map_err(map_err)?;
-        for (a, b) in post_edges {
+        self.change_edges(edges_before, edges_after)
+    }
+
+    fn change_edges(&self, before: &[(String, String)], after: &[(String, String)]) -> Result<()> {
+        for (a, b) in before.iter().filter(|edge| !after.contains(edge)) {
             self.set_relationship(a, b, false)?;
         }
-        for (a, b) in pre_edges {
+        for (a, b) in after.iter().filter(|edge| !before.contains(edge)) {
             self.set_relationship(a, b, true)?;
         }
         Ok(())
@@ -881,7 +1244,10 @@ impl WorksiteCrdt {
                 self.set_relationship(worker_id, old, false)?;
             }
         }
-        for peer in next_peers {
+        for peer in next_peers
+            .iter()
+            .filter(|peer| !previous_peers.contains(peer))
+        {
             self.set_relationship(worker_id, peer, true)?;
         }
         Ok(())
