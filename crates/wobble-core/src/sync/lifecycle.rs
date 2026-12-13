@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   invite_id BLOB NOT NULL,
   bootstrap_secret BLOB NOT NULL,
+  delegation BLOB NOT NULL DEFAULT X'',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)
 );

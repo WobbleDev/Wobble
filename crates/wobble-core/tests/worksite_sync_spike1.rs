@@ -35,8 +35,8 @@ use wobble_core::sync::capture::{
 };
 use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::{
-    BootstrapSecret, DataEnvelope, DataEnvelopeKind, DeviceIdentity, EpochKey, JoinApproval,
-    JoinRequest, KeyRotationEnvelope,
+    BootstrapSecret, DataEnvelope, DataEnvelopeKind, DeviceIdentity, EpochKey, InviterDelegation,
+    JoinApproval, JoinRequest, KeyRotationEnvelope,
 };
 use wobble_core::sync::lifecycle::worksite_sync_status;
 use wobble_core::sync::{LifecycleState, SyncMode};
@@ -1024,7 +1024,7 @@ fn crypto_zip_bomb_box_stripping_concurrent_rotations_and_join_auth() {
             );
             assert_eq!(
                 ordered_signers,
-                ("dev-alpha".to_owned(), "dev-beta".to_owned())
+                ["dev-alpha".to_owned(), "dev-beta".to_owned()]
             );
         }
         other => panic!("expected MergedConcurrent, got {other:?}"),
@@ -1102,9 +1102,13 @@ fn crypto_zip_bomb_box_stripping_concurrent_rotations_and_join_auth() {
     // 5. MAC-bound JoinRequest & signed JoinApproval.
     let bootstrap = BootstrapSecret::generate().unwrap();
     let tag = epoch_key_1.worksite_tag();
-    let mut join_req = JoinRequest::create(tag, &dev_d, &bootstrap).unwrap();
+    let joiner = DeviceIdentity::generate("dev-epsilon".to_owned()).unwrap();
+    let mut join_req = JoinRequest::create(tag, &joiner, &bootstrap).unwrap();
     assert!(join_req.verify(&tag, &bootstrap).is_ok());
 
+    let delegation = InviterDelegation::sign("ws-1", tag, &bootstrap, &reg_1, &dev_a).unwrap();
+    let mut joined = reg_1.clone();
+    joined.add_peer(join_req.peer_record()).unwrap();
     let approval = JoinApproval::approve(
         &join_req,
         "ws-1",
@@ -1113,19 +1117,21 @@ fn crypto_zip_bomb_box_stripping_concurrent_rotations_and_join_auth() {
         &epoch_key_1,
         &bootstrap,
         &dev_a,
+        &delegation,
+        &joined,
         b"encrypted-snap".to_vec(),
     )
     .unwrap();
-    let unwrapped_key = approval
+    let unwrapped = approval
         .verify_and_unwrap(
             &dev_a.ed25519_public_key(),
             &tag,
             &join_req.joiner_nonce,
             &bootstrap,
-            &dev_d,
+            &joiner,
         )
         .unwrap();
-    assert_eq!(unwrapped_key.as_bytes(), epoch_key_1.as_bytes());
+    assert_eq!(unwrapped.epoch_key.as_bytes(), epoch_key_1.as_bytes());
 
     // Tampering with JoinRequest's X25519 key breaks MAC verification.
     join_req.joiner_x25519_pk[0] ^= 0xFF;

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use loro::{Frontiers, VersionVector};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use crate::db::Db;
 use crate::error::{Error, Result};
@@ -17,8 +17,10 @@ use crate::sync::canonicalize::{
 };
 use crate::sync::crdt::WorksiteCrdt;
 use crate::sync::crypto::{
-    resolve_concurrent_rotations, ConcurrentRotationOutcome, DataEnvelope, DataEnvelopeKind,
-    DeviceIdentity, EpochKey, KeyRotationEnvelope, MemberRegistry, OpenedKeyRotation,
+    elected_merger, merged_registry, revoked_by_any, rotation_conflict, BootstrapSecret,
+    DataEnvelope, DataEnvelopeKind, DeviceIdentity, EpochKey, InviterDelegation, JoinApproval,
+    JoinRequest, KeyRotationEnvelope, KeyRotationPayload, MemberRegistry, OpenedKeyRotation,
+    VerifiedRotation,
 };
 use crate::sync::lifecycle::generate_opaque_hs_nickname;
 use crate::sync::{LifecycleState, SyncMode};
@@ -29,11 +31,48 @@ struct EpochKeyStore {
     epochs: BTreeMap<u64, StoredEpochEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct StoredEpochEntry {
     epoch_id: [u8; 32],
-    epoch_key: [u8; 32],
+    #[serde(with = "zeroizing_key")]
+    epoch_key: Zeroizing<[u8; 32]>,
     registry: MemberRegistry,
+    /// `prev_epoch_ids` of the rotation that made this epoch; empty at genesis and for a
+    /// joiner, which never saw it.
+    parents: Vec<[u8; 32]>,
+}
+
+impl std::fmt::Debug for StoredEpochEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredEpochEntry")
+            .field("epoch_id", &self.epoch_id)
+            .field("epoch_key", &"[REDACTED]")
+            .field("registry", &self.registry)
+            .field("parents", &self.parents)
+            .finish()
+    }
+}
+
+// The key lives in `Zeroizing`, which wipes it on drop.
+impl ZeroizeOnDrop for StoredEpochEntry {}
+
+mod zeroizing_key {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use zeroize::Zeroizing;
+
+    pub fn serialize<S: Serializer>(
+        key: &Zeroizing<[u8; 32]>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let bytes: &[u8; 32] = key;
+        bytes.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Zeroizing<[u8; 32]>, D::Error> {
+        <[u8; 32]>::deserialize(deserializer).map(Zeroizing::new)
+    }
 }
 
 impl EpochKeyStore {
@@ -107,10 +146,16 @@ pub enum ApplyRotationOutcome {
         new_epoch: u64,
         epoch_id: [u8; 32],
     },
+    /// Another branch is stored; the named device mints the merge.
+    ForkPending {
+        merger_device_id: String,
+    },
+    /// A late branch whose changes the merged head already holds.
+    Superseded,
     MergedConcurrent {
         new_epoch: u64,
         merged_epoch_id: [u8; 32],
-        ordered_signers: (String, String),
+        ordered_signers: Vec<String>,
     },
     ConflictHalted {
         branch_a_signer: String,
@@ -136,19 +181,22 @@ fn pending_transports_json(mode: SyncMode) -> &'static str {
 
 /// Loads the installation's `DeviceIdentity` from `sync_device_identity` if present.
 pub fn load_device_identity(conn: &Connection) -> Result<Option<DeviceIdentity>> {
-    let row: Option<(String, Vec<u8>, Vec<u8>)> = conn
+    type Secrets = (String, Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>);
+    let row: Option<Secrets> = conn
         .query_row(
             "SELECT device_id, ed25519_secret_key, x25519_secret_key \
              FROM sync_device_identity WHERE id = 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| {
+                let ed = r.get::<_, Vec<u8>>(1).map(Zeroizing::new)?;
+                let x = r.get::<_, Vec<u8>>(2).map(Zeroizing::new)?;
+                Ok((r.get(0)?, ed, x))
+            },
         )
         .optional()?;
     let Some((device_id, ed_vec, x_vec)) = row else {
         return Ok(None);
     };
-    let ed_vec = Zeroizing::new(ed_vec);
-    let x_vec = Zeroizing::new(x_vec);
     let ed: [u8; 32] = ed_vec
         .as_slice()
         .try_into()
@@ -296,8 +344,9 @@ fn enable_in_transaction(
         epoch,
         StoredEpochEntry {
             epoch_id,
-            epoch_key: *epoch_key.as_bytes(),
+            epoch_key: Zeroizing::new(*epoch_key.as_bytes()),
             registry: registry.clone(),
+            parents: Vec::new(),
         },
     );
     let epoch_keys_blob = key_store.encode()?;
@@ -509,8 +558,9 @@ fn bootstrap_in_transaction(
         epoch,
         StoredEpochEntry {
             epoch_id,
-            epoch_key: *epoch_key.as_bytes(),
+            epoch_key: Zeroizing::new(*epoch_key.as_bytes()),
             registry: registry.clone(),
+            parents: Vec::new(),
         },
     );
     let epoch_keys_blob = key_store.encode()?;
@@ -560,11 +610,14 @@ pub fn load_current_epoch_material(
     conn: &Connection,
     worksite_id: &str,
 ) -> Result<(u64, [u8; 32], EpochKey, MemberRegistry)> {
-    let row: (i64, Vec<u8>, Vec<u8>, Vec<u8>) = conn.query_row(
+    let row: (i64, Vec<u8>, Zeroizing<Vec<u8>>, Vec<u8>) = conn.query_row(
         "SELECT current_epoch, current_epoch_id, epoch_keys_blob, member_registry_blob \
          FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| {
+            let keys = r.get::<_, Vec<u8>>(2).map(Zeroizing::new)?;
+            Ok((r.get(0)?, r.get(1)?, keys, r.get(3)?))
+        },
     )?;
     let epoch = u64::try_from(row.0)
         .map_err(|_| Error::Message("Invalid negative sync epoch.".to_owned()))?;
@@ -573,7 +626,7 @@ pub fn load_current_epoch_material(
         .as_slice()
         .try_into()
         .map_err(|_| Error::Message("Invalid current_epoch_id length.".to_owned()))?;
-    let key_store = EpochKeyStore::decode(&Zeroizing::new(row.2))?;
+    let key_store = EpochKeyStore::decode(&row.2)?;
     let entry = key_store
         .epochs
         .get(&epoch)
@@ -587,37 +640,177 @@ pub fn load_current_epoch_material(
     Ok((
         epoch,
         epoch_id,
-        EpochKey::from_bytes(entry.epoch_key),
+        EpochKey::from_bytes(*entry.epoch_key),
         registry,
     ))
 }
 
 /// Updates `member_registry_blob` (and current epoch entry's registry) in `sync_worksite_state`.
+/// The new registry may only add devices or revoke them.
 pub fn update_member_registry(
     conn: &Connection,
     worksite_id: &str,
     registry: &MemberRegistry,
 ) -> Result<()> {
-    let (epoch_i64, keys_blob): (i64, Vec<u8>) = conn.query_row(
-        "SELECT current_epoch, epoch_keys_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+    atomically(conn, |conn| {
+        let (epoch, _, _, current) = load_current_epoch_material(conn, worksite_id)?;
+        let newly_revoked: Vec<String> = registry
+            .revoked_device_ids
+            .difference(&current.revoked_device_ids)
+            .cloned()
+            .collect();
+        current.validate_successor(registry, &newly_revoked)?;
+
+        let mut store = load_key_store(conn, worksite_id)?;
+        if let Some(entry) = store.epochs.get_mut(&epoch) {
+            entry.registry = registry.clone();
+        }
+        let encoded_keys = store.encode()?;
+        let encoded_reg = encode_registry(registry)?;
+        conn.execute(
+            "UPDATE sync_worksite_state SET epoch_keys_blob = ?1, member_registry_blob = ?2 \
+             WHERE worksite_id = ?3",
+            params![encoded_keys.as_slice(), encoded_reg, worksite_id],
+        )?;
+        Ok(())
+    })
+}
+
+fn load_key_store(conn: &Connection, worksite_id: &str) -> Result<EpochKeyStore> {
+    let blob = conn.query_row(
+        "SELECT epoch_keys_blob FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get::<_, Vec<u8>>(0).map(Zeroizing::new),
     )?;
-    let epoch = u64::try_from(epoch_i64)
-        .map_err(|_| Error::Message("Invalid negative sync epoch.".to_owned()))?;
-    let mut store = EpochKeyStore::decode(&Zeroizing::new(keys_blob))?;
-    if let Some(entry) = store.epochs.get_mut(&epoch) {
-        entry.registry = registry.clone();
+    EpochKeyStore::decode(&blob)
+}
+
+fn encode_registry(registry: &MemberRegistry) -> Result<Vec<u8>> {
+    postcard::to_allocvec(registry)
+        .map_err(|e| Error::Message(format!("Failed to encode member_registry: {e}")))
+}
+
+/// What a joiner needs out of band. The secret never travels over the shared transport.
+#[derive(Debug)]
+pub struct Invite {
+    pub invite_id: [u8; 16],
+    pub bootstrap_secret: BootstrapSecret,
+    pub worksite_tag: [u8; 16],
+    pub inviter_ed25519_pk: [u8; 32],
+}
+
+fn require_active(conn: &Connection, worksite_id: &str) -> Result<()> {
+    let (mode, state) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
+    if mode.is_enabled() && state == LifecycleState::Active {
+        Ok(())
+    } else {
+        Err(Error::coded(
+            "sync_worksite_not_active",
+            "Worksite sync is not active.",
+        ))
     }
-    let encoded_keys = store.encode()?;
-    let encoded_reg = postcard::to_allocvec(registry)
-        .map_err(|e| Error::Message(format!("Failed to encode member_registry: {e}")))?;
-    conn.execute(
-        "UPDATE sync_worksite_state SET epoch_keys_blob = ?1, member_registry_blob = ?2 \
-         WHERE worksite_id = ?3",
-        params![encoded_keys.as_slice(), encoded_reg, worksite_id],
-    )?;
-    Ok(())
+}
+
+/// Records a single-use invite, with this device's signed list of who may approve it.
+pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite> {
+    atomically(conn, |conn| {
+        require_active(conn, worksite_id)?;
+        let identity = load_device_identity(conn)?
+            .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
+        let (_, _, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
+        let bootstrap_secret = BootstrapSecret::generate()?;
+        let worksite_tag = epoch_key.worksite_tag();
+        let delegation = InviterDelegation::sign(
+            worksite_id,
+            worksite_tag,
+            &bootstrap_secret,
+            &registry,
+            &identity,
+        )?;
+        let mut invite_id = [0u8; 16];
+        getrandom::fill(&mut invite_id)
+            .map_err(|e| Error::Message(format!("OS randomness unavailable: {e}")))?;
+        conn.execute(
+            "INSERT INTO sync_pending_invites \
+               (worksite_id, invite_id, bootstrap_secret, delegation) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                worksite_id,
+                invite_id.as_slice(),
+                bootstrap_secret.as_bytes().as_slice(),
+                postcard::to_allocvec(&delegation)
+                    .map_err(|e| Error::Message(format!("Failed to encode delegation: {e}")))?,
+            ],
+        )?;
+        Ok(Invite {
+            invite_id,
+            bootstrap_secret,
+            worksite_tag,
+            inviter_ed25519_pk: identity.ed25519_public_key(),
+        })
+    })
+}
+
+/// Approves a join: enrolls the joiner and burns the invite in one transaction, so the same
+/// secret never admits a second device.
+pub fn approve_join_request(
+    conn: &Connection,
+    worksite_id: &str,
+    invite_id: [u8; 16],
+    request: &JoinRequest,
+    encrypted_snapshot: Vec<u8>,
+) -> Result<JoinApproval> {
+    atomically(conn, |conn| {
+        require_active(conn, worksite_id)?;
+        let row = conn
+            .query_row(
+                "SELECT bootstrap_secret, delegation FROM sync_pending_invites \
+                 WHERE worksite_id = ?1 AND invite_id = ?2",
+                params![worksite_id, invite_id.as_slice()],
+                |r| {
+                    let secret = r.get::<_, Vec<u8>>(0).map(Zeroizing::new)?;
+                    Ok((secret, r.get::<_, Vec<u8>>(1)?))
+                },
+            )
+            .optional()?;
+        let Some((secret_bytes, delegation_bytes)) = row else {
+            return Err(Error::coded(
+                "sync_invite_unknown",
+                "This invite was already used or does not exist.",
+            ));
+        };
+        let secret = BootstrapSecret::from_bytes(
+            secret_bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| Error::Message("Invalid bootstrap_secret length.".to_owned()))?,
+        );
+        let delegation: InviterDelegation = postcard::from_bytes(&delegation_bytes)
+            .map_err(|e| Error::Message(format!("Corrupt delegation: {e}")))?;
+        let identity = load_device_identity(conn)?
+            .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
+        let (epoch, epoch_id, epoch_key, mut registry) =
+            load_current_epoch_material(conn, worksite_id)?;
+        request.verify(&epoch_key.worksite_tag(), &secret)?;
+        registry.add_peer(request.peer_record())?;
+        let approval = JoinApproval::approve(
+            request,
+            worksite_id,
+            epoch,
+            epoch_id,
+            &epoch_key,
+            &secret,
+            &identity,
+            &delegation,
+            &registry,
+            encrypted_snapshot,
+        )?;
+        update_member_registry(conn, worksite_id, &registry)?;
+        conn.execute(
+            "DELETE FROM sync_pending_invites WHERE worksite_id = ?1 AND invite_id = ?2",
+            params![worksite_id, invite_id.as_slice()],
+        )?;
+        Ok(approval)
+    })
 }
 
 /// Emits an explicit semantic CRDT mutation inside the caller's SQLite transaction when sync
@@ -644,7 +837,7 @@ where
         crdt_blob: Vec<u8>,
         epoch_i64: i64,
         epoch_id_vec: Vec<u8>,
-        epoch_keys_vec: Vec<u8>,
+        epoch_keys_vec: Zeroizing<Vec<u8>>,
     }
     let state: Option<ActiveCaptureState> = conn
         .query_row(
@@ -659,7 +852,7 @@ where
                     crdt_blob: r.get(2)?,
                     epoch_i64: r.get(3)?,
                     epoch_id_vec: r.get(4)?,
-                    epoch_keys_vec: r.get(5)?,
+                    epoch_keys_vec: r.get::<_, Vec<u8>>(5).map(Zeroizing::new)?,
                 })
             },
         )
@@ -689,12 +882,12 @@ where
         .as_slice()
         .try_into()
         .map_err(|_| Error::Message("Invalid current_epoch_id length.".to_owned()))?;
-    let key_store = EpochKeyStore::decode(&Zeroizing::new(epoch_keys_vec))?;
+    let key_store = EpochKeyStore::decode(&epoch_keys_vec)?;
     let entry = key_store
         .epochs
         .get(&epoch)
         .ok_or_else(|| Error::Message(format!("Missing epoch_key for epoch {epoch}.")))?;
-    let epoch_key = EpochKey::from_bytes(entry.epoch_key);
+    let epoch_key = EpochKey::from_bytes(*entry.epoch_key);
     let identity = load_device_identity(conn)?.ok_or_else(|| {
         Error::Message("Missing sync_device_identity for active sync.".to_owned())
     })?;
@@ -748,6 +941,12 @@ pub fn apply_remote_data_envelope(
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyDataOutcome> {
+    if serialized.len() > DataEnvelopeKind::Delta.max_serialized_bytes() {
+        return Err(Error::coded(
+            "sync_payload_too_large",
+            "Delta envelope exceeds the size limit.",
+        ));
+    }
     let envelope_id = *blake3::hash(serialized).as_bytes();
     let seen: Option<i64> = conn
         .query_row(
@@ -773,7 +972,7 @@ pub fn apply_remote_data_envelope(
     }
 
     let (epoch, epoch_id, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
-    let (_header, body, verified_id) = DataEnvelope::open(
+    let (header, body, verified_id) = DataEnvelope::open(
         serialized,
         worksite_id,
         epoch,
@@ -781,6 +980,13 @@ pub fn apply_remote_data_envelope(
         &epoch_key,
         &registry,
     )?;
+    // Snapshots are only for joining and catching up.
+    if header.kind != DataEnvelopeKind::Delta {
+        return Err(Error::coded(
+            "sync_unexpected_snapshot",
+            "A snapshot cannot be applied as a delta.",
+        ));
+    }
 
     let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
     let incremental_workers = crdt.import_bytes_inspect_scope(&body.crdt_bytes)?;
@@ -834,12 +1040,15 @@ pub fn apply_remote_data_envelope_on_db(
 }
 
 /// Applies a verified remote `KeyRotationEnvelope` to `worksite_id`, persisting the chain in
-/// `sync_key_rotations`.
+/// `sync_key_rotations`. The head only ever moves forward, by one of:
 ///
-/// If a concurrent sibling rotation from the same `prev_epoch` already exists:
-/// - Mutual or cross-branch signer revocation sets `lifecycle_state = 'peer_conflict_halted'`.
-/// - Benign concurrent rotations merge deterministically into `n + 2` ordered by
-///   non-grindable `signer_device_id`, persist the merged envelope, and queue it in `sync_outbox`.
+/// - a rotation of the current head;
+/// - a second branch from the head's parent: conflicts halt the Worksite
+///   (`peer_conflict_halted`), otherwise the elected device merges and the others wait;
+/// - that merge, naming every branch it joins.
+///
+/// A branch that arrives after its fork was merged halts the Worksite if it conflicts or
+/// carries a revocation the merge lacks.
 pub fn apply_remote_key_rotation(
     conn: &Connection,
     worksite_id: &str,
@@ -859,35 +1068,462 @@ pub fn apply_remote_key_rotation_on_db(
     apply_remote_key_rotation(db.conn(), worksite_id, serialized)
 }
 
+struct RotationContext<'a> {
+    conn: &'a Connection,
+    worksite_id: &'a str,
+    identity: DeviceIdentity,
+    mode: SyncMode,
+    epoch: u64,
+    store: EpochKeyStore,
+}
+
+/// One stored or incoming branch of a fork.
+struct Branch {
+    verified: VerifiedRotation,
+    bytes: Vec<u8>,
+}
+
+fn lineage_error(epoch: u64, payload: &KeyRotationPayload) -> Error {
+    if payload.prev_epoch > epoch {
+        Error::coded(
+            "sync_missing_prev_epoch",
+            "An earlier rotation has not arrived yet.",
+        )
+    } else if payload.new_epoch < epoch {
+        Error::coded("sync_stale_rotation", "This rotation is out of date.")
+    } else {
+        Error::coded(
+            "sync_lineage_mismatch",
+            "This rotation does not follow the current epoch.",
+        )
+    }
+}
+
+impl RotationContext<'_> {
+    fn entry(&self, epoch: u64) -> Result<&StoredEpochEntry> {
+        self.store.epochs.get(&epoch).ok_or_else(|| {
+            Error::coded(
+                "sync_missing_prev_epoch",
+                "Previous epoch registry not found for KeyRotationEnvelope.",
+            )
+        })
+    }
+
+    /// The stored rotations that fork from `parent_id` at `parent_epoch`, in a stable order.
+    fn branches(&self, parent_epoch: u64, parent_id: &[u8; 32]) -> Result<Vec<Branch>> {
+        let registry = &self.entry(parent_epoch)?.registry;
+        let mut statement = self.conn.prepare(
+            "SELECT envelope_bytes FROM sync_key_rotations \
+             WHERE worksite_id = ?1 AND epoch = ?2 AND prev_epoch_id = ?3 ORDER BY epoch_id",
+        )?;
+        let rows = statement
+            .query_map(
+                params![
+                    self.worksite_id,
+                    (parent_epoch + 1) as i64,
+                    parent_id.as_slice()
+                ],
+                |r| r.get::<_, Vec<u8>>(0),
+            )?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|bytes| {
+                let verified =
+                    KeyRotationEnvelope::verify_outer(&bytes, self.worksite_id, registry)?;
+                Ok(Branch { verified, bytes })
+            })
+            .collect()
+    }
+
+    fn store_rotation(&self, verified: &VerifiedRotation, bytes: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO sync_key_rotations \
+               (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                self.worksite_id,
+                verified.payload.new_epoch as i64,
+                verified.epoch_id.as_slice(),
+                verified.payload.prev_epoch_ids[0].as_slice(),
+                bytes,
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn halt(&self, a: &str, b: &str, reason: &'static str) -> Result<ApplyRotationOutcome> {
+        self.conn.execute(
+            "UPDATE sync_worksite_state SET lifecycle_state = 'peer_conflict_halted' \
+             WHERE worksite_id = ?1",
+            params![self.worksite_id],
+        )?;
+        Ok(ApplyRotationOutcome::ConflictHalted {
+            branch_a_signer: a.to_owned(),
+            branch_b_signer: b.to_owned(),
+            reason,
+        })
+    }
+
+    /// The first conflicting pair among `branches`.
+    fn conflict(branches: &[&KeyRotationPayload]) -> Option<(String, String, &'static str)> {
+        branches.iter().enumerate().find_map(|(i, a)| {
+            branches[i + 1..].iter().find_map(|b| {
+                rotation_conflict(a, b).map(|reason| {
+                    (
+                        a.signer_device_id.clone(),
+                        b.signer_device_id.clone(),
+                        reason,
+                    )
+                })
+            })
+        })
+    }
+
+    /// Makes `opened` the head. Refuses to move it anywhere but forward.
+    fn advance(&mut self, opened: &OpenedKeyRotation) -> Result<()> {
+        let new_epoch = opened.payload.new_epoch;
+        let registry = &opened.membership.member_registry;
+        self.store.epochs.insert(
+            new_epoch,
+            StoredEpochEntry {
+                epoch_id: opened.epoch_id,
+                epoch_key: Zeroizing::new(*opened.new_epoch_key.as_bytes()),
+                registry: registry.clone(),
+                parents: opened.payload.prev_epoch_ids.clone(),
+            },
+        );
+        let encoded_keys = self.store.encode()?;
+        let changed = self.conn.execute(
+            "UPDATE sync_worksite_state \
+             SET current_epoch = ?1, current_epoch_id = ?2, \
+                 epoch_keys_blob = ?3, member_registry_blob = ?4, \
+                 dropbox_shared_folder_id = COALESCE(?5, dropbox_shared_folder_id) \
+             WHERE worksite_id = ?6 AND current_epoch < ?1",
+            params![
+                new_epoch as i64,
+                opened.epoch_id.as_slice(),
+                encoded_keys.as_slice(),
+                encode_registry(registry)?,
+                opened.membership.dropbox_shared_folder_id,
+                self.worksite_id,
+            ],
+        )?;
+        if changed != 1 {
+            return Err(Error::coded(
+                "sync_stale_rotation",
+                "This rotation would move the Worksite backwards.",
+            ));
+        }
+        self.epoch = new_epoch;
+        Ok(())
+    }
+
+    /// A rotation of the current head.
+    fn extend(&mut self, bytes: &[u8]) -> Result<ApplyRotationOutcome> {
+        let opened = KeyRotationEnvelope::verify_and_open(
+            bytes,
+            self.worksite_id,
+            &self.entry(self.epoch)?.registry,
+            &self.identity,
+        )?;
+        self.store_rotation(
+            &VerifiedRotation {
+                epoch_id: opened.epoch_id,
+                payload: opened.payload.clone(),
+            },
+            bytes,
+        )?;
+        self.advance(&opened)?;
+        Ok(ApplyRotationOutcome::Advanced {
+            new_epoch: opened.payload.new_epoch,
+            epoch_id: opened.epoch_id,
+        })
+    }
+
+    /// A second (or later) branch beside the head.
+    fn sibling(&mut self, bytes: &[u8], parent_id: [u8; 32]) -> Result<ApplyRotationOutcome> {
+        let parent_epoch = self.epoch - 1;
+        let fork = self.entry(parent_epoch)?.registry.clone();
+        let incoming = KeyRotationEnvelope::verify_outer(bytes, self.worksite_id, &fork)?;
+        // Check the membership now when this device can read it.
+        let addressed = incoming
+            .payload
+            .sealed_boxes
+            .iter()
+            .any(|b| b.recipient_device_id == self.identity.device_id);
+        if addressed {
+            KeyRotationEnvelope::verify_and_open(bytes, self.worksite_id, &fork, &self.identity)?;
+        }
+        self.store_rotation(&incoming, bytes)?;
+
+        let branches = self.branches(parent_epoch, &parent_id)?;
+        let payloads: Vec<&KeyRotationPayload> =
+            branches.iter().map(|b| &b.verified.payload).collect();
+        if let Some((a, b, reason)) = Self::conflict(&payloads) {
+            return self.halt(&a, &b, reason);
+        }
+        let Some(merger) = elected_merger(&fork, &payloads) else {
+            return self.halt("", "", "no_eligible_merger");
+        };
+        if merger != self.identity.device_id {
+            return Ok(ApplyRotationOutcome::ForkPending {
+                merger_device_id: merger,
+            });
+        }
+        self.merge(&fork, &branches)
+    }
+
+    /// Mints the merge of `branches` as the elected device.
+    fn merge(
+        &mut self,
+        fork: &MemberRegistry,
+        branches: &[Branch],
+    ) -> Result<ApplyRotationOutcome> {
+        let mut opened = branches
+            .iter()
+            .map(|branch| {
+                KeyRotationEnvelope::verify_and_open(
+                    &branch.bytes,
+                    self.worksite_id,
+                    fork,
+                    &self.identity,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        opened.sort_by(|a, b| a.payload.signer_device_id.cmp(&b.payload.signer_device_id));
+        let Ok(registry) = merged_registry(fork, &opened) else {
+            return self.halt(
+                &opened[0].payload.signer_device_id,
+                &opened[1].payload.signer_device_id,
+                "conflicting_enrollment",
+            );
+        };
+        let payloads: Vec<&KeyRotationPayload> = opened.iter().map(|b| &b.payload).collect();
+        let revoked = revoked_by_any(&payloads);
+        let branch_epoch = opened[0].payload.new_epoch;
+        let key = EpochKey::generate()?;
+        let (_, bytes, _) = KeyRotationEnvelope::seal(
+            self.worksite_id,
+            branch_epoch,
+            opened.iter().map(|b| b.epoch_id).collect(),
+            branch_epoch + 1,
+            &self.identity,
+            &key,
+            &registry,
+            &revoked,
+            Vec::new(),
+            opened
+                .iter()
+                .find_map(|b| b.membership.dropbox_shared_folder_id.clone()),
+        )?;
+        // Open our own merge as every other peer will, so it meets the same rules.
+        let merged =
+            KeyRotationEnvelope::verify_and_open(&bytes, self.worksite_id, fork, &self.identity)?;
+        self.store_rotation(
+            &VerifiedRotation {
+                epoch_id: merged.epoch_id,
+                payload: merged.payload.clone(),
+            },
+            &bytes,
+        )?;
+        self.advance(&merged)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO sync_outbox \
+               (envelope_id, worksite_id, envelope_bytes, pending_transports) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                merged.epoch_id.as_slice(),
+                self.worksite_id,
+                bytes,
+                pending_transports_json(self.mode),
+            ],
+        )?;
+        Ok(ApplyRotationOutcome::MergedConcurrent {
+            new_epoch: merged.payload.new_epoch,
+            merged_epoch_id: merged.epoch_id,
+            ordered_signers: opened
+                .iter()
+                .map(|b| b.payload.signer_device_id.clone())
+                .collect(),
+        })
+    }
+
+    /// Another device's merge of branches that include the head.
+    fn accept_merge(&mut self, bytes: &[u8], parent_id: [u8; 32]) -> Result<ApplyRotationOutcome> {
+        let parent_epoch = self.epoch - 1;
+        let fork = self.entry(parent_epoch)?.registry.clone();
+        let incoming = KeyRotationEnvelope::verify_outer(bytes, self.worksite_id, &fork)?;
+        let branches = self.branches(parent_epoch, &parent_id)?;
+        let (joined, omitted): (Vec<Branch>, Vec<Branch>) = branches.into_iter().partition(|b| {
+            incoming
+                .payload
+                .prev_epoch_ids
+                .contains(&b.verified.epoch_id)
+        });
+        if joined.len() != incoming.payload.prev_epoch_ids.len() {
+            return Err(Error::coded(
+                "sync_missing_prev_epoch",
+                "A merged branch has not arrived yet.",
+            ));
+        }
+        let payloads: Vec<&KeyRotationPayload> =
+            joined.iter().map(|b| &b.verified.payload).collect();
+        if let Some((a, b, reason)) = Self::conflict(&payloads) {
+            self.store_rotation(&incoming, bytes)?;
+            return self.halt(&a, &b, reason);
+        }
+        if elected_merger(&fork, &payloads).as_ref() != Some(&incoming.payload.signer_device_id) {
+            return Err(Error::coded(
+                "sync_unauthorized_signer",
+                "Only the elected device may merge these branches.",
+            ));
+        }
+        if incoming.payload.revoked_device_ids != revoked_by_any(&payloads) {
+            return Err(Error::coded(
+                "sync_invalid_registry",
+                "A merge revokes exactly what its branches revoke.",
+            ));
+        }
+        let merged =
+            KeyRotationEnvelope::verify_and_open(bytes, self.worksite_id, &fork, &self.identity)?;
+        // Additions made by the branches this device can read must survive the merge.
+        for branch in &joined {
+            let readable = branch
+                .verified
+                .payload
+                .sealed_boxes
+                .iter()
+                .any(|b| b.recipient_device_id == self.identity.device_id);
+            if !readable {
+                continue;
+            }
+            let opened = KeyRotationEnvelope::verify_and_open(
+                &branch.bytes,
+                self.worksite_id,
+                &fork,
+                &self.identity,
+            )?;
+            opened.membership.member_registry.validate_successor(
+                &merged.membership.member_registry,
+                &merged
+                    .payload
+                    .revoked_device_ids
+                    .iter()
+                    .filter(|id| {
+                        !opened
+                            .membership
+                            .member_registry
+                            .revoked_device_ids
+                            .contains(*id)
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )?;
+        }
+        self.store_rotation(&incoming, bytes)?;
+        self.advance(&merged)?;
+        let head = &merged.membership.member_registry;
+        for late in &omitted {
+            if let Some(outcome) = self.judge_late(late, &fork, &payloads, head)? {
+                return Ok(outcome);
+            }
+        }
+        Ok(ApplyRotationOutcome::Advanced {
+            new_epoch: merged.payload.new_epoch,
+            epoch_id: merged.epoch_id,
+        })
+    }
+
+    /// Halts for a branch left out of a merge if it conflicts, revokes someone still in, or
+    /// enrolls someone the head does not have.
+    fn judge_late(
+        &self,
+        late: &Branch,
+        fork: &MemberRegistry,
+        merged_branches: &[&KeyRotationPayload],
+        head: &MemberRegistry,
+    ) -> Result<Option<ApplyRotationOutcome>> {
+        let payload = &late.verified.payload;
+        for branch in merged_branches {
+            if let Some(reason) = rotation_conflict(payload, branch) {
+                return self
+                    .halt(&payload.signer_device_id, &branch.signer_device_id, reason)
+                    .map(Some);
+            }
+        }
+        let revokes = payload
+            .revoked_device_ids
+            .iter()
+            .any(|id| !head.revoked_device_ids.contains(id));
+        // A device a branch enrolls is only visible to a recipient of that branch.
+        let enrolls = payload.sealed_boxes.iter().any(|sealed| {
+            let id = &sealed.recipient_device_id;
+            !fork.active_peers.contains_key(id)
+                && !head.active_peers.contains_key(id)
+                && !head.revoked_device_ids.contains(id)
+        });
+        if revokes || enrolls {
+            let reason = if revokes {
+                "late_concurrent_revocation"
+            } else {
+                "late_concurrent_enrollment"
+            };
+            return self.halt(&payload.signer_device_id, "", reason).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// A branch of a fork that the head already merged.
+    fn late_sibling(&mut self, bytes: &[u8], parent_id: [u8; 32]) -> Result<ApplyRotationOutcome> {
+        let parent_epoch = self.epoch - 2;
+        let fork = self.entry(parent_epoch)?.registry.clone();
+        let incoming = KeyRotationEnvelope::verify_outer(bytes, self.worksite_id, &fork)?;
+        let head = self.entry(self.epoch)?;
+        let head_registry = head.registry.clone();
+        let merged_ids = head.parents.clone();
+        let branches = self.branches(parent_epoch, &parent_id)?;
+        let payloads: Vec<&KeyRotationPayload> = branches
+            .iter()
+            .filter(|b| merged_ids.contains(&b.verified.epoch_id))
+            .map(|b| &b.verified.payload)
+            .collect();
+        self.store_rotation(&incoming, bytes)?;
+        let late = Branch {
+            verified: incoming,
+            bytes: bytes.to_vec(),
+        };
+        Ok(self
+            .judge_late(&late, &fork, &payloads, &head_registry)?
+            .unwrap_or(ApplyRotationOutcome::Superseded))
+    }
+
+    /// The `prev_epoch_id` of a stored rotation.
+    fn parent_of(&self, epoch_id: &[u8; 32]) -> Result<Option<[u8; 32]>> {
+        let parent: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT prev_epoch_id FROM sync_key_rotations \
+                 WHERE worksite_id = ?1 AND epoch_id = ?2",
+                params![self.worksite_id, epoch_id.as_slice()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(parent.and_then(|bytes| bytes.try_into().ok()))
+    }
+}
+
 fn apply_rotation_in_transaction(
     conn: &Connection,
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyRotationOutcome> {
-    let identity = load_device_identity(conn)?
-        .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
-    let (mode_str, current_epoch_i64, epoch_keys_vec): (String, i64, Vec<u8>) = conn.query_row(
-        "SELECT sync_mode, current_epoch, epoch_keys_blob \
-         FROM sync_worksite_state WHERE worksite_id = ?1",
-        params![worksite_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    let mode = SyncMode::parse(&mode_str).unwrap_or(SyncMode::Off);
-    let current_epoch = u64::try_from(current_epoch_i64)
-        .map_err(|_| Error::Message("Invalid negative sync epoch.".to_owned()))?;
-    let mut key_store = EpochKeyStore::decode(&Zeroizing::new(epoch_keys_vec))?;
-
+    require_active(conn, worksite_id)?;
+    let payload = KeyRotationEnvelope::decode(serialized)?.payload;
     let envelope_id = *blake3::hash(serialized).as_bytes();
-    let envelope: KeyRotationEnvelope = postcard::from_bytes(serialized)
-        .map_err(|_| Error::coded("sync_malformed_envelope", "Invalid KeyRotationEnvelope."))?;
-    let prev_epoch = envelope.payload.prev_epoch;
-    let new_epoch = envelope.payload.new_epoch;
-
     let already_stored: Option<i64> = conn
         .query_row(
-            "SELECT 1 FROM sync_key_rotations \
-             WHERE worksite_id = ?1 AND epoch = ?2 AND epoch_id = ?3",
-            params![worksite_id, new_epoch as i64, envelope_id.as_slice()],
+            "SELECT 1 FROM sync_key_rotations WHERE worksite_id = ?1 AND epoch_id = ?2",
+            params![worksite_id, envelope_id.as_slice()],
             |r| r.get(0),
         )
         .optional()?;
@@ -895,195 +1531,44 @@ fn apply_rotation_in_transaction(
         return Ok(ApplyRotationOutcome::Duplicate);
     }
 
-    let prev_registry = key_store
-        .epochs
-        .get(&prev_epoch)
-        .map(|e| e.registry.clone())
-        .ok_or_else(|| {
-            Error::coded(
-                "sync_missing_prev_epoch",
-                "Previous epoch registry not found for KeyRotationEnvelope.",
-            )
-        })?;
-
-    let opened =
-        KeyRotationEnvelope::verify_and_open(serialized, worksite_id, &prev_registry, &identity)?;
-
-    let prev_epoch_id_blob = opened
-        .payload
-        .prev_epoch_ids
-        .first()
-        .copied()
-        .unwrap_or([0u8; 32]);
-    conn.execute(
-        "INSERT INTO sync_key_rotations (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            worksite_id,
-            new_epoch as i64,
-            opened.epoch_id.as_slice(),
-            prev_epoch_id_blob.as_slice(),
-            serialized,
-        ],
-    )?;
-
-    // Check for any concurrent sibling rotation targeting the same `new_epoch` from `prev_epoch`.
-    let siblings: Vec<Vec<u8>> = {
-        let mut stmt = conn.prepare(
-            "SELECT envelope_bytes FROM sync_key_rotations \
-             WHERE worksite_id = ?1 AND epoch = ?2 AND epoch_id <> ?3",
-        )?;
-        let out = stmt
-            .query_map(
-                params![worksite_id, new_epoch as i64, opened.epoch_id.as_slice()],
-                |r| r.get(0),
-            )?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        out
+    let (mode, _) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
+    let (epoch, head_id, _, _) = load_current_epoch_material(conn, worksite_id)?;
+    let mut context = RotationContext {
+        conn,
+        worksite_id,
+        identity: load_device_identity(conn)?
+            .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?,
+        mode,
+        epoch,
+        store: load_key_store(conn, worksite_id)?,
     };
+    let parents = context.entry(epoch)?.parents.clone();
+    let prev = payload.prev_epoch_ids.as_slice();
 
-    for sibling_bytes in siblings {
-        let sibling_opened: OpenedKeyRotation = KeyRotationEnvelope::verify_and_open(
-            &sibling_bytes,
-            worksite_id,
-            &prev_registry,
-            &identity,
-        )?;
-        if sibling_opened.payload.prev_epoch != prev_epoch {
-            continue;
-        }
-        match resolve_concurrent_rotations(
-            &sibling_opened,
-            &opened,
-            &identity,
-            opened.membership.dropbox_shared_folder_id.clone(),
-        )? {
-            ConcurrentRotationOutcome::ConflictHalted {
-                branch_a_signer,
-                branch_b_signer,
-                reason,
-            } => {
-                conn.execute(
-                    "UPDATE sync_worksite_state SET lifecycle_state = 'peer_conflict_halted' \
-                     WHERE worksite_id = ?1",
-                    params![worksite_id],
-                )?;
-                return Ok(ApplyRotationOutcome::ConflictHalted {
-                    branch_a_signer,
-                    branch_b_signer,
-                    reason,
-                });
+    if payload.prev_epoch == epoch && prev == [head_id] {
+        return context.extend(serialized);
+    }
+    match parents.as_slice() {
+        // The head is one branch of its parent.
+        [parent] => {
+            if payload.prev_epoch == epoch && prev.len() > 1 && prev.contains(&head_id) {
+                return context.accept_merge(serialized, *parent);
             }
-            ConcurrentRotationOutcome::Merged {
-                ordered_signers,
-                merged_envelope,
-                serialized: merged_bytes,
-                merged_epoch_id,
-                merged_epoch_key,
-                merged_registry,
-            } => {
-                let merged_epoch = merged_envelope.payload.new_epoch;
-                let merged_prev_id = merged_envelope
-                    .payload
-                    .prev_epoch_ids
-                    .first()
-                    .copied()
-                    .unwrap_or([0u8; 32]);
-                conn.execute(
-                    "INSERT OR IGNORE INTO sync_key_rotations \
-                       (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes) \
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        worksite_id,
-                        merged_epoch as i64,
-                        merged_epoch_id.as_slice(),
-                        merged_prev_id.as_slice(),
-                        merged_bytes,
-                    ],
-                )?;
-                key_store.epochs.insert(
-                    merged_epoch,
-                    StoredEpochEntry {
-                        epoch_id: merged_epoch_id,
-                        epoch_key: *merged_epoch_key.as_bytes(),
-                        registry: merged_registry.clone(),
-                    },
-                );
-                let encoded_keys = key_store.encode()?;
-                let encoded_reg = postcard::to_allocvec(&merged_registry)
-                    .map_err(|e| Error::Message(format!("Failed to encode registry: {e}")))?;
-                conn.execute(
-                    "UPDATE sync_worksite_state \
-                     SET current_epoch = ?1, current_epoch_id = ?2, \
-                         epoch_keys_blob = ?3, member_registry_blob = ?4 \
-                     WHERE worksite_id = ?5",
-                    params![
-                        merged_epoch as i64,
-                        merged_epoch_id.as_slice(),
-                        encoded_keys.as_slice(),
-                        encoded_reg,
-                        worksite_id,
-                    ],
-                )?;
-                conn.execute(
-                    "INSERT OR REPLACE INTO sync_outbox \
-                       (envelope_id, worksite_id, envelope_bytes, pending_transports) \
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![
-                        merged_epoch_id.as_slice(),
-                        worksite_id,
-                        merged_bytes,
-                        pending_transports_json(mode),
-                    ],
-                )?;
-                return Ok(ApplyRotationOutcome::MergedConcurrent {
-                    new_epoch: merged_epoch,
-                    merged_epoch_id,
-                    ordered_signers,
-                });
+            if payload.new_epoch == epoch && prev == [*parent] {
+                return context.sibling(serialized, *parent);
             }
         }
+        // The head merged a fork.
+        [first, _, ..] => {
+            if let Some(fork_id) = context.parent_of(first)? {
+                if payload.new_epoch.checked_add(1) == Some(epoch) && prev == [fork_id] {
+                    return context.late_sibling(serialized, fork_id);
+                }
+            }
+        }
+        [] => {}
     }
-
-    // No conflict: store and advance if `new_epoch >= current_epoch`.
-    key_store.epochs.insert(
-        new_epoch,
-        StoredEpochEntry {
-            epoch_id: opened.epoch_id,
-            epoch_key: *opened.new_epoch_key.as_bytes(),
-            registry: opened.membership.member_registry.clone(),
-        },
-    );
-    let encoded_keys = key_store.encode()?;
-    if new_epoch > current_epoch {
-        let encoded_reg = postcard::to_allocvec(&opened.membership.member_registry)
-            .map_err(|e| Error::Message(format!("Failed to encode registry: {e}")))?;
-        conn.execute(
-            "UPDATE sync_worksite_state \
-             SET current_epoch = ?1, current_epoch_id = ?2, \
-                 epoch_keys_blob = ?3, member_registry_blob = ?4, \
-                 dropbox_shared_folder_id = COALESCE(?5, dropbox_shared_folder_id) \
-             WHERE worksite_id = ?6",
-            params![
-                new_epoch as i64,
-                opened.epoch_id.as_slice(),
-                encoded_keys.as_slice(),
-                encoded_reg,
-                opened.membership.dropbox_shared_folder_id,
-                worksite_id,
-            ],
-        )?;
-    } else {
-        conn.execute(
-            "UPDATE sync_worksite_state SET epoch_keys_blob = ?1 WHERE worksite_id = ?2",
-            params![encoded_keys.as_slice(), worksite_id],
-        )?;
-    }
-
-    Ok(ApplyRotationOutcome::Advanced {
-        new_epoch,
-        epoch_id: opened.epoch_id,
-    })
+    Err(lineage_error(epoch, &payload))
 }
 
 /// Exports a zstd-compressed shallow snapshot strictly for **initial joiner bootstrap**
@@ -1294,4 +1779,23 @@ pub(crate) fn capture_languages_replace(
         Ok(())
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn h7_a_stored_epoch_entry_wipes_on_drop_and_redacts_its_key() {
+        fn wipes<T: ZeroizeOnDrop>() {}
+        wipes::<StoredEpochEntry>();
+        let entry = StoredEpochEntry {
+            epoch_id: [0; 32],
+            epoch_key: Zeroizing::new([171; 32]),
+            registry: MemberRegistry::default(),
+            parents: Vec::new(),
+        };
+        let shown = format!("{entry:?}");
+        assert!(!shown.contains("171"), "{shown}");
+    }
 }
