@@ -214,3 +214,41 @@ fn persistence_retry_disable_and_halt_guards() {
     assert!(!disable_worksite_sync_on_db(&a, &ws).unwrap());
     assert!(list_synced_worksites(conn).unwrap().is_empty());
 }
+
+#[test]
+fn approval_survives_until_delivery_and_cascades_on_delete() {
+    let (a, ws) = founder();
+    let (ticket, _, approval) = enroll(&a, &ws, &peer("b"));
+    let conn = a.conn();
+    let row = list_pending_approvals(conn, &ws).unwrap().pop().unwrap();
+    assert_eq!(row.bytes, approval.encode().unwrap());
+    assert_eq!(row.folder.as_deref(), Some("12"));
+    mark_approval_delivered(conn, &ws, &ticket.invite_id).unwrap();
+    assert!(list_pending_approvals(conn, &ws).unwrap().is_empty());
+    enroll(&a, &ws, &peer("c"));
+    conn.execute("DELETE FROM worksites WHERE id=?1", [&ws])
+        .unwrap();
+    assert!(list_pending_approvals(conn, &ws).unwrap().is_empty());
+}
+
+#[test]
+fn full_repair_and_shallow_enrollment_have_distinct_history() {
+    let (a, ws) = founder();
+    let (_, _, approval) = enroll(&a, &ws, &peer("b"));
+    let (epoch, id, key, registry) = load_current_epoch_material(a.conn(), &ws).unwrap();
+    let mode = |bytes: &[u8]| {
+        let (_, body, _) = DataEnvelope::open(bytes, &ws, epoch, &id, &key, &registry).unwrap();
+        loro::LoroDoc::decode_import_blob_meta(&body.crdt_bytes, true)
+            .unwrap()
+            .mode
+    };
+    assert!(matches!(
+        mode(&approval.payload.encrypted_snapshot),
+        loro::EncodedBlobMode::ShallowSnapshot
+    ));
+    assert!(matches!(
+        mode(&seal_snapshot(a.conn(), &ws).unwrap()),
+        loro::EncodedBlobMode::Snapshot
+    ));
+    assert!(seal_ack_if_drained(a.conn(), &ws).unwrap().is_none());
+}

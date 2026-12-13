@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS sync_envelopes_seen (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   envelope_id BLOB NOT NULL,
   delta_for_gc INTEGER NOT NULL DEFAULT 0,
+  auxiliary_for_gc INTEGER NOT NULL DEFAULT 0,
+  latest_ack_author TEXT,
   received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, envelope_id)
 );
@@ -77,6 +79,15 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)
 );
+CREATE TABLE IF NOT EXISTS sync_pending_approvals (
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  invite_id BLOB NOT NULL,
+  invite_folder TEXT,
+  dropbox_target TEXT,
+  approval_bytes BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (worksite_id, invite_id)
+);
 CREATE TABLE IF NOT EXISTS sync_pending_envelopes (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   envelope_id BLOB NOT NULL,
@@ -94,12 +105,13 @@ END;
 
 /// Tables holding keys, credentials or transport state. They are emptied in every exported copy
 /// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 7] = [
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 8] = [
     "sync_device_identity",
     "sync_dropbox_account",
     "sync_outbox",
     "sync_key_rotations",
     "sync_envelopes_seen",
+    "sync_pending_approvals",
     "sync_pending_invites",
     "sync_pending_envelopes",
 ];
@@ -250,6 +262,7 @@ pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
         "sync_key_rotations",
         "sync_envelopes_seen",
         "sync_outbox",
+        "sync_pending_approvals",
         "sync_pending_invites",
         "sync_pending_envelopes",
     ] {
@@ -367,6 +380,7 @@ mod tests {
                 params![CANARY.repeat(2000)],
             )
             .unwrap();
+            conn.execute("INSERT INTO sync_pending_approvals(worksite_id,invite_id,approval_bytes) VALUES ('ws',X'01',?1)", params![CANARY.repeat(1000)]).unwrap();
             assert!(found(std::fs::read(&path).unwrap()), "canary never written");
             strip(conn).unwrap();
         }

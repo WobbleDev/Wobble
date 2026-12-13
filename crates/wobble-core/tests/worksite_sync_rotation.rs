@@ -703,6 +703,11 @@ fn h5_a_failed_approval_keeps_the_invite_and_the_registry() {
     assert!(approve_join_request(conn, &node.ws, invite.invite_id, &request).is_err());
     let (_, _, _, registry) = load_current_epoch_material(conn, &node.ws).unwrap();
     assert!(registry.active_peer("dev-j").is_none());
+    assert!(
+        wobble_core::sync::capture::list_pending_approvals(conn, &node.ws)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

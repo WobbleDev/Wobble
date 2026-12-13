@@ -220,6 +220,7 @@ impl RotationContext<'_> {
         self.conn.execute("UPDATE sync_worksite_state SET lifecycle_state='revoked',dropbox_cursor=NULL WHERE worksite_id=?1",[self.worksite_id])?;
         for table in [
             "sync_outbox",
+            "sync_pending_approvals",
             "sync_pending_invites",
             "sync_pending_envelopes",
         ] {
@@ -358,7 +359,7 @@ pub fn disable_worksite_sync_on_db(db: &Db, ws: &str) -> Result<bool> {
 pub fn seal_snapshot(conn: &Connection, ws: &str) -> Result<Vec<u8>> {
     require_active(conn, ws)?;
     let (epoch, id, key, _) = load_current_epoch_material(conn, ws)?;
-    let snapshot = load_crdt(conn, ws)?.export_shallow_bootstrap_snapshot()?;
+    let snapshot = load_crdt(conn, ws)?.export_full_snapshot()?;
     let (_, bytes, hash) = DataEnvelope::seal(
         DataEnvelopeKind::Snapshot,
         epoch,
@@ -387,7 +388,7 @@ fn snapshot(body: &InnerBody, kind: DataEnvelopeKind) -> Result<WorksiteCrdt> {
     }
     WorksiteCrdt::from_bytes(&body.crdt_bytes)
 }
-fn covers_vv(a: &VersionVector, b: &VersionVector) -> bool {
+pub(super) fn covers_vv(a: &VersionVector, b: &VersionVector) -> bool {
     b.iter()
         .all(|(id, n)| a.get(id).copied().unwrap_or_default() >= *n)
 }
@@ -396,6 +397,7 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
         require_active(conn, ws)?;
         let hash = *blake3::hash(bytes).as_bytes();
         if envelope_seen(conn, ws, &hash)? {
+            note_snapshot(conn, ws, &hash)?;
             return Ok(ApplyDataOutcome::Duplicate);
         }
         let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
@@ -420,6 +422,7 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
             )?;
         }
         record_seen(conn, ws, &hash)?;
+        note_snapshot(conn, ws, &hash)?;
         drain_pending(conn, ws)?;
         Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
     })?;
@@ -600,6 +603,9 @@ pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
 /// when every active peer covers our entire local log at the time of compaction.
 pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<Vec<u8>>> {
     atomically(conn, |conn| {
+        if has_outbox(conn, ws)? {
+            return Ok(None);
+        }
         let Some(f) = compute_f_ack(conn, ws)? else {
             return Ok(None);
         };
@@ -624,10 +630,23 @@ pub fn gc_candidates(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
     let rows = stmt.query_map([ws], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
+fn note_snapshot(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1 WHERE worksite_id=?1 AND envelope_id=?2",
+        params![ws, id],
+    )?;
+    Ok(())
+}
+/// Only include these in a successful delta compaction, after publishing its replacement.
+pub fn superseded_files(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
+    let mut stmt=conn.prepare("SELECT envelope_id FROM sync_envelopes_seen WHERE worksite_id=?1 AND auxiliary_for_gc=1 LIMIT 400")?;
+    let rows = stmt.query_map([ws], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
 pub fn finish_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<()> {
     atomically(conn, |conn| {
         for id in ids {
-            conn.execute("UPDATE sync_envelopes_seen SET delta_for_gc=0 WHERE worksite_id=?1 AND envelope_id=?2",params![ws,id])?;
+            conn.execute("UPDATE sync_envelopes_seen SET delta_for_gc=0,auxiliary_for_gc=0 WHERE worksite_id=?1 AND envelope_id=?2",params![ws,id])?;
         }
         Ok(())
     })
@@ -737,4 +756,137 @@ pub fn folder_rotations(conn: &Connection, ws: &str) -> Result<Vec<FolderRotatio
         }
     }
     Ok(plans)
+}
+
+pub struct PendingApproval {
+    pub invite_id: [u8; 16],
+    pub folder: Option<String>,
+    pub target: Option<String>,
+    pub bytes: Vec<u8>,
+}
+pub fn list_pending_approvals(conn: &Connection, ws: &str) -> Result<Vec<PendingApproval>> {
+    // Limit resident snapshots during a long outage.
+    let mut stmt = conn.prepare(
+        "SELECT invite_id,invite_folder,dropbox_target,approval_bytes
+        FROM sync_pending_approvals WHERE worksite_id=?1 ORDER BY rowid LIMIT 4",
+    )?;
+    let rows = stmt.query_map([ws], |r| {
+        Ok(PendingApproval {
+            invite_id: r.get(0)?,
+            folder: r.get(1)?,
+            target: r.get(2)?,
+            bytes: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+pub fn mark_approval_delivered(conn: &Connection, ws: &str, id: &[u8; 16]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_pending_approvals WHERE worksite_id=?1 AND invite_id=?2",
+        params![ws, id],
+    )?;
+    Ok(())
+}
+
+fn has_outbox(conn: &Connection, ws: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_outbox WHERE worksite_id=?1)",
+        [ws],
+        |r| r.get(0),
+    )?)
+}
+/// Check and seal under the same host lock. An edit may have landed during the last upload.
+pub fn seal_ack_if_drained(conn: &Connection, ws: &str) -> Result<Option<Vec<u8>>> {
+    if has_outbox(conn, ws)? {
+        return Ok(None);
+    }
+    seal_peer_ack(conn, ws).map(Some)
+}
+pub(super) fn queue_full_snapshot(conn: &Connection, ws: &str) -> Result<()> {
+    let bytes = seal_snapshot(conn, ws)?;
+    let id = *blake3::hash(&bytes).as_bytes();
+    let (mode, _) = worksite_sync_status(conn, ws)?;
+    conn.execute(
+        "INSERT INTO sync_outbox(envelope_id,worksite_id,envelope_bytes,pending_transports)
+                  VALUES(?1,?2,?3,?4)",
+        params![id, ws, bytes, pending_transports_json(mode)],
+    )?;
+    Ok(())
+}
+
+/// Verify discovery candidates against the fork registry where available. Full
+/// lineage and membership validation still runs on application.
+pub fn verify_rotation_candidate(
+    conn: &Connection,
+    ws: &str,
+    bytes: &[u8],
+) -> Result<VerifiedRotation> {
+    let p = KeyRotationEnvelope::decode(bytes)?.payload;
+    let parent = p
+        .prev_epoch
+        .saturating_sub(u64::from(p.prev_epoch_ids.len() > 1));
+    let store = load_key_store(conn, ws)?;
+    let signer = store
+        .epochs
+        .get(&parent)
+        .or_else(|| store.epochs.values().next_back())
+        .ok_or_else(|| Error::coded("sync_missing_prev_epoch", "No signing registry."))?;
+    KeyRotationEnvelope::verify_outer(bytes, ws, &signer.registry)
+}
+
+/// The selected branch can still grant access to accounts removed only by
+/// a sibling. Resolve *all* accounts from the common fork, before either removal.
+pub struct MergeCleanup {
+    pub selected: String,
+    pub accounts: Vec<String>,
+    pub branches: Vec<(String, Vec<u8>)>,
+}
+pub fn merge_cleanup(conn: &Connection, ws: &str, bytes: &[u8]) -> Result<Option<MergeCleanup>> {
+    let p = KeyRotationEnvelope::decode(bytes)?.payload;
+    if p.prev_epoch_ids.len() < 2 || p.revoked_device_ids.is_empty() {
+        return Ok(None);
+    }
+    let identity = device(conn)?;
+    let store = load_key_store(conn, ws)?;
+    let fork = &store
+        .epochs
+        .get(&p.prev_epoch.saturating_sub(1))
+        .ok_or_else(|| Error::coded("sync_missing_prev_epoch", "Missing fork."))?
+        .registry;
+    let opened = KeyRotationEnvelope::verify_and_open(bytes, ws, fork, &identity)?;
+    let selected = opened
+        .membership
+        .dropbox_shared_folder_id
+        .ok_or_else(bad_ticket)?;
+    let mut accounts = Vec::new();
+    for id in &p.revoked_device_ids {
+        let account = fork
+            .active_peer(id)
+            .and_then(|peer| peer.dropbox_account_id.clone())
+            .ok_or_else(|| Error::coded("sync_missing_account", "Missing revoked account."))?;
+        if !accounts.contains(&account) {
+            accounts.push(account);
+        }
+    }
+    let mut branches = Vec::new();
+    for id in p.prev_epoch_ids {
+        let branch: Vec<u8> = conn.query_row(
+            "SELECT envelope_bytes FROM sync_key_rotations WHERE worksite_id=?1 AND epoch_id=?2",
+            params![ws, id],
+            |r| r.get(0),
+        )?;
+        let parent = KeyRotationEnvelope::verify_and_open(&branch, ws, fork, &identity)?;
+        branches.push((
+            parent
+                .membership
+                .dropbox_shared_folder_id
+                .ok_or_else(bad_ticket)?,
+            branch,
+        ));
+    }
+    Ok(Some(MergeCleanup {
+        selected,
+        accounts,
+        branches,
+    }))
 }

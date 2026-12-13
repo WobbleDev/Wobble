@@ -777,13 +777,19 @@ mod tests {
         create(&files.live(), None);
         assert!(records_filtered(&files.live(), None, true).is_ok());
         let conn = rusqlite::Connection::open(files.live()).unwrap();
-        conn.execute_batch(
-            "INSERT INTO sync_dropbox_account (id, account_id, refresh_token) \
-             VALUES (1, 'dbid:left', 'behind');",
-        )
-        .unwrap();
-        drop(conn);
-        assert!(records_filtered(&files.live(), None, true).is_err());
+        for (table,values) in [
+            ("sync_dropbox_account","(id,account_id,refresh_token) VALUES (1,'dbid:left','behind')"),
+            ("sync_key_rotations","(worksite_id,epoch,epoch_id,prev_epoch_id,previous_folder,envelope_bytes) VALUES ('preserved',2,X'01',X'02','old',X'03')"),
+            ("sync_envelopes_seen","(worksite_id,envelope_id,delta_for_gc) VALUES ('preserved',X'01',1)"),
+            ("sync_pending_invites","(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,submitted) VALUES ('preserved',X'01',X'02','target','folder',1)"),
+            ("sync_pending_envelopes","(worksite_id,envelope_id,epoch,envelope_bytes) VALUES ('preserved',X'01',1,X'02')"),
+            ("sync_pending_approvals","(worksite_id,invite_id,approval_bytes) VALUES ('preserved',X'01',X'02')")
+        ]{
+            conn.execute(&format!("INSERT INTO {table} {values}"),[]).unwrap();
+            assert!(records_filtered(&files.live(),None,true).is_err(),"{table}");
+            conn.execute(&format!("DELETE FROM {table}"),[]).unwrap();
+            assert!(records_filtered(&files.live(),None,true).is_ok());
+        }
     }
 
     #[test]

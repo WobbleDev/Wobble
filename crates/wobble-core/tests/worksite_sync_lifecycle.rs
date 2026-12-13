@@ -140,13 +140,13 @@ fn populate_sync_state(conn: &Connection, worksite_id: &str) {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO sync_key_rotations (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes) \
-         VALUES (?1, 9, X'09', X'08', X'07')",
+        "INSERT INTO sync_key_rotations (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes, previous_folder) \
+         VALUES (?1, 9, X'09', X'08', X'07','old-folder-canary')",
         params![worksite_id],
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id) VALUES (?1, X'CAFE')",
+        "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id,delta_for_gc) VALUES (?1, X'CAFE',1)",
         params![worksite_id],
     )
     .unwrap();
@@ -161,14 +161,16 @@ fn populate_sync_state(conn: &Connection, worksite_id: &str) {
         [],
     )
     .unwrap();
-    if has_table(conn, "sync_pending_invites") {
-        conn.execute(
-            "INSERT INTO sync_pending_invites (worksite_id, invite_id, bootstrap_secret) \
-             VALUES (?1, X'01', X'02')",
-            params![worksite_id],
-        )
-        .unwrap();
-    }
+    conn.execute("INSERT INTO sync_pending_invites(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,submitted)
+                VALUES(?1,X'01',X'02','target-canary','invite-folder-canary',1)",[worksite_id]).unwrap();
+    conn.execute(
+        "INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                VALUES(?1,X'03',1,CAST('held-canary' AS BLOB))",
+        [worksite_id],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO sync_pending_approvals(worksite_id,invite_id,invite_folder,dropbox_target,approval_bytes)
+                VALUES(?1,X'04','approval-folder-canary','dbid:canary',CAST('approval-canary' AS BLOB))",[worksite_id]).unwrap();
 }
 
 /// An encrypted live database with one fully populated synced Worksite.
@@ -221,6 +223,8 @@ fn assert_stripped(conn: &Connection, ws: &str) {
         "sync_key_rotations",
         "sync_envelopes_seen",
         "sync_pending_invites",
+        "sync_pending_envelopes",
+        "sync_pending_approvals",
     ] {
         assert!(has_table(conn, table), "{table} is missing");
         assert_eq!(count(conn, table), 0, "{table} still has rows");
@@ -279,6 +283,9 @@ fn b5_rotation_copy_keeps_sync_state() {
             "sync_dropbox_account",
             "sync_outbox",
             "sync_key_rotations",
+            "sync_pending_invites",
+            "sync_pending_envelopes",
+            "sync_pending_approvals",
             "sync_envelopes_seen",
         ] {
             assert!(count(conn, table) > 0, "{table} was emptied by rotation");
@@ -615,8 +622,12 @@ fn c4_enable_again_resets_per_worksite_sync_rows() {
         1,
         "only the new initial snapshot"
     );
-    if has_table(conn, "sync_pending_invites") {
-        assert_eq!(count(conn, "sync_pending_invites"), 0);
+    for table in [
+        "sync_pending_invites",
+        "sync_pending_envelopes",
+        "sync_pending_approvals",
+    ] {
+        assert_eq!(count(conn, table), 0);
     }
 }
 
@@ -666,6 +677,7 @@ fn c5_erase_leaves_no_secret_or_worker_bytes_in_the_live_files() {
     );
     assert!(created.status < 300, "{:?}", created.body);
     enable_worksite_sync(db.conn(), &ws, SyncMode::AlwaysAvailableDropbox, None).unwrap();
+    populate_sync_state(db.conn(), &ws);
     db.conn()
         .execute(
             "UPDATE sync_worksite_state SET epoch_keys_blob = ?1",
@@ -685,6 +697,15 @@ fn c5_erase_leaves_no_secret_or_worker_bytes_in_the_live_files() {
     );
     assert_eq!(erased.status, 200, "{:?}", erased.body);
 
+    for table in [
+        "sync_pending_invites",
+        "sync_pending_envelopes",
+        "sync_pending_approvals",
+        "sync_envelopes_seen",
+        "sync_key_rotations",
+    ] {
+        assert_eq!(count(db.conn(), table), 0);
+    }
     let mut found = Vec::new();
     for suffix in ["", "-wal"] {
         let mut file = path.clone().into_os_string();
@@ -692,6 +713,11 @@ fn c5_erase_leaves_no_secret_or_worker_bytes_in_the_live_files() {
         let bytes = std::fs::read(PathBuf::from(file)).unwrap_or_default();
         for needle in [
             ed_canary.as_slice(),
+            b"old-folder-canary",
+            b"target-canary",
+            b"invite-folder-canary",
+            b"held-canary",
+            b"approval-canary",
             b"ERASE_WORKER_CANARY_NAME",
             b"ERASE_EPOCH_KEY_CANARY_BYTES",
         ] {

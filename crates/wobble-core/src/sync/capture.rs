@@ -275,6 +275,7 @@ fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> 
         "sync_key_rotations",
         "sync_outbox",
         "sync_envelopes_seen",
+        "sync_pending_approvals",
         "sync_pending_invites",
         "sync_pending_envelopes",
     ] {
@@ -880,7 +881,19 @@ pub fn approve_join_request(
             &registry,
             snapshot,
         )?;
-        approval.encode()?;
+        // Persist the exact signed bytes before burning the single-use secret.
+        conn.execute(
+            "INSERT INTO sync_pending_approvals
+               (worksite_id, invite_id, invite_folder, dropbox_target, approval_bytes)
+             SELECT worksite_id, invite_id, COALESCE(invite_folder, ?3), dropbox_target, ?4
+             FROM sync_pending_invites WHERE worksite_id=?1 AND invite_id=?2",
+            params![
+                worksite_id,
+                invite_id,
+                folder(conn, worksite_id)?,
+                approval.encode()?
+            ],
+        )?;
         record_seen(
             conn,
             worksite_id,
@@ -1358,7 +1371,19 @@ pub fn apply_remote_key_rotation_on_db(
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyRotationOutcome> {
-    let outcome = apply_remote_key_rotation(db.conn(), worksite_id, serialized)?;
+    let outcome = atomically(db.conn(), |conn| {
+        let old = folder(conn, worksite_id)?;
+        let outcome = apply_remote_key_rotation(conn, worksite_id, serialized)?;
+        if matches!(
+            outcome,
+            ApplyRotationOutcome::Advanced { .. } | ApplyRotationOutcome::MergedConcurrent { .. }
+        ) && old.is_some()
+            && old != folder(conn, worksite_id)?
+        {
+            queue_full_snapshot(conn, worksite_id)?;
+        }
+        Ok(outcome)
+    })?;
     db.set_merge_snapshot(None);
     Ok(outcome)
 }
@@ -1480,6 +1505,16 @@ impl RotationContext<'_> {
         let new_epoch = opened.payload.new_epoch;
         let registry = &opened.membership.member_registry;
         self.reseal_pending(opened)?;
+        if let Some(next) = &opened.membership.dropbox_shared_folder_id {
+            if folder(self.conn, self.worksite_id)?.as_ref() != Some(next) {
+                // Deletion candidates belong to the namespace we just left.
+                self.conn.execute(
+                    "UPDATE sync_envelopes_seen SET delta_for_gc=0,
+                    auxiliary_for_gc=0, latest_ack_author=NULL WHERE worksite_id=?1",
+                    [self.worksite_id],
+                )?;
+            }
+        }
         self.store.epochs.insert(
             new_epoch,
             StoredEpochEntry {
@@ -1630,8 +1665,11 @@ impl RotationContext<'_> {
             &registry,
             &revoked,
             Vec::new(),
+            // Prefer a revocation folder over the original namespace of a concurrent join.
             opened
                 .iter()
+                .filter(|b| !b.payload.revoked_device_ids.is_empty())
+                .chain(opened.iter())
                 .find_map(|b| b.membership.dropbox_shared_folder_id.clone()),
         )?;
         // Open our own merge as every other peer will, so it meets the same rules.
@@ -1978,6 +2016,27 @@ pub fn apply_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -
             };
             let counter = counter.min(ours).max(held.get(peer).copied().unwrap_or(0));
             held.insert(*peer, counter);
+        }
+        let id = blake3::hash(serialized);
+        record_seen(conn, worksite_id, id.as_bytes())?;
+        if covers_vv(&claimed, &held) {
+            // Keep the newest useful ack per peer for replicas still catching up.
+            conn.execute(
+                "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1, latest_ack_author=NULL
+                WHERE worksite_id=?1 AND latest_ack_author=?2",
+                params![worksite_id, body.author_device_id],
+            )?;
+            conn.execute(
+                "UPDATE sync_envelopes_seen SET auxiliary_for_gc=0, latest_ack_author=?3
+                WHERE worksite_id=?1 AND envelope_id=?2",
+                params![worksite_id, id.as_bytes(), body.author_device_id],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1
+                WHERE worksite_id=?1 AND envelope_id=?2 AND latest_ack_author IS NULL",
+                params![worksite_id, id.as_bytes()],
+            )?;
         }
         acks.vvs.insert(body.author_device_id, held.encode());
         conn.execute(
