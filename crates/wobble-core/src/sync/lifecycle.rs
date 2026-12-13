@@ -140,12 +140,29 @@ fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
     Ok(changed > 0)
 }
 
+/// SQLCipher cannot `VACUUM` an unencrypted file whose pages reserve bytes (Apple's SQLite
+/// writes such files): `VACUUM` attaches its scratch database without a key, SQLCipher then
+/// borrows the main database's empty key because of the reserved bytes, and rejects it with
+/// `SQLITE_MISUSE` ("unable to open database"). Encrypted files are unaffected.
+fn sqlcipher_cannot_vacuum(conn: &Connection) -> bool {
+    let mut header = [0u8; 21];
+    conn.path()
+        .filter(|path| !path.is_empty())
+        .and_then(|path| std::fs::File::open(path).ok())
+        .is_some_and(|mut file| {
+            std::io::Read::read_exact(&mut file, &mut header).is_ok()
+                && header.starts_with(b"SQLite format 3\0")
+                && header[20] != 0
+        })
+}
+
 /// Strips all device-private sync data from a staged copy, then `VACUUM`s with
-/// `secure_delete` on so keys and tokens cannot survive in freed SQLite pages. A copy that
-/// held none is left as it is. Must run outside a transaction.
+/// `secure_delete` on so keys and tokens cannot survive in freed SQLite pages. Only a file
+/// that SQLCipher cannot vacuum, and that held nothing to strip, is left unvacuumed. Must run
+/// outside a transaction.
 pub(crate) fn strip_device_private_sync_data(conn: &Connection) -> Result<()> {
     conn.execute_batch("PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;")?;
-    if clear_device_private_rows(conn)? {
+    if clear_device_private_rows(conn)? || !sqlcipher_cannot_vacuum(conn) {
         conn.execute_batch("VACUUM;")?;
     }
     Ok(())
