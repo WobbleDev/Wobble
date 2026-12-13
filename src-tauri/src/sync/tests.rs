@@ -445,3 +445,63 @@ async fn locked_desktop_rejects_transport_before_launch() {
     .await
     .unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropped_quiesce_guard_resumes_sync_workers() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, _) = fixture(&temp, true).await;
+        dispatch(&desktop, unlock()).await;
+        wait_for(|| mock.count("/2/files/upload") == 1).await;
+        {
+            let _guard = desktop.coordinator.quiesce().await;
+            // Dropped without calling resume() (simulates panic or future cancellation).
+        }
+        wait_for(|| mock.count("/2/files/upload") == 2).await;
+        assert_eq!(desktop.coordinator.worker_count().await, 1);
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn pending_direct_join_keeps_arti_state_until_cleared() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, _, ws) = fixture(&temp, false).await;
+        dispatch(&desktop, unlock()).await;
+        let root = temp.0.join("arti-state");
+        std::fs::create_dir_all(&root).unwrap();
+        let invite_id = desktop
+            .core
+            .with_db(|db| {
+                let mut id = [9u8; 16];
+                id[0] = 7;
+                let ticket = Invite {
+                    mode: SyncMode::DirectArti,
+                    invite_id: id,
+                    worksite_tag: [1u8; 16],
+                    epoch: 1,
+                    inviter_ed25519_pk: [2u8; 32],
+                    bootstrap_secret: wobble_core::sync::crypto::BootstrapSecret::generate()?,
+                    endpoint: Some("example.onion".into()),
+                    submit_by: i64::MAX,
+                };
+                let (req, keys) = direct_request(db.conn(), &ticket)?;
+                wobble_core::sync::api::save_attempt(db, &id, &(req, Some(keys)))?;
+                let _ = ws;
+                Ok(id)
+            })
+            .unwrap();
+        desktop.coordinator.purge_if_unused().await.unwrap();
+        assert!(root.exists());
+        desktop
+            .core
+            .with_db(|db| wobble_core::sync::api::clear_attempt(db, &invite_id))
+            .unwrap();
+        desktop.coordinator.purge_if_unused().await.unwrap();
+        assert!(!root.exists());
+    })
+    .await
+    .unwrap();
+}

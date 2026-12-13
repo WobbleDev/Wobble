@@ -147,6 +147,80 @@ async fn three_peers_reconcile_offline_and_rotate_on_revocation() {
     .unwrap()
 }
 #[tokio::test]
+async fn revoking_offline_peer_prunes_direct_outbox_and_clears_pending() {
+    timeout(Duration::from_secs(10), async {
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+        let ws = a.enable();
+        a.add(&ws, &b).await;
+        a.add(&ws, &c).await;
+        a.sync(&ws, &b).await.unwrap();
+        a.edit(&ws, "Offline edit before revoke");
+        a.sync(&ws, &b).await.unwrap();
+        assert_eq!(b.name(&ws), "Offline edit before revoke");
+        assert!(a
+            .with_db(|db| direct_pending_for(db.conn(), &ws, "b"))
+            .unwrap()
+            .is_empty());
+        assert!(!a
+            .with_db(|db| direct_pending_for(db.conn(), &ws, "c"))
+            .unwrap()
+            .is_empty());
+        a.with_db(|db| revoke_peer_and_rotate_on_db(db, &ws, "c", None))
+            .unwrap();
+        assert!(a
+            .with_db(|db| direct_pending_for(db.conn(), &ws, "c"))
+            .unwrap()
+            .is_empty());
+        a.sync(&ws, &b).await.unwrap();
+        assert_eq!(a.pending(&ws), 0);
+        let status = a
+            .with_db(|db| {
+                let req = wobble_core::handle::Request {
+                    method: "GET".into(),
+                    path: "/api/sync/status".into(),
+                    headers: vec![("x-wobble-worksite".into(), ws.clone())],
+                    query: String::new(),
+                    body: None,
+                };
+                wobble_core::sync::api::dispatch(db, &req, false, false)
+            })
+            .unwrap();
+        assert_eq!(status.body["pending"], false);
+    })
+    .await
+    .unwrap()
+}
+#[tokio::test]
+async fn truncated_64mib_header_fails_without_preallocation() {
+    timeout(Duration::from_secs(10), async {
+        use tokio::io::AsyncReadExt;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.enable();
+        let ticket = a
+            .with_db(|db| create_direct_invite(db.conn(), &ws))
+            .unwrap();
+        let ticket = Invite::decode(&ticket.encode().unwrap()).unwrap();
+        let (request, keys) = b.with_db(|db| direct_request(db.conn(), &ticket)).unwrap();
+        let (mut server, mut client) = duplex(4096);
+        let fake = tokio::spawn(async move {
+            assert_eq!(server.read_u8().await.unwrap(), 2);
+            for _ in 0..2 {
+                let len = server.read_u32().await.unwrap() as usize;
+                let mut buf = vec![0u8; len];
+                server.read_exact(&mut buf).await.unwrap();
+            }
+            server.write_u32(64 * 1024 * 1024).await.unwrap();
+            server.write_all(b"eof!").await.unwrap();
+            server.shutdown().await.unwrap();
+        });
+        let result = protocol::join(&b, &mut client, &ticket, &request, &keys, false).await;
+        fake.await.unwrap();
+        assert_eq!(result, Err(Error::Network));
+    })
+    .await
+    .unwrap()
+}
+#[tokio::test]
 async fn reject_oversize_before_reading_body() {
     timeout(Duration::from_secs(10), async {
         let a = Peer::new("a");

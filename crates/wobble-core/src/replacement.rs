@@ -820,10 +820,10 @@ mod tests {
             ("sync_dropbox_account","(id,account_id,refresh_token) VALUES (1,'dbid:left','behind')"),
             ("sync_key_rotations","(worksite_id,epoch,epoch_id,prev_epoch_id,previous_folder,envelope_bytes) VALUES ('preserved',2,X'01',X'02','old',X'03')"),
             ("sync_envelopes_seen","(worksite_id,envelope_id,delta_for_gc) VALUES ('preserved',X'01',1)"),
-            ("sync_pending_invites","(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,submitted) VALUES ('preserved',X'01',X'02','target','folder',1)"),
-            ("sync_join_attempts","(invite_id,request_bytes,client_key,onion_key) VALUES (X'01',X'02',X'03',X'04')"),
+            ("sync_pending_invites","(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,request_bytes,submitted) VALUES ('preserved',X'01',X'02','target','folder',X'05',1)"),
+            ("sync_join_attempts","(invite_id,request_bytes,client_key,onion_key,replace_worksite) VALUES (X'01',X'02',X'03',X'04','preserved')"),
             ("sync_pending_envelopes","(worksite_id,envelope_id,epoch,envelope_bytes) VALUES ('preserved',X'01',1,X'02')"),
-            ("sync_pending_approvals","(worksite_id,invite_id,approval_bytes) VALUES ('preserved',X'01',X'02')")
+            ("sync_pending_approvals","(worksite_id,invite_id,direct_request_hash,direct_auth_public,approval_bytes) VALUES ('preserved',X'01',X'06',X'07',X'02')")
         ]{
             conn.execute(&format!("INSERT INTO {table} {values}"),[]).unwrap();
             assert!(records_filtered(&files.live(),None,true).is_err(),"{table}");

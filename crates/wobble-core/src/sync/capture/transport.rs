@@ -232,6 +232,46 @@ impl RotationContext<'_> {
         Ok(ApplyRotationOutcome::SelfRevoked)
     }
 
+    /// Drop revoked peers (and self) from Direct Sync outbox rows on rotation so
+    /// envelopes waiting only on a revoked device do not stick `pending` forever.
+    pub(super) fn prune_direct_outbox(&self, registry: &MemberRegistry) -> Result<()> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT rowid, pending_transports FROM sync_outbox WHERE worksite_id = ?1")?;
+        let rows: Vec<(i64, String)> = stmt
+            .query_map([self.worksite_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (rowid, raw) in rows {
+            let mut pending: Vec<String> = serde_json::from_str(&raw).map_err(|_| {
+                Error::coded("sync_invalid_direct", "Invalid direct outbox transports.")
+            })?;
+            if pending == ["arti"] {
+                pending = registry
+                    .active_peers
+                    .keys()
+                    .filter(|id| id.as_str() != self.identity.device_id)
+                    .map(|id| format!("device:{id}"))
+                    .collect();
+            } else {
+                pending.retain(|item| {
+                    item.strip_prefix("device:").is_some_and(|id| {
+                        id != self.identity.device_id && registry.active_peer(id).is_some()
+                    })
+                });
+            }
+            if pending.is_empty() {
+                self.conn
+                    .execute("DELETE FROM sync_outbox WHERE rowid = ?1", [rowid])?;
+            } else {
+                self.conn.execute(
+                    "UPDATE sync_outbox SET pending_transports = ?1 WHERE rowid = ?2",
+                    params![serde_json::to_string(&pending)?, rowid],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Update rows in place, preserving causal order. Never reinterpret a signed rotation.
     pub(super) fn reseal_pending(&self, next: &OpenedKeyRotation) -> Result<()> {
         let mut stmt=self.conn.prepare("SELECT rowid,envelope_bytes FROM sync_outbox WHERE worksite_id=?1 AND substr(envelope_bytes,1,4)!=?2 ORDER BY rowid")?;
@@ -302,7 +342,25 @@ pub(super) fn rotate(
             "Could not advance epoch.",
         ));
     }
-    conn.execute("INSERT INTO sync_outbox(envelope_id,worksite_id,envelope_bytes,pending_transports) VALUES(?1,?2,?3,?4)",params![new_id,ws,bytes,pending_transports_json(mode)])?;
+    let local_id = device(conn)?.device_id;
+    let transports = if mode == SyncMode::DirectArti {
+        let recipients: Vec<String> = registry
+            .active_peers
+            .keys()
+            .filter(|id| id.as_str() != local_id)
+            .map(|id| format!("device:{id}"))
+            .collect();
+        if recipients.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&recipients)?)
+        }
+    } else {
+        Some(pending_transports_json(mode).to_owned())
+    };
+    if let Some(transports) = transports {
+        conn.execute("INSERT INTO sync_outbox(envelope_id,worksite_id,envelope_bytes,pending_transports) VALUES(?1,?2,?3,?4)",params![new_id,ws,bytes,transports])?;
+    }
     Ok(bytes)
 }
 /// Reserve the key before creating the tag-named folder. Reject stale ACL plans.

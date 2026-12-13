@@ -426,3 +426,56 @@ fn restored_worksite_founds_separate_direct_group() {
         new
     );
 }
+
+#[test]
+fn join_attempts_cleaned_on_worksite_delete_and_sync_reset() {
+    use crate::{
+        id::RandomId,
+        sync::{api, capture::*, SyncMode},
+    };
+    let db = open_seeded(":memory:", &RandomId).unwrap();
+    let ws1 = crate::worksite_persistence::list_worksites(db.conn()).unwrap()[0]
+        .id
+        .clone();
+    let ws2 = crate::worksite_persistence::create_worksite(db.conn(), &RandomId)
+        .unwrap()
+        .id;
+    enable_worksite_sync_on_db(&db, &ws1, SyncMode::DirectArti, None).unwrap();
+    let ticket1 = create_direct_invite(db.conn(), &ws1).unwrap();
+    let ticket2 = create_direct_invite(db.conn(), &ws1).unwrap();
+    let ticket_fresh = create_direct_invite(db.conn(), &ws1).unwrap();
+    let pair1 = direct_request(db.conn(), &ticket1).unwrap();
+    let pair2 = direct_request(db.conn(), &ticket2).unwrap();
+    let pair_fresh = direct_request(db.conn(), &ticket_fresh).unwrap();
+    api::save_attempt(&db, &ticket1.invite_id, &(pair1.0, Some(pair1.1))).unwrap();
+    api::confirm_destination(&db, &ticket1.invite_id, Some(&ws1)).unwrap();
+    api::save_attempt(&db, &ticket2.invite_id, &(pair2.0, Some(pair2.1))).unwrap();
+    api::confirm_destination(&db, &ticket2.invite_id, Some(&ws2)).unwrap();
+    api::save_attempt(
+        &db,
+        &ticket_fresh.invite_id,
+        &(pair_fresh.0, Some(pair_fresh.1)),
+    )
+    .unwrap();
+    assert!(has_pending_direct_join_attempts(db.conn()).unwrap());
+
+    // Sync reset (disable / localOnly) removes replace_worksite attempt for ws1.
+    disable_worksite_sync_on_db(&db, &ws1).unwrap();
+    assert!(api::attempt(&db, &ticket1.invite_id).unwrap().is_none());
+    assert!(api::attempt(&db, &ticket2.invite_id).unwrap().is_some());
+    assert!(api::attempt(&db, &ticket_fresh.invite_id)
+        .unwrap()
+        .is_some());
+
+    // Deleting ws2 cascades and removes its replace_worksite attempt, leaving fresh join intact.
+    db.conn()
+        .execute("DELETE FROM worksites WHERE id = ?1", [&ws2])
+        .unwrap();
+    assert!(api::attempt(&db, &ticket2.invite_id).unwrap().is_none());
+    assert!(api::attempt(&db, &ticket_fresh.invite_id)
+        .unwrap()
+        .is_some());
+
+    api::clear_attempt(&db, &ticket_fresh.invite_id).unwrap();
+    assert!(!has_pending_direct_join_attempts(db.conn()).unwrap());
+}

@@ -27,6 +27,7 @@ pub struct SyncCoordinator<H> {
 pub struct Quiesced<'a, H: Host> {
     owner: &'a SyncCoordinator<H>,
     state: MutexGuard<'a, Running>,
+    resumed: bool,
 }
 impl<H: Host> SyncCoordinator<H> {
     pub fn new(
@@ -64,11 +65,12 @@ impl<H: Host> SyncCoordinator<H> {
     }
     pub async fn purge_if_unused(&self) -> Result<()> {
         if let Some(tor) = &self.tor {
-            let active = self
-                .host
-                .with_db(|db| list_synced_worksites(db.conn()))?
-                .iter()
-                .any(|s| s.mode == SyncMode::DirectArti);
+            let active = self.host.with_db(|db| {
+                Ok(list_synced_worksites(db.conn())?
+                    .iter()
+                    .any(|s| s.mode == SyncMode::DirectArti)
+                    || has_pending_direct_join_attempts(db.conn())?)
+            })?;
             if !active {
                 tor.purge().await?
             }
@@ -86,7 +88,11 @@ impl<H: Host> SyncCoordinator<H> {
         if let Some(tor) = &self.tor {
             let _ = tor.drain().await;
         }
-        Quiesced { owner: self, state }
+        Quiesced {
+            owner: self,
+            state,
+            resumed: false,
+        }
     }
     pub async fn worker_count(&self) -> usize {
         self.running.lock().await.tasks.len()
@@ -126,7 +132,7 @@ impl<H: Host> SyncCoordinator<H> {
     }
 }
 impl<H: Host> Quiesced<'_, H> {
-    pub fn resume(mut self) -> Result<()> {
+    fn spawn_workers(&mut self) -> Result<()> {
         if self.state.unlocked && !self.state.stopped {
             if let Some(tor) = &self.owner.tor {
                 for site in self
@@ -149,6 +155,21 @@ impl<H: Host> Quiesced<'_, H> {
             }
         }
         Ok(())
+    }
+    pub fn stop(&mut self) {
+        self.state.stopped = true;
+        self.resumed = true;
+    }
+    pub fn resume(mut self) -> Result<()> {
+        self.resumed = true;
+        self.spawn_workers()
+    }
+}
+impl<H: Host> Drop for Quiesced<'_, H> {
+    fn drop(&mut self) {
+        if !self.resumed && tokio::runtime::Handle::try_current().is_ok() {
+            let _ = self.spawn_workers();
+        }
     }
 }
 

@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS sync_join_attempts (
   request_bytes BLOB NOT NULL,
   client_key BLOB,
   onion_key BLOB,
-  replace_worksite TEXT
+  replace_worksite TEXT REFERENCES worksites(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS sync_pending_invites (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,

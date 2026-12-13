@@ -204,6 +204,14 @@ pub fn direct_rotations(conn: &Connection, ws: &str, epoch: u64) -> Result<Vec<V
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+pub fn has_pending_direct_join_attempts(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_join_attempts WHERE onion_key IS NOT NULL)",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn direct_pending(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
     let mut stmt = conn.prepare(
         "SELECT envelope_id FROM sync_outbox WHERE worksite_id=?1 ORDER BY rowid LIMIT 256",

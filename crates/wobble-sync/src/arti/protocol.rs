@@ -18,11 +18,14 @@ async fn read<S: Rendezvous + ?Sized>(stream: &mut S, cap: usize) -> Result<Zero
     if len > cap {
         return Err(Error::TooLarge);
     }
-    let mut bytes = Zeroizing::new(vec![0; len]);
-    stream
-        .read_exact(&mut bytes)
+    let mut bytes = Zeroizing::new(Vec::with_capacity(len.min(64 * 1024)));
+    AsyncReadExt::take(&mut *stream, len as u64)
+        .read_to_end(&mut bytes)
         .await
         .map_err(|_| Error::Network)?;
+    if bytes.len() != len {
+        return Err(Error::Network);
+    }
     Ok(bytes)
 }
 

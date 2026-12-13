@@ -286,6 +286,10 @@ fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> 
             params![worksite_id],
         )?;
     }
+    conn.execute(
+        "DELETE FROM sync_join_attempts WHERE replace_worksite = ?1",
+        params![worksite_id],
+    )?;
     Ok(())
 }
 
@@ -1638,6 +1642,9 @@ impl RotationContext<'_> {
     fn advance(&mut self, opened: &OpenedKeyRotation) -> Result<()> {
         let new_epoch = opened.payload.new_epoch;
         let registry = &opened.membership.member_registry;
+        if self.mode == SyncMode::DirectArti {
+            self.prune_direct_outbox(registry)?;
+        }
         self.reseal_pending(opened)?;
         if let Some(next) = &opened.membership.dropbox_shared_folder_id {
             if folder(self.conn, self.worksite_id)?.as_ref() != Some(next) {

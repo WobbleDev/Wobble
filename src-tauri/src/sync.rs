@@ -170,7 +170,8 @@ impl Desktop {
         // zeroizing access tokens. Undelivered envelopes remain in SQLCipher.
         let _ =
             tokio::time::timeout(Duration::from_millis(2200), self.coordinator.shutdown()).await;
-        let _barrier = self.coordinator.quiesce().await;
+        let mut barrier = self.coordinator.quiesce().await;
+        barrier.stop();
         // Closing the sole App drops OpenDatabase and its Zeroizing credential.
         let core = self.core.clone();
         let _ = tokio::task::spawn_blocking(move || {
