@@ -31,6 +31,9 @@ fn records_filtered(
     strip_device_private: bool,
 ) -> Result<Vec<u8>> {
     let conn = key::open_keyed_readonly(path, secret)?;
+    if strip_device_private {
+        crate::sync::lifecycle::assert_device_private_sync_data_stripped(&conn)?;
+    }
     records_connection_filtered(&conn, strip_device_private)
 }
 
@@ -59,7 +62,12 @@ fn records_connection_filtered(
                 strip_device_private
                     && name == "sync_worksite_state"
                     && statement.column_name(idx).ok().is_some_and(|col| {
-                        crate::sync::lifecycle::DEVICE_PRIVATE_WORKSITE_COLUMNS.contains(&col)
+                        // Rewritten by stripping; `assert_device_private_sync_data_stripped`
+                        // checks the exact value of each on the copy.
+                        col == "lifecycle_state"
+                            || crate::sync::lifecycle::CLEARED_WORKSITE_COLUMNS
+                                .iter()
+                                .any(|(cleared, _)| *cleared == col)
                     })
             })
             .collect();
@@ -761,6 +769,21 @@ mod tests {
             .unwrap();
         drop(db);
         key::settle_to_single_file(path, key).unwrap();
+    }
+
+    #[test]
+    fn filtered_records_refuse_a_copy_that_was_not_stripped() {
+        let files = Files::new();
+        create(&files.live(), None);
+        assert!(records_filtered(&files.live(), None, true).is_ok());
+        let conn = rusqlite::Connection::open(files.live()).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sync_dropbox_account (id, account_id, refresh_token) \
+             VALUES (1, 'dbid:left', 'behind');",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(records_filtered(&files.live(), None, true).is_err());
     }
 
     #[test]

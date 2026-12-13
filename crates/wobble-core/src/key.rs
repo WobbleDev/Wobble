@@ -883,7 +883,18 @@ pub fn copy_db_keyed(
 
 pub fn settle_to_single_file(path: &Path, secret: Option<&Secret>) -> Result<()> {
     let conn = open_keyed(path, secret)?;
-    conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
+    let mode: String = conn.query_row("PRAGMA journal_mode = DELETE;", [], |row| row.get(0))?;
+    drop(conn);
+    let sidecar = ["-wal", "-shm"].iter().any(|suffix| {
+        let mut candidate = path.as_os_str().to_owned();
+        candidate.push(suffix);
+        std::path::Path::new(&candidate).exists()
+    });
+    if !mode.eq_ignore_ascii_case("delete") || sidecar {
+        return Err(Error::Message(
+            "The database could not be settled into a single file.".to_owned(),
+        ));
+    }
     Ok(())
 }
 

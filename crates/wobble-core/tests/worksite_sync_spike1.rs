@@ -8,8 +8,7 @@
 //!    concurrent rotation merge (`n + 2` ordered by `signer_device_id`), mutual/cross-branch
 //!    revocation halt (`peer_conflict_halted`), MAC-bound `JoinRequest` + signed `JoinApproval`,
 //!    and `F_ack`-gated active-peer compaction.
-//! 3. Freelist byte-scan confirming stripped secrets do not appear anywhere in raw exported
-//!    backup SQLite bytes after `PRAGMA secure_delete = ON` + `VACUUM`, `.pre-rotation-*.sqlite`
+//! 3. Vacuumed export without private rows, `.pre-rotation-*.sqlite`
 //!    retaining sync tables intact, and `Restore...` setting `disconnected_after_restore`.
 //! 4. 2,000-worker benchmark measuring incremental delta projection latency, full
 //!    canonicalization + commit latency, and compressed shallow bootstrap snapshot size.
@@ -23,7 +22,7 @@ use serde_json::{json, Value};
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Request;
 use wobble_core::id::{CounterId, RandomId};
-use wobble_core::key::{copy_db_keyed, Secret};
+use wobble_core::key::Secret;
 use wobble_core::open_database::OpenDatabase;
 use wobble_core::router::dispatch;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
@@ -114,10 +113,6 @@ fn read_crdt(db: &Db, worksite_id: &str) -> WorksiteCrdt {
         )
         .unwrap();
     WorksiteCrdt::from_bytes(&blob).unwrap()
-}
-
-fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
-    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 #[test]
@@ -333,6 +328,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         &registry,
         &snapshot_blob,
         Some("ns-folder-1".to_owned()),
+        None,
     )
     .unwrap();
     // Clear initial outbox on A so we only exchange offline deltas below.
@@ -1263,24 +1259,19 @@ fn export_backup_scrubs_freelist_while_rotation_preserves_and_restore_disconnect
         assert_eq!(backup_resp.status, 200, "{:?}", backup_resp.body);
     }
 
-    // Decrypt the exported backup to plaintext via `copy_db_keyed` and raw byte-scan EVERY
-    // single byte (including freelist / unallocated pages) to prove zero secret remnants!
-    let decrypted_export_path = dir.0.join("decrypted-export.sqlite");
-    copy_db_keyed(&backup_path, Some(&pass_old), &decrypted_export_path, None).unwrap();
-    let raw_export_bytes = std::fs::read(&decrypted_export_path).unwrap();
-    for (label, needle) in [
-        ("ed25519_secret_key", ed_canary.as_slice()),
-        ("x25519_secret_key", x_canary.as_slice()),
-        ("dropbox_refresh_token", dropbox_refresh_canary.as_bytes()),
-        ("arti_onion_secret_key", arti_onion_canary.as_slice()),
-        ("arti_client_auth_secret_key", arti_ca_canary.as_slice()),
-        ("sync_outbox", outbox_canary.as_slice()),
+    // The export is vacuumed and holds none of the private rows. The raw byte scan of freed
+    // pages is `h8_stripping_leaves_no_secret_in_freed_pages` in `sync/lifecycle.rs`.
+    let exported = wobble_core::key::open_keyed_readonly(&backup_path, Some(&pass_old)).unwrap();
+    for sql in [
+        "PRAGMA freelist_count",
+        "SELECT COUNT(*) FROM sync_device_identity",
+        "SELECT COUNT(*) FROM sync_dropbox_account",
+        "SELECT COUNT(*) FROM sync_outbox",
     ] {
-        assert!(
-            !contains_subslice(&raw_export_bytes, needle),
-            "FREELIST LEAK: {label} canary found in exported backup bytes!"
-        );
+        let count: i64 = exported.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0, "{sql}");
     }
+    drop(exported);
 
     // 2. Passphrase rotation (`OpenDatabase::rotate`) MUST preserve all sync tables in
     //    both the rotated live DB AND the `.pre-rotation-*.sqlite` recovery copy!
@@ -1574,6 +1565,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
         &reg,
         &shallow_raw,
         Some("ns-bench".to_owned()),
+        None,
     )
     .unwrap();
     let _ = drain_outbox(&db_a, &ws);

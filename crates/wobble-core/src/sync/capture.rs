@@ -189,9 +189,70 @@ pub fn save_device_identity(conn: &Connection, identity: &DeviceIdentity) -> Res
     Ok(())
 }
 
+/// Runs `body` so that it commits whole or not at all: in its own `IMMEDIATE` transaction, or
+/// in a savepoint when the caller already holds one.
+fn atomically<T>(conn: &Connection, body: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    if conn.is_autocommit() {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let value = body(&tx)?;
+        tx.commit()?;
+        return Ok(value);
+    }
+    conn.execute_batch("SAVEPOINT wobble_sync")?;
+    match body(conn) {
+        Ok(value) => {
+            conn.execute_batch("RELEASE wobble_sync")?;
+            Ok(value)
+        }
+        Err(error) => {
+            conn.execute_batch("ROLLBACK TO wobble_sync; RELEASE wobble_sync")?;
+            Err(error)
+        }
+    }
+}
+
+/// Drops every sync row of one Worksite, so a new enrollment inherits no cursor, ack,
+/// rotation, queued envelope or invite.
+fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> {
+    for table in [
+        "sync_worksite_state",
+        "sync_key_rotations",
+        "sync_outbox",
+        "sync_envelopes_seen",
+        "sync_pending_invites",
+    ] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE worksite_id = ?1"),
+            params![worksite_id],
+        )?;
+    }
+    Ok(())
+}
+
 /// Enables sync on a Worksite: seeds its Loro CRDT from SQLite, initializes epoch 1,
 /// writes `sync_worksite_state`, and queues the initial encrypted snapshot into `sync_outbox`.
 pub fn enable_worksite_sync(
+    conn: &Connection,
+    worksite_id: &str,
+    mode: SyncMode,
+    dropbox_shared_folder_id: Option<String>,
+) -> Result<EnabledSyncInfo> {
+    atomically(conn, |conn| {
+        enable_in_transaction(conn, worksite_id, mode, dropbox_shared_folder_id)
+    })
+}
+
+/// [`enable_worksite_sync`] for the live `Db`.
+pub fn enable_worksite_sync_on_db(
+    db: &Db,
+    worksite_id: &str,
+    mode: SyncMode,
+    dropbox_shared_folder_id: Option<String>,
+) -> Result<EnabledSyncInfo> {
+    enable_worksite_sync(db.conn(), worksite_id, mode, dropbox_shared_folder_id)
+}
+
+fn enable_in_transaction(
     conn: &Connection,
     worksite_id: &str,
     mode: SyncMode,
@@ -254,25 +315,14 @@ pub fn enable_worksite_sync(
         full_crdt.clone(),
     )?;
 
+    reset_worksite_sync_rows(conn, worksite_id)?;
     conn.execute(
         "INSERT INTO sync_worksite_state ( \
            worksite_id, sync_mode, lifecycle_state, crdt_doc_blob, current_epoch, \
            current_epoch_id, epoch_keys_blob, member_registry_blob, \
            dropbox_shared_folder_id, arti_hs_nickname, arti_onion_secret_key, \
            arti_client_auth_secret_key \
-         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
-         ON CONFLICT(worksite_id) DO UPDATE SET \
-           sync_mode = excluded.sync_mode, \
-           lifecycle_state = excluded.lifecycle_state, \
-           crdt_doc_blob = excluded.crdt_doc_blob, \
-           current_epoch = excluded.current_epoch, \
-           current_epoch_id = excluded.current_epoch_id, \
-           epoch_keys_blob = excluded.epoch_keys_blob, \
-           member_registry_blob = excluded.member_registry_blob, \
-           dropbox_shared_folder_id = excluded.dropbox_shared_folder_id, \
-           arti_hs_nickname = excluded.arti_hs_nickname, \
-           arti_onion_secret_key = excluded.arti_onion_secret_key, \
-           arti_client_auth_secret_key = excluded.arti_client_auth_secret_key",
+         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             worksite_id,
             mode.as_str(),
@@ -311,7 +361,15 @@ pub fn enable_worksite_sync(
     })
 }
 
+/// The joiner's Arti keys, generated before its `JoinRequest` so that the public halves are
+/// already in the member registry.
+pub struct EnrolledArtiKeys {
+    pub client_auth_secret_key: Zeroizing<[u8; 32]>,
+    pub onion_secret_key: Option<Zeroizing<[u8; 32]>>,
+}
+
 /// Initializes a joining peer's local `sync_worksite_state` from an approved epoch + snapshot.
+/// The Worksite must not exist on this device yet.
 #[allow(clippy::too_many_arguments)]
 pub fn bootstrap_joined_worksite(
     conn: &Connection,
@@ -323,14 +381,125 @@ pub fn bootstrap_joined_worksite(
     registry: &MemberRegistry,
     crdt_snapshot: &[u8],
     dropbox_shared_folder_id: Option<String>,
+    arti_keys: Option<&EnrolledArtiKeys>,
 ) -> Result<()> {
+    atomically(conn, |conn| {
+        bootstrap_in_transaction(
+            conn,
+            worksite_id,
+            mode,
+            epoch,
+            epoch_id,
+            epoch_key,
+            registry,
+            crdt_snapshot,
+            dropbox_shared_folder_id,
+            arti_keys,
+        )
+    })
+}
+
+/// [`bootstrap_joined_worksite`] for the live `Db`; drops any in-memory merge undo snapshot.
+#[allow(clippy::too_many_arguments)]
+pub fn bootstrap_joined_worksite_on_db(
+    db: &Db,
+    worksite_id: &str,
+    mode: SyncMode,
+    epoch: u64,
+    epoch_id: [u8; 32],
+    epoch_key: &EpochKey,
+    registry: &MemberRegistry,
+    crdt_snapshot: &[u8],
+    dropbox_shared_folder_id: Option<String>,
+    arti_keys: Option<&EnrolledArtiKeys>,
+) -> Result<()> {
+    bootstrap_joined_worksite(
+        db.conn(),
+        worksite_id,
+        mode,
+        epoch,
+        epoch_id,
+        epoch_key,
+        registry,
+        crdt_snapshot,
+        dropbox_shared_folder_id,
+        arti_keys,
+    )?;
+    db.set_merge_snapshot(None);
+    Ok(())
+}
+
+/// Refuses keys that do not match what the registry enrolled for this device, and refuses to
+/// mint replacements for an enrolled key that was not handed over.
+fn check_enrolled_arti_keys(
+    conn: &Connection,
+    mode: SyncMode,
+    registry: &MemberRegistry,
+    arti_keys: Option<&EnrolledArtiKeys>,
+) -> Result<()> {
+    if mode != SyncMode::DirectArti {
+        return Ok(());
+    }
+    let Some(enrolled) = load_device_identity(conn)?
+        .and_then(|identity| registry.active_peer(&identity.device_id).cloned())
+        .and_then(|peer| peer.arti_client_auth_public_key)
+    else {
+        return Ok(());
+    };
+    let supplied = arti_keys.map(|keys| {
+        x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(
+            *keys.client_auth_secret_key,
+        ))
+        .to_bytes()
+    });
+    if supplied != Some(enrolled) {
+        return Err(Error::coded(
+            "sync_arti_key_mismatch",
+            "The Arti client key enrolled for this device was not supplied.",
+        ));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bootstrap_in_transaction(
+    conn: &Connection,
+    worksite_id: &str,
+    mode: SyncMode,
+    epoch: u64,
+    epoch_id: [u8; 32],
+    epoch_key: &EpochKey,
+    registry: &MemberRegistry,
+    crdt_snapshot: &[u8],
+    dropbox_shared_folder_id: Option<String>,
+    arti_keys: Option<&EnrolledArtiKeys>,
+) -> Result<()> {
+    if !mode.is_enabled() {
+        return Err(Error::coded(
+            "sync_invalid_mode",
+            "Cannot join a Worksite with sync mode 'off'.",
+        ));
+    }
+    let exists: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM worksites WHERE id = ?1",
+            params![worksite_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if exists.is_some() {
+        return Err(Error::coded(
+            "sync_worksite_exists",
+            "This Worksite already exists on this device.",
+        ));
+    }
+    check_enrolled_arti_keys(conn, mode, registry, arti_keys)?;
     let crdt = WorksiteCrdt::from_bytes(crdt_snapshot)?;
     let canonical = canonicalize(&crdt.extract_raw_state()?);
 
     // Ensure the worksites row exists before projecting into it.
     conn.execute(
-        "INSERT INTO worksites (id, name, committee_goal) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, committee_goal = excluded.committee_goal",
+        "INSERT INTO worksites (id, name, committee_goal) VALUES (?1, ?2, ?3)",
         params![worksite_id, canonical.name, canonical.committee_goal],
     )?;
     project_to_sqlite(conn, worksite_id, &canonical)?;
@@ -349,35 +518,25 @@ pub fn bootstrap_joined_worksite(
         .map_err(|e| Error::Message(format!("Failed to encode member_registry: {e}")))?;
     let full_crdt = crdt.export_full_snapshot()?;
 
-    let (arti_hs_nickname, arti_onion_sk, arti_client_auth_sk) = if mode == SyncMode::DirectArti {
-        (
-            Some(generate_opaque_hs_nickname()?),
-            Some(random_32()?),
-            Some(random_32()?),
-        )
-    } else {
-        (None, None, None)
+    let arti = mode == SyncMode::DirectArti;
+    let arti_hs_nickname = arti.then(generate_opaque_hs_nickname).transpose()?;
+    let arti_onion_sk = match arti_keys.and_then(|keys| keys.onion_secret_key.clone()) {
+        Some(key) => Some(key),
+        None => arti.then(random_32).transpose()?,
+    };
+    let arti_client_auth_sk = match arti_keys {
+        Some(keys) => Some(keys.client_auth_secret_key.clone()),
+        None => arti.then(random_32).transpose()?,
     };
 
+    reset_worksite_sync_rows(conn, worksite_id)?;
     conn.execute(
         "INSERT INTO sync_worksite_state ( \
            worksite_id, sync_mode, lifecycle_state, crdt_doc_blob, current_epoch, \
            current_epoch_id, epoch_keys_blob, member_registry_blob, \
            dropbox_shared_folder_id, arti_hs_nickname, arti_onion_secret_key, \
            arti_client_auth_secret_key \
-         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
-         ON CONFLICT(worksite_id) DO UPDATE SET \
-           sync_mode = excluded.sync_mode, \
-           lifecycle_state = 'active', \
-           crdt_doc_blob = excluded.crdt_doc_blob, \
-           current_epoch = excluded.current_epoch, \
-           current_epoch_id = excluded.current_epoch_id, \
-           epoch_keys_blob = excluded.epoch_keys_blob, \
-           member_registry_blob = excluded.member_registry_blob, \
-           dropbox_shared_folder_id = excluded.dropbox_shared_folder_id, \
-           arti_hs_nickname = excluded.arti_hs_nickname, \
-           arti_onion_secret_key = excluded.arti_onion_secret_key, \
-           arti_client_auth_secret_key = excluded.arti_client_auth_secret_key",
+         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             worksite_id,
             mode.as_str(),
@@ -473,6 +632,12 @@ pub fn capture_worksite_mutation<F>(
 where
     F: FnOnce(&WorksiteCrdt) -> Result<()>,
 {
+    if conn.is_autocommit() {
+        return Err(Error::coded(
+            "sync_transaction_required",
+            "Worksite sync capture must run inside the mutation's transaction.",
+        ));
+    }
     struct ActiveCaptureState {
         mode_str: String,
         lifecycle_str: String,
@@ -676,6 +841,25 @@ pub fn apply_remote_data_envelope_on_db(
 /// - Benign concurrent rotations merge deterministically into `n + 2` ordered by
 ///   non-grindable `signer_device_id`, persist the merged envelope, and queue it in `sync_outbox`.
 pub fn apply_remote_key_rotation(
+    conn: &Connection,
+    worksite_id: &str,
+    serialized: &[u8],
+) -> Result<ApplyRotationOutcome> {
+    atomically(conn, |conn| {
+        apply_rotation_in_transaction(conn, worksite_id, serialized)
+    })
+}
+
+/// [`apply_remote_key_rotation`] for the live `Db`.
+pub fn apply_remote_key_rotation_on_db(
+    db: &Db,
+    worksite_id: &str,
+    serialized: &[u8],
+) -> Result<ApplyRotationOutcome> {
+    apply_remote_key_rotation(db.conn(), worksite_id, serialized)
+}
+
+fn apply_rotation_in_transaction(
     conn: &Connection,
     worksite_id: &str,
     serialized: &[u8],

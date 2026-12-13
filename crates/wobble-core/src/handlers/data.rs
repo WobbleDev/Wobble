@@ -199,12 +199,14 @@ pub(crate) fn post_erase_keyed(
         Ok(path) => path,
         Err(response) => return Ok(response),
     };
-    let erase_result = (|| -> std::result::Result<(), rusqlite::Error> {
+    let erase_result = (|| -> Result<()> {
+        // Before the transaction, so the cascade from `worksites` overwrites what it frees.
+        db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
         let tx = db.conn().unchecked_transaction()?;
         tx.execute("DELETE FROM worksites", [])?;
-        crate::sync::lifecycle::wipe_all_sync_tables(&tx)
-            .map_err(|_| rusqlite::Error::InvalidQuery)?;
-        tx.commit()
+        crate::sync::lifecycle::wipe_all_sync_tables(&tx)?;
+        tx.commit()?;
+        Ok(())
     })();
     if let Err(error) = erase_result {
         return Ok(coded_message_response(
@@ -217,10 +219,35 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
+    if let Err(error) = compact_after_erase(db.conn()) {
+        return Ok(coded_message_response(
+            500,
+            ERASE_FAILED_CODE,
+            &format!(
+                "The data was erased, but the database file could not be compacted: {error}. \
+                 The data that was there is saved at {}.",
+                safety_copy.display()
+            ),
+        ));
+    }
+
     Ok(json_response(
         200,
         json!({ "safetyCopyPath": safety_copy.to_string_lossy() }),
     ))
+}
+
+/// Rebuilds the database without freed pages, then empties the write-ahead log that still
+/// holds earlier page images. `VACUUM` writes through the log, so the checkpoint comes last.
+fn compact_after_erase(conn: &Connection) -> Result<()> {
+    conn.execute_batch("VACUUM;")?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |row| row.get(0))?;
+    if busy != 0 {
+        return Err(crate::Error::Message(
+            "another connection is holding the write-ahead log".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Checks the chosen file is a readable, intact SQLite database this app can upgrade. It

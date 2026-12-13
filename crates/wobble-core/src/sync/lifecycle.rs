@@ -63,20 +63,46 @@ CREATE TABLE IF NOT EXISTS sync_outbox (
   next_retry_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sync_outbox_worksite_id ON sync_outbox(worksite_id);
+CREATE TABLE IF NOT EXISTS sync_pending_invites (
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  invite_id BLOB NOT NULL,
+  bootstrap_secret BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (worksite_id, invite_id)
+);
 "#;
 
-/// Tables that belong strictly to a single device installation and must be stripped on export
-/// (Export backup, `.pre-auto-*`, `.pre-erase-*`) and wiped on Restore / Erase.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 3] = [
+/// Tables holding keys, credentials or transport state. They are emptied in every exported copy
+/// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 6] = [
     "sync_device_identity",
     "sync_dropbox_account",
     "sync_outbox",
+    "sync_key_rotations",
+    "sync_envelopes_seen",
+    "sync_pending_invites",
 ];
 
-/// Columns on `sync_worksite_state` that hold device-private keys and must be nulled on export
-/// and skipped in filtered export parity checks.
-pub(crate) const DEVICE_PRIVATE_WORKSITE_COLUMNS: [&str; 2] =
-    ["arti_onion_secret_key", "arti_client_auth_secret_key"];
+/// `sync_worksite_state` columns reset in an exported or restored copy, with the SQL value
+/// each is reset to. Only `worksite_id`, `sync_mode` and `lifecycle_state` travel.
+pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 12] = [
+    ("crdt_doc_blob", "X''"),
+    ("current_epoch", "0"),
+    ("current_epoch_id", "X''"),
+    ("epoch_keys_blob", "X''"),
+    ("member_registry_blob", "X''"),
+    ("dropbox_shared_folder_id", "NULL"),
+    ("dropbox_cursor", "NULL"),
+    ("arti_hs_nickname", "NULL"),
+    ("arti_onion_secret_key", "NULL"),
+    ("arti_client_auth_secret_key", "NULL"),
+    ("peer_ack_frontiers_blob", "X''"),
+    ("last_compacted_frontier", "X''"),
+];
+
+/// A synced Worksite in a copy is disconnected; an unsynced one is simply active.
+const COPIED_LIFECYCLE: &str =
+    "CASE WHEN sync_mode <> 'off' THEN 'disconnected_after_restore' ELSE 'active' END";
 
 fn has_table(conn: &Connection, name: &str) -> bool {
     conn.query_row(
@@ -87,87 +113,88 @@ fn has_table(conn: &Connection, name: &str) -> bool {
     .is_ok()
 }
 
-/// Strips all device-private sync tables and secret key columns from an exported staging file
-/// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), then enables `secure_delete` and runs
-/// `VACUUM` so raw credentials and keys cannot survive in unallocated SQLite freelist pages.
-pub(crate) fn strip_device_private_sync_data(conn: &Connection) -> Result<()> {
-    let mut has_any_sync_table = false;
-    conn.execute_batch("PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;")?;
+/// Deletes the private rows and resets the private columns. Returns whether anything changed.
+fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
+    let mut changed = 0;
     for table in DEVICE_PRIVATE_SYNC_TABLES {
         if has_table(conn, table) {
-            has_any_sync_table = true;
-            conn.execute(&format!("DELETE FROM {table}"), [])?;
+            changed += conn.execute(&format!("DELETE FROM {table}"), [])?;
         }
     }
     if has_table(conn, "sync_worksite_state") {
-        has_any_sync_table = true;
-        conn.execute(
-            "UPDATE sync_worksite_state \
-             SET arti_onion_secret_key = NULL, arti_client_auth_secret_key = NULL",
+        let mut resets = vec![format!("lifecycle_state = {COPIED_LIFECYCLE}")];
+        let mut stale = vec![format!("lifecycle_state IS NOT {COPIED_LIFECYCLE}")];
+        for (column, value) in CLEARED_WORKSITE_COLUMNS {
+            resets.push(format!("{column} = {value}"));
+            stale.push(format!("{column} IS NOT {value}"));
+        }
+        changed += conn.execute(
+            &format!(
+                "UPDATE sync_worksite_state SET {} WHERE {}",
+                resets.join(", "),
+                stale.join(" OR ")
+            ),
             [],
         )?;
     }
-    if has_any_sync_table {
+    Ok(changed > 0)
+}
+
+/// Strips all device-private sync data from a staged copy, then `VACUUM`s with
+/// `secure_delete` on so keys and tokens cannot survive in freed SQLite pages. A copy that
+/// held none is left as it is. Must run outside a transaction.
+pub(crate) fn strip_device_private_sync_data(conn: &Connection) -> Result<()> {
+    conn.execute_batch("PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;")?;
+    if clear_device_private_rows(conn)? {
         conn.execute_batch("VACUUM;")?;
     }
     Ok(())
 }
 
-/// Runs inside `replacement::prepare()` (when `operation == "restore"`) on `stage` BEFORE
-/// `dst_hash` is computed. Wipes all device-private sync credentials/keys and transitions any
-/// formerly synced Worksite into `lifecycle_state = 'disconnected_after_restore'`, then
-/// runs `PRAGMA secure_delete = ON` + `VACUUM` so freed pages cannot leak old secrets.
-pub(crate) fn sanitize_restored_database(conn: &Connection) -> Result<()> {
-    let mut touched = false;
-    conn.execute_batch("PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY;")?;
-    for table in [
-        "sync_device_identity",
-        "sync_dropbox_account",
-        "sync_outbox",
-        "sync_envelopes_seen",
-        "sync_key_rotations",
-    ] {
-        if has_table(conn, table) && conn.execute(&format!("DELETE FROM {table}"), [])? > 0 {
-            touched = true;
+/// Fails unless `conn` holds no device-private sync data.
+pub(crate) fn assert_device_private_sync_data_stripped(conn: &Connection) -> Result<()> {
+    let remaining = |sql: String| -> Result<()> {
+        let rows: i64 = conn.query_row(&sql, [], |row| row.get(0))?;
+        if rows == 0 {
+            Ok(())
+        } else {
+            Err(Error::Message(format!(
+                "The copy still holds device-private sync data ({sql})."
+            )))
+        }
+    };
+    for table in DEVICE_PRIVATE_SYNC_TABLES {
+        if has_table(conn, table) {
+            remaining(format!("SELECT COUNT(*) FROM {table}"))?;
         }
     }
-    if has_table(conn, "sync_worksite_state")
-        && conn.execute(
-            "UPDATE sync_worksite_state \
-             SET lifecycle_state = CASE \
-                   WHEN sync_mode <> 'off' THEN 'disconnected_after_restore' \
-                   ELSE lifecycle_state \
-                 END, \
-                 epoch_keys_blob = X'', \
-                 dropbox_shared_folder_id = NULL, \
-                 dropbox_cursor = NULL, \
-                 arti_hs_nickname = NULL, \
-                 arti_onion_secret_key = NULL, \
-                 arti_client_auth_secret_key = NULL, \
-                 peer_ack_frontiers_blob = X''",
-            [],
-        )? > 0
-    {
-        touched = true;
-    }
-    if touched {
-        conn.execute_batch("VACUUM;")?;
+    if has_table(conn, "sync_worksite_state") {
+        for (column, value) in CLEARED_WORKSITE_COLUMNS {
+            remaining(format!(
+                "SELECT COUNT(*) FROM sync_worksite_state WHERE {column} IS NOT {value}"
+            ))?;
+        }
+        remaining(format!(
+            "SELECT COUNT(*) FROM sync_worksite_state \
+             WHERE lifecycle_state IS NOT {COPIED_LIFECYCLE}"
+        ))?;
     }
     Ok(())
 }
 
-/// Wipes all non-Worksite-scoped sync tables during `POST /api/erase` (Worksite-scoped sync
-/// rows cascade automatically when `DELETE FROM worksites` runs).
+/// Runs on the staged file of a Restore, before `dst_hash` is computed: a restored database
+/// never brings another moment's keys, registry or CRDT history back to life.
+pub(crate) fn sanitize_restored_database(conn: &Connection) -> Result<()> {
+    strip_device_private_sync_data(conn)
+}
+
+/// Wipes all sync tables during `POST /api/erase`. The caller turns `secure_delete` on before
+/// opening the erase transaction.
 pub(crate) fn wipe_all_sync_tables(conn: &Connection) -> Result<()> {
-    conn.execute_batch("PRAGMA secure_delete = ON;")?;
-    for table in [
-        "sync_device_identity",
-        "sync_dropbox_account",
-        "sync_outbox",
-        "sync_envelopes_seen",
-        "sync_key_rotations",
-        "sync_worksite_state",
-    ] {
+    for table in DEVICE_PRIVATE_SYNC_TABLES
+        .iter()
+        .chain(&["sync_worksite_state"])
+    {
         if has_table(conn, table) {
             conn.execute(&format!("DELETE FROM {table}"), [])?;
         }
@@ -184,6 +211,7 @@ pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
         "sync_key_rotations",
         "sync_envelopes_seen",
         "sync_outbox",
+        "sync_pending_invites",
     ] {
         if !has_table(conn, table) {
             return Err(Error::Message(format!(
@@ -268,4 +296,51 @@ pub fn generate_opaque_hs_nickname() -> Result<String> {
         .map_err(|e| Error::Message(format!("OS randomness unavailable: {e}")))?;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     Ok(format!("wobble-{hex}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+
+    const CANARY: &[u8] = b"FREELIST_EPOCH_KEY_CANARY_7f3a9c";
+
+    /// Writes several pages of canary into a plaintext file (SQLCipher encrypts the same page
+    /// layout), strips it, and reports whether the bytes are still anywhere in the raw file.
+    fn canary_survives(strip: fn(&Connection) -> Result<()>) -> bool {
+        let dir = std::env::temp_dir().join(format!("wobble-freelist-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("copy.sqlite");
+        let found = |bytes: Vec<u8>| bytes.windows(CANARY.len()).any(|w| w == CANARY);
+        {
+            let db = Db::open_legacy_fixture(path.to_str().unwrap()).unwrap();
+            let conn = db.conn();
+            conn.execute_batch(
+                "PRAGMA journal_mode = DELETE; PRAGMA secure_delete = OFF; \
+                 INSERT INTO worksites (id, name, committee_goal) VALUES ('ws', 'W', 1); \
+                 INSERT INTO sync_worksite_state (worksite_id, sync_mode) \
+                 VALUES ('ws', 'direct_arti');",
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE sync_worksite_state SET epoch_keys_blob = ?1",
+                params![CANARY.repeat(2000)],
+            )
+            .unwrap();
+            assert!(found(std::fs::read(&path).unwrap()), "canary never written");
+            strip(conn).unwrap();
+        }
+        let survives = found(std::fs::read(&path).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        survives
+    }
+
+    #[test]
+    fn h8_stripping_leaves_no_secret_in_freed_pages() {
+        // Control: the same deletes without `secure_delete` and `VACUUM` leave the bytes on disk.
+        assert!(canary_survives(|conn| {
+            clear_device_private_rows(conn).map(|_| ())
+        }));
+        assert!(!canary_survives(strip_device_private_sync_data));
+    }
 }
