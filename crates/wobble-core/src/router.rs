@@ -34,6 +34,9 @@ pub(crate) fn dispatch_keyed(
         db.set_merge_snapshot(None);
     }
     let handled = match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
+            crate::sync::api::dispatch(db, request, false, false)
+        }
         ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
         ("GET", "/api/worksite") => worksite::get_worksite(db, request),
         ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),

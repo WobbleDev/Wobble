@@ -309,6 +309,7 @@ fn main() {
             let mut core = App::locked(&db_path.to_string_lossy());
             core.set_event_log(&logs);
             let desktop = Desktop::new(core);
+            desktop.emit_to(app.handle().clone());
             app.manage(desktop.clone());
             app.manage(WindowRestoration {
                 applied: AtomicBool::new(false),

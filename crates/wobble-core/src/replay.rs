@@ -363,3 +363,41 @@ pub fn record_scenario(scenario: &mut Scenario) -> crate::Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn replay_sync_lifecycle_without_network() {
+    use crate::{id::RandomId, sync::api};
+    let db = open_seeded(":memory:", &RandomId).unwrap();
+    let run = |body: Option<&str>| {
+        let req = Request {
+            method: if body.is_some() { "POST" } else { "GET" }.into(),
+            path: if body.is_some() {
+                "/api/sync"
+            } else {
+                "/api/sync/status"
+            }
+            .into(),
+            headers: vec![],
+            query: String::new(),
+            body: body.map(String::from),
+        };
+        api::dispatch(&db, &req, true, true).unwrap().body
+    };
+    assert_eq!(run(None)["mode"], "off");
+    run(Some(r#"{"action":"link"}"#));
+    run(Some(
+        r#"{"action":"enable","mode":"always_available_dropbox"}"#,
+    ));
+    let invite = run(Some(
+        r#"{"action":"invite","target":"peer@example.invalid"}"#,
+    ));
+    assert!(invite["ticket"]
+        .as_str()
+        .unwrap()
+        .starts_with("wobble-invite://"));
+    assert_eq!(run(None)["invites"].as_array().unwrap().len(), 1);
+    run(Some(r#"{"action":"unlink"}"#));
+    assert_eq!(run(None)["lifecycleState"], "needs_relink");
+    run(Some(r#"{"action":"disable"}"#));
+    assert_eq!(run(None)["mode"], "off");
+}

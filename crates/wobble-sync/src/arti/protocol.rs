@@ -37,6 +37,7 @@ pub async fn accept<H: Host, S: Rendezvous + ?Sized>(host: &H, ws: &str, s: &mut
                 .map_err(|_| Error::Protocol)?;
             let request = read(s, MAX_JOIN_REQUEST_BYTES).await?;
             let approval = host.with_db(|db| direct_submission(db.conn(), ws, &id, &request))?;
+            host.sync_updated(ws);
             send(s, approval.as_deref().unwrap_or_default()).await?;
             if let Some(bytes) = approval {
                 if read(s, 32).await?.as_slice() != blake3::hash(&bytes).as_bytes() {
@@ -149,6 +150,7 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
                         }
                         Ok(())
                     })?;
+                    host.sync_updated(ws);
                 }
             }
         }
@@ -175,15 +177,21 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
                 }
             }
             host.with_db(|db| confirm_direct(db.conn(), ws, peer, epoch, &batch))?;
+            if !batch.is_empty() {
+                host.sync_updated(ws);
+            }
         } else {
             send(s, &host.with_db(|db| direct_version(db.conn(), ws))?).await?;
             let bytes = read(s, DataEnvelopeKind::Snapshot.max_serialized_bytes()).await?;
             if !bytes.is_empty() {
                 let kind = DataEnvelope::decode(&bytes)?.header.kind;
-                host.with_db(|db| match kind {
+                let result = host.with_db(|db| match kind {
                     DataEnvelopeKind::Snapshot => apply_remote_snapshot_on_db(db, ws, &bytes),
                     _ => apply_remote_data_envelope_on_db(db, ws, &bytes),
                 })?;
+                if !matches!(result, ApplyDataOutcome::Duplicate) {
+                    host.sync_updated(ws);
+                }
             }
             send(s, &host.with_db(|db| direct_version(db.conn(), ws))?).await?;
         }

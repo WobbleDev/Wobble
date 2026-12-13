@@ -1,0 +1,62 @@
+import { syncModes, syncLifecycle } from '#lib/domain-vocabulary.ts';
+import { isRecord } from './api-decode.ts';
+import { requestJson, jsonInit } from './request-json.ts';
+import type { SyncAccount } from './generated/SyncAccount.ts';
+import type { SyncCommand } from './generated/SyncCommand.ts';
+import type { SyncReply } from './generated/SyncReply.ts';
+import type { SyncStatus } from './generated/SyncStatus.ts';
+
+const invalid = () => 'sync_invalid_response';
+function nullable(value: unknown) {
+	return value === null || typeof value === 'string';
+}
+function strings(value: unknown) {
+	return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+export function syncAccount() {
+	return requestJson('/api/sync/account', {}, invalid, (v): SyncAccount => {
+		if (!isRecord(v) || typeof v.configured !== 'boolean' || !nullable(v.accountId))
+			throw new Error(invalid());
+		return v as SyncAccount;
+	});
+}
+export function syncStatus() {
+	return requestJson('/api/sync/status', {}, invalid, (v): SyncStatus => {
+		if (
+			!isRecord(v) ||
+			typeof v.worksiteId !== 'string' ||
+			!syncModes.some((m) => m === v.mode) ||
+			!syncLifecycle.some((l) => l === v.lifecycleState) ||
+			!nullable(v.deviceId) ||
+			!strings(v.active) ||
+			!strings(v.revoked) ||
+			!strings(v.branches) ||
+			typeof v.pending !== 'boolean' ||
+			typeof v.retrying !== 'boolean' ||
+			!Array.isArray(v.invites) ||
+			!v.invites.every(
+				(i) =>
+					isRecord(i) &&
+					typeof i.inviteId === 'string' &&
+					nullable(i.target) &&
+					nullable(i.requester) &&
+					Number.isFinite(i.expiresAt)
+			)
+		)
+			throw new Error(invalid());
+		return v as SyncStatus;
+	});
+}
+export function syncAction(command: SyncCommand) {
+	return requestJson('/api/sync', jsonInit('POST', command), invalid, (v): SyncReply => {
+		if (
+			!isRecord(v) ||
+			!nullable(v.ticket) ||
+			!nullable(v.worksiteId) ||
+			typeof v.pending !== 'boolean' ||
+			!(v.expiresAt === null || Number.isFinite(v.expiresAt))
+		)
+			throw new Error(invalid());
+		return v as SyncReply;
+	});
+}

@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS sync_outbox (
   next_retry_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sync_outbox_worksite_id ON sync_outbox(worksite_id);
+CREATE TABLE IF NOT EXISTS sync_join_attempts (
+  invite_id BLOB PRIMARY KEY NOT NULL,
+  request_bytes BLOB NOT NULL,
+  client_key BLOB,
+  onion_key BLOB,
+  replace_worksite TEXT
+);
 CREATE TABLE IF NOT EXISTS sync_pending_invites (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   invite_id BLOB NOT NULL,
@@ -108,7 +115,7 @@ END;
 
 /// Tables holding keys, credentials or transport state. They are emptied in every exported copy
 /// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 8] = [
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 9] = [
     "sync_device_identity",
     "sync_dropbox_account",
     "sync_outbox",
@@ -116,6 +123,7 @@ pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 8] = [
     "sync_envelopes_seen",
     "sync_pending_approvals",
     "sync_pending_invites",
+    "sync_join_attempts",
     "sync_pending_envelopes",
 ];
 
@@ -267,6 +275,7 @@ pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
         "sync_outbox",
         "sync_pending_approvals",
         "sync_pending_invites",
+        "sync_join_attempts",
         "sync_pending_envelopes",
     ] {
         if !has_table(conn, table) {

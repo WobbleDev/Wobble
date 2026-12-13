@@ -161,3 +161,15 @@ fn registry_rejects_a_bogus_theme_and_a_bogus_density_separately() {
     assert_eq!(settings.theme, AppSettings::default().theme);
     assert_eq!(settings.density, AppSettings::default().density);
 }
+
+#[test]
+fn sync_vocabulary_round_trips() {
+    use wobble_core::sync::{LifecycleState, SyncMode};
+    let v = vocabulary();
+    for name in list(&v["syncMode"]) {
+        assert_eq!(SyncMode::parse(name).unwrap().as_str(), name);
+    }
+    for name in list(&v["syncLifecycle"]) {
+        assert_eq!(LifecycleState::parse(name).unwrap().as_str(), name);
+    }
+}

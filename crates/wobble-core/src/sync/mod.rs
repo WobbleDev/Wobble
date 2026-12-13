@@ -4,6 +4,7 @@
 //! Zero async networking, zero Arti, zero Dropbox HTTP: all transport I/O lives outside
 //! `wobble-core`.
 
+pub mod api;
 pub mod canonicalize;
 pub mod capture;
 pub mod crdt;
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 /// Per-Worksite sync transport mode stored in `sync_worksite_state.sync_mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum SyncMode {
     Off,
@@ -46,6 +48,7 @@ impl SyncMode {
 
 /// Per-Worksite sync lifecycle state stored in `sync_worksite_state.lifecycle_state`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum LifecycleState {
     Active,

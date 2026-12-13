@@ -222,6 +222,13 @@ impl<H: Host> Worker<H> {
         loop {
             let Ok(site) = self.site() else { return };
             match self.watch(&site, &mut progress, &mut ticks).await {
+                Err(Error::OAuth | Error::MissingAccount) => {
+                    let _ = self
+                        .host
+                        .with_db(|db| wobble_core::sync::api::needs_relink(db, &self.ws));
+                    self.host.sync_updated(&self.ws);
+                    return;
+                }
                 Err(Error::Inactive) => return,
                 Err(Error::Reset) => {
                     if self.cursor(&site, None).is_ok() {
@@ -324,10 +331,15 @@ impl<H: Host> Worker<H> {
             .with_db(|db| apply_rotation_with_folder(db, &self.ws, bytes, reserved))
         {
             Ok(ApplyRotationOutcome::SelfRevoked | ApplyRotationOutcome::ConflictHalted { .. }) => {
+                self.host.sync_updated(&self.ws);
                 Err(Error::Inactive)
             }
             Err(e) if rejected(&e) => Ok(()),
-            Ok(_) => Ok(()),
+            Ok(ApplyRotationOutcome::Duplicate | ApplyRotationOutcome::Superseded) => Ok(()),
+            Ok(_) => {
+                self.host.sync_updated(&self.ws);
+                Ok(())
+            }
             Err(e) => Err(e),
         }
     }
@@ -393,7 +405,10 @@ impl<H: Host> Worker<H> {
                 });
                 match result {
                     Ok(ApplyDataOutcome::Duplicate | ApplyDataOutcome::Deferred { .. }) => {}
-                    Ok(_) => progress.acknowledged = None,
+                    Ok(_) => {
+                        self.host.sync_updated(&self.ws);
+                        progress.acknowledged = None
+                    }
                     Err(Error::Core("sync_epoch_mismatch")) => {
                         // Pre-join history is unreadable. A sibling at our own
                         // epoch needs a snapshot from the branch we actually hold.
@@ -475,7 +490,10 @@ impl<H: Host> Worker<H> {
                         .host
                         .with_db(|db| apply_remote_snapshot_on_db(db, &self.ws, &bytes))
                     {
-                        Ok(_) => found = true,
+                        Ok(_) => {
+                            self.host.sync_updated(&self.ws);
+                            found = true
+                        }
                         Err(Error::Core("sync_epoch_mismatch" | "sync_needs_snapshot")) => {}
                         Err(e) if rejected(&e) => {}
                         Err(e) => return Err(e),
@@ -534,10 +552,12 @@ impl<H: Host> Worker<H> {
                             now() + (1 << row.retry_count.min(8)),
                         )
                     })?;
+                    self.host.sync_updated(&self.ws);
                     return Err(e);
                 }
                 self.host
                     .with_db(|db| mark_outbox_delivered(db.conn(), &self.ws, &row.envelope_id))?;
+                self.host.sync_updated(&self.ws);
             }
             if !force || !full {
                 return Ok(());

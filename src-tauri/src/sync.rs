@@ -15,8 +15,25 @@ use wobble_core::{
 use wobble_sync::{Host, SyncCoordinator};
 
 #[derive(Clone)]
-struct Core(Arc<Mutex<Option<App>>>);
+struct Core(
+    Arc<Mutex<Option<App>>>,
+    Arc<std::sync::OnceLock<tauri::AppHandle>>,
+);
+mod actions;
 impl Host for Core {
+    fn sync_updated(&self, ws: &str) {
+        if let Some(app) = self.1.get() {
+            let Ok((_, life)) = self
+                .with_db(|db| wobble_core::sync::lifecycle::worksite_sync_status(db.conn(), ws))
+            else {
+                return;
+            };
+            let _ = app.emit(
+                "wobble://sync-updated",
+                serde_json::json!({"worksiteId":ws,"lifecycleState":life}),
+            );
+        }
+    }
     fn with_db<T>(
         &self,
         work: impl FnOnce(&Db) -> wobble_core::Result<T>,
@@ -40,7 +57,7 @@ pub struct Desktop {
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
         let state = std::path::Path::new(app.db_path()).with_file_name("arti-state");
-        let core = Core(Arc::new(Mutex::new(Some(app))));
+        let core = Core(Arc::new(Mutex::new(Some(app))), Arc::default());
         // Public application key only. An unconfigured build cannot contact Dropbox.
         let key = option_env!("WOBBLE_DROPBOX_CLIENT_ID").unwrap_or_default();
         let coordinator = SyncCoordinator::dropbox(core.clone(), key.to_owned()).with_direct(state);
@@ -51,10 +68,19 @@ impl Desktop {
         })
     }
 
+    pub fn emit_to(&self, app: tauri::AppHandle) {
+        let _ = self.core.1.set(app);
+    }
     pub async fn dispatch(
         &self,
         request: Request,
     ) -> Result<(Response, Option<bool>), &'static str> {
+        if matches!(
+            request.path.as_str(),
+            "/api/sync" | "/api/sync/account" | "/api/sync/status"
+        ) {
+            return Ok((self.sync_route(request).await, None));
+        }
         self.dispatch_with(request, |app, request| app.handle(request, &RandomId))
             .await
     }

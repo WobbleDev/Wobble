@@ -979,7 +979,12 @@ where
         return Ok(None);
     };
     guard_edits(LifecycleState::parse(&lifecycle_str))?;
-    if !mode.is_enabled() || LifecycleState::parse(&lifecycle_str) != Some(LifecycleState::Active) {
+    if !mode.is_enabled()
+        || !matches!(
+            LifecycleState::parse(&lifecycle_str),
+            Some(LifecycleState::Active | LifecycleState::NeedsRelink)
+        )
+    {
         return Ok(None);
     }
 
@@ -2223,7 +2228,7 @@ pub(crate) fn worker_to_update(worker: &crate::assembly::Worker) -> crate::servi
 pub(crate) fn sync_active(conn: &Connection, worksite_id: &str) -> Result<bool> {
     let (mode, state) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
     guard_edits(Some(state))?;
-    Ok(mode.is_enabled() && state == LifecycleState::Active)
+    Ok(mode.is_enabled() && matches!(state, LifecycleState::Active | LifecycleState::NeedsRelink))
 }
 
 /// Every Worker of the Worksite if edits are being captured, for diffing a bulk save.

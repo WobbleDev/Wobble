@@ -232,6 +232,18 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
         body: if body.is_empty() { None } else { Some(body) },
     };
 
+    if std::env::var("WOBBLE_SYNC_FIXTURE").as_deref() == Ok("1")
+        && matches!(
+            forwarded.path.as_str(),
+            "/api/sync" | "/api/sync/account" | "/api/sync/status"
+        )
+    {
+        use wobble_core::sync::api;
+        return to_http_response(
+            app.with_sync_db(|db| api::dispatch(db, &forwarded, true, true))
+                .unwrap_or_else(|e| api::failure(e.code().unwrap_or("sync_invalid"))),
+        );
+    }
     to_http_response(app.handle(&forwarded, ids))
 }
 

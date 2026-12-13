@@ -7,6 +7,7 @@ edition.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+zeroize.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 dirs = "7"
@@ -19,5 +20,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 
 [dev-dependencies]
 wobble-sync = { path = "../crates/wobble-sync", features = ["test-fixtures"] }
-zeroize.workspace = true
 uuid.workspace = true

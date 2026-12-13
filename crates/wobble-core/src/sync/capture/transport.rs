@@ -475,6 +475,9 @@ fn install_approval(
     atomically(db.conn(), |conn| {
         let p = &approval.payload;
         let ws = &p.worksite_id;
+        if replace && conn.query_row("SELECT EXISTS(SELECT 1 FROM sync_join_attempts WHERE invite_id=?1 AND replace_worksite IS NOT ?2)",params![ticket.invite_id,ws],|r|r.get::<_,bool>(0))?{
+            return Err(bad_ticket())
+        }
         if replace && worksite_sync_status(conn, ws)?.1 != LifecycleState::DisconnectedAfterRestore
         {
             return Err(Error::coded(
@@ -717,10 +720,10 @@ pub fn record_join_submission(
     }
     let (_, _, key, _) = load_current_epoch_material(conn, ws)?;
     request.verify(&key.worksite_tag(), &BootstrapSecret::from_bytes(*secret))?;
-    conn.execute(
-        "UPDATE sync_pending_invites SET submitted=1,request_bytes=?3 WHERE worksite_id=?1 AND invite_id=?2",
+    if conn.execute(
+        "UPDATE sync_pending_invites SET submitted=1,request_bytes=?3 WHERE worksite_id=?1 AND invite_id=?2 AND (request_bytes IS NULL OR request_bytes=?3)",
         params![ws, id,request.encode()?],
-    )?;
+    )?!=1{return Err(bad_ticket())}
     Ok(())
 }
 

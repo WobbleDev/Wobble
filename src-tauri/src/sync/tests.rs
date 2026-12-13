@@ -149,9 +149,10 @@ async fn fixture(temp: &Temp, enabled: bool) -> (Arc<Desktop>, Mock, String) {
 async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
     let mock = Mock::default();
     let port = mock.start().await;
-    let core = Core(Arc::new(Mutex::new(Some(App::locked(
-        file.to_str().unwrap(),
-    )))));
+    let core = Core(
+        Arc::new(Mutex::new(Some(App::locked(file.to_str().unwrap())))),
+        Arc::default(),
+    );
     let coordinator = SyncCoordinator::new(core.clone(), move |host, _| {
         Ok(Some(Arc::new(DropboxApiTransport::fixture(
             host.clone(),
@@ -420,4 +421,26 @@ async fn last_direct_disable_removes_cache_without_bootstrapping() {
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn locked_desktop_rejects_transport_before_launch() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let desktop = Desktop::new(App::locked(temp.0.join("workers.sqlite").to_str().unwrap()));
+        let (res, _) = desktop
+            .dispatch(Request {
+                method: "POST".into(),
+                path: "/api/sync".into(),
+                headers: vec![],
+                query: String::new(),
+                body: Some(r#"{"action":"link"}"#.into()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(res.body["code"], "sync_locked");
+        assert_eq!(desktop.coordinator.worker_count().await, 0);
+    })
+    .await
+    .unwrap();
 }

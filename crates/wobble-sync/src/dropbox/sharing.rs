@@ -214,13 +214,18 @@ impl<H: Host> DropboxApiTransport<H> {
     }
     pub async fn cleanup_expired(&self, ws: &str, at: i64) -> Result<()> {
         for access in self.host.with_db(|db| pending_access(db.conn(), ws))? {
-            if access.submitted || at < access.submit_by {
+            if access.submitted {
                 continue;
             }
             match self.submission(ws, &access.folder, &access.invite_id).await {
-                Ok(_) => continue,
+                Ok(_) => {
+                    self.host.sync_updated(ws);
+                    continue;
+                }
                 Err(Error::NotFound | Error::TooLarge | Error::Core(_)) => {
-                    self.cancel(ws, &access.invite_id).await?
+                    if at >= access.submit_by {
+                        self.cancel(ws, &access.invite_id).await?
+                    }
                 }
                 Err(e) => return Err(e),
             }
@@ -276,21 +281,29 @@ impl<H: Host> DropboxApiTransport<H> {
     }
     pub async fn approve(&self, ws: &str, ticket: &Invite) -> Result<()> {
         let ns = endpoint(ticket)?;
+        self.approve_id(ws, ns, ticket.invite_id).await
+    }
+    pub async fn approve_pending(&self, ws: &str, id: [u8; 16]) -> Result<()> {
+        let pending = self
+            .host
+            .with_db(|db| pending_access(db.conn(), ws))?
+            .into_iter()
+            .find(|p| p.invite_id == id && p.submitted)
+            .ok_or(Error::NotFound)?;
+        self.approve_id(ws, &pending.folder, id).await
+    }
+    async fn approve_id(&self, ws: &str, ns: &str, id: [u8; 16]) -> Result<()> {
         if folder(&self.site(ws)?)? != ns {
             return Err(Error::RevokedDuringInvite);
         }
-        let request = self.submission(ws, ns, &ticket.invite_id).await?;
+        let request = self.submission(ws, ns, &id).await?;
         let approval = self
             .host
-            .with_db(|db| approve_join_request(db.conn(), ws, ticket.invite_id, &request))?;
-        self.put(
-            ns,
-            &invite_name(&ticket.invite_id, "approval"),
-            &approval.encode()?,
-        )
-        .await?;
+            .with_db(|db| approve_join_request(db.conn(), ws, id, &request))?;
+        self.put(ns, &invite_name(&id, "approval"), &approval.encode()?)
+            .await?;
         self.host
-            .with_db(|db| mark_approval_delivered(db.conn(), ws, &ticket.invite_id))
+            .with_db(|db| mark_approval_delivered(db.conn(), ws, &id))
     }
     pub(super) async fn retry_approvals(&self, ws: &str) -> Result<()> {
         loop {

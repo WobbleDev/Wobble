@@ -105,7 +105,7 @@ export default defineConfig({
 				timeout: Number(process.env.WOBBLE_E2E_SERVER_TIMEOUT ?? 300_000)
 			}
 		: {
-				command: `rm -f "${databasePath}" "${databasePath}-shm" "${databasePath}-wal" "${databasePath}-journal" && npm run build && WOBBLE_DB_PATH="${databasePath}" WOBBLE_SHIM_PORT=${port} WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`,
+				command: `rm -f "${databasePath}" "${databasePath}-shm" "${databasePath}-wal" "${databasePath}-journal" && npm run build && WOBBLE_DB_PATH="${databasePath}" WOBBLE_SHIM_PORT=${port} WOBBLE_SYNC_FIXTURE=1 WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`,
 				url: `http://127.0.0.1:${port}/workers`,
 				// `scripts/e2e-server.sh` serves a prebuilt app; set WOBBLE_E2E_REUSE=1 to use it.
 				reuseExistingServer: process.env.WOBBLE_E2E_REUSE === '1',

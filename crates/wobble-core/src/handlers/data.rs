@@ -1,6 +1,15 @@
 //! The data-control routes: where the database file is, restoring it from a backup, and
 //! erasing every Worksite while keeping the settings and the schema.
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+struct EraseReceipt {
+    safety_copy_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    unstripped_safety_copies: Option<Vec<String>>,
+}
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
@@ -233,14 +242,18 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
-    let mut body = json!({ "safetyCopyPath": safety_copy.to_string_lossy() });
-    if !unstripped.is_empty() {
-        body["unstrippedSafetyCopies"] = unstripped
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect();
-    }
-    Ok(json_response(200, body))
+    Ok(json_response(
+        200,
+        serde_json::to_value(EraseReceipt {
+            safety_copy_path: safety_copy.to_string_lossy().into_owned(),
+            unstripped_safety_copies: (!unstripped.is_empty()).then(|| {
+                unstripped
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect()
+            }),
+        })?,
+    ))
 }
 
 /// Rebuilds the database without freed pages, then empties the write-ahead log that still
