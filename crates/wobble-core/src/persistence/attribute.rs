@@ -534,6 +534,7 @@ pub fn replace_worker_attributes_in(
         &existing,
         definitions,
     )?;
+    crate::sync::capture::capture_attributes_save(&tx, worksite, &existing, definitions)?;
     tx.commit()?;
     // Only the save that observes a stale revision records the new one, so a steady-state
     // save writes nothing it does not have to (a no-op UPDATE would still count as a write).

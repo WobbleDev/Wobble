@@ -441,6 +441,7 @@ pub fn save_attributes_with_resolutions(
         worksite,
         &detect_attribute_moves(&existing, definitions),
     )?;
+    crate::sync::capture::capture_attributes_save(&tx, worksite, &existing, definitions)?;
     tx.commit()?;
     // Only the save that observes a stale revision records the new one; see
     // `replace_worker_attributes_in` for why the mark is conditional.

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -350,7 +350,8 @@ pub fn create_view(
         return Ok(Err(Refusal::NameTaken));
     }
     let id = id_source.next_id();
-    conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    tx.execute(
         "INSERT INTO saved_views (id, worksite_id, name, kind, snapshot, created_at, updated_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
                  strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
@@ -362,8 +363,12 @@ pub fn create_view(
             serde_json::to_string(snapshot)?
         ],
     )?;
-    let view = get_view(conn, worksite_id, &id)?
+    let view = get_view(&tx, worksite_id, &id)?
         .ok_or_else(|| Error::Message("Saved view vanished after write.".to_owned()))?;
+    crate::sync::capture::capture_worksite_mutation(&tx, worksite_id, |crdt| {
+        crdt.upsert_saved_view(&view)
+    })?;
+    tx.commit()?;
     Ok(Ok(view))
 }
 
@@ -395,23 +400,35 @@ pub fn update_view(
         return Ok(Err(Refusal::KindChanged));
     }
     let payload = serde_json::to_string(snapshot.unwrap_or(&current.snapshot))?;
-    conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    tx.execute(
         "UPDATE saved_views SET name = ?1, snapshot = ?2, \
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
          WHERE worksite_id = ?3 AND id = ?4",
         params![name, payload, worksite_id, id],
     )?;
-    let view = get_view(conn, worksite_id, id)?
+    let view = get_view(&tx, worksite_id, id)?
         .ok_or_else(|| Error::Message("Saved view vanished after write.".to_owned()))?;
+    crate::sync::capture::capture_worksite_mutation(&tx, worksite_id, |crdt| {
+        crdt.upsert_saved_view(&view)
+    })?;
+    tx.commit()?;
     Ok(Ok(view))
 }
 
 /// Deletes one view; returns whether one was there.
 pub fn delete_view(conn: &Connection, worksite_id: &str, id: &str) -> Result<bool> {
-    let removed = conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let removed = tx.execute(
         "DELETE FROM saved_views WHERE worksite_id = ?1 AND id = ?2",
         params![worksite_id, id],
     )?;
+    if removed > 0 {
+        crate::sync::capture::capture_worksite_mutation(&tx, worksite_id, |crdt| {
+            crdt.delete_saved_view(id)
+        })?;
+    }
+    tx.commit()?;
     Ok(removed > 0)
 }
 

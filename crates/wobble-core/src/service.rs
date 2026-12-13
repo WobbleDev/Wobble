@@ -10,8 +10,7 @@ use crate::agitation_persistence::{
 use crate::assembly::{read_worker, read_workers, Worker};
 use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::attribute_persistence::{
-    default_attribute_values, get_worker_attributes, save_worker_attribute_value,
-    save_worker_attribute_values,
+    default_attribute_values, get_worker_attributes, save_worker_attribute_values,
 };
 use crate::error::{Error, Result};
 use crate::id::IdSource;
@@ -211,6 +210,14 @@ pub fn create_worker(
             "Created worker \"{worker_id}\" could not be loaded."
         )));
     };
+    let crdt_update = crate::sync::capture::worker_to_update(&worker);
+    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+        crdt.upsert_worker(&worker.id, &crdt_update)?;
+        for peer in &worker.relationships {
+            crdt.set_relationship(&worker.id, peer, true)?;
+        }
+        Ok(())
+    })?;
 
     tx.commit()?;
 
@@ -247,6 +254,10 @@ pub fn update_worker(
         return Ok(WorkerUpdateResult::InvalidLanguages { message });
     }
 
+    let prev_rels = read_worker(&tx, &Some(worksite.clone()), worker_id)?
+        .map(|w| w.relationships)
+        .unwrap_or_default();
+
     tx.execute(
         "UPDATE workers SET name = ?1, email = ?2, phone = ?3, assessment = ?4, notes = ?5 \
          WHERE id = ?6 AND worksite_id = ?7",
@@ -269,6 +280,11 @@ pub fn update_worker(
     let Some(worker) = read_worker(&tx, &Some(worksite.clone()), worker_id)? else {
         return Ok(WorkerUpdateResult::NotFound);
     };
+    let crdt_update = crate::sync::capture::worker_to_update(&worker);
+    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+        crdt.upsert_worker(&worker.id, &crdt_update)?;
+        crdt.replace_worker_relationships(&worker.id, &prev_rels, &worker.relationships)
+    })?;
 
     tx.commit()?;
 
@@ -287,10 +303,17 @@ pub fn delete_worker(
         return Ok(false);
     };
 
-    let removed = conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let removed = tx.execute(
         "DELETE FROM workers WHERE id = ?1 AND worksite_id = ?2",
         params![worker_id, worksite.id],
     )?;
+    if removed > 0 {
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.delete_worker(worker_id)
+        })?;
+    }
+    tx.commit()?;
 
     Ok(removed > 0)
 }
@@ -306,7 +329,8 @@ pub fn update_worker_assessment(
         return Ok(None);
     };
 
-    let updated = conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let updated = tx.execute(
         "UPDATE workers SET assessment = ?1 WHERE id = ?2 AND worksite_id = ?3",
         params![assessment, worker_id, worksite.id],
     )?;
@@ -314,7 +338,15 @@ pub fn update_worker_assessment(
         return Ok(None);
     }
 
-    read_worker(conn, &Some(worksite.clone()), worker_id)
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    if let Some(ref w) = worker {
+        let crdt_update = crate::sync::capture::worker_to_update(w);
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.upsert_worker(&w.id, &crdt_update)
+        })?;
+    }
+    tx.commit()?;
+    Ok(worker)
 }
 
 /// `updateWorkerField`: one of the Worker's free-text fields, or nothing when no row
@@ -331,7 +363,8 @@ pub fn update_worker_field(
         return Ok(None);
     };
 
-    let updated = conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let updated = tx.execute(
         &format!(
             "UPDATE workers SET {} = ?1 WHERE id = ?2 AND worksite_id = ?3",
             field.column()
@@ -342,7 +375,15 @@ pub fn update_worker_field(
         return Ok(None);
     }
 
-    read_worker(conn, &Some(worksite.clone()), worker_id)
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    if let Some(ref w) = worker {
+        let crdt_update = crate::sync::capture::worker_to_update(w);
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.upsert_worker(&w.id, &crdt_update)
+        })?;
+    }
+    tx.commit()?;
+    Ok(worker)
 }
 
 /// `addWorkerNote`: appends one Note to the Worker's stored list. The core mints the
@@ -508,10 +549,18 @@ fn save_worker_notes(
     worker_id: &str,
     notes: &Value,
 ) -> Result<()> {
-    conn.execute(
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    tx.execute(
         "UPDATE workers SET notes = ?1 WHERE id = ?2 AND worksite_id = ?3",
         params![notes.to_string(), worker_id, worksite.id],
     )?;
+    if let Some(worker) = read_worker(&tx, &Some(worksite.clone()), worker_id)? {
+        let crdt_update = crate::sync::capture::worker_to_update(&worker);
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.upsert_worker(&worker.id, &crdt_update)
+        })?;
+    }
+    tx.commit()?;
 
     Ok(())
 }
@@ -535,9 +584,18 @@ pub fn update_worker_agitations(
         return Ok(WorkerAgitationResult::InvalidAgitations { message });
     }
 
-    save_worker_agitations(conn, worksite, worker_id, ids)?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    save_worker_agitations(&tx, worksite, worker_id, ids)?;
 
-    match read_worker(conn, &Some(worksite.clone()), worker_id)? {
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    if let Some(ref w) = worker {
+        let crdt_update = crate::sync::capture::worker_to_update(w);
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.upsert_worker(&w.id, &crdt_update)
+        })?;
+    }
+    tx.commit()?;
+    match worker {
         Some(worker) => Ok(WorkerAgitationResult::Updated {
             worker: Box::new(worker),
         }),
@@ -565,13 +623,22 @@ fn change_worker_agitation(
         return Ok(WorkerAgitationResult::InvalidAgitations { message });
     }
 
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
     if assign {
-        assign_agitation(conn, worker_id, agitation_id)?;
+        assign_agitation(&tx, worker_id, agitation_id)?;
     } else {
-        unassign_agitation(conn, worker_id, agitation_id)?;
+        unassign_agitation(&tx, worker_id, agitation_id)?;
     }
 
-    match read_worker(conn, &Some(worksite.clone()), worker_id)? {
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    if let Some(ref w) = worker {
+        let crdt_update = crate::sync::capture::worker_to_update(w);
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.upsert_worker(&w.id, &crdt_update)
+        })?;
+    }
+    tx.commit()?;
+    match worker {
         Some(worker) => Ok(WorkerAgitationResult::Updated {
             worker: Box::new(worker),
         }),
@@ -618,9 +685,18 @@ pub fn update_worker_languages(
         return Ok(WorkerLanguageResult::InvalidLanguages { message });
     }
 
-    save_worker_languages(conn, worksite, worker_id, ids)?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    save_worker_languages(&tx, worksite, worker_id, ids)?;
 
-    match read_worker(conn, &Some(worksite.clone()), worker_id)? {
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    if let Some(ref w) = worker {
+        let crdt_update = crate::sync::capture::worker_to_update(w);
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.upsert_worker(&w.id, &crdt_update)
+        })?;
+    }
+    tx.commit()?;
+    match worker {
         Some(worker) => Ok(WorkerLanguageResult::Updated {
             worker: Box::new(worker),
         }),
@@ -650,9 +726,15 @@ pub fn add_worker_relationship(
         return Ok(WorkerRelationshipResult::AlreadyRelated);
     }
 
-    add_relationship_pair(conn, worker_id, other_worker_id)?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    add_relationship_pair(&tx, worker_id, other_worker_id)?;
+    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+        crdt.set_relationship(worker_id, other_worker_id, true)
+    })?;
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    tx.commit()?;
 
-    match read_worker(conn, &Some(worksite.clone()), worker_id)? {
+    match worker {
         Some(worker) => Ok(WorkerRelationshipResult::Updated {
             worker: Box::new(worker),
         }),
@@ -678,11 +760,17 @@ pub fn remove_worker_relationship(
     if other_worker_id == worker_id || !worker_exists(conn, other_worker_id, &worksite.id)? {
         return Ok(WorkerRelationshipResult::InvalidOtherWorker);
     }
-    if !remove_relationship_pair(conn, worker_id, other_worker_id)? {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    if !remove_relationship_pair(&tx, worker_id, other_worker_id)? {
         return Ok(WorkerRelationshipResult::NotRelated);
     }
+    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+        crdt.set_relationship(worker_id, other_worker_id, false)
+    })?;
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    tx.commit()?;
 
-    match read_worker(conn, &Some(worksite.clone()), worker_id)? {
+    match worker {
         Some(worker) => Ok(WorkerRelationshipResult::Updated {
             worker: Box::new(worker),
         }),
@@ -736,9 +824,30 @@ pub fn update_worker_attribute(
     }
 
     // `values[attributeId]` after that spread is just `value`.
-    save_worker_attribute_value(conn, worksite, worker_id, attribute_id, value)?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    tx.execute(
+        "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) \
+         SELECT ?1, ?2, ?3 \
+         WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?4 AND worksite_id = ?5) \
+           AND EXISTS (SELECT 1 FROM worker_attributes WHERE id = ?6 AND worksite_id = ?7) \
+         ON CONFLICT(worker_id, attribute_id) DO UPDATE SET value = excluded.value",
+        params![
+            worker_id,
+            attribute_id,
+            serde_json::to_string(value)?,
+            worker_id,
+            worksite.id,
+            attribute_id,
+            worksite.id,
+        ],
+    )?;
+    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+        crdt.set_worker_attribute_value(worker_id, attribute_id, value)
+    })?;
+    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
+    tx.commit()?;
 
-    read_worker(conn, &Some(worksite.clone()), worker_id)
+    Ok(worker)
 }
 
 /// One accepted CSV row: the source row number the review showed, and the contact.
@@ -846,6 +955,7 @@ pub fn import_reviewed_rows(
     }
 
     let mut created = Vec::new();
+    let mut created_updates: Vec<(String, WorkerUpdate)> = Vec::new();
     for (ImportRow { row, contact, .. }, values) in rows.iter().zip(values_by_row) {
         let name = contact.name.trim();
         if name.is_empty() {
@@ -855,33 +965,38 @@ pub fn import_reviewed_rows(
         }
 
         let id = id_source.next_id();
-        insert_worker_record_with_attributes(
-            &tx,
-            worksite,
-            &id,
-            &WorkerUpdate {
-                name: name.to_owned(),
-                email: contact
-                    .email
-                    .as_deref()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned(),
-                // Every non-digit is stripped, a clean number is stored formatted and
-                // anything else as empty, so what the import preview promises is what the
-                // row holds.
-                phone: clean_import_phone(contact.phone.as_deref().unwrap_or_default())
-                    .unwrap_or_default(),
-                assessment: "Unassessed".to_owned(),
-                attributes: values,
-                agitations: Vec::new(),
-                languages: Vec::new(),
-                relationships: Vec::new(),
-                notes: Value::Array(Vec::new()),
-            },
-            &attributes,
-        )?;
+        let update = WorkerUpdate {
+            name: name.to_owned(),
+            email: contact
+                .email
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+            // Every non-digit is stripped, a clean number is stored formatted and
+            // anything else as empty, so what the import preview promises is what the
+            // row holds.
+            phone: clean_import_phone(contact.phone.as_deref().unwrap_or_default())
+                .unwrap_or_default(),
+            assessment: "Unassessed".to_owned(),
+            attributes: values,
+            agitations: Vec::new(),
+            languages: Vec::new(),
+            relationships: Vec::new(),
+            notes: Value::Array(Vec::new()),
+        };
+        insert_worker_record_with_attributes(&tx, worksite, &id, &update, &attributes)?;
+        created_updates.push((id.clone(), update));
         created.push((*row, id));
+    }
+
+    if !created_updates.is_empty() {
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            for (id, update) in &created_updates {
+                crdt.upsert_worker(id, update)?;
+            }
+            Ok(())
+        })?;
     }
 
     tx.commit()?;

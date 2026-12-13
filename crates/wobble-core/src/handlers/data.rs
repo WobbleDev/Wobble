@@ -199,7 +199,14 @@ pub(crate) fn post_erase_keyed(
         Ok(path) => path,
         Err(response) => return Ok(response),
     };
-    if let Err(error) = db.conn().execute("DELETE FROM worksites", []) {
+    let erase_result = (|| -> std::result::Result<(), rusqlite::Error> {
+        let tx = db.conn().unchecked_transaction()?;
+        tx.execute("DELETE FROM worksites", [])?;
+        crate::sync::lifecycle::wipe_all_sync_tables(&tx)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        tx.commit()
+    })();
+    if let Err(error) = erase_result {
         return Ok(coded_message_response(
             500,
             ERASE_FAILED_CODE,
@@ -458,6 +465,11 @@ fn upgrade_staging_keyed(
     schema::apply_migrations(&conn).map_err(|error| {
         format!(
             "The restored database could not be upgraded: {error}. The live database was left unchanged."
+        )
+    })?;
+    crate::sync::lifecycle::sanitize_restored_database(&conn).map_err(|error| {
+        format!(
+            "The restored database could not be sanitized: {error}. The live database was left unchanged."
         )
     })?;
     // A single file is simpler to swap and cannot leave a staging WAL behind.

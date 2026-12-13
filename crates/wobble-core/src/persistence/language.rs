@@ -176,6 +176,9 @@ pub fn create_language(
                 "INSERT INTO languages (id, worksite_id, name) VALUES (?1, ?2, ?3)",
                 params![language.id, worksite.id, language.name],
             )?;
+            crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+                crdt.upsert_language(&language.id, &language.name)
+            })?;
 
             LanguageCreateResult {
                 created: true,
@@ -351,6 +354,13 @@ pub fn replace_languages_with_merges(
         }
     }
 
+    crate::sync::capture::capture_languages_replace(
+        &tx,
+        worksite,
+        &stored_ids,
+        languages,
+        !merges.is_empty(),
+    )?;
     tx.commit()?;
 
     get_languages(conn, &Some(worksite.clone()))

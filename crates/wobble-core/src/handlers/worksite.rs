@@ -236,6 +236,9 @@ pub(crate) fn put_worksite(db: &Db, request: &Request) -> Result<Response> {
     if let Some(target) = target {
         updated = save_worksite_committee_goal(&transaction, &updated, target)?;
     }
+    crate::sync::capture::capture_worksite_mutation(&transaction, &updated.id, |crdt| {
+        crdt.set_worksite_meta(&updated.name, updated.committee_goal)
+    })?;
     transaction.commit()?;
 
     Ok(json_response(

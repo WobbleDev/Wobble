@@ -169,10 +169,10 @@ fn fresh_create_and_seed_matches_node() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(version, 28);
+    assert_eq!(version, 29);
     let migration_name: String = conn
         .query_row(
-            "SELECT name FROM schema_migrations WHERE version = 28",
+            "SELECT name FROM schema_migrations WHERE version = 29",
             [],
             |row| row.get(0),
         )

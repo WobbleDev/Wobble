@@ -1,0 +1,279 @@
+# Exploratory RFC: Two-Tier \$0 Worksite Collaboration (Dropbox API Always-Available Sync + Embedded Arti Tor Direct Sync)
+
+- **Status:** Exploratory Draft — Revision 3.1 (Not an ADR; **Spike 0 PASSED / VALIDATED**)
+- **Target File:** `docs/rfc-worksite-sync-dropbox-arti.md`
+- **Hard Budget Constraint:** \$0 recurring infrastructure cost (no paid relays, no VPS, no credit-card cloud buckets, no paid OAuth security audits)
+- **Governance Model:** **No admins (equal peers)** — every authorized device in a Worksite holds equal authority to invite, approve, and revoke devices.
+- **Scope:** `crates/wobble-core`, `crates/wobble-sync` (new), `src-tauri/`, `contract/`, `src/lib/client/`, `src/lib/shared/`, `src/lib/shell/`, `src/lib/features/configuration/`, `messages/`
+- **Guidance for Contributors & Agents:** Only **Section 1 (Hard Invariants)** and the locked Spike 0 findings in **Sections 3 and 8** are non-negotiable. Everything else is a suggested starting point—adjust wire formats or schema details if later spikes surface cleaner designs.
+
+---
+
+## Context & Product Goal
+
+Wobble is a local-first desktop application for union organizing (supporting macOS for now) where each **Worksite** is the top-level container owning its workers, attribute definitions, relationships, `saved_views`, `committee_goal`, and shared agitations and languages lists. All application state lives locally in a passphrase-encrypted SQLCipher database (`~/Library/Application Support/com.wobble.desktop/workers.sqlite`).
+
+Organizers need Wobble to act as an always-consistent source of truth across different networks (home Wi-Fi, mobile hotspots, coffee shops), while keeping setup hidden or foolproof for non-technical workers—at \$0 recurring cost.
+
+### Two-Tier Per-Worksite Sync Arrangement
+
+1. **Off (Local only):** Default for new Worksites. All data stays strictly on-device in `workers.sqlite`.
+2. **Always-Available Sync (Recommended — Dropbox API):** Uses each organizer's free Dropbox account purely as a blind encrypted folder driven automatically over HTTPS via OAuth 2.0 PKCE, Shared Folders API, and `/files/list_folder/longpoll`. Organizers sign into Dropbox once in their browser; Wobble handles folder creation, sharing, mounting, syncing, pruning, and revocation invisibly—no Dropbox desktop app, no Finder windows, no folder picking, and \$0 unlimited scaling after Dropbox's free Production review.
+3. **Direct Sync (Most Private — Embedded Arti Tor v3 Onion Services; Spike 0 Validated):** Pure-Rust Tor (`arti-client`, `tor-keymgr`, `tor-hsservice` pinned to `=0.49.0`) embedded inside `crates/wobble-sync`. Connects organizers across different networks at \$0, with zero cloud accounts, zero third-party relays, full NAT/CGNAT traversal, and hidden IP addresses—requiring peers to overlap online (or mesh-bridge through a coworker) and accepting realistic background bootstrap/rendezvous latency (measured in Spike 0: 2.31 s warm bootstrap, 46.37 s cold HS descriptor publish, 11.08 s authorized connect→4 KiB echo, 582.4 ms median RTT).
+
+---
+
+## 1. Hard Invariants (Non-Negotiable)
+
+Any implementation must uphold these boundaries:
+
+1. **No Cloud Database, No Plaintext Off-Device, No Pre-Consent Traffic:** Raw `workers.sqlite` files and plaintext campaign records must never leave the device. Neither Dropbox nor the Tor network may ever see plaintext worker names, notes, assessments, Worksite titles, `committee_goal`, or decryption keys. No sync transport may transmit network packets before `POST /api/boot-unlock` succeeds or before the local user explicitly consents to that transport mode.
+2. **Zero Stored Credentials Outside SQLCipher:** Wobble encrypts `workers.sqlite` with SQLCipher, requires the passphrase at every process launch, and stores no recovery key or remembered credential. All sync secrets (`Ed25519`/`X25519` device keys, Worksite epoch keys, Dropbox OAuth refresh tokens, and Arti v3 `.onion` service/client-auth keys) must live strictly inside `workers.sqlite`—never in plaintext config files, never in Arti's on-disk `ArtiNativeKeystore`, and never in an unlocked OS keychain. In-memory secret material must be wrapped in `zeroize::Zeroizing` and scrubbed explicitly before `AppHandle::exit(0)`.
+3. **Single SQLCipher Connection & Post-Unlock Startup:** `crates/wobble-sync` must never open a second SQLCipher connection to `workers.sqlite` (preserving `replacement.rs`'s closed-connection guarantee during backup/restore/passphrase changes). All database reads and writes pass through `crates/wobble-core`'s single request boundary. Sync engines may only start after `POST /api/boot-unlock` succeeds.
+4. **Per-Worksite Cryptographic Isolation (With Honest Dropbox Account Disclosure):** Multiple Worksites coexist in one `workers.sqlite` file. Each Worksite owns an independent CRDT document, encryption key hierarchy, Dropbox shared folder, and Arti v3 `.onion` identity so campaign contents and keys are never shared across Worksites. _Metadata disclosure:_ Because `sync_dropbox_account` stores one app-wide Dropbox `dbid` per Mac, Dropbox can observe that the same Dropbox account participates in multiple Dropbox-synced Worksites on that machine.
+5. **Equal Peers ("No Admins"):** Every authorized device in a Worksite has equal authority to invite, approve, and revoke peers. Neither the crypto layer nor the UI introduces an Admin/Member role split (which also matches Dropbox's flat `"acl_update_policy": {".tag": "editors"}` model honestly).
+6. **Local-Only Data Never Syncs & Trigger Safety:**
+   - `worker_drafts` (ADR-0023: one row per `(Worksite, worker | 'new')`, deleted with its worker or Worksite) must never leave the device and must never be silently overwritten by incoming remote deltas. Projection writes to `workers` must use targeted `UPDATE` / `INSERT` statements—never `INSERT OR REPLACE`, which trips `worker_drafts_cascade_worker` and destroys unsaved local drafts.
+   - `app_settings` (typed key/value registry holding Theme, Density, Remember window preference, etc.) remain strictly local to each installation.
+7. **Passphrase Independence:** Each organizer keeps their own local SQLCipher passphrase. Sync exchanges encrypted Worksite deltas—never local database passphrases.
+8. **Deterministic Post-Merge Canonicalization (Zero Read-Time 500s):** Every remote CRDT merge must pass through a deterministic canonicalization pass in `crates/wobble-core` before committing to SQLite so every Rust read-time validator (`assembly.rs`, `serialization.rs`, `attribute.rs`, `store_validation.rs`) is guaranteed to succeed. A concurrent CRDT merge must never 500-brick `GET /api/dataset`, passphrase rotation, or restore.
+9. **Hardened Revocation, Compression Caps & Non-Grindable Conflict Resolution:**
+   - Every `KeyRotationEnvelope` carries `epoch_id = BLAKE3(KeyRotationEnvelope)` and `prev_epoch_id` strictly as content-addressed parent pointers (never as tie-breakers), signs all per-recipient sealed boxes, and encrypts `member_registry` and `revocation_cutoff_frontier` under `epoch_key[n + 1]`.
+   - Enforce streaming zstd `max_decompressed_bytes` caps (2 MiB per delta / 64 MiB per snapshot) and pre-download file-size limits to block zip-bombs and OOM crashes.
+   - Benign concurrent rotations (neither branch revokes the other's signer) order deterministically by non-grindable `signer_device_id` and merge into `n + 2`; mutual or cross-branch peer revocation halts auto-merge into `lifecycle_state = 'peer_conflict_halted'` and requires explicit out-of-band confirmation.
+10. **Safe Lifecycle Integration (`Export backup`, `Restore…`, `Change passphrase`, `DELETE /api/worksite`, `Erase all data`, `QuitGate`, Diagnostics Log):**
+    - **Freelist-safe export stripping:** `Export backup`, `.pre-auto-*`, and `.pre-erase-*` copies must strip device-private sync tables/columns (`sync_device_identity`, `sync_dropbox_account`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `sync_outbox`) **and** run `PRAGMA secure_delete = ON` + `VACUUM` on the staging copy before verifying filtered `records_connection` so raw tokens and private keys cannot survive in SQLite freelist pages.
+    - **Passphrase rotation preserves sync state:** `OpenDatabase::rotate` (`.pre-rotation-*.sqlite` recovery copies) must retain all sync tables so rollback restores live sync cleanly.
+    - **Crash-safe `Restore…`:** As defense-in-depth, sync sanitization on `Restore…` executes inside `replacement::prepare()` on the `stage` file before `dst_hash` is computed, deletes `arti-state/`, and places restored synced Worksites into an explicit `disconnected_after_restore` (local-only) state.
+    - **Safe local `DELETE /api/worksite`:** Deleting a Worksite locally must quiesce its sync engine, never delete or unshare the Dropbox folder for coworkers, and delete `arti-state/` if it was the last Direct Sync Worksite.
+    - **Deadlock-free `QuitGate` & `Erase all data`:** Acquire the `SyncCoordinator` quiesce barrier before locking `Mutex<App>`. Place the idempotent (`AtomicBool`-guarded) 2–3 s bounded flush + secret scrub inside `TauriHost::exit()` (off the UI thread) so `QuitGate`'s 5 s hung-page timeout cannot bypass it, and mark `exit_app` as `#[tauri::command(async)]`. `Erase all data` quiesces sync, deletes `arti-state/`, writes the stripped pre-erase recovery copy, and wipes all Worksite and `sync_*` tables.
+    - **Diagnostics Log Hygiene:** Wobble's diagnostics log (`Open log folder` / `Copy recent logs`) must emit only PII-safe `EventLog` `Field` entries and never log passphrases, key material, Dropbox tokens, `.onion` keys, invite bootstrap secrets, or plaintext worker records.
+11. **Crate, Contract, Layering & i18n Boundaries:**
+    - Keep `crates/wobble-core` pure, synchronous, and deterministic so `crates/wobble-dev-shim`, Playwright E2E tests, and `contract/` replay tests stay fast and network-free.
+    - Isolate all async networking (`reqwest` on `rustls`, `arti-client` pinned to `=0.49.0`) in `crates/wobble-sync` wired into `src-tauri/`, passing `deny.toml` (`cargo deny check advisories bans sources`) without breaking `Cargo.toml`'s `rusqlite = "0.43"` SQLCipher build.
+    - Define all sync commands/events in `contract/` (generated client types in `src/lib/client/generated/`), obey the frontend layering rule (`src/lib/shared/` imports nothing above it, features never import each other, `src/lib/shell/` may use both), and route all user-facing copy through Paraglide (`messages/` and `src/lib/i18n/`).
+
+---
+
+## 2. Architecture, Runtime Concurrency & Lifecycle
+
+```text
+src-tauri/                  # Wires wobble-core + wobble-sync + QuitGate/TauriHost::exit + Tauri IPC
+crates/
+├── wobble-core/            # Pure synchronous Rust: SQLCipher, schema v29, explicit CRDT mutations,
+│                           # canonicalization pass, envelope seal/open, projection
+├── wobble-sync/            # Async Tokio runtime: SyncTransport trait, DropboxApiTransport,
+│                           # ArtiTransport (isolated =0.49.0 adapter), coordinator, bounded queues
+└── wobble-dev-shim/        # Unchanged HTTP shim over wobble-core for browser dev & Playwright E2E
+```
+
+### Explicit Domain Mutations (No Generic SQL Diffs)
+
+Every write handler (~10 handlers in `router.rs`) must emit explicit semantic domain mutations into the Worksite's CRDT document inside the same SQLite transaction that updates local tables and writes the encrypted envelope to `sync_outbox`.
+
+### Concurrency, Quiescing & Exit Path
+
+- **Host Quiesce List:** Every destructive or lifecycle operation—`Restore…`, `Change passphrase`, `DELETE /api/worksite`, `Erase all data`, and `QuitGate` / `TauriHost::exit()`—acquires the async `SyncCoordinator` quiesce barrier first, and only then locks `Mutex<App>`.
+- **Unified `TauriHost::exit()` Flush & Scrub:** Put the idempotent (`AtomicBool`-guarded) 2–3 s bounded outbox flush + in-memory secret scrub inside `TauriHost::exit()` running off the UI thread, and mark `exit_app` as `#[tauri::command(async)]`. Both normal quit and `QuitGate`'s 5 s hung-page fallback execute the exact same cleanup without freezing macOS UI or deadlocking `Mutex<App>`.
+- **Subscribe-Before-Fetch & Verify-Before-Commit:** Start live listeners (`longpoll` or Arti inbound handler) before catch-up fetch. Never record `EnvelopeId` in `sync_envelopes_seen` until pre-download size checks, AEAD decryption, streaming zstd decompression within caps, `Ed25519` author verification, canonicalization, and atomic SQLite commit succeed. Bound all in-memory dedup and out-of-order parent queues.
+
+---
+
+## 3. Two-Tier \$0 Cross-Network Transport Layer (`crates/wobble-sync`)
+
+Both transports implement a shared `SyncTransport` trait (`publish`, `fetch_unseen`, `subscribe`, `fetch_rotations_since`) carrying identical immutable, content-addressed `.wbld` envelopes.
+
+### 3.1 Tier 1 (Primary Daily): `DropboxApiTransport` — Always-Available Sync (\$0)
+
+Uses each organizer's free Dropbox Basic account as a blind encrypted shared folder driven 100% over HTTPS (`reqwest` + `rustls`). Organizers never install the Dropbox desktop app or touch Finder.
+
+- **Hardened OAuth 2.0 PKCE Loopback (Locked from Spike 0 — Fixed Port Pool):**
+  - Dropbox rejects wildcard (`127.0.0.1:*`) and dynamic ephemeral (`127.0.0.1:0`) redirect URIs with HTTP 400 `Invalid redirect_uri`. Pre-register a fixed loopback port pool in the Dropbox App Console: **`http://127.0.0.1:53682/callback` through `http://127.0.0.1:53691/callback`**, and bind strictly to the first free port on `127.0.0.1` (never `0.0.0.0`, never a custom macOS URL scheme).
+  - Enforce PKCE S256, verify a 256-bit CSRF state token in constant time, reject unexpected paths/states, shut down the loopback listener immediately after one valid callback (or 5-minute timeout), and validate in Rust that the URL handed to macOS `open` strictly starts with `https://www.dropbox.com/oauth2/authorize?` (preserving `tauri.conf.json`'s strict IPC-only CSP).
+  - Request `token_access_type=offline`; store the non-expiring refresh token and `account_id` (`dbid:...`) encrypted inside `workers.sqlite`. Third-party API apps do not count against Dropbox Basic's 3-device limit.
+- **Namespace-Addressed Folders (`Dropbox-API-Path-Root` — Locked from Spike 0):**
+  - Address every shared Worksite folder by namespace ID via **`Dropbox-API-Path-Root: {".tag": "namespace_id", "namespace_id": "<shared_folder_id>"}`** on all file operations (list, upload, download, delete, longpoll).
+  - This eliminates path breakage when `/2/sharing/mount_folder` mounts at a joiner's Dropbox root, works identically across Personal Basic and Business/Team Spaces, and remains unbroken even if a user moves or renames the folder in Dropbox web.
+- **Scope & Early Production Review (\$0 Forever):** Because Dropbox prohibits read/write sharing inside sandboxed App Folders (and rejects `Dropbox-API-Path-Root` on App Folder apps), Wobble requests **Full Dropbox** scope (explained clearly in-app before opening the browser). Development mode supports up to 500 linked accounts (2-week review window triggers at 50). Apply for Dropbox Production Status during Spike 2 / pre-beta (supplying privacy policy + screencast + Full Dropbox justification) so an active organizing drive never hits `400 user limit reached`.
+- **Automated Folder Lifecycle & Flat Equal-Peer ACLs:**
+  - **Enable Sync:** Calls `/2/sharing/share_folder` with **`"acl_update_policy": {".tag": "editors"}`** (locked from Spike 0, matching Wobble's equal-peer model so any peer can add or revoke members) to create `/Wobble Sync/<worksite_tag[0]>` and uploads the initial encrypted snapshot.
+  - **Invite & Auto-Mount:** Inviting peer adds the coworker via `/2/sharing/add_folder_member` (`quiet: true`, defaulting to Dropbox email with opaque `dbid:...` as an explicit privacy fallback). Joining coworker's Wobble calls `/2/sharing/list_mountable_folders` + `/2/sharing/mount_folder` automatically. If `list_mountable_folders` is empty, surface an explicit signed-in email mismatch hint.
+  - **Cancel/Decline/Expiry Cleanup:** Because an unapproved invitee temporarily holds read/write folder access once `add_folder_member` runs, Wobble must auto-call `/2/sharing/remove_folder_member` whenever a pending invite is cancelled, declined, or expires.
+  - **Live & Offline Sync:** Debounce saves (1–2 s), upload immutable `<envelope_id>.wbld` files via `/2/files/upload`, pull unseen files via `/2/files/list_folder/continue`, and watch live via `/2/files/list_folder/longpoll`.
+- **Owner-Safe 4-Step Revocation Folder Rotation:**
+  Because Dropbox never allows an editor to call `remove_folder_member` on the original folder owner (`no_permission`), revocation executes in this order so revoking any peer—including the original creator—never deadlocks:
+  1. Create a fresh shared folder `/Wobble Sync/<worksite_tag[n+1]>` (`"acl_update_policy": {".tag": "editors"}`), add all remaining active peers (`quiet: true`), and wait for confirmation.
+  2. Upload both the compacted epoch `n + 1` Snapshot and the signed `KeyRotationEnvelope` into the new epoch `n + 1` folder and verify both uploads succeed.
+  3. Attempt `/2/sharing/remove_folder_member` (`leave_a_copy: false`) for the revoked peer on old folder `n` (polling `check_remove_member_job_status` if async). Treat `no_permission` as non-fatal when the revoked peer is the old folder's Dropbox owner.
+  4. Write the signed `KeyRotationEnvelope` into old folder `n` as well so online/returning peers watching folder `n` jump immediately (and self-heal if missing).
+- **2 GB Basic Quota Garbage Collection & Integrity Guards:**
+  - Check each file's size in Dropbox `list_folder` metadata before downloading (reject files exceeding the encrypted cap for deltas/snapshots).
+  - Once all active peers acknowledge a compacted snapshot frontier `F_ack`, delete superseded delta `.wbld` files from the Dropbox namespace via `/2/files/delete_batch`.
+  - Handle `email_unverified` with a one-click retry prompt, `too_many_write_operations` / `429` with exponential backoff + jitter honoring `Retry-After`, and cursor `reset` / rogue deletion by re-uploading a fresh compacted snapshot from local state.
+- **SSRF Defense:** Hardcode and allowlist only official Dropbox API domains (`api.dropboxapi.com`, `content.dropboxapi.com`, `notify.dropboxapi.com`) over HTTPS.
+- **Privacy Caveat (Shown Before Enabling & Before Joining):** Dropbox cannot read any campaign records or Worksite titles, but Dropbox knows which Dropbox accounts share each folder (including if one account joins multiple Worksites), upload timestamps, and connecting IP addresses.
+
+### 3.2 Tier 2 (Most Private): `ArtiTransport` — Direct Sync via Embedded Tor (\$0; Spike 0 Validated)
+
+Uses the Tor Project's pure-Rust `arti-client`, `tor-keymgr`, and `tor-hsservice` embedded directly in `crates/wobble-sync`—zero cloud accounts, zero third-party relays, zero port forwarding, \$0 forever.
+
+- **Exact Version Pinning & Adapter Isolation (Locked from Spike 0):**
+  - Pin **`arti-client = "=0.49.0"`**, **`tor-keymgr = "=0.49.0"`**, and **`tor-hsservice = "=0.49.0"`** behind an isolated adapter module in `crates/wobble-sync` to contain the three `__is_experimental` features required (`ephemeral-keystore`, `restricted-discovery`, `experimental-api`) and their experimental `TorClient` methods (`launch_onion_service_with_hsid`, `insert_service_discovery_key`, `get_service_discovery_key`, `remove_service_discovery_key`).
+  - Document and apply the approved `deny.toml` ignore entry for **`RUSTSEC-2023-0071`** (`rsa 0.9.10`, pinned `^0.9` by `tor-llcrypto`, `tor-key-forge`, and `ssh-key-fork-arti`): Tor uses `rsa 0.9` strictly for legacy Tor RSA-1024 directory/relay verification—zero RSA decryption of Wobble or Tor v3 secrets ever occurs.
+- **In-Memory Ephemeral Keystore (Zero Plaintext Keys on Disk — Spike 0 Validated):**
+  - Configure `ArtiKeystoreKind::Ephemeral` (`ArtiEphemeralKeystore`)—never Arti's default `ArtiNativeKeystore`.
+  - Inject persisted `Ed25519` onion keys (`HsIdKeypair`) via `TorClient::launch_onion_service_with_hsid` and persisted `X25519` client discovery keys (`HsClientDescEncSecretKey`) via `TorClient::insert_service_discovery_key` strictly from memory (`workers.sqlite`), keeping stable `.onion` addresses across restarts with zero key files or secret bytes written to `arti-state/`.
+- **Opaque `HsNickname` & Clean Reactor Drop (Locked from Spike 0):**
+  - Because Arti creates `arti-state/state/hss/<HsNickname>/` and `state/hss/<HsNickname>.lock` on disk, store a freshly generated **opaque random slug** in `sync_worksite_state.arti_hs_nickname` inside `workers.sqlite`—**never** the Worksite title or raw `worksite_id`.
+  - Require clean reactor/runtime drop before restarting an `HsNickname` so `state/hss/<nick>.lock` releases without `StateDirectoryInaccessible(AlreadyLocked)`.
+- **Tor v3 Client Authorization & `reconfigure()` IPT Caveat (Locked from Spike 0):**
+  - Publish each Worksite's v3 `.onion` descriptor encrypted with `RestrictedDiscoveryConfig` (`StaticKeyProvider`) listing active peers' `X25519` public keys.
+  - **Revocation behavior (`reconfigure()` IPT caveat):** On peer revocation, call `RunningOnionService::reconfigure()` immediately to republish the descriptor without the revoked peer (blocking fresh descriptor lookups within seconds; verified in Spike 0 at 7.33 s), **rotate the `.onion` address on epoch advance** to sever any cached introduction points (`reconfigure()` does not rotate already-established introduction points), and enforce Wobble's epoch AEAD + `Ed25519` author verification as the hard access boundary.
+  - Peers offline across `.onion` rotations transition cleanly to `needs_relink` and paste a single-use Reconnect Ticket.
+- **Two Framed Protocols Over Tor Streams:**
+  1. **Live Delta Stream:** Delivers encrypted `DataEnvelope` deltas (~582 ms median 4 KiB RTT once circuits are open).
+  2. **Catch-Up Stream:** Exchanges CRDT frontiers to pull missing envelopes or initial snapshots, plus `rotations_since(epoch)` for authenticated active peers catching up across multiple epochs (`5 → 6 → 7 → 8`).
+- **Non-Blocking Startup UX & Realistic Latency Copy:**
+  - Unlocking `workers.sqlite` drops the organizer straight into their local Worksite immediately so offline access is never stalled.
+  - Arti bootstraps asynchronously after `POST /api/boot-unlock` succeeds (~2.3 s warm bootstrap, ~7 s cold bootstrap, ~46 s cold HS descriptor upload), pulsing the sidebar footer pill as `Connecting privately…` (setting honest UX expectations of 30–90 s for full `.onion` descriptor upload + mutual rendezvous) before settling on `Synced`.
+- **Tor Guard-State Persistence & Full Cleanup:**
+  - Persist Arti's non-secret guard/consensus cache (~11.2 MB `cache/dir.sqlite3` + `cache/dir_blobs/` + `state/state/` + `state/hss/<opaque_slug>/`) under `~/Library/Application Support/com.wobble.desktop/arti-state/` only after Direct Sync is enabled on at least one Worksite. Disclose upfront that `arti-state/`'s presence on disk indicates Direct Sync is enabled on that Mac.
+  - Delete `arti-state/` immediately on `Erase all data`, `Restore…`, disabling Direct Sync on the last Direct-Sync Worksite, and `DELETE /api/worksite` when it removes the last Direct-Sync Worksite.
+- **Strict Validation:** Parse peer addresses strictly as valid 56-character v3 `.onion` hostnames—never accept clearnet hostnames or IP literals.
+
+### 3.3 Per-Device Consent on Mode Transitions
+
+Switching a Worksite between Direct Sync and Always-Available Sync never silently starts a new transport on coworkers' devices; every device must explicitly review the privacy note and opt in locally before sending Dropbox or Tor traffic.
+
+---
+
+## 4. Cryptography, Wire Envelopes & Equal-Peer Revocation (`crates/wobble-core`)
+
+### 4.1 Per-Epoch `worksite_tag`
+
+```text
+worksite_tag[n] = BLAKE3_keyed(epoch_key[n], b"wobble-tag-v1")[0..16]
+```
+
+### 4.2 Outer Envelope Types (With `epoch_id`, Whole-Envelope Signatures & Decompression Caps)
+
+1. **`DataEnvelope` (`Delta | Snapshot`):**
+   - **Header (AEAD AAD-bound):** `magic` (`b"WBLD"`), `format_version`, `kind`, `worksite_tag[n]`, `epoch`, `epoch_id`, `nonce` (24-byte random `XChaCha20-Poly1305` nonce).
+   - **Ciphertext:** `XChaCha20-Poly1305`-encrypted, zstd-compressed (decoded strictly via streaming decompression capped at 2 MiB for `Delta` / 64 MiB for `Snapshot`), fixed-bucket-padded (`1 KiB / 4 KiB / 16 KiB`) `SignedInner`:
+     ```rust
+     struct SignedInner {
+         body: InnerBody,     // worksite_id, author_device_id, sync_schema_version, parents, crdt_bytes
+         signature: [u8; 64], // Ed25519 over (DOMAIN_SEP || worksite_id || epoch || epoch_id || kind || postcard(body))
+     }
+     ```
+   - **Content ID:** `EnvelopeId = BLAKE3(serialized_envelope)`.
+2. **`KeyRotationEnvelope` (`KeyRotation`):**
+   - **Content-Addressed Chaining:** `epoch_id = BLAKE3(serialized_key_rotation_envelope)` and `prev_epoch_id` uniquely chain concurrent branches (`5 → 6A/6B → 7`). `epoch_id` is strictly a parent ID and is NEVER used as a tie-breaker.
+   - **Wire Confidentiality:** Wrapped under `epoch_key[n]` on Arti streams; stored inside both the new epoch `n + 1` Dropbox folder and old epoch `n` folder.
+   - **Encrypted Membership Payload:** Updated `member_registry` (active devices' `Ed25519`/`X25519` keys, Dropbox `dbid`s, new `dropbox_shared_folder_id`, rotated `.onion` addresses, and Tor Client Auth public keys) and `revocation_cutoff_frontier` are encrypted under `epoch_key[n + 1]`—never plaintext.
+   - **AAD-Bound Sealed Boxes:** Each active recipient's wrapped `epoch_key[n + 1]` box (`X25519` ephemeral-static DH + `XChaCha20-Poly1305`) binds `(worksite_id, new_epoch, prev_epoch_id, recipient_device_id, recipient_x25519_pk)` as AEAD AAD.
+   - **Whole-Envelope Signature:** Signed by any active epoch-`n` peer's `Ed25519` key over the entire rotation payload including all per-recipient sealed boxes (preventing selective key stripping).
+
+### 4.3 Concurrent Rotations & Mutual Revocation ("No Admins")
+
+- **Benign Concurrent Rotations (Neither Branch Revokes the Other's Signer):** Order deterministically by non-grindable metadata—lexicographically smallest `signer_device_id` (fixed at join time)—and automatically emit a merged epoch `n + 2` rotation referencing both `prev_epoch_id`s.
+- **Mutual or Cross-Branch Peer Revocation:** If Peer A revokes Peer B while Peer B concurrently revokes Peer A (or either branch revokes the other's signer), halt automatic epoch progression immediately into `lifecycle_state = 'peer_conflict_halted'`, pause outgoing sync for that Worksite, and surface an explicit conflict dialog requiring out-of-band confirmation (verifying a 6-digit Safety Number in Signal and choosing which branch to trust).
+
+### 4.4 Multi-Epoch Offline Recovery (`5 → 6 → 7 → 8`) & Reconnect Tickets
+
+All active peers persist the signed `KeyRotationEnvelope` chain in `sync_key_rotations`.
+
+- **On Dropbox:** Offline peers walk `KeyRotationEnvelope` pointers from old folder `n` or discover epoch `n + 1` directly via `/2/sharing/list_mountable_folders`.
+- **On Arti (`needs_relink` Reconnect Ticket):** A Reconnect Ticket is strictly an untrusted transport hint (`peer_onion_addr` + optional temporary Client Auth bootstrap). The returning device authenticates the entire catch-up by cryptographically verifying the signed `KeyRotationEnvelope` chain `n → … → current` against the peer public keys it already trusted in epoch `n`.
+
+### 4.5 Invite Authentication, MAC Binding & Failure Modes
+
+1. Any active peer clicks **Invite Coworker** → Wobble generates a single-use `wobble-invite://...` ticket containing `worksite_tag[current]`, the inviter's `Ed25519` public key, transport bootstrap info (Dropbox `shared_folder_id` or inviter's v3 `.onion` address), and a random 256-bit `bootstrap_secret` (never `epoch_key`).
+2. **TTL Separation:** Invite TTL (24–72 hours async Dropbox; 15–30 minutes live Arti) governs joiner submission only—not how long the inviting peer has to approve a submitted join request.
+3. **MAC-Bound `JoinRequest`:** Joiner submits their fresh keys and a fresh 256-bit `joiner_nonce` with a BLAKE3 keyed MAC under `bootstrap_secret` binding `(worksite_tag, joiner_device_id, joiner_ed25519_pk, joiner_x25519_pk, joiner_nonce)`.
+4. **Mid-Flight Revocation Detection:** If a pending Dropbox invitee observes a `KeyRotationEnvelope` in folder `n` before receiving approval, abort immediately and prompt for a fresh invite.
+5. **Authenticated Peer Approval:** Any authorized peer (defaulting to the inviter) approves (with optional 6-digit Safety Number check). The signed `JoinApproval` + initial snapshot binds `bootstrap_secret` and `joiner_nonce` under the inviter's `Ed25519` key (verified against the invite), burning `bootstrap_secret` immediately.
+
+---
+
+## 5. CRDT Model, Canonicalization & Schema v29 (`crates/wobble-core`)
+
+A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of truth, projected atomically into Wobble's relational tables so Overview, the Workers table, Mapping, and `saved_views` continue operating unchanged.
+
+### 5.1 Loro Shallow Snapshot Compaction Rule
+
+- Shallow snapshots are used strictly for **initial joiner bootstrap**.
+- Local history compaction on active peers (and Dropbox folder delta GC) is strictly gated to `F_ack`—the frontier acknowledged by all active devices in `member_registry`.
+
+### 5.2 Schema v29 Migration (Current Live Schema Is v28; `Restore…` Supports `12..=29`)
+
+Follow Wobble's verified encrypted pre-upgrade backup pattern, migrate `v28 → v29`, and bump `Restore…`'s supported schema ceiling in `open_database.rs` to `12..=29`:
+
+- **`sync_device_identity`** _(device-private; stripped on export, wiped on restore)_: Installation-specific `Ed25519` + `X25519` keypair and immutable `device_id`.
+- **`sync_dropbox_account`** _(device-private; stripped on export, wiped on restore)_: App-wide Dropbox `account_id` (`dbid:...`), encrypted OAuth PKCE refresh token, and short-lived access token metadata.
+- **`sync_worksite_state`:** Per-Worksite `sync_mode` (`off | direct_arti | always_available_dropbox`), `lifecycle_state` (`active | disconnected_after_restore | needs_relink | peer_conflict_halted`), `crdt_doc_blob`, `current_epoch`, `current_epoch_id`, `epoch_keys_blob`, `member_registry_blob`, `dropbox_shared_folder_id`, `dropbox_cursor`, `arti_hs_nickname` (opaque random slug), `arti_onion_secret_key` _(device-private)_, `arti_client_auth_secret_key` _(device-private)_, `peer_ack_frontiers_blob`, `last_compacted_frontier`.
+- **`sync_key_rotations`:** `(worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes)` persisting the signed `KeyRotationEnvelope` chain.
+- **`sync_envelopes_seen`:** `(worksite_id, envelope_id, received_at)` written only after verified commit.
+- **`sync_outbox`** _(device-private; stripped on export, wiped on restore)_: `(envelope_id, worksite_id, envelope_bytes, pending_transports, retry_count, next_retry_at)`.
+
+### 5.3 Mandatory Post-Merge Canonicalization Pass (Before SQLite Commit)
+
+Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-core` runs a deterministic canonicalization pass enforcing every SQL constraint and Rust read-time validator (`assembly.rs`, `serialization.rs`, `attribute.rs`, `store_validation.rs`):
+
+1. **Worksite Metadata:** Sync Worksite title and `committee_goal` (LWW registers).
+2. **Attribute Ordering & Names:** Re-number `worker_attributes` positions strictly `0..N`. Normalize attribute names via `.trim().to_lowercase()` and deterministically disambiguate colliding names (`"Shift (2)"`) by stable `AttrId`.
+3. **Nested Attribute Values & Cross-Attribute IDs:** Enforce at most one parent per value inside the same Attribute, breaking concurrent cycles deterministically (`LoroTree` / `ValueId`). Resolve duplicate cross-attribute answer IDs deterministically and disambiguate colliding case/trim-insensitive sibling answer labels under the same parent.
+4. **Abbreviations:** Model `abbreviation` + `abbreviationOrigin` (`"generated" | "edited"`), enforcing the 10-grapheme rule and auto-regenerating on remote label renames only when `abbreviationOrigin == "generated"`.
+5. **Shared `agitations` & `languages` Lists:** Never alias colliding case-insensitive IDs. Preserve stable IDs and deterministically disambiguate colliding labels (`"Scheduling (2)"`) so `saved_views` filters and `worker_drafts` stay valid.
+6. **Reversible `worker_merge`, Cycles & Relationship Self-Loops:** Keep `merged_into` clearable so `worker_merge::undo_merge` resurrects absorbed workers cleanly. Break concurrent merge cycles (`A ← B` and `B ← A`) deterministically, and prune any `worker_relationships` self-loops (`CHECK (worker_a_id <> worker_b_id)`).
+7. **Worker Values, Assessment & Notes:** Guard `workers.assessment` (fallback `"Unassessed"`), backfill defaults for newly added Attributes, remap `mergedInto` tombstones, strip deleted answer IDs, normalize every value through `select_mode::resolve_ids` + `shape_value`, and project Notes (capturing `editedAt`) in deterministic `(timestamp, id)` order dropping empty-text or invalid-timestamp entries.
+8. **`saved_views` Validation:** Validate every projected `saved_views` entry strictly against canonicalized IDs, pruning stale filter references cleanly.
+9. **Full `worker_drafts` Reconciliation:** Write `workers` strictly with targeted `UPDATE`/`INSERT` (never `INSERT OR REPLACE`). Reconcile local `worker_drafts` non-destructively against Attribute deletion, Answer deletion/merge, Single↔Multi kind/mode flips, and deleted agitations/languages/relationships; delete a draft only if its worker or Worksite was deleted.
+
+---
+
+## 6. Backup, Restore, Passphrase Rotation, Delete & Erase State Machines
+
+- **Export backup, `.pre-auto-*`, and `.pre-erase-*`:** After `sqlcipher_export` writes `stage`, delete device-private sync tables/columns (`sync_device_identity`, `sync_dropbox_account`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `sync_outbox`), execute `PRAGMA secure_delete = ON` followed by `VACUUM` on `stage` (erasing freed SQLite pages so raw tokens/keys are unrecoverable), and verify filtered `records_connection` parity.
+- **Passphrase Rotation (`OpenDatabase::rotate` / `.pre-rotation-*.sqlite`):** Retain all sync tables intact inside `.pre-rotation-*.sqlite` so interrupted rotation rollback preserves live sync seamlessly.
+- **Crash-Safe `Restore…`:** Execute sync sanitization inside `replacement::prepare()` on `stage` before `dst_hash` is computed, delete `arti-state/`, and mark formerly synced Worksites `lifecycle_state = 'disconnected_after_restore'`. Offer three explicit UI options: _Keep local only_, _Re-connect via a new coworker invite_ (atomically replacing local `worksites.id`), or _Start a new synced Worksite from this backup_ (mints a new `worksites.id`).
+- **Local `DELETE /api/worksite`:** Quiesce that Worksite's sync engine before locking `Mutex<App>`, delete only local SQLite rows (never deleting or unsharing the Dropbox folder for coworkers), and delete `arti-state/` if no Direct Sync Worksites remain.
+- **`Erase all data`:** Quiesce all sync workers before locking `Mutex<App>`, scrub in-memory keys, delete `arti-state/`, write the freelist-scrubbed pre-erase recovery copy, and wipe all Worksite and `sync_*` tables while retaining `app_settings` and schema.
+
+---
+
+## 7. User Workflow, Privacy UX & Frontend Architecture
+
+- **Configuration → Sync & Devices (`src/lib/features/configuration/`):** Anchored in the sidebar footer, per-Worksite mode cards (`Off (Local only)` | `Direct Sync (Most Private — Tor)` | `Always-Available Sync (Recommended — Dropbox)`), inline privacy confirmation cards before connecting, Authorized Devices list with equal-peer typed-confirmation Revoke, and Invite Coworker modal.
+- **Worksite Switcher & Sidebar Sync Pill (`src/lib/shell/`):** Join Shared Worksite flow (previewing Worksite, inviter, mode, and privacy note; surfacing `email_unverified`, email mismatch, and mid-flight revocation errors cleanly) + calm sidebar status pill.
+- **Banners & Modals:** Dedicated flows for `disconnected_after_restore`, `needs_relink` (Reconnect Ticket), and `peer_conflict_halted` (mutual revocation out-of-band Safety Number confirmation).
+- **Layering, Contracts & Scale:** All sync commands/events live in `contract/`; shared reactive sync state lives in `src/lib/shared/`; all UI copy lives in Paraglide `messages/`; incoming remote delta notifications coalesce (250–500 ms debounce).
+
+---
+
+## 8. Spike 0 Results (PASSED / VALIDATED) & Phased Plan
+
+### Spike 0 Measured Outcomes (Executed on `spike/sync-arti-dropbox-gate`)
+
+| Gate                                                | Status                 | Measured Result                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gate 1:** Arti + `rusqlite 0.43` SQLCipher link   | **PASS**               | `rusqlite 0.42.0` (`tor-dirmgr 0.49.0`) + `rusqlite 0.43.0` (`wobble-core`) unified cleanly onto a single `libsqlite3-sys v0.40.0` with working SQLCipher and working `dir.sqlite3`.                                                                                                                                                                                                                                                                          |
+| **Gate 2:** `cargo deny` (`deny.toml`)              | **APPROVED EXCEPTION** | `bans ok`, `sources ok` (`unknown-git = "deny"` preserved). `reqwest 0.13.5` and `loro 1.20.0` add 0 advisories. Arti pulls `RUSTSEC-2023-0071` (`rsa 0.9.10`, pinned `^0.9` by `tor-llcrypto`, `tor-key-forge`, `ssh-key-fork-arti`); approved for explicit `deny.toml` ignore when `crates/wobble-sync` is introduced because Tor uses `rsa 0.9` solely for legacy RSA-1024 relay/directory verification (zero RSA decryption of Wobble or Tor v3 secrets). |
+| **Gate 3:** In-Memory Keystore + Tor v3 Client Auth | **PASS**               | `ArtiKeystoreKind::Ephemeral` + `launch_onion_service_with_hsid` + `insert_service_discovery_key` produced identical `.onion` addresses across restarts with **zero** key files or secret bytes written to `arti-state/`. Runtime `reconfigure()` blocked fresh revoked clients in 7.33 s (pair with `.onion` rotation on epoch advance to sever cached IPTs).                                                                                                |
+| **Gate 4.1:** macOS arm64 release size delta        | **PASS**               | Net delta (`arti + reqwest + loro` over `wobble-core`): **+15.6 MB stripped** (~14 MB → ~30 MB `.app` binary), **+6.49 MB compressed** (`gzip -9` DMG proxy).                                                                                                                                                                                                                                                                                                 |
+| **Gate 4.2:** Live Tor network timings              | **PASS**               | Cold bootstrap **6.94–7.54 s**, warm bootstrap **2.31 s**, cold HS descriptor publish **46.37 s**, authorized startup→4 KiB echo **11.08 s** (`4.14 s` post-bootstrap), steady-state 4 KiB RTT **582.4 ms median** (`551.5–646.9 ms`), unauthorized & post-revocation rejection **7.15–7.33 s**.                                                                                                                                                              |
+| **Gate 4.3:** Dropbox PKCE & `namespace_id`         | **PASS (Locked)**      | Fixed pre-registered loopback port pool (`http://127.0.0.1:53682/callback`..`53691`) required; `Dropbox-API-Path-Root: {".tag": "namespace_id", "namespace_id": "<shared_folder_id>"}` and `"acl_update_policy": {".tag": "editors"}` confirmed.                                                                                                                                                                                                              |
+
+### Locked Engineering Constraints from Spike 0
+
+1. Pin `arti-client`, `tor-keymgr`, and `tor-hsservice` to **`=0.49.0`** behind an isolated adapter module in `crates/wobble-sync` to contain `__is_experimental` (`ephemeral-keystore`, `restricted-discovery`, `experimental-api`), and record the approved `deny.toml` ignore rationale for `RUSTSEC-2023-0071`.
+2. Store an **opaque random slug** in `sync_worksite_state.arti_hs_nickname` (never Worksite title or raw `worksite_id`) because Arti writes `arti-state/state/hss/<HsNickname>/` on disk, and require clean reactor drop before restarting an `HsNickname` so `state/hss/<nick>.lock` releases.
+3. On revocation in Direct Sync, call `reconfigure()` immediately to block fresh descriptor lookups, rotate the `.onion` address on epoch advance to sever cached introduction points, and enforce Wobble's epoch AEAD + `Ed25519` verification as the hard access boundary.
+4. Lock Dropbox OAuth PKCE to a fixed pre-registered loopback port pool (`http://127.0.0.1:53682/callback`..`53691`, binding the first free port on `127.0.0.1`), `Dropbox-API-Path-Root: {".tag": "namespace_id", "namespace_id": "<shared_folder_id>"}`, and `"acl_update_policy": {".tag": "editors"}` on `/2/sharing/share_folder`.
+
+### Phased Implementation Plan
+
+- **Spike 1 (`wobble-core` CRDT, Canonicalization & v29 Lifecycle — Current Phase):** Explicit domain mutations across `router.rs`, full post-merge canonicalization (`assembly.rs`/`serialization.rs`/`attribute.rs`/`store_validation.rs`, `abbreviationOrigin`, `committee_goal`, `worker_drafts`, `worker_merge::undo_merge`, relationship self-loops), hardened equal-peer `KeyRotationEnvelope` (`epoch_id`/`prev_epoch_id`, whole-envelope signature, zstd caps, mutual-revocation halt), `PRAGMA secure_delete = ON` + `VACUUM` export stripping, `.pre-rotation-*.sqlite` retention, and `replacement::prepare()` pre-hash restore sanitization.
+- **Spike 2 (`wobble-sync` — Dropbox API + Pre-Beta Production Review):** `DropboxApiTransport` (`namespace_id` roots, fixed-pool loopback PKCE + URL guard, owner-safe 4-step revocation folder rotation, `F_ack` delta GC + pre-download size caps, cancel/expiry `remove_folder_member`, `email_unverified` & email-mismatch handling), `TauriHost::exit()` unified async flush + lock ordering, and submit Dropbox Production Status review.
+- **Spike 3 (`wobble-sync` — Embedded Arti Direct Sync):** Isolated `=0.49.0` `ArtiTransport` adapter (ephemeral in-memory keystore, opaque `HsNickname`, Tor v3 Client Auth + `reconfigure()` + `.onion` rotation, `needs_relink` Reconnect Ticket, full `arti-state/` cleanup).
+- **Spike 4 (Frontend, Consent Gates & Scale):** `contract/` + Paraglide `messages/`, Sync & Devices UI, Join Shared Worksite, per-device consent gates, recovery/conflict dialogs, and 2,000-worker coalesced refresh benchmarks.

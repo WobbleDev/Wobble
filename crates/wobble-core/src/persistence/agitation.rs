@@ -199,6 +199,9 @@ pub fn create_agitation(
                 "INSERT INTO agitations (id, worksite_id, text) VALUES (?1, ?2, ?3)",
                 params![agitation.id, worksite.id, agitation.text],
             )?;
+            crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+                crdt.upsert_agitation(&agitation.id, &agitation.text)
+            })?;
 
             AgitationCreateResult {
                 created: true,
@@ -374,6 +377,13 @@ pub fn replace_agitations_with_merges(
         }
     }
 
+    crate::sync::capture::capture_agitations_replace(
+        &tx,
+        worksite,
+        &stored_ids,
+        agitations,
+        !merges.is_empty(),
+    )?;
     tx.commit()?;
 
     get_agitations(conn, &Some(worksite.clone()))

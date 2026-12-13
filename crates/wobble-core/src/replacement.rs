@@ -22,27 +22,56 @@ fn io(error: std::io::Error) -> Error {
 /// Hash every stored application row with type/length framing, independent of row order.
 /// This checks data preservation across SQLCipher's independently salted exports.
 pub(crate) fn records(path: &Path, secret: Option<&Secret>) -> Result<Vec<u8>> {
-    let conn = key::open_keyed_readonly(path, secret)?;
-    records_connection(&conn)
+    records_filtered(path, secret, false)
 }
 
-fn records_connection(conn: &rusqlite::Connection) -> Result<Vec<u8>> {
+fn records_filtered(
+    path: &Path,
+    secret: Option<&Secret>,
+    strip_device_private: bool,
+) -> Result<Vec<u8>> {
+    let conn = key::open_keyed_readonly(path, secret)?;
+    records_connection_filtered(&conn, strip_device_private)
+}
+
+fn records_connection_filtered(
+    conn: &rusqlite::Connection,
+    strip_device_private: bool,
+) -> Result<Vec<u8>> {
     let mut tables = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?;
     let names = tables
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut result = Sha256::new();
     for name in names {
+        if strip_device_private
+            && crate::sync::lifecycle::DEVICE_PRIVATE_SYNC_TABLES.contains(&name.as_str())
+        {
+            continue;
+        }
         result.update((name.len() as u64).to_le_bytes());
         result.update(name.as_bytes());
         let mut statement =
             conn.prepare(&format!("SELECT * FROM \"{}\"", name.replace('"', "\"\"")))?;
         let columns = statement.column_count();
+        let skip_cols: Vec<bool> = (0..columns)
+            .map(|idx| {
+                strip_device_private
+                    && name == "sync_worksite_state"
+                    && statement.column_name(idx).ok().is_some_and(|col| {
+                        crate::sync::lifecycle::DEVICE_PRIVATE_WORKSITE_COLUMNS.contains(&col)
+                    })
+            })
+            .collect();
         let mut rows = statement.query([])?;
         let mut hashes = Vec::new();
         while let Some(row) = rows.next()? {
             let mut hash = Sha256::new();
-            for column in 0..columns {
+            for (column, &skip) in skip_cols.iter().enumerate().take(columns) {
+                if skip {
+                    hash.update([0]);
+                    continue;
+                }
                 match row.get_ref(column)? {
                     ValueRef::Null => hash.update([0]),
                     ValueRef::Integer(value) => {
@@ -135,7 +164,7 @@ pub(crate) fn export_connection(
     let result = (|| -> Result<()> {
         reserve(&stage)?;
         owns_stage = true;
-        let expected = records_connection(source)?;
+        let expected = records_connection_filtered(source, true)?;
         match secret {
             Some(_) => key::export_via_attach(source, &stage, secret)?,
             None => {
@@ -144,9 +173,13 @@ pub(crate) fn export_connection(
                 key::backup_via_handles(source, &mut target)?;
             }
         }
+        {
+            let stage_conn = key::open_keyed(&stage, secret)?;
+            crate::sync::lifecycle::strip_device_private_sync_data(&stage_conn)?;
+        }
         key::settle_to_single_file(&stage, secret)?;
         key::verify_copy_keyed(&stage, secret)?;
-        if records(&stage, secret)? != expected {
+        if records_filtered(&stage, secret, true)? != expected {
             return Err(recovery_error());
         }
         key::atomic_replace(&stage, &destination)?;
@@ -467,6 +500,9 @@ pub fn prepare(
         let conn = key::open_keyed(&stage, Some(next))?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         crate::schema::apply_migrations(&conn)?;
+        if operation == "restore" {
+            crate::sync::lifecycle::sanitize_restored_database(&conn)?;
+        }
         crate::store_validation::validate(&conn)?;
     }
     key::settle_to_single_file(&stage, Some(next))?;
@@ -931,8 +967,8 @@ mod tests {
         let safety = files.0.join("safety.sqlite");
         export_connection(db.conn(), &safety, Some(&current), false).unwrap();
         assert_eq!(
-            records(&safety, Some(&current)).unwrap(),
-            records_connection(db.conn()).unwrap()
+            records_filtered(&safety, Some(&current), true).unwrap(),
+            records_connection_filtered(db.conn(), true).unwrap()
         );
     }
     #[test]

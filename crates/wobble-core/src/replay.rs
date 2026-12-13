@@ -295,6 +295,8 @@ pub fn run_scenario(db: &Db, scenario: &Scenario, id_source: &impl IdSource) -> 
     let mut expected = scenario.state.clone();
     normalize_answer_ids(&mut state);
     normalize_answer_ids(&mut expected);
+    normalize_bootstrap_version(&mut state);
+    normalize_bootstrap_version(&mut expected);
     if state != expected {
         return Err(crate::Error::Message(format!(
             "{}: database dump mismatch",
@@ -303,6 +305,20 @@ pub fn run_scenario(db: &Db, scenario: &Scenario, id_source: &impl IdSource) -> 
     }
 
     Ok(())
+}
+
+/// Normalizes a single `current-schema-bootstrap` migration row's version number to
+/// `CURRENT_SCHEMA_VERSION` so recorded contract fixtures stay valid across additive schema
+/// versions without churning the fixture file.
+fn normalize_bootstrap_version(state: &mut BTreeMap<String, Vec<Value>>) {
+    let Some(rows) = state.get_mut("schema_migrations") else {
+        return;
+    };
+    if rows.len() == 1
+        && rows[0].get("name").and_then(Value::as_str) == Some("current-schema-bootstrap")
+    {
+        rows[0]["version"] = Value::from(crate::schema::CURRENT_SCHEMA_VERSION);
+    }
 }
 
 /// Stamps the core writes from the wall clock (a Worker draft's `updatedAt` and its table's

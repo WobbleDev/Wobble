@@ -36,5 +36,6 @@ pub(crate) fn validate(conn: &Connection) -> Result<()> {
         crate::worker_draft_persistence::get_worker_draft(conn, &worksite, &worker)?;
     }
     crate::saved_view_persistence::validate_all(conn)?;
+    crate::sync::lifecycle::validate_sync_tables(conn)?;
     Ok(())
 }

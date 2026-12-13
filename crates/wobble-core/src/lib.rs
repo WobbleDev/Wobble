@@ -33,6 +33,7 @@ pub mod select_mode;
 pub mod serialization;
 pub mod service;
 pub(crate) mod store_validation;
+pub mod sync;
 #[cfg(test)]
 mod test_support;
 pub mod upgrade_backup;

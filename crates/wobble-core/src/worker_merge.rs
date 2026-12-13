@@ -712,6 +712,22 @@ pub(crate) fn commit_merge(
     }
 
     let post = capture(&tx, worksite, ids)?;
+    if let Some(survivor_w) =
+        crate::assembly::read_worker(&tx, &Some(worksite.clone()), survivor_id)?
+    {
+        let survivor_update = crate::sync::capture::worker_to_update(&survivor_w);
+        let removed_edges: Vec<(String, String)> = pre.edges.iter().cloned().collect();
+        let added_edges: Vec<(String, String)> = post.edges.iter().cloned().collect();
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.record_worker_merge(
+                survivor_id,
+                absorbed_id,
+                &survivor_update,
+                &removed_edges,
+                &added_edges,
+            )
+        })?;
+    }
     tx.commit()?;
 
     let token = id_source.next_id();
@@ -785,6 +801,25 @@ pub(crate) fn undo_merge(
     if capture(&tx, worksite, ids)? != snapshot.pre {
         // Dropping the transaction rolls every write back.
         return Ok(MergeOutcome::UndoExpired);
+    }
+    if let (Some(survivor_w), Some(absorbed_w)) = (
+        crate::assembly::read_worker(&tx, &Some(worksite.clone()), &snapshot.survivor_id)?,
+        crate::assembly::read_worker(&tx, &Some(worksite.clone()), &snapshot.absorbed_id)?,
+    ) {
+        let survivor_pre = crate::sync::capture::worker_to_update(&survivor_w);
+        let absorbed_pre = crate::sync::capture::worker_to_update(&absorbed_w);
+        let post_edges: Vec<(String, String)> = snapshot.post.edges.iter().cloned().collect();
+        let pre_edges: Vec<(String, String)> = snapshot.pre.edges.iter().cloned().collect();
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.undo_worker_merge(
+                &snapshot.survivor_id,
+                &snapshot.absorbed_id,
+                &survivor_pre,
+                &absorbed_pre,
+                &post_edges,
+                &pre_edges,
+            )
+        })?;
     }
     tx.commit()?;
 
