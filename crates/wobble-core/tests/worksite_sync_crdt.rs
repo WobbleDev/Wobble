@@ -479,6 +479,69 @@ fn b7_a_delta_claiming_a_far_future_epoch_is_refused_not_held() {
     assert_eq!(held(&b), 0);
 }
 
+/// A rotation of the current epoch by `signer`, applied on every `peers`.
+fn rotate_on(signer: &Peer, revoked: &[&str], peers: &[&Peer]) {
+    let (epoch, epoch_id, _, mut registry) =
+        load_current_epoch_material(signer.db.conn(), &signer.ws).unwrap();
+    let revoked: Vec<String> = revoked.iter().map(|id| (*id).to_owned()).collect();
+    for id in &revoked {
+        registry.revoke_peer(id);
+    }
+    let (_, rotation, _) = KeyRotationEnvelope::seal(
+        &signer.ws,
+        epoch,
+        vec![epoch_id],
+        epoch + 1,
+        &signer.identity,
+        &EpochKey::generate().unwrap(),
+        &registry,
+        &revoked,
+        Vec::new(),
+        None,
+    )
+    .unwrap();
+    for peer in peers {
+        apply_remote_key_rotation(peer.db.conn(), &peer.ws, &rotation).unwrap();
+    }
+}
+
+#[test]
+fn b7_a_delta_that_a_rotation_overtakes_still_lands() {
+    let (a, b) = pair();
+    let id = a.add_worker("Before Rotation");
+    let delta = a.drain();
+    rotate_on(&a, &[], &[&a, &b]);
+    b.receive_all(&delta);
+    assert_eq!(b.worker(&id, "name").as_deref(), Some("Before Rotation"));
+}
+
+#[test]
+fn b7_an_overtaken_delta_still_waits_for_what_it_follows() {
+    let (a, b) = pair();
+    let one = a.add_worker("One");
+    let first = a.drain();
+    let two = a.add_worker("Two");
+    let second = a.drain();
+    rotate_on(&a, &[], &[&a, &b]);
+    b.receive_all(&second);
+    assert_eq!(held(&b), 1);
+    b.receive_all(&first);
+    assert_eq!(held(&b), 0);
+    assert_eq!(b.worker(&one, "name").as_deref(), Some("One"));
+    assert_eq!(b.worker(&two, "name").as_deref(), Some("Two"));
+}
+
+#[test]
+fn b7_an_old_delta_from_a_since_revoked_peer_is_refused() {
+    let (a, b) = pair();
+    let id = b.add_worker("From B");
+    let delta = b.drain();
+    rotate_on(&a, &["dev-b"], &[&a]);
+    let error = a.receive(&delta[0]).unwrap_err();
+    assert_eq!(error.code(), Some("sync_unauthorized_author"), "{error}");
+    assert_eq!(a.worker(&id, "name"), None);
+}
+
 // ---- C1 ----
 
 #[test]
@@ -834,4 +897,42 @@ fn h10_one_device_writes_under_one_peer_id() {
     }
     a.receive_all(&b.drain());
     assert_eq!(a.crdt().oplog_vv().len(), 2, "one entry per device");
+}
+
+#[test]
+fn h10_rejoining_writes_under_a_new_peer_id() {
+    let (a, b) = pair();
+    b.add_worker("First stay");
+    a.receive_all(&b.drain());
+    b.db.conn()
+        .execute("DELETE FROM worksites WHERE id = ?1", params![b.ws])
+        .unwrap();
+    let (epoch, epoch_id, key, registry) = load_current_epoch_material(a.db.conn(), &a.ws).unwrap();
+    let snapshot: Vec<u8> =
+        a.db.conn()
+            .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+    bootstrap_joined_worksite(
+        b.db.conn(),
+        &b.ws,
+        SyncMode::AlwaysAvailableDropbox,
+        epoch,
+        epoch_id,
+        &key,
+        &registry,
+        &snapshot,
+        None,
+        None,
+    )
+    .unwrap();
+    b.add_worker("Second stay");
+    b.add_worker("Still the second stay");
+    a.receive_all(&b.drain());
+    assert_eq!(
+        a.crdt().oplog_vv().len(),
+        3,
+        "A, B's first stay, B's second"
+    );
 }

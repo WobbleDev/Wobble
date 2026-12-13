@@ -18,9 +18,9 @@ use crate::sync::canonicalize::{
 use crate::sync::crdt::{stable_peer_id, WorksiteCrdt};
 use crate::sync::crypto::{
     elected_merger, merged_registry, revoked_by_any, rotation_conflict, BootstrapSecret,
-    DataEnvelope, DataEnvelopeKind, DeviceIdentity, EpochKey, InviterDelegation, JoinApproval,
-    JoinRequest, KeyRotationEnvelope, KeyRotationPayload, MemberRegistry, OpenedKeyRotation,
-    VerifiedRotation,
+    DataEnvelope, DataEnvelopeHeader, DataEnvelopeKind, DeviceIdentity, EpochKey, InnerBody,
+    InviterDelegation, JoinApproval, JoinRequest, KeyRotationEnvelope, KeyRotationPayload,
+    MemberRegistry, OpenedKeyRotation, VerifiedRotation,
 };
 use crate::sync::lifecycle::generate_opaque_hs_nickname;
 use crate::sync::{LifecycleState, SyncMode};
@@ -282,6 +282,14 @@ fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> 
     Ok(())
 }
 
+/// A fresh random id for one enable, join or bootstrap of a Worksite on this device.
+fn new_enrollment_id() -> Result<[u8; 16]> {
+    let mut id = [0u8; 16];
+    getrandom::fill(&mut id)
+        .map_err(|e| Error::Message(format!("OS randomness unavailable: {e}")))?;
+    Ok(id)
+}
+
 /// Enables sync on a Worksite: seeds its Loro CRDT from SQLite, initializes epoch 1,
 /// writes `sync_worksite_state`, and queues the initial encrypted snapshot into `sync_outbox`.
 pub fn enable_worksite_sync(
@@ -318,10 +326,11 @@ fn enable_in_transaction(
         ));
     }
     let identity = load_or_create_device_identity(conn)?;
+    let enrollment_id = new_enrollment_id()?;
     let crdt = WorksiteCrdt::seed_from_sqlite_as(
         conn,
         worksite_id,
-        stable_peer_id(&identity.device_id, worksite_id),
+        stable_peer_id(&identity.device_id, worksite_id, &enrollment_id),
     )?;
     let full_crdt = crdt.export_full_snapshot()?;
 
@@ -379,8 +388,8 @@ fn enable_in_transaction(
            worksite_id, sync_mode, lifecycle_state, crdt_doc_blob, current_epoch, \
            current_epoch_id, epoch_keys_blob, member_registry_blob, \
            dropbox_shared_folder_id, arti_hs_nickname, arti_onion_secret_key, \
-           arti_client_auth_secret_key \
-         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+           arti_client_auth_secret_key, enrollment_id \
+         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             worksite_id,
             mode.as_str(),
@@ -393,6 +402,7 @@ fn enable_in_transaction(
             arti_hs_nickname,
             arti_onion_sk.as_ref().map(|k| k.as_slice()),
             arti_client_auth_sk.as_ref().map(|k| k.as_slice()),
+            enrollment_id.as_slice(),
         ],
     )?;
 
@@ -600,8 +610,8 @@ fn bootstrap_in_transaction(
            worksite_id, sync_mode, lifecycle_state, crdt_doc_blob, current_epoch, \
            current_epoch_id, epoch_keys_blob, member_registry_blob, \
            dropbox_shared_folder_id, arti_hs_nickname, arti_onion_secret_key, \
-           arti_client_auth_secret_key \
-         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+           arti_client_auth_secret_key, enrollment_id \
+         ) VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             worksite_id,
             mode.as_str(),
@@ -614,6 +624,7 @@ fn bootstrap_in_transaction(
             arti_hs_nickname,
             arti_onion_sk.as_ref().map(|k| k.as_slice()),
             arti_client_auth_sk.as_ref().map(|k| k.as_slice()),
+            new_enrollment_id()?.as_slice(),
         ],
     )?;
 
@@ -853,11 +864,12 @@ where
         epoch_i64: i64,
         epoch_id_vec: Vec<u8>,
         epoch_keys_vec: Zeroizing<Vec<u8>>,
+        enrollment_id: Vec<u8>,
     }
     let state: Option<ActiveCaptureState> = conn
         .query_row(
             "SELECT sync_mode, lifecycle_state, crdt_doc_blob, current_epoch, \
-                    current_epoch_id, epoch_keys_blob \
+                    current_epoch_id, epoch_keys_blob, enrollment_id \
              FROM sync_worksite_state WHERE worksite_id = ?1",
             params![worksite_id],
             |r| {
@@ -868,6 +880,7 @@ where
                     epoch_i64: r.get(3)?,
                     epoch_id_vec: r.get(4)?,
                     epoch_keys_vec: r.get::<_, Vec<u8>>(5).map(Zeroizing::new)?,
+                    enrollment_id: r.get(6)?,
                 })
             },
         )
@@ -880,6 +893,7 @@ where
         epoch_i64,
         epoch_id_vec,
         epoch_keys_vec,
+        enrollment_id,
     }) = state
     else {
         return Ok(None);
@@ -909,7 +923,7 @@ where
 
     let crdt = WorksiteCrdt::from_bytes_with_peer_id(
         &crdt_blob,
-        stable_peer_id(&identity.device_id, worksite_id),
+        stable_peer_id(&identity.device_id, worksite_id, &enrollment_id),
     )?;
     let before_vv = crdt.oplog_vv();
     let before_parents = crdt.parents();
@@ -1030,8 +1044,8 @@ fn rejects_envelope(error: &Error) -> bool {
     )
 }
 
-/// Retries held deltas until a pass applies none. Those from an epoch already passed, or that
-/// turn out to be invalid, are dropped.
+/// Retries held deltas until a pass applies none. Those that turn out to be unacceptable,
+/// such as from a revoked device or an epoch this device never held, are dropped.
 fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> {
     loop {
         let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
@@ -1046,9 +1060,7 @@ fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> {
             .collect::<std::result::Result<_, _>>()?;
         let mut progressed = false;
         for (envelope_id, epoch, bytes) in held {
-            if epoch < current as i64 {
-                drop_held(conn, worksite_id, &envelope_id)?;
-            } else if epoch == current as i64 {
+            if epoch <= current as i64 {
                 match atomically(conn, |conn| apply_one(conn, worksite_id, &bytes)) {
                     Ok(ApplyDataOutcome::Deferred { .. }) => {}
                     Ok(_) => {
@@ -1087,6 +1099,44 @@ pub fn apply_remote_data_envelope(
         drain_pending(conn, worksite_id)?;
     }
     Ok(outcome)
+}
+
+/// Opens a delta a rotation overtook. Its epoch's key must still be held, under the same
+/// `epoch_id` (a branch this device never adopted stays unreadable), and its author must have
+/// been a member then and not have been revoked since.
+fn open_earlier(
+    conn: &Connection,
+    worksite_id: &str,
+    serialized: &[u8],
+    claimed: &DataEnvelopeHeader,
+    current: &MemberRegistry,
+) -> Result<(DataEnvelopeHeader, InnerBody, [u8; 32])> {
+    let store = load_key_store(conn, worksite_id)?;
+    let entry = store
+        .epochs
+        .get(&claimed.epoch)
+        .filter(|entry| entry.epoch_id == claimed.epoch_id)
+        .ok_or_else(|| {
+            Error::coded(
+                "sync_epoch_mismatch",
+                "DataEnvelope belongs to an epoch this device does not hold.",
+            )
+        })?;
+    let opened = DataEnvelope::open(
+        serialized,
+        worksite_id,
+        claimed.epoch,
+        &entry.epoch_id,
+        &EpochKey::from_bytes(*entry.epoch_key),
+        &entry.registry,
+    )?;
+    if current.active_peer(&opened.1.author_device_id).is_none() {
+        return Err(Error::coded(
+            "sync_unauthorized_author",
+            "DataEnvelope author has since been revoked.",
+        ));
+    }
+    Ok(opened)
 }
 
 fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<ApplyDataOutcome> {
@@ -1129,14 +1179,18 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
     {
         return hold_envelope(conn, worksite_id, envelope_id, claimed.epoch, serialized);
     }
-    let (header, body, verified_id) = DataEnvelope::open(
-        serialized,
-        worksite_id,
-        epoch,
-        &epoch_id,
-        &epoch_key,
-        &registry,
-    )?;
+    let (header, body, verified_id) = if claimed.epoch < epoch {
+        open_earlier(conn, worksite_id, serialized, &claimed, &registry)?
+    } else {
+        DataEnvelope::open(
+            serialized,
+            worksite_id,
+            epoch,
+            &epoch_id,
+            &epoch_key,
+            &registry,
+        )?
+    };
     // Snapshots are only for joining and catching up.
     if header.kind != DataEnvelopeKind::Delta {
         return Err(Error::coded(
@@ -1147,11 +1201,11 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
 
     let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
     if crdt.is_missing_any(&body.parents)? {
-        return hold_envelope(conn, worksite_id, envelope_id, epoch, serialized);
+        return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
     let imported = crdt.import_delta(&body.crdt_bytes)?;
     if imported.pending {
-        return hold_envelope(conn, worksite_id, envelope_id, epoch, serialized);
+        return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
 
     let mut outcome = None;

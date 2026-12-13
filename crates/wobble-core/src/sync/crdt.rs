@@ -35,13 +35,15 @@ fn random_peer_id() -> Result<PeerID> {
     Ok(u64::from_le_bytes(bytes))
 }
 
-/// The one Loro peer id a device writes a Worksite under, so version vectors and acks grow with
-/// the number of devices, not the number of times the document was loaded.
-pub fn stable_peer_id(device_id: &str, worksite_id: &str) -> PeerID {
+/// The one Loro peer id a device writes a Worksite under for one enrollment, so version vectors
+/// and acks grow with devices and joins, not with loads. A new enrollment gets a new id: a
+/// device that rejoins must not reuse operation numbers it may already have sent out.
+pub fn stable_peer_id(device_id: &str, worksite_id: &str, enrollment_id: &[u8]) -> PeerID {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"wobble-loro-peer-v1");
     hasher.update(device_id.as_bytes());
     hasher.update(worksite_id.as_bytes());
+    hasher.update(enrollment_id);
     let mut bytes = [0u8; 8];
     bytes.copy_from_slice(&hasher.finalize().as_bytes()[..8]);
     // `PeerID::MAX` is reserved by Loro.

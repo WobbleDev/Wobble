@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS sync_worksite_state (
   arti_onion_secret_key BLOB,
   arti_client_auth_secret_key BLOB,
   peer_ack_frontiers_blob BLOB NOT NULL DEFAULT X'',
-  last_compacted_frontier BLOB NOT NULL DEFAULT X''
+  last_compacted_frontier BLOB NOT NULL DEFAULT X'',
+  enrollment_id BLOB NOT NULL DEFAULT X''
 );
 CREATE TABLE IF NOT EXISTS sync_key_rotations (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
@@ -100,7 +101,7 @@ pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 7] = [
 
 /// `sync_worksite_state` columns reset in an exported or restored copy, with the SQL value
 /// each is reset to. Only `worksite_id`, `sync_mode` and `lifecycle_state` travel.
-pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 12] = [
+pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 13] = [
     ("crdt_doc_blob", "X''"),
     ("current_epoch", "0"),
     ("current_epoch_id", "X''"),
@@ -113,6 +114,7 @@ pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 12] = [
     ("arti_client_auth_secret_key", "NULL"),
     ("peer_ack_frontiers_blob", "X''"),
     ("last_compacted_frontier", "X''"),
+    ("enrollment_id", "X''"),
 ];
 
 /// A synced Worksite in a copy is disconnected; an unsynced one is simply active.

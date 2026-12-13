@@ -26,8 +26,9 @@ const PASS: &str = "passphrase-lifecycle-test";
 
 /// Every `sync_worksite_state` column that carries keys or transport state, with the SQL
 /// predicate that is true once it has been cleared.
-const CLEARED_COLUMNS: [(&str, &str); 12] = [
+const CLEARED_COLUMNS: [(&str, &str); 13] = [
     ("epoch_keys_blob", "length(epoch_keys_blob) = 0"),
+    ("enrollment_id", "length(enrollment_id) = 0"),
     ("member_registry_blob", "length(member_registry_blob) = 0"),
     ("crdt_doc_blob", "length(crdt_doc_blob) = 0"),
     ("current_epoch", "current_epoch = 0"),
