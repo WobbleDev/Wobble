@@ -1,3 +1,4 @@
+import { isTauriTransport } from './transport.ts';
 import { syncModes, syncLifecycle } from '#lib/domain-vocabulary.ts';
 import { isRecord } from './api-decode.ts';
 import { requestJson, jsonInit } from './request-json.ts';
@@ -59,4 +60,21 @@ export function syncAction(command: SyncCommand) {
 			throw new Error(invalid());
 		return v as SyncReply;
 	});
+}
+
+/** One event for native commits and the offline browser fixture. */
+export async function listenForSync(updated: (id: string) => void) {
+	const name = 'wobble://sync-updated';
+	const receive = (data: unknown) => {
+		if (isRecord(data) && typeof data.worksiteId === 'string') updated(data.worksiteId);
+	};
+	if (isTauriTransport()) {
+		const { listen } = await import('@tauri-apps/api/event');
+		return listen(name, (e) => receive(e.payload));
+	}
+	const handler = (event: Event) => {
+		if (event instanceof CustomEvent) receive(event.detail);
+	};
+	window.addEventListener(name, handler);
+	return () => window.removeEventListener(name, handler);
 }

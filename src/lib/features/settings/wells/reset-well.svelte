@@ -27,6 +27,7 @@
 
 	let erasing = $state(false);
 	let eraseError = $state<DataErrorCopy | null>(null);
+	let unstripped = $state<string[]>([]);
 	let eraseSafetyCopy = $state('');
 
 	/* Erase is live in the browser too: it needs no file picker. The core keeps the schema
@@ -35,7 +36,7 @@
 		erasing = true;
 		eraseError = null;
 		try {
-			eraseSafetyCopy = await eraseAllData();
+			eraseSafetyCopy = await eraseAllData((paths) => (unstripped = paths));
 			storeActiveWorksiteId(null);
 		} catch (error) {
 			eraseError = dataErrorCopy(error, m.settings_data_error_erase());
@@ -117,6 +118,10 @@
 			<div class="grid gap-2">
 				<p class="text-sm text-ink-2" role="status">{m.settings_erase_safety_copy()}</p>
 				<FileReceipt path={eraseSafetyCopy} />
+				{#if unstripped.length}
+					<p class="text-sm text-state-error" role="alert">{m.sync_unstripped()}</p>
+					{#each unstripped as path (path)}<FileReceipt {path} />{/each}
+				{/if}
 				<Button type="button" class="min-h-tap md:min-h-9" onclick={reloadPage}
 					>{m.settings_reload()}</Button
 				>

@@ -14,10 +14,10 @@ let latestRefresh = 0;
  * Overlapping refreshes: only the newest one applies its reply. An older read that
  * resolves last would otherwise prime, and then render, an out-of-date dataset.
  */
-export async function refreshWorkers(): Promise<void> {
+export async function refreshWorkers(stillActive: () => boolean = () => true): Promise<void> {
 	const request = ++latestRefresh;
 	const dataset = await getWorksiteDataset();
-	if (request !== latestRefresh) return;
+	if (request !== latestRefresh || !stillActive()) return;
 	primeDataset(dataset);
 	await invalidateAll();
 }

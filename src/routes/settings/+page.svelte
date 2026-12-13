@@ -27,6 +27,7 @@
 	import GeneralWell from '#lib/features/settings/wells/general-well.svelte';
 	import PrivacyWell from '#lib/features/settings/wells/privacy-well.svelte';
 	import RegionWell from '#lib/features/settings/wells/region-well.svelte';
+	import SyncWell from '#lib/features/settings/wells/sync-well.svelte';
 	import ResetWell from '#lib/features/settings/wells/reset-well.svelte';
 	import ShortcutsWell from '#lib/features/settings/wells/shortcuts-well.svelte';
 	import ThemeWell from '#lib/features/settings/wells/theme-well.svelte';
@@ -39,6 +40,7 @@
 	const sections = $derived([
 		{ id: 'data', label: m.settings_data_title() },
 		{ id: 'backups', label: m.settings_backups_title() },
+		{ id: 'sync', label: m.sync_title() },
 		{ id: 'privacy', label: m.settings_privacy_title() },
 		{ id: 'theme', label: m.settings_theme_title() },
 		{ id: 'density', label: m.settings_density_title() },
@@ -286,6 +288,9 @@
 		<!-- ── Data and recovery ── -->
 		<DataWell />
 		<BackupsWell />
+		{#key page.data.worksite?.id}
+			<SyncWell name={page.data.worksite?.name ?? ''} />
+		{/key}
 		<PrivacyWell encrypted={page.data.boot.state === 'open' && page.data.boot.encrypted} />
 
 		<!-- ── Appearance and accessibility ── -->

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { onMount, setContext, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
 	import {
@@ -58,7 +59,24 @@
 	import type { Snippet } from 'svelte';
 	import type { WorksiteDataset } from '#lib/client/dataset-api.ts';
 
+	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
+	import { listenForSync, syncStatus } from '#lib/client/sync-api.ts';
+	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
 	let { children, data }: { children: Snippet; data: WorksiteDataset } = $props();
+	const sync = createWorksiteSync({
+		active: () => data.worksite?.id ?? '',
+		listen: listenForSync,
+		status: syncStatus,
+		refresh: refreshWorkers
+	});
+	setContext(worksiteSyncKey, sync);
+	$effect(() => {
+		const id = data.worksite?.id;
+		untrack(() => {
+			if (id !== sync.status?.worksiteId || !id) void sync.load();
+		});
+	});
+	onMount(sync.start);
 	/* A desktop app has no browser menu. Fields keep theirs (paste, spell check), and
 	   so does selected text in a selectable element, so Copy still works. */
 	function suppressContextMenu(event: MouseEvent) {
@@ -313,6 +331,15 @@
 		     focused chart backdrop, so the zoomed chart slides under the breadcrumbs and
 		     actions instead of covering them. -->
 			<AppHeaderBar worksite={data.worksite} class="relative z-[4]" />
+			{#if sync.notice}
+				<div
+					role="alert"
+					class="relative z-[4] flex items-center justify-between gap-3 border-y border-rule bg-inset px-6 py-2 text-sm font-medium text-state-error"
+				>
+					{sync.notice}
+					<a class="shrink-0 underline" href={resolve('/settings#sync')}>{m.sync_title()}</a>
+				</div>
+			{/if}
 			{#if settingsContext.saveError}
 				<p role="alert" class="bg-inset px-4 py-2 text-sm text-state-error lg:px-6">
 					{settingsContext.saveError}
