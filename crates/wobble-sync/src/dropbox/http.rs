@@ -33,6 +33,29 @@ const NOTIFY: &str = "https://notify.dropboxapi.com";
 pub(super) const RPC_CAP: usize = 4 * 1024 * 1024;
 const WATCH: &str = "files/list_folder/longpoll";
 
+fn request_timeout(method: &str) -> Duration {
+    // Dropbox can add up to 90 seconds of jitter to the 30 second watch.
+    Duration::from_secs(if method == WATCH { 150 } else { 90 })
+}
+
+/// Follow only the discriminant and matching union payload, never error_summary.
+pub(super) fn tagged_error(mut value: &Value) -> Error {
+    while let Some(tag) = value[".tag"].as_str() {
+        match tag {
+            "member_error" if value[tag][".tag"] == "not_a_member" => return Error::NotMember,
+            "folder_owner" => return Error::FolderOwner,
+            "no_permission" => return Error::AccessDenied,
+            "email_unverified" => return Error::UnverifiedEmail,
+            "reset" => return Error::Reset,
+            "not_found" | "invalid_root" => return Error::NotFound,
+            "conflict" | "already_mounted" => return Error::AlreadyExists,
+            "too_many_write_operations" => return Error::RateLimited,
+            _ => value = &value[tag],
+        }
+    }
+    Error::Protocol
+}
+
 impl Api {
     pub fn production(client_id: &str) -> Result<Self> {
         let client = Client::builder()
@@ -119,7 +142,10 @@ impl Api {
         }];
         let mut refreshed = false;
         for attempt in 0..=4 {
-            let mut req = self.client.post(format!("{base}/2/{method}"));
+            let mut req = self
+                .client
+                .post(format!("{base}/2/{method}"))
+                .timeout(request_timeout(method));
             if method != WATCH {
                 let token = self.bearer(host).await?;
                 req = req.bearer_auth(token.as_str());
@@ -156,8 +182,9 @@ impl Api {
                 .and_then(|h| h.to_str().ok()?.parse::<u64>().ok())
                 .unwrap_or_default();
             let raw = Zeroizing::new(read_limited(resp, 65536).await?);
-            let detail = std::str::from_utf8(&raw).unwrap_or_default();
-            if status == 429 || detail.contains("too_many_write_operations") {
+            let detail = serde_json::from_slice::<Value>(&raw).unwrap_or_default();
+            let error = tagged_error(&detail["error"]);
+            if status == 429 || error == Error::RateLimited {
                 if attempt == 4 {
                     return Err(Error::RateLimited);
                 }
@@ -170,24 +197,7 @@ impl Api {
                 .await;
                 continue;
             }
-            return Err(if detail.contains("email_unverified") {
-                Error::UnverifiedEmail
-            } else if detail.contains("no_permission") {
-                Error::AccessDenied
-            } else if detail.contains("reset") {
-                Error::Reset
-            } else if detail.contains("not_found")
-                || detail.contains("not_member")
-                || detail.contains("invalid_root")
-            {
-                Error::NotFound
-            } else if detail.contains("conflict") || detail.contains("already_mounted") {
-                Error::AlreadyExists
-            } else if status == 401 {
-                Error::OAuth
-            } else {
-                Error::Protocol
-            });
+            return Err(if status == 401 { Error::OAuth } else { error });
         }
         Err(Error::RateLimited)
     }
@@ -207,4 +217,25 @@ async fn read_limited(mut response: Response, cap: usize) -> Result<Vec<u8>> {
         raw.extend_from_slice(&chunk);
     }
     Ok(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn longpoll_timeout_covers_jitter() {
+        assert_eq!(request_timeout(WATCH), Duration::from_secs(150));
+        assert_eq!(
+            request_timeout("files/list_folder"),
+            Duration::from_secs(90)
+        );
+        assert_eq!(
+            tagged_error(&json!({".tag":"other","message":"member_error/not_a_member"})),
+            Error::Protocol
+        );
+        assert_eq!(
+            tagged_error(&json!({".tag":"not_a_member"})),
+            Error::Protocol
+        );
+    }
 }

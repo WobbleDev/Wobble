@@ -1,6 +1,6 @@
 # Exploratory RFC: Two-Tier \$0 Worksite Collaboration (Dropbox API Always-Available Sync + Embedded Arti Tor Direct Sync)
 
-- **Status:** Exploratory Draft — Revision 3.3. Spike 0 passed. Spikes 1, 1.5 and 2 are implemented. Spike 2 validation uses disposable SQLCipher databases and in-process Dropbox fixtures. Live Dropbox review is pending.
+- **Status:** Exploratory Draft — Revision 3.4. Spike 0 passed. Spikes 1, 1.5, 2 and 2.5 are implemented. Local validation uses disposable SQLCipher databases and in-process Dropbox fixtures. Live Dropbox review is pending.
 - **Target File:** `docs/rfc-worksite-sync-dropbox-arti.md`
 - **Hard Budget Constraint:** \$0 recurring infrastructure cost (no paid relays, no VPS, no credit-card cloud buckets, no paid OAuth security audits)
 - **Governance Model:** **No admins (equal peers)** — every authorized device in a Worksite holds equal authority to invite, approve, and revoke devices.
@@ -101,17 +101,18 @@ Uses each organizer's free Dropbox Basic account as a blind encrypted shared fol
   - **Enable Sync:** Calls `/2/sharing/share_folder` with **`"acl_update_policy": {".tag": "editors"}`** (locked from Spike 0, matching Wobble's equal-peer model so any peer can add or revoke members) to create `/Wobble Sync/<worksite_tag[0]>` and uploads the initial encrypted snapshot.
   - **Invite & Auto-Mount:** Inviting peer adds the coworker via `/2/sharing/add_folder_member` (`quiet: true`, defaulting to Dropbox email with opaque `dbid:...` as an explicit privacy fallback). Joining coworker's Wobble calls `/2/sharing/list_mountable_folders` + `/2/sharing/mount_folder` automatically. If `list_mountable_folders` is empty, surface an explicit signed-in email mismatch hint.
   - **Cancel/Decline/Expiry Cleanup:** Because an unapproved invitee temporarily holds read/write folder access once `add_folder_member` runs, Wobble must auto-call `/2/sharing/remove_folder_member` whenever a pending invite is cancelled, declined, or expires.
-  - **Live & Offline Sync:** Debounce saves (1–2 s), upload immutable `<envelope_id>.wbld` files via `/2/files/upload`, pull unseen files via `/2/files/list_folder/continue`, and watch live via `/2/files/list_folder/longpoll`.
+  - **Live & Offline Sync:** Debounce saves (1–2 s), upload immutable `<envelope_id>.wbld` files via `/2/files/upload`, pull unseen files via `/2/files/list_folder/continue`, and watch live via `/2/files/list_folder/longpoll`. Allow 150 seconds per watch for a 30-second poll plus up to 90 seconds of jitter. Honor the returned `backoff` before polling again. Retry ordinary failures from the saved cursor with exponential backoff and jitter capped at 60 seconds.
 - **Owner-Safe 4-Step Revocation Folder Rotation:**
-  Because Dropbox never allows an editor to call `remove_folder_member` on the original folder owner (`no_permission`), revocation executes in this order so revoking any peer—including the original creator—never deadlocks:
+  Because Dropbox never allows an editor to call `remove_folder_member` on the original folder owner, revocation executes in this order so revoking any peer—including the original creator—never deadlocks:
   1. Create a fresh shared folder `/Wobble Sync/<worksite_tag[n+1]>` (`"acl_update_policy": {".tag": "editors"}`), add all remaining active peers (`quiet: true`), and wait for confirmation.
-  2. Upload both the compacted epoch `n + 1` Snapshot and the signed `KeyRotationEnvelope` into the new epoch `n + 1` folder and verify both uploads succeed.
-  3. Attempt `/2/sharing/remove_folder_member` (`leave_a_copy: false`) for the revoked peer on old folder `n` (polling `check_remove_member_job_status` if async). Treat `no_permission` as non-fatal when the revoked peer is the old folder's Dropbox owner.
-  4. Write the signed `KeyRotationEnvelope` into old folder `n` as well so online/returning peers watching folder `n` jump immediately (and self-heal if missing).
+  2. Upload both the full epoch `n + 1` snapshot and the signed `KeyRotationEnvelope` into the new epoch `n + 1` folder and verify both uploads succeed.
+  3. Attempt `/2/sharing/remove_folder_member` (`leave_a_copy: false`) for the revoked peer on old folder `n` (polling `check_remove_member_job_status` if async). Treat `member_error/not_a_member` as success here and in invite cleanup. Accept `folder_owner` or `no_permission` only after `list_folder_members` confirms the revoked account owns the old folder.
+  4. Write the signed `KeyRotationEnvelope` into old folder `n` as well so online/returning peers watching folder `n` can discover the new folder. Drain readable deltas through the last page before switching and queue a full snapshot on the new folder. A merged rotation removes the union of revoked accounts from both branches before publishing the merge.
 - **2 GB Basic Quota Garbage Collection & Integrity Guards:**
   - Check each file's size in Dropbox `list_folder` metadata before downloading (reject files exceeding the encrypted cap for deltas/snapshots).
-  - Once all active peers acknowledge a compacted snapshot frontier `F_ack`, delete superseded delta `.wbld` files from the Dropbox namespace via `/2/files/delete_batch`.
-  - Handle `email_unverified` with a one-click retry prompt, `too_many_write_operations` / `429` with exponential backoff + jitter honoring `Retry-After`, and cursor `reset` / rogue deletion by re-uploading a fresh compacted snapshot from local state.
+  - Flush local edits before signing an acknowledgement. Once all active peers cover `F_ack`, publish the replacement snapshot before deleting compacted deltas, superseded snapshots and obsolete acknowledgements via `/2/files/delete_batch`. Ignore deletion notifications for known envelope IDs.
+  - Shallow snapshots bootstrap fresh joiners. Rotation, repair and GC snapshots retain all history since `last_compacted_frontier` so concurrent offline edits can merge.
+  - Handle `email_unverified` with a one-click retry prompt, `too_many_write_operations` / `429` with exponential backoff + jitter honoring `Retry-After`, and cursor `reset` / rogue deletion by re-uploading a fresh full snapshot from local state.
 - **SSRF Defense:** Hardcode and allowlist only official Dropbox API domains (`api.dropboxapi.com`, `content.dropboxapi.com`, `notify.dropboxapi.com`) over HTTPS.
 - **Privacy Caveat (Shown Before Enabling & Before Joining):** Dropbox cannot read any campaign records or Worksite titles, but Dropbox knows which Dropbox accounts share each folder (including if one account joins multiple Worksites), upload timestamps, and connecting IP addresses.
 
@@ -201,7 +202,7 @@ All active peers persist the signed `KeyRotationEnvelope` chain in `sync_key_rot
 3. **MAC-Bound `JoinRequest`:** Joiner submits fresh keys and a 256-bit `joiner_nonce` with a BLAKE3 keyed MAC under `bootstrap_secret`. Unusable keys or ids, and ids already active or revoked, are refused.
 4. **Mid-Flight Revocation Detection:** If a pending Dropbox invitee observes a `KeyRotationEnvelope` in folder `n` before receiving approval, abort immediately and prompt for a fresh invite.
 5. Any active peer can issue an invite. Only the issuing installation can approve against its local `sync_pending_invites` row. The request MAC covers the optional Arti client public key and Dropbox account ID. The ticket contains a submission deadline. Dropbox uses its server modification time for submission and allows later approval.
-6. Approval burns the invite and queues a membership-adding `KeyRotationEnvelope` in one transaction. No peer is revoked. The Dropbox namespace stays the same. All active devices, including the joiner, receive sealed boxes for the fresh key. The signed approval binds the original invite tag and the starting epoch tag separately. `JoinApproval.encrypted_snapshot` is a signed `DataEnvelopeKind::Snapshot` under that starting key. A verified approval can also replace a disconnected restore atomically.
+6. Approval burns the invite, queues a membership-adding `KeyRotationEnvelope` and stores the encoded `JoinApproval` in one transaction. Retry those exact bytes in the original namespace until upload succeeds. No peer is revoked. The Dropbox namespace stays the same. All active devices, including the joiner, receive sealed boxes for the fresh key. The signed approval binds the original invite tag and the starting epoch tag separately. `JoinApproval.encrypted_snapshot` is a signed `DataEnvelopeKind::Snapshot` under that starting key. A verified approval can also replace a disconnected restore atomically.
 
 ---
 
@@ -226,9 +227,10 @@ Follow Wobble's verified encrypted pre-upgrade backup pattern, migrate `v28 → 
 - **`sync_dropbox_account`** _(device-private; stripped on export, wiped on restore)_: App-wide Dropbox `account_id` (`dbid:...`), encrypted OAuth PKCE refresh token, and short-lived access token metadata.
 - **`sync_worksite_state`:** Per-Worksite `sync_mode`, `lifecycle_state` (`active | disconnected_after_restore | needs_relink | peer_conflict_halted | revoked`), `crdt_doc_blob`, `current_epoch`, `current_epoch_id`, `epoch_keys_blob`, `member_registry_blob`, `dropbox_shared_folder_id`, `dropbox_cursor`, `arti_hs_nickname`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `peer_ack_frontiers_blob`, `last_compacted_frontier`, `enrollment_id`.
 - **`sync_key_rotations`:** `(worksite_id, epoch, epoch_id, prev_epoch_id, previous_folder, envelope_bytes)` persisting the signed `KeyRotationEnvelope` chain.
-- **`sync_envelopes_seen`:** `(worksite_id, envelope_id, received_at, delta_for_gc)` recorded in the capture or verified apply transaction.
+- **`sync_envelopes_seen`:** `(worksite_id, envelope_id, received_at, delta_for_gc, auxiliary_for_gc, latest_ack_author)` recorded in the capture or verified apply transaction.
 - **`sync_outbox`** _(device-private; stripped on export, wiped on restore)_: `(envelope_id, worksite_id, envelope_bytes, pending_transports, retry_count, next_retry_at)`.
 - **`sync_pending_invites`:** `(worksite_id, invite_id, bootstrap_secret, delegation, created_at, dropbox_target, invite_folder, submitted)`.
+- **`sync_pending_approvals`** _(device-private)_: `(worksite_id, invite_id, invite_folder, dropbox_target, approval_bytes, created_at)`.
 - **`sync_pending_envelopes`:** `(worksite_id, envelope_id, epoch, envelope_bytes)`.
 - The migration also replaces `worker_drafts_cascade_worker` with the Worksite-scoped form.
 
@@ -250,7 +252,7 @@ Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-cor
 
 ## 6. Backup, Restore, Passphrase Rotation, Delete & Erase State Machines
 
-- **Export backup, `.pre-auto-*`, and `.pre-erase-*`:** After `sqlcipher_export` writes `stage`, empty `sync_device_identity`, `sync_dropbox_account`, `sync_outbox`, `sync_key_rotations`, `sync_envelopes_seen`, `sync_pending_invites` and `sync_pending_envelopes`, and clear every `sync_worksite_state` column except `worksite_id` and `sync_mode` (including `epoch_keys_blob`, `member_registry_blob` and `crdt_doc_blob`); synced Worksites become `disconnected_after_restore`. Run with `secure_delete` and `VACUUM`, and assert the copy is clean before it is kept. Sync is re-seeded from SQLite if enabled again.
+- **Export backup, `.pre-auto-*`, and `.pre-erase-*`:** After `sqlcipher_export` writes `stage`, empty `sync_device_identity`, `sync_dropbox_account`, `sync_outbox`, `sync_key_rotations`, `sync_envelopes_seen`, `sync_pending_invites`, `sync_pending_approvals` and `sync_pending_envelopes`, and clear every `sync_worksite_state` column except `worksite_id` and `sync_mode` (including `epoch_keys_blob`, `member_registry_blob` and `crdt_doc_blob`); synced Worksites become `disconnected_after_restore`. Run with `secure_delete` and `VACUUM`, and assert the copy is clean before it is kept. Sync is re-seeded from SQLite if enabled again.
 - **Passphrase Rotation (`.pre-rotation-*.sqlite`)** keeps all sync tables so an interrupted rotation rolls back with live sync intact.
 - **Crash-Safe `Restore…`:** Execute sync sanitization inside `replacement::prepare()` on `stage` before `dst_hash` is computed, delete `arti-state/`, and mark formerly synced Worksites `lifecycle_state = 'disconnected_after_restore'`. Offer three explicit UI options: _Keep local only_, _Re-connect via a new coworker invite_ (atomically replacing local `worksites.id`), or _Start a new synced Worksite from this backup_ (mints a new `worksites.id`).
 - **Local `DELETE /api/worksite`:** Quiesce that Worksite's sync engine before locking `Mutex<App>`, delete only local SQLite rows (never deleting or unsharing the Dropbox folder for coworkers), and delete `arti-state/` if no Direct Sync Worksites remain.
@@ -291,12 +293,13 @@ Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-cor
 
 - **Spike 1 + 1.5 (`wobble-core` — done):** CRDT capture, canonicalization, v29 lifecycle, equal-peer envelopes and the hardening above.
 - **Spike 2 (locally validated)** covers the core APIs, mock Dropbox end-to-end flow, owner revocation and offline recovery, post-unlock startup, lifecycle barriers and bounded quit. Production Status submission and live service validation remain pre-beta work.
+- **Spike 2.5 (locally validated)** covers durable approvals, offline merges, paginated rotation recovery, simultaneous revocations, malformed file isolation, bounded retries, quota cleanup and first-session startup and shutdown.
 - **Spike 3 (`wobble-sync` — Embedded Arti Direct Sync):** Isolated `=0.49.0` `ArtiTransport` adapter (ephemeral in-memory keystore, opaque `HsNickname`, Tor v3 Client Auth + `reconfigure()` + `.onion` rotation, `needs_relink` Reconnect Ticket, full `arti-state/` cleanup).
 - **Spike 4 (Frontend, Consent Gates & Scale):** `contract/` + Paraglide `messages/`, Sync & Devices UI, Join Shared Worksite, per-device consent gates, recovery/conflict dialogs, and 2,000-worker coalesced refresh benchmarks.
 
 ---
 
-## 9. Open Items After Spike 2
+## 9. Open Items After Spike 2.5
 
 **Deferred review findings**
 

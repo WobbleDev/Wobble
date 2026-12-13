@@ -33,9 +33,7 @@ impl<H: Host> DropboxApiTransport<H> {
             match field(&status, ".tag")? {
                 "complete" => return Ok(status),
                 "in_progress" => sleep(Duration::from_millis(500)).await,
-                "failed" if status.to_string().contains("no_permission") => {
-                    return Err(Error::AccessDenied)
-                }
+                "failed" => return Err(http::tagged_error(&status)),
                 _ => return Err(Error::Protocol),
             }
         }
@@ -172,7 +170,7 @@ impl<H: Host> DropboxApiTransport<H> {
             return Ok(());
         };
         match self.remove(&p.folder, &p.target).await {
-            Ok(()) | Err(Error::NotFound) => {}
+            Ok(()) | Err(Error::NotMember) => {}
             Err(e) => return Err(e),
         }
         self.host
@@ -231,7 +229,7 @@ impl<H: Host> DropboxApiTransport<H> {
     }
     async fn check_pending(&self, ticket: &Invite) -> Result<()> {
         if self
-            .rotations(endpoint(ticket)?, ticket.epoch)
+            .rotations(None, endpoint(ticket)?, ticket.epoch)
             .await?
             .iter()
             .any(|b| {
@@ -290,7 +288,26 @@ impl<H: Host> DropboxApiTransport<H> {
             &invite_name(&ticket.invite_id, "approval"),
             &approval.encode()?,
         )
-        .await
+        .await?;
+        self.host
+            .with_db(|db| mark_approval_delivered(db.conn(), ws, &ticket.invite_id))
+    }
+    pub(super) async fn retry_approvals(&self, ws: &str) -> Result<()> {
+        loop {
+            let rows = self
+                .host
+                .with_db(|db| list_pending_approvals(db.conn(), ws))?;
+            if rows.is_empty() {
+                return Ok(());
+            }
+            for row in rows {
+                let ns = row.folder.as_deref().ok_or(Error::Protocol)?;
+                self.put(ns, &invite_name(&row.invite_id, "approval"), &row.bytes)
+                    .await?;
+                self.host
+                    .with_db(|db| mark_approval_delivered(db.conn(), ws, &row.invite_id))?;
+            }
+        }
     }
     pub async fn receive_approval(
         &self,
@@ -389,6 +406,35 @@ impl<H: Host> DropboxApiTransport<H> {
             mark_outbox_delivered(db.conn(), ws, blake3::hash(&plan.bytes).as_bytes())
         })
     }
+    pub(super) async fn finish_merge(
+        &self,
+        ws: &str,
+        plan: MergeCleanup,
+        bytes: &[u8],
+    ) -> Result<()> {
+        // Neither branch alone excludes the union of removed peers. The selected
+        // namespace must be clean before publishing the merged key or snapshot.
+        let mut folders = std::collections::BTreeSet::from([plan.selected.clone()]);
+        folders.extend(plan.branches.iter().map(|(ns, _)| ns.clone()));
+        for ns in &folders {
+            for account in &plan.accounts {
+                match self.remove(ns, account).await {
+                    Ok(()) | Err(Error::NotMember) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        let snapshot = self.host.with_db(|db| seal_snapshot(db.conn(), ws))?;
+        self.upload(&plan.selected, &snapshot).await?;
+        // Either branch can be the only one a returning peer has mounted.
+        for ns in folders {
+            for (_, parent) in &plan.branches {
+                self.upload(&ns, parent).await?;
+            }
+            self.upload(&ns, bytes).await?;
+        }
+        Ok(())
+    }
     pub(super) async fn finish_rotation(
         &self,
         plan: &FolderRotation,
@@ -397,8 +443,8 @@ impl<H: Host> DropboxApiTransport<H> {
         self.upload(&plan.new_folder, snapshot).await?;
         self.upload(&plan.new_folder, &plan.bytes).await?;
         match self.remove(&plan.old_folder, &plan.removed_account).await {
-            Ok(()) | Err(Error::NotFound) => {}
-            Err(Error::AccessDenied) => {
+            Ok(()) | Err(Error::NotMember) => {}
+            Err(Error::AccessDenied | Error::FolderOwner) => {
                 let members = self
                     .rpc(
                         "sharing/list_folder_members",

@@ -29,6 +29,8 @@ pub enum Error {
     RevokedDuringInvite,
     Expired,
     AccessDenied,
+    NotMember,
+    FolderOwner,
     NotFound,
     AlreadyExists,
     Reset,
@@ -77,6 +79,9 @@ pub trait SyncTransport: Send + Sync {
         _snapshot: &[u8],
     ) -> Result<()> {
         self.publish(site, &plan.bytes).await
+    }
+    async fn flush_approvals(&self, _site: &SyncedWorksite) -> Result<()> {
+        Ok(())
     }
     async fn maintain(&self, _site: &SyncedWorksite) -> Result<()> {
         Ok(())

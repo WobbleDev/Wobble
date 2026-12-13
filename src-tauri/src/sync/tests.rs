@@ -143,6 +143,10 @@ async fn fixture(temp: &Temp, enabled: bool) -> (Arc<Desktop>, Mock, String) {
             .id
     };
     drop(source);
+    let (desktop, mock) = shell_fixture(file).await;
+    (desktop, mock, ws)
+}
+async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
     let mock = Mock::default();
     let port = mock.start().await;
     let core = Core(Arc::new(Mutex::new(Some(App::locked(
@@ -161,7 +165,6 @@ async fn fixture(temp: &Temp, enabled: bool) -> (Arc<Desktop>, Mock, String) {
             exiting: AtomicBool::new(false),
         }),
         mock,
-        ws,
     )
 }
 async fn wait_for(mut done: impl FnMut() -> bool) {
@@ -180,43 +183,63 @@ async fn dispatch(desktop: &Desktop, req: Request) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn locked_failed_unlock_and_off_do_not_start_sync() {
-    let temp = Temp::new();
-    let (desktop, mock, _) = fixture(&temp, false).await;
-    assert_eq!(desktop.coordinator.worker_count().await, 0);
-    let (err, _) = desktop
-        .dispatch(post("/api/boot-unlock", json!({"passphrase":"wrong"})))
-        .await
-        .unwrap();
-    assert_ne!(err.status, 200);
-    assert_eq!(desktop.coordinator.worker_count().await, 0);
-    dispatch(&desktop, unlock()).await;
-    assert_eq!(desktop.coordinator.worker_count().await, 0);
-    assert!(mock.0.lock().unwrap().is_empty());
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, _) = fixture(&temp, false).await;
+        assert_eq!(desktop.coordinator.worker_count().await, 0);
+        let (err, _) = desktop
+            .dispatch(post("/api/boot-unlock", json!({"passphrase":"wrong"})))
+            .await
+            .unwrap();
+        assert_ne!(err.status, 200);
+        assert_eq!(desktop.coordinator.worker_count().await, 0);
+        dispatch(&desktop, unlock()).await;
+        assert_eq!(desktop.coordinator.worker_count().await, 0);
+        assert!(mock.0.lock().unwrap().is_empty());
+    })
+    .await
+    .expect("test timed out");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
-async fn concurrent_sync_drains_before_rotate_delete_restore_and_erase() {
-    let temp = Temp::new();
-    let (desktop, mock, ws) = fixture(&temp, true).await;
-    let backup = temp.0.join("source.sqlite");
-    drop(OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap()).unwrap());
-    assert!(mock.0.lock().unwrap().is_empty());
-    dispatch(&desktop, unlock()).await;
-    let mut delete = post("/api/worksite", Value::Null);
-    delete.method = "DELETE".into();
-    delete.headers.push(("x-wobble-worksite".into(), ws));
-    let actions = [
-        post(
+async fn concurrent_sync_drains_before_rotate_and_delete() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, ws) = fixture(&temp, true).await;
+        let mut delete = post("/api/worksite", Value::Null);
+        delete.method = "DELETE".into();
+        delete.headers.push(("x-wobble-worksite".into(), ws));
+        let rotate = post(
             "/api/boot-change-passphrase",
             json!({"current":"local","next":"next","confirm":"next"}),
-        ),
-        delete,
-        post(
+        );
+        exercise_barriers(&desktop, &mock, [rotate, delete]).await;
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn concurrent_sync_drains_before_restore_and_erase() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, _) = fixture(&temp, true).await;
+        let backup = temp.0.join("source.sqlite");
+        drop(OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap()).unwrap());
+        let restore = post(
             "/api/restore",
             json!({"path":backup,"sourcePassphrase":"backup"}),
-        ),
-        post("/api/erase", json!({"confirm":"erase"})),
-    ];
+        );
+        let erase = post("/api/erase", json!({"confirm":"erase"}));
+        exercise_barriers(&desktop, &mock, [restore, erase]).await;
+    })
+    .await
+    .expect("test timed out");
+}
+
+async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Request; 2]) {
+    assert!(mock.0.lock().unwrap().is_empty());
+    dispatch(desktop, unlock()).await;
     for (index, req) in actions.into_iter().enumerate() {
         if desktop.coordinator.worker_count().await == 0 {
             let barrier = desktop.coordinator.quiesce().await;
@@ -232,9 +255,7 @@ async fn concurrent_sync_drains_before_rotate_delete_restore_and_erase() {
                 std::thread::yield_now();
             }
         });
-        timeout(Duration::from_secs(40), dispatch(&desktop, req))
-            .await
-            .unwrap();
+        dispatch(desktop, req).await;
         traffic.await.unwrap();
         assert!(mock
             .0
@@ -258,54 +279,111 @@ impl Shell for FakeShell {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tauri_exit_is_bounded_and_idempotent_on_stalled_dropbox() {
-    let temp = Temp::new();
-    let (desktop, mock, ws) = fixture(&temp, true).await;
-    dispatch(&desktop, unlock()).await;
-    // Initial catch-up sends an Ack. Identify the actual outbox snapshot by hash,
-    // so a second exit flush cannot hide behind this unrelated upload.
-    wait_for(|| mock.count("/2/files/upload") == 1).await;
-    let entry = desktop
-        .core
-        .with_db(|db| list_pending_outbox(db.conn(), &ws, 1))
-        .unwrap()
-        .pop()
-        .unwrap();
-    let hash: String = entry
-        .envelope_id
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let path = format!("/{hash}.wbld");
-    assert_eq!(mock.count(&path), 0);
-    let shell = FakeShell::default();
-    let host = TauriHost {
-        shell: shell.clone(),
-        desktop: desktop.clone(),
-    };
-    let start = Instant::now();
-    host.exit();
-    host.exit();
-    assert!(start.elapsed() < Duration::from_millis(250));
-    wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
-    assert!(start.elapsed() < Duration::from_secs(3));
-    assert_eq!(mock.count(&path), 1);
-    assert_eq!(shell.0.load(Ordering::SeqCst), 1);
-    assert_eq!(desktop.coordinator.worker_count().await, 0);
-    assert!(desktop.core.0.lock().unwrap().is_none());
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, ws) = fixture(&temp, true).await;
+        dispatch(&desktop, unlock()).await;
+        // Activation stalls on the outbox snapshot. Exit must retry that exact file once.
+        wait_for(|| mock.count("/2/files/upload") == 1).await;
+        let entry = desktop
+            .core
+            .with_db(|db| list_pending_outbox(db.conn(), &ws, 1))
+            .unwrap()
+            .pop()
+            .unwrap();
+        let hash: String = entry
+            .envelope_id
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let path = format!("/{hash}.wbld");
+        assert_eq!(mock.count(&path), 1);
+        let shell = FakeShell::default();
+        let host = TauriHost {
+            shell: shell.clone(),
+            desktop: desktop.clone(),
+        };
+        let start = Instant::now();
+        host.exit();
+        host.exit();
+        assert!(start.elapsed() < Duration::from_millis(250));
+        wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert_eq!(mock.count(&path), 2);
+        assert_eq!(shell.0.load(Ordering::SeqCst), 1);
+        assert_eq!(desktop.coordinator.worker_count().await, 0);
+        assert!(desktop.core.0.lock().unwrap().is_none());
+    })
+    .await
+    .expect("test timed out");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hung_page_timeout_also_closes_the_database() {
-    let temp = Temp::new();
-    let (desktop, _, _) = fixture(&temp, false).await;
-    dispatch(&desktop, unlock()).await;
-    let shell = FakeShell::default();
-    let host = TauriHost {
-        shell: shell.clone(),
-        desktop: desktop.clone(),
-    };
-    let gate = crate::quit::QuitGate::new(host, Duration::from_millis(20));
-    gate.request();
-    wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
-    assert!(desktop.core.0.lock().unwrap().is_none());
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, _, _) = fixture(&temp, false).await;
+        dispatch(&desktop, unlock()).await;
+        let shell = FakeShell::default();
+        let host = TauriHost {
+            shell: shell.clone(),
+            desktop: desktop.clone(),
+        };
+        let gate = crate::quit::QuitGate::new(host, Duration::from_millis(20));
+        gate.request();
+        wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
+        assert!(desktop.core.0.lock().unwrap().is_none());
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn boot_create_starts_first_enrollment_and_quit_flush() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock) = shell_fixture(temp.0.join("new.sqlite")).await;
+        dispatch(
+            &desktop,
+            post(
+                "/api/boot-create",
+                json!({"passphrase":"local","confirm":"local"}),
+            ),
+        )
+        .await;
+        let barrier = desktop.coordinator.quiesce().await;
+        desktop.core.with_db(enroll).unwrap();
+        barrier.resume().unwrap();
+        wait_for(|| mock.count("/2/files/upload") == 1).await;
+        assert_eq!(desktop.coordinator.worker_count().await, 1);
+        desktop.drain_and_scrub().await;
+        assert_eq!(mock.count("/2/files/upload"), 2);
+        assert!(desktop.core.0.lock().unwrap().is_none());
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_error_and_panic_resume_the_worker() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, _) = fixture(&temp, true).await;
+        dispatch(&desktop, unlock()).await;
+        wait_for(|| mock.count("/2/files/upload") == 1).await;
+        let invalid = post("/api/erase", json!({"confirm":"wrong"}));
+        let (reply, _) = desktop.dispatch(invalid).await.unwrap();
+        assert_ne!(reply.status, 200);
+        wait_for(|| mock.count("/2/files/upload") == 2).await;
+        let failure = desktop
+            .dispatch_with(post("/api/restore", Value::Null), |_, _| {
+                panic!("injected lifecycle failure")
+            })
+            .await;
+        assert!(failure.is_err());
+        wait_for(|| mock.count("/2/files/upload") == 3).await;
+        assert_eq!(desktop.coordinator.worker_count().await, 1);
+    })
+    .await
+    .expect("test timed out");
 }

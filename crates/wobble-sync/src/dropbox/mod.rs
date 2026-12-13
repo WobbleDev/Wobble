@@ -157,7 +157,13 @@ impl<H: Host> DropboxApiTransport<H> {
     async fn upload(&self, ns: &str, bytes: &[u8]) -> Result<()> {
         self.put(ns, &filename(bytes), bytes).await
     }
-    async fn page(&self, ns: &str, cursor: Option<&str>, rotations: bool) -> Result<Page> {
+    async fn page(
+        &self,
+        ws: Option<&str>,
+        ns: &str,
+        cursor: Option<&str>,
+        rotations: bool,
+    ) -> Result<Page> {
         let raw = self.list(ns, cursor).await?;
         let mut page = Page {
             envelopes: Vec::new(),
@@ -176,23 +182,35 @@ impl<H: Host> DropboxApiTransport<H> {
             };
             match field(file, ".tag")? {
                 "deleted" => {
-                    page.deleted = true;
+                    if let Some(ws) = ws.filter(|_| !rotations) {
+                        page.deleted |= self.host.with_db(|db| {
+                            if !envelope_seen(db.conn(), ws, id.as_bytes())? {
+                                return Ok(true);
+                            }
+                            // A peer has already collected this file. Remove its
+                            // local candidacy so it cannot trigger a second GC.
+                            finish_gc(db.conn(), ws, &[*id.as_bytes()])?;
+                            Ok(false)
+                        })?;
+                    }
                     continue;
                 }
                 "file" => {}
                 _ => continue,
             }
             let size = file["size"].as_u64().ok_or(Error::Protocol)?;
-            if rotations && size > MAX_ROTATION_BYTES as u64 {
+            if size > file_cap() as u64 || (rotations && size > MAX_ROTATION_BYTES as u64) {
                 continue;
             }
-            if size > file_cap() as u64
-                || total + size > 2 * file_cap() as u64
-                || page.envelopes.len() >= 256
-            {
+            if total + size > 2 * file_cap() as u64 || page.envelopes.len() >= 256 {
                 return Err(Error::TooLarge);
             }
-            let bytes = self.download(ns, file, file_cap()).await?;
+            let bytes = match self.download(ns, file, file_cap()).await {
+                Ok(bytes) => bytes,
+                // Metadata can race a peer's compaction.
+                Err(Error::NotFound | Error::TooLarge) => continue,
+                Err(e) => return Err(e),
+            };
             if blake3::hash(&bytes) != id {
                 continue;
             }
@@ -203,17 +221,38 @@ impl<H: Host> DropboxApiTransport<H> {
         }
         Ok(page)
     }
-    async fn rotations(&self, ns: &str, epoch: u64) -> Result<Vec<Vec<u8>>> {
+    async fn rotations(&self, ws: Option<&str>, ns: &str, epoch: u64) -> Result<Vec<Vec<u8>>> {
         let mut cursor = None;
         let mut result = Vec::new();
         loop {
-            let page = self.page(ns, cursor.as_deref(), true).await?;
+            let page = self.page(ws, ns, cursor.as_deref(), true).await?;
             for bytes in page.envelopes {
-                if KeyRotationEnvelope::decode(&bytes).is_ok_and(|r| r.payload.new_epoch >= epoch) {
-                    if result.len() >= 64 {
-                        return Err(Error::TooLarge);
+                let Ok(rotation) = KeyRotationEnvelope::decode(&bytes) else {
+                    continue;
+                };
+                if rotation.payload.new_epoch < epoch {
+                    continue;
+                }
+                if let Some(ws) = ws {
+                    if rotation.payload.worksite_id != ws {
+                        continue;
                     }
-                    result.push(bytes);
+                    match self
+                        .host
+                        .with_db(|db| verify_rotation_candidate(db.conn(), ws, &bytes))
+                    {
+                        Ok(_) => {}
+                        Err(Error::Core("sync_storage")) => {
+                            return Err(Error::Core("sync_storage"))
+                        }
+                        Err(_) => continue,
+                    }
+                } else if rotation.payload.new_epoch == epoch {
+                    continue;
+                }
+                result.push(bytes);
+                if ws.is_none() || result.len() == 64 {
+                    return Ok(result);
                 }
             }
             if !page.more {
@@ -227,11 +266,24 @@ impl<H: Host> DropboxApiTransport<H> {
 #[async_trait]
 impl<H: Host> SyncTransport for DropboxApiTransport<H> {
     async fn publish(&self, site: &SyncedWorksite, bytes: &[u8]) -> Result<()> {
+        if bytes.starts_with(&KEY_ROTATION_MAGIC) {
+            if let Some(plan) = self
+                .host
+                .with_db(|db| merge_cleanup(db.conn(), &site.worksite_id, bytes))?
+            {
+                return self.finish_merge(&site.worksite_id, plan, bytes).await;
+            }
+        }
         self.upload(folder(site)?, bytes).await
     }
     async fn fetch_unseen(&self, site: &SyncedWorksite) -> Result<Page> {
-        self.page(folder(site)?, site.dropbox_cursor.as_deref(), false)
-            .await
+        self.page(
+            Some(&site.worksite_id),
+            folder(site)?,
+            site.dropbox_cursor.as_deref(),
+            false,
+        )
+        .await
     }
     async fn subscribe(&self, site: &SyncedWorksite) -> Result<Listener> {
         let ns = folder(site)?.to_owned();
@@ -265,11 +317,19 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
         }))
     }
     async fn fetch_rotations_since(&self, site: &SyncedWorksite) -> Result<Vec<Vec<u8>>> {
-        let mut all = match self.rotations(folder(site)?, site.epoch).await {
-            Ok(v) => v,
-            Err(Error::NotFound | Error::AccessDenied) => vec![],
-            Err(e) => return Err(e),
-        };
+        // Discovery follows incremental catch-up. Only scan the current
+        // namespace from scratch for explicit recovery without a cursor.
+        let mut all = Vec::new();
+        if site.dropbox_cursor.is_none() {
+            match self
+                .rotations(Some(&site.worksite_id), folder(site)?, site.epoch)
+                .await
+            {
+                Ok(v) => all = v,
+                Err(Error::NotFound | Error::AccessDenied) => {}
+                Err(e) => return Err(e),
+            }
+        }
         for candidate in self.mountable().await? {
             let Some(name) = candidate["name"].as_str() else {
                 continue;
@@ -277,14 +337,21 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
             if name.len() != 32 || !name.bytes().all(|c| c.is_ascii_hexdigit()) {
                 continue;
             }
-            let ns = field(&candidate, "shared_folder_id")?;
-            // A wiped old folder may leave only a tag-shaped mountable namespace.
-            self.mount(ns).await?;
-            for bytes in self.rotations(ns, site.epoch).await? {
-                if all.len() >= 128 {
-                    return Err(Error::TooLarge);
-                }
-                if KeyRotationEnvelope::decode(&bytes)?.payload.worksite_id == site.worksite_id {
+            let Ok(ns) = field(&candidate, "shared_folder_id") else {
+                continue;
+            };
+            // An unrelated invitation must not consume another Worksite's budget.
+            if self.mount(ns).await.is_err() {
+                continue;
+            }
+            let Ok(rotations) = self
+                .rotations(Some(&site.worksite_id), ns, site.epoch)
+                .await
+            else {
+                continue;
+            };
+            for bytes in rotations {
+                if !all.contains(&bytes) && all.len() < 128 {
                     all.push(bytes)
                 }
             }
@@ -315,7 +382,7 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
         }
         if let Some(entries) = job["entries"].as_array() {
             for entry in entries {
-                if entry[".tag"] == "failure" && !entry.to_string().contains("not_found") {
+                if entry[".tag"] == "failure" && http::tagged_error(entry) != Error::NotFound {
                     return Err(Error::Protocol);
                 }
             }
@@ -329,6 +396,9 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
         snapshot: &[u8],
     ) -> Result<()> {
         self.finish_rotation(plan, snapshot).await
+    }
+    async fn flush_approvals(&self, site: &SyncedWorksite) -> Result<()> {
+        self.retry_approvals(&site.worksite_id).await
     }
     async fn maintain(&self, site: &SyncedWorksite) -> Result<()> {
         self.cleanup_expired(&site.worksite_id, now()).await?;

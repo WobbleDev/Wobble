@@ -54,8 +54,17 @@ impl Desktop {
         &self,
         request: Request,
     ) -> Result<(Response, Option<bool>), &'static str> {
+        self.dispatch_with(request, |app, request| app.handle(request, &RandomId))
+            .await
+    }
+
+    async fn dispatch_with(
+        &self,
+        request: Request,
+        handle: impl FnOnce(&App, &Request) -> Response + Send + 'static,
+    ) -> Result<(Response, Option<bool>), &'static str> {
         let route = (request.method.as_str(), request.path.as_str());
-        let unlock = route == ("POST", "/api/boot-unlock");
+        let unlock = matches!(route, ("POST", "/api/boot-unlock" | "/api/boot-create"));
         let destructive = matches!(
             route,
             (
@@ -75,8 +84,8 @@ impl Desktop {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let app = state.as_ref().ok_or("Wobble is closing.")?;
-            let response = app.handle(&request, &RandomId);
-            let preference = if unlock || request.path == "/api/boot-create" {
+            let response = handle(app, &request);
+            let preference = if unlock {
                 app.unlocked_window_preference().ok().flatten()
             } else {
                 None
@@ -84,7 +93,8 @@ impl Desktop {
             Ok((response, preference))
         })
         .await
-        .map_err(|_| "The database request could not complete.")?;
+        // A JoinError (including a panicking handler) must also pass the barrier below.
+        .unwrap_or(Err("The database request could not complete."));
         // A failed lifecycle request may have left the original database open.
         // Re-read active enrollments in either case. Local deletion has no remote action.
         if let Some(guard) = barrier {

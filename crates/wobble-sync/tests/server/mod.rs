@@ -19,9 +19,17 @@ pub struct Folder {
     history: Vec<Value>,
     owner: String,
     name: String,
-    pending: BTreeSet<String>,
+    pub pending: BTreeSet<String>,
+    members: BTreeSet<String>,
+    timestamps: BTreeMap<String, String>,
 }
 impl Folder {
+    pub fn access(&self, actor: &str) -> bool {
+        self.owner == actor || self.members.contains(actor) || self.pending.contains(actor)
+    }
+    pub fn inject(&mut self, bytes: Vec<u8>) {
+        self.put(format!("{}.wbld", blake3::hash(&bytes).to_hex()), bytes);
+    }
     fn put(&mut self, name: String, bytes: Vec<u8>) {
         self.history.push(meta(&name, bytes.len()));
         self.files.insert(name, bytes);
@@ -44,8 +52,18 @@ pub struct State {
     pub oversize: bool,
     pub reset: bool,
     pub owner_denied: bool,
+    pub deny_removal: bool,
     pub fail_rotation: bool,
     pub challenge: String,
+    pub fail_approval: bool,
+    pub fail_pointer: bool,
+    pub backoff: u64,
+    pub page_size: usize,
+    pub modified: Option<String>,
+    pub offline: bool,
+    pub failures: Vec<tokio::time::Instant>,
+    pub uploads: Vec<(String, String, String)>,
+    pub deleted: Vec<String>,
 }
 pub struct Server {
     pub port: u16,
@@ -140,7 +158,10 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>, tx: watch::Sende
     };
     let mut rx = tx.subscribe();
     let (status, body) = state.lock().unwrap().reply(&req);
-    if req.method == "files/list_folder/longpoll" {
+    if req.method == "files/list_folder/longpoll"
+        && status == 200
+        && state.lock().unwrap().backoff == 0
+    {
         loop {
             let revision = state
                 .lock()
@@ -169,9 +190,31 @@ fn ok(value: Value) -> (u16, Vec<u8>) {
     (200, value.to_string().into_bytes())
 }
 fn err(code: u16, msg: &str) -> (u16, Vec<u8>) {
-    (code, json!({"error_summary":msg}).to_string().into_bytes())
+    let error = match msg {
+        "not_a_member" => json!({".tag":"member_error","member_error":{".tag":msg}}),
+        "not_found" | "conflict" => json!({".tag":"path","path":{".tag":msg}}),
+        _ => json!({".tag":msg}),
+    };
+    (
+        code,
+        json!({"error":error,"error_summary":"fixture"})
+            .to_string()
+            .into_bytes(),
+    )
 }
 impl State {
+    pub fn share_spam(&mut self, target: &str, blobs: Vec<Vec<u8>>) {
+        let mut f = Folder {
+            owner: "dbid:c".into(),
+            name: "f".repeat(32),
+            ..Default::default()
+        };
+        f.pending.insert(target.into());
+        for blob in blobs {
+            f.inject(blob)
+        }
+        self.folders.insert("0".into(), f);
+    }
     fn reply(&mut self, r: &Request) -> (u16, Vec<u8>) {
         let Request {
             method,
@@ -257,11 +300,11 @@ impl State {
                 return ok(json!({"entries":entries}));
             }
             "sharing/mount_folder" => {
-                self.folders
-                    .get_mut(folder_id)
-                    .unwrap()
-                    .pending
-                    .remove(actor);
+                let folder = self.folders.get_mut(folder_id).unwrap();
+                if !folder.pending.remove(actor) {
+                    return err(409, "already_mounted");
+                }
+                folder.members.insert(actor.clone());
                 return ok(json!({}));
             }
             "sharing/list_folder_members" => {
@@ -271,9 +314,21 @@ impl State {
             }
             "sharing/remove_folder_member" => {
                 assert_eq!(arg["leave_a_copy"], false);
-                if arg["member"]["dropbox_id"] == self.folders[folder_id].owner {
-                    self.owner_denied = true;
+                let f = self.folders.get_mut(folder_id).unwrap();
+                let target = arg["member"]["dropbox_id"]
+                    .as_str()
+                    .or_else(|| arg["member"]["email"].as_str())
+                    .unwrap();
+                if self.deny_removal {
                     return err(409, "no_permission");
+                }
+                if target == f.owner {
+                    self.owner_denied = true;
+                    return err(409, "folder_owner");
+                }
+                if !f.members.remove(target) && !f.pending.remove(target) {
+                    self.calls.push("not_a_member".into());
+                    return err(409, "not_a_member");
                 }
                 return ok(json!({".tag":"async_job_id","async_job_id":"job"}));
             }
@@ -283,12 +338,19 @@ impl State {
         let Some(f) = self.folders.get_mut(ns) else {
             return err(409, "not_found");
         };
+        if method != "files/list_folder/longpoll" && actor != &f.owner && !f.members.contains(actor)
+        {
+            return err(409, "no_permission");
+        }
         let name = arg["path"]
             .as_str()
             .unwrap_or_default()
             .trim_start_matches('/');
         match method.as_str() {
             "files/upload" => {
+                if name.ends_with(".approval") && std::mem::take(&mut self.fail_approval) {
+                    return err(500, "injected");
+                }
                 if name.ends_with(".wbld") {
                     assert_eq!(name, format!("{}.wbld", blake3::hash(body).to_hex()));
                     let kind = if body.starts_with(&KEY_ROTATION_MAGIC) {
@@ -297,6 +359,20 @@ impl State {
                         format!("{:?}", DataEnvelope::decode(body).unwrap().header.kind)
                     };
                     self.calls.push(format!("{kind}:{ns}"));
+                    self.uploads.push((actor.clone(), kind.clone(), ns.clone()));
+                    if kind == "rotation"
+                        && ns == "1"
+                        && self.fail_pointer
+                        && !f.files.contains_key(name)
+                        && !wobble_core::sync::crypto::KeyRotationEnvelope::decode(body)
+                            .unwrap()
+                            .payload
+                            .revoked_device_ids
+                            .is_empty()
+                    {
+                        self.fail_pointer = false;
+                        return err(500, "injected");
+                    }
                     if kind == "rotation" && ns == "2" && self.fail_rotation {
                         return err(500, "injected");
                     }
@@ -305,21 +381,34 @@ impl State {
                     return err(409, "conflict");
                 }
                 f.put(name.into(), body.clone());
+                if let Some(time) = self.modified.clone() {
+                    f.timestamps.insert(name.into(), time);
+                }
                 ok(json!({}))
             }
             "files/get_metadata" => match f.files.get(name) {
-                Some(b) => ok(meta(name, b.len())),
+                Some(b) => {
+                    let mut entry = meta(name, b.len());
+                    if let Some(time) = f.timestamps.get(name) {
+                        entry["server_modified"] = json!(time)
+                    }
+                    ok(entry)
+                }
                 None => err(409, "not_found"),
             },
             "files/download" => match f.files.get(name) {
                 Some(b) => (200, b.clone()),
                 None => err(409, "not_found"),
             },
-            "files/list_folder/longpoll" => ok(json!({"changes":true})),
+            "files/list_folder/longpoll" => ok(json!({"changes":true,"backoff":self.backoff})),
             "files/list_folder/get_latest_cursor" => {
                 ok(json!({"cursor":f.history.len().to_string()}))
             }
             "files/list_folder" | "files/list_folder/continue" => {
+                if self.offline {
+                    self.failures.push(tokio::time::Instant::now());
+                    return err(503, "offline");
+                }
                 if method.ends_with("continue") && std::mem::take(&mut self.reset) {
                     return err(409, "reset");
                 }
@@ -328,10 +417,20 @@ impl State {
                     .unwrap_or("0")
                     .parse::<usize>()
                     .unwrap();
+                let limit = if self.page_size > 0 {
+                    self.page_size
+                } else {
+                    16
+                };
+                let end = (start + limit).min(f.history.len());
+                if end < f.history.len() {
+                    self.calls.push("has_more".into());
+                }
                 let mut entries: Vec<_> = f
                     .history
                     .iter()
                     .skip(start)
+                    .take(limit)
                     .filter(|v| {
                         v[".tag"] == "deleted" || f.files.contains_key(v["name"].as_str().unwrap())
                     })
@@ -340,16 +439,18 @@ impl State {
                 if self.oversize {
                     entries.insert(0, meta(&format!("{}.wbld", "0".repeat(64)), usize::MAX))
                 }
-                ok(json!({"entries":entries,"cursor":f.history.len().to_string(),"has_more":false}))
+                ok(
+                    json!({"entries":entries,"cursor":end.to_string(),"has_more":end<f.history.len()}),
+                )
             }
             "files/delete_batch" => {
                 for entry in arg["entries"].as_array().unwrap() {
                     let n = entry["path"].as_str().unwrap().trim_start_matches('/');
                     if let Some(bytes) = f.files.remove(n) {
-                        assert_eq!(
-                            DataEnvelope::decode(&bytes).unwrap().header.kind,
-                            wobble_core::sync::crypto::DataEnvelopeKind::Delta
-                        );
+                        self.deleted.push(format!(
+                            "{:?}",
+                            DataEnvelope::decode(&bytes).unwrap().header.kind
+                        ));
                         f.history.push(json!({".tag":"deleted","name":n}));
                     }
                 }
