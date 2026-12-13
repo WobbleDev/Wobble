@@ -397,6 +397,12 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
     ) -> Result<()> {
         self.finish_rotation(plan, snapshot).await
     }
+    async fn prepare_merge(&self, accounts: &[String]) -> Result<Option<MergeFolder>> {
+        let key = EpochKey::generate()?;
+        let folder = self.share(&key.worksite_tag()).await?;
+        self.add(&folder, accounts).await?;
+        Ok(Some(MergeFolder { key, folder }))
+    }
     async fn flush_approvals(&self, site: &SyncedWorksite) -> Result<()> {
         self.retry_approvals(&site.worksite_id).await
     }

@@ -24,6 +24,11 @@ pub struct Folder {
     timestamps: BTreeMap<String, String>,
 }
 impl Folder {
+    pub fn transfer(&mut self, next: &str) {
+        self.members
+            .insert(std::mem::replace(&mut self.owner, next.into()));
+        self.pending.remove(next);
+    }
     pub fn access(&self, actor: &str) -> bool {
         self.owner == actor || self.members.contains(actor) || self.pending.contains(actor)
     }

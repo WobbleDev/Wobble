@@ -26,10 +26,14 @@ pub const MAX_DELTA_DECOMPRESSED_BYTES: usize = 2 * 1024 * 1024; // 2 MiB
 pub const MAX_SNAPSHOT_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024; // 64 MiB
 pub const MAX_ACK_DECOMPRESSED_BYTES: usize = 64 * 1024; // 64 KiB
 
-const TAG_DOMAIN: &[u8] = b"wobble-tag-v1";
+const TAG_DOMAIN: &str = "Wobble worksite tag v2";
+const DATA_DOMAIN: &str = "Wobble data envelope v2";
+const MEMBERSHIP_DOMAIN: &str = "Wobble rotation membership v2";
+const REGISTRY_DOMAIN: &str = "Wobble join registry v2";
+const JOIN_BOX: &str = "Wobble join key box v2";
 const DATA_SIG_DOMAIN: &[u8] = b"wobble-data-envelope-sig-v1";
 const KEY_ROTATION_SIG_DOMAIN: &[u8] = b"wobble-key-rotation-sig-v1";
-const SEALED_BOX_KDF_CONTEXT: &str = "wobble-sealed-box-v1";
+const SEALED_BOX_KDF_CONTEXT: &str = "Wobble rotation key box v2";
 const SEALED_BOX_PURPOSE: &[u8] = b"worksite-epoch-key";
 const DELEGATION_SIG_DOMAIN: &[u8] = b"wobble-invite-delegation-sig-v1";
 const DELEGATION_SECRET_CONTEXT: &str = "wobble-invite-delegation-v1";
@@ -101,11 +105,16 @@ impl EpochKey {
         &self.0
     }
 
-    /// `worksite_tag[n] = BLAKE3_keyed(epoch_key[n], b"wobble-tag-v1")[0..16]`.
+    fn derive(&self, context: &str) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(blake3::derive_key(context, self.as_bytes()))
+    }
+    fn cipher(&self, context: &str) -> XChaCha20Poly1305 {
+        XChaCha20Poly1305::new((&*self.derive(context)).into())
+    }
     pub fn worksite_tag(&self) -> [u8; 16] {
-        let hash = blake3::keyed_hash(&self.0, TAG_DOMAIN);
+        let hash = self.derive(TAG_DOMAIN);
         let mut tag = [0u8; 16];
-        tag.copy_from_slice(&hash.as_bytes()[..16]);
+        tag.copy_from_slice(&hash[..16]);
         tag
     }
 }
@@ -233,6 +242,7 @@ pub struct PeerRecord {
 pub struct MemberRegistry {
     pub active_peers: BTreeMap<String, PeerRecord>,
     pub revoked_device_ids: BTreeSet<String>,
+    pub cutoffs: BTreeMap<String, Vec<u8>>,
 }
 
 impl MemberRegistry {
@@ -242,6 +252,7 @@ impl MemberRegistry {
         Self {
             active_peers,
             revoked_device_ids: BTreeSet::new(),
+            cutoffs: BTreeMap::new(),
         }
     }
 
@@ -300,7 +311,18 @@ impl MemberRegistry {
                         && kept.x25519_public_key == peer.x25519_public_key
                 })
         });
-        if next.revoked_device_ids != expected || !kept {
+        let preserved = self
+            .cutoffs
+            .iter()
+            .all(|(id, vv)| next.cutoffs.get(id) == Some(vv));
+        if next.revoked_device_ids != expected
+            || !kept
+            || !preserved
+            || next
+                .cutoffs
+                .iter()
+                .any(|(id, vv)| !expected.contains(id) || loro::VersionVector::decode(vv).is_err())
+        {
             return Err(Error::coded(
                 "sync_invalid_registry",
                 "Member registry change is not allowed.",
@@ -597,10 +619,10 @@ impl DataEnvelope {
             epoch_id,
             nonce: random_bytes::<24>()?,
         };
-        let aad = postcard::to_allocvec(&header)
+        let aad = postcard::to_allocvec(&(DATA_DOMAIN, &header))
             .map_err(|e| Error::Message(format!("Failed to encode envelope header: {e}")))?;
 
-        let cipher = XChaCha20Poly1305::new(epoch_key.as_bytes().into());
+        let cipher = epoch_key.cipher(DATA_DOMAIN);
         let ciphertext = cipher
             .encrypt(
                 &XNonce::from(header.nonce),
@@ -659,9 +681,9 @@ impl DataEnvelope {
             ));
         }
 
-        let aad = postcard::to_allocvec(&header)
+        let aad = postcard::to_allocvec(&(DATA_DOMAIN, &header))
             .map_err(|_| Error::coded("sync_malformed_envelope", "Failed to encode header AAD."))?;
-        let cipher = XChaCha20Poly1305::new(epoch_key.as_bytes().into());
+        let cipher = epoch_key.cipher(DATA_DOMAIN);
         let padded = Zeroizing::new(
             cipher
                 .decrypt(
@@ -731,11 +753,12 @@ pub struct SealedEpochKeyBox {
 }
 
 fn sealed_box_key(
+    domain: &str,
     shared: &[u8; 32],
     ephemeral_pk: &[u8; 32],
     recipient_pk: &[u8; 32],
 ) -> Zeroizing<[u8; 32]> {
-    let mut kdf = blake3::Hasher::new_derive_key(SEALED_BOX_KDF_CONTEXT);
+    let mut kdf = blake3::Hasher::new_derive_key(domain);
     kdf.update(SEALED_BOX_PURPOSE);
     kdf.update(shared);
     kdf.update(ephemeral_pk);
@@ -744,6 +767,7 @@ fn sealed_box_key(
 }
 
 fn sealed_box_aad(
+    domain: &str,
     worksite_id: &str,
     new_epoch: u64,
     prev_epoch_ids: &[[u8; 32]],
@@ -751,6 +775,7 @@ fn sealed_box_aad(
     recipient_x25519_pk: &[u8; 32],
 ) -> Result<Vec<u8>> {
     postcard::to_allocvec(&(
+        domain,
         worksite_id,
         new_epoch,
         prev_epoch_ids,
@@ -768,13 +793,33 @@ pub fn seal_epoch_key_for_recipient(
     recipient_x25519_pk: &[u8; 32],
     new_epoch_key: &EpochKey,
 ) -> Result<SealedEpochKeyBox> {
+    seal_box(
+        SEALED_BOX_KDF_CONTEXT,
+        worksite_id,
+        new_epoch,
+        prev_epoch_ids,
+        recipient_device_id,
+        recipient_x25519_pk,
+        new_epoch_key,
+    )
+}
+fn seal_box(
+    domain: &str,
+    worksite_id: &str,
+    new_epoch: u64,
+    prev_epoch_ids: &[[u8; 32]],
+    recipient_device_id: &str,
+    recipient_x25519_pk: &[u8; 32],
+    new_epoch_key: &EpochKey,
+) -> Result<SealedEpochKeyBox> {
     let eph_secret_bytes = Zeroizing::new(random_bytes::<32>()?);
     let eph_secret = X25519StaticSecret::from(*eph_secret_bytes);
     let eph_public = X25519PublicKey::from(&eph_secret).to_bytes();
     let shared = contributory_dh(&eph_secret, recipient_x25519_pk)?;
-    let wrap_key = sealed_box_key(&shared, &eph_public, recipient_x25519_pk);
+    let wrap_key = sealed_box_key(domain, &shared, &eph_public, recipient_x25519_pk);
     let nonce = random_bytes::<24>()?;
     let aad = sealed_box_aad(
+        domain,
         worksite_id,
         new_epoch,
         prev_epoch_ids,
@@ -808,6 +853,23 @@ pub fn open_sealed_epoch_key_box(
     prev_epoch_ids: &[[u8; 32]],
     recipient: &DeviceIdentity,
 ) -> Result<EpochKey> {
+    open_box(
+        SEALED_BOX_KDF_CONTEXT,
+        sealed,
+        worksite_id,
+        new_epoch,
+        prev_epoch_ids,
+        recipient,
+    )
+}
+fn open_box(
+    domain: &str,
+    sealed: &SealedEpochKeyBox,
+    worksite_id: &str,
+    new_epoch: u64,
+    prev_epoch_ids: &[[u8; 32]],
+    recipient: &DeviceIdentity,
+) -> Result<EpochKey> {
     if sealed.recipient_device_id != recipient.device_id {
         return Err(Error::coded(
             "sync_recipient_mismatch",
@@ -816,11 +878,13 @@ pub fn open_sealed_epoch_key_box(
     }
     let shared = recipient.dh_x25519(&sealed.ephemeral_x25519_pk)?;
     let wrap_key = sealed_box_key(
+        domain,
         &shared,
         &sealed.ephemeral_x25519_pk,
         &recipient.x25519_public_key(),
     );
     let aad = sealed_box_aad(
+        domain,
         worksite_id,
         new_epoch,
         prev_epoch_ids,
@@ -932,9 +996,10 @@ impl KeyRotationEnvelope {
         let membership_bytes = postcard::to_allocvec(&membership)
             .map_err(|e| Error::Message(format!("Failed to encode membership payload: {e}")))?;
         let membership_nonce = random_bytes::<24>()?;
-        let membership_aad = postcard::to_allocvec(&(worksite_id, new_epoch, &prev_epoch_ids))
-            .map_err(|e| Error::Message(format!("Failed to encode membership AAD: {e}")))?;
-        let cipher = XChaCha20Poly1305::new(new_epoch_key.as_bytes().into());
+        let membership_aad =
+            postcard::to_allocvec(&(MEMBERSHIP_DOMAIN, worksite_id, new_epoch, &prev_epoch_ids))
+                .map_err(|e| Error::Message(format!("Failed to encode membership AAD: {e}")))?;
+        let cipher = new_epoch_key.cipher(MEMBERSHIP_DOMAIN);
         let encrypted_membership_ciphertext = cipher
             .encrypt(
                 &XNonce::from(membership_nonce),
@@ -1091,12 +1156,13 @@ impl KeyRotationEnvelope {
         )?;
 
         let membership_aad = postcard::to_allocvec(&(
+            MEMBERSHIP_DOMAIN,
             &payload.worksite_id,
             payload.new_epoch,
             &payload.prev_epoch_ids,
         ))
         .map_err(|_| malformed("Failed to encode membership AAD."))?;
-        let cipher = XChaCha20Poly1305::new(new_epoch_key.as_bytes().into());
+        let cipher = new_epoch_key.cipher(MEMBERSHIP_DOMAIN);
         let membership_bytes = Zeroizing::new(
             cipher
                 .decrypt(
@@ -1243,6 +1309,13 @@ pub fn merged_registry(
     let payloads: Vec<&KeyRotationPayload> = branches.iter().map(|b| &b.payload).collect();
     for id in revoked_by_any(&payloads) {
         merged.revoke_peer(&id);
+        if let Some(cutoff) = branches
+            .iter()
+            .filter_map(|b| b.membership.member_registry.cutoffs.get(&id))
+            .min()
+        {
+            merged.cutoffs.insert(id, cutoff.clone());
+        }
     }
     Ok(merged)
 }
@@ -1525,7 +1598,7 @@ fn join_approval_transcript(payload_bytes: &[u8]) -> Vec<u8> {
 }
 
 fn registry_aad(worksite_id: &str, epoch: u64, joiner_device_id: &str) -> Result<Vec<u8>> {
-    postcard::to_allocvec(&(worksite_id, epoch, joiner_device_id))
+    postcard::to_allocvec(&(REGISTRY_DOMAIN, worksite_id, epoch, joiner_device_id))
         .map_err(|e| Error::Message(format!("Failed to encode registry AAD: {e}")))
 }
 
@@ -1566,7 +1639,8 @@ impl JoinApproval {
             return Err(not_an_approver());
         }
 
-        let sealed_epoch_key = seal_epoch_key_for_recipient(
+        let sealed_epoch_key = seal_box(
+            JOIN_BOX,
             worksite_id,
             epoch,
             &[epoch_id],
@@ -1577,7 +1651,8 @@ impl JoinApproval {
         let registry_nonce = random_bytes::<24>()?;
         let registry_bytes = postcard::to_allocvec(registry)
             .map_err(|e| Error::Message(format!("Failed to encode member_registry: {e}")))?;
-        let encrypted_registry = XChaCha20Poly1305::new(epoch_key.as_bytes().into())
+        let encrypted_registry = epoch_key
+            .cipher(REGISTRY_DOMAIN)
             .encrypt(
                 &XNonce::from(registry_nonce),
                 Payload {
@@ -1682,7 +1757,8 @@ impl JoinApproval {
             &join_approval_transcript(&payload_bytes),
             &sig_bytes,
         )?;
-        let epoch_key = open_sealed_epoch_key_box(
+        let epoch_key = open_box(
+            JOIN_BOX,
             &p.sealed_epoch_key,
             &p.worksite_id,
             p.epoch,
@@ -1693,7 +1769,8 @@ impl JoinApproval {
             return Err(mismatch());
         }
         let registry_bytes = Zeroizing::new(
-            XChaCha20Poly1305::new(epoch_key.as_bytes().into())
+            epoch_key
+                .cipher(REGISTRY_DOMAIN)
                 .decrypt(
                     &XNonce::from(p.registry_nonce),
                     Payload {
@@ -1731,6 +1808,28 @@ impl JoinApproval {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn purpose_keys_and_boxes_are_not_interchangeable() {
+        let key = EpochKey::generate().unwrap();
+        let keys: BTreeSet<_> = [DATA_DOMAIN, TAG_DOMAIN, REGISTRY_DOMAIN, MEMBERSHIP_DOMAIN]
+            .map(|context| *key.derive(context))
+            .into();
+        assert_eq!(keys.len(), 4);
+        let peer = DeviceIdentity::generate("peer".into()).unwrap();
+        let sealed = seal_box(
+            JOIN_BOX,
+            "w",
+            1,
+            &[],
+            "peer",
+            &peer.x25519_public_key(),
+            &key,
+        )
+        .unwrap();
+        assert!(open_sealed_epoch_key_box(&sealed, "w", 1, &[], &peer).is_err());
+        assert!(open_box(JOIN_BOX, &sealed, "w", 1, &[], &peer).is_ok());
+    }
+
     use super::*;
 
     #[test]
@@ -1766,7 +1865,8 @@ mod tests {
             Vec::new(),
         )
         .unwrap();
-        approval.payload.sealed_epoch_key = seal_epoch_key_for_recipient(
+        approval.payload.sealed_epoch_key = seal_box(
+            JOIN_BOX,
             "ws",
             1,
             &[[1; 32]],

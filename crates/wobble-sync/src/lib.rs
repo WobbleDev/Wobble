@@ -80,6 +80,12 @@ pub trait SyncTransport: Send + Sync {
     ) -> Result<()> {
         self.publish(site, &plan.bytes).await
     }
+    async fn prepare_merge(
+        &self,
+        _accounts: &[String],
+    ) -> Result<Option<wobble_core::sync::capture::MergeFolder>> {
+        Ok(None)
+    }
     async fn flush_approvals(&self, _site: &SyncedWorksite) -> Result<()> {
         Ok(())
     }

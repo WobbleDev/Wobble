@@ -765,50 +765,71 @@ async fn poison_and_unverified_rotations_do_not_block_recovery() {
 
 #[tokio::test]
 async fn simultaneous_revocations_remove_both_accounts() {
-    timeout(Duration::from_secs(10), async {
-        let s = Server::start().await;
-        let (a, b, c, d) = (
-            Peer::new("a"),
-            Peer::new("b"),
-            Peer::new("c"),
-            Peer::new("d"),
-        );
-        let ws = a.ws();
-        a.api(&s).enable(&ws).await.unwrap();
-        a.add(&s, &c, "c").await;
-        a.add(&s, &d, "d").await;
-        a.add(&s, &b, "b").await;
-        let fork = b.site().epoch;
-        a.api(&s).revoke(&ws, "c").await.unwrap();
-        b.api(&s).revoke(&ws, "d").await.unwrap();
-        assert!(s.state().folders["2"].access("dbid:d"));
-        assert!(s.state().folders["3"].access("dbid:c"));
-        let ca = a.coordinator(&s);
-        ca.start_after_unlock().await.unwrap();
-        until(|| a.site().epoch == fork + 2 && a.pending().is_empty()).await;
-        let cb = b.coordinator(&s);
-        cb.start_after_unlock().await.unwrap();
-        until(|| b.site().epoch == fork + 2 && b.pending().is_empty()).await;
-        assert_eq!(
-            a.site().dropbox_shared_folder_id,
-            b.site().dropbox_shared_folder_id
-        );
-        for ns in ["2", "3"] {
-            for peer in ["dbid:c", "dbid:d"] {
-                assert!(!s.state().folders[ns].access(peer))
-            }
+    timeout(Duration::from_secs(10), merge_branches(false))
+        .await
+        .unwrap()
+}
+#[tokio::test]
+async fn simultaneous_revocations_leave_revoked_folder_owner_behind() {
+    timeout(Duration::from_secs(10), merge_branches(true))
+        .await
+        .unwrap()
+}
+async fn merge_branches(transfer: bool) {
+    let s = Server::start().await;
+    let (a, b, c, d) = (
+        Peer::new("a"),
+        Peer::new("b"),
+        Peer::new("c"),
+        Peer::new("d"),
+    );
+    let ws = a.ws();
+    a.api(&s).enable(&ws).await.unwrap();
+    a.add(&s, &c, "c").await;
+    a.add(&s, &d, "d").await;
+    a.add(&s, &b, "b").await;
+    let fork = b.site().epoch;
+    a.api(&s).revoke(&ws, "c").await.unwrap();
+    b.api(&s).revoke(&ws, "d").await.unwrap();
+    assert!(s.state().folders["2"].access("dbid:d"));
+    assert!(s.state().folders["3"].access("dbid:c"));
+    if transfer {
+        s.state().folders.get_mut("2").unwrap().transfer("dbid:d");
+    }
+    let ca = a.coordinator(&s);
+    ca.start_after_unlock().await.unwrap();
+    until(|| a.site().epoch == fork + 2 && a.pending().is_empty()).await;
+    let cb = b.coordinator(&s);
+    cb.start_after_unlock().await.unwrap();
+    until(|| b.site().epoch == fork + 2 && b.pending().is_empty()).await;
+    assert_eq!(
+        a.site().dropbox_shared_folder_id,
+        b.site().dropbox_shared_folder_id
+    );
+    assert_eq!(s.state().owner_denied, transfer);
+    assert_eq!(a.site().dropbox_shared_folder_id.as_deref(), Some("4"));
+    for peer in [&a, &b] {
+        let registry = peer
+            .with_db(|db| Ok(load_current_epoch_material(db.conn(), &ws)?.3))
+            .unwrap();
+        assert!(registry.cutoffs.contains_key("c") && registry.cutoffs.contains_key("d"));
+    }
+    for ns in ["2", "3", "4"] {
+        for peer in ["dbid:c", "dbid:d"] {
+            assert_eq!(
+                s.state().folders[ns].access(peer),
+                transfer && ns == "2" && peer == "dbid:d"
+            )
         }
-        for peer in [c, d] {
-            assert!(matches!(
-                peer.api(&s).publish(&a.site(), b"denied").await,
-                Err(Error::AccessDenied)
-            ));
-        }
-        ca.shutdown().await.unwrap();
-        cb.shutdown().await.unwrap();
-    })
-    .await
-    .expect("test timed out");
+    }
+    for peer in [c, d] {
+        assert!(matches!(
+            peer.api(&s).publish(&a.site(), b"denied").await,
+            Err(Error::AccessDenied)
+        ));
+    }
+    ca.shutdown().await.unwrap();
+    cb.shutdown().await.unwrap();
 }
 
 #[tokio::test]

@@ -129,6 +129,24 @@ fn advance(marker: &mut Marker, phase: MarkerPhase) -> Result<()> {
     Ok(())
 }
 
+struct ExportStage(PathBuf);
+impl ExportStage {
+    fn new(dir: &Path) -> Result<Self> {
+        let path = dir.join(format!(".wobble-export-{}.stage", uuid::Uuid::new_v4()));
+        reserve(&path)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for ExportStage {
+    fn drop(&mut self) {
+        for suffix in ["-wal", "-shm", "-journal", ""] {
+            let mut path = self.0.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// Export an open database through a private, verified staging file. Overwriting a
 /// chosen export is atomic; safety-copy callers require a new destination. A failure
 /// never truncates an existing destination or attaches it as another schema.
@@ -167,43 +185,51 @@ pub(crate) fn export_connection(
     if !overwrite {
         reserve(&destination)?;
     }
-    let stage = parent.join(format!(".wobble-export-{}.stage", uuid::Uuid::new_v4()));
-    let mut owns_stage = false;
     let result = (|| -> Result<()> {
-        reserve(&stage)?;
-        owns_stage = true;
+        let local = Path::new(&source_path)
+            .parent()
+            .map(Path::to_owned)
+            .unwrap_or_else(std::env::temp_dir);
+        let ExportStage(ref stage) = ExportStage::new(&local)?;
         let expected = records_connection_filtered(source, true)?;
         match secret {
-            Some(_) => key::export_via_attach(source, &stage, secret)?,
+            Some(_) => key::export_via_attach(source, stage, secret)?,
             None => {
                 // Intentional ephemeral/legacy tests only; production callers supply a key.
-                let mut target = rusqlite::Connection::open(&stage)?;
+                let mut target = rusqlite::Connection::open(stage)?;
                 key::backup_via_handles(source, &mut target)?;
             }
         }
         {
-            let stage_conn = key::open_keyed(&stage, secret)?;
+            let stage_conn = key::open_keyed(stage, secret)?;
+            stage_conn.pragma_update(None, "journal_mode", "DELETE")?;
             crate::sync::lifecycle::strip_device_private_sync_data(&stage_conn)?;
         }
-        key::settle_to_single_file(&stage, secret)?;
-        key::verify_copy_keyed(&stage, secret)?;
-        if records_filtered(&stage, secret, true)? != expected {
+        key::settle_to_single_file(stage, secret)?;
+        key::verify_copy_keyed(stage, secret)?;
+        if records_filtered(stage, secret, true)? != expected {
             return Err(recovery_error());
         }
-        key::atomic_replace(&stage, &destination)?;
+        if local == parent {
+            key::atomic_replace(stage, &destination)?;
+        } else {
+            // Only the stripped, verified single file may cross volumes.
+            let transfer = ExportStage::new(&parent)?;
+            std::fs::copy(stage, &transfer.0).map_err(io)?;
+            if key::file_hash_hex(stage)? != key::file_hash_hex(&transfer.0)? {
+                return Err(recovery_error());
+            }
+            key::atomic_replace(&transfer.0, &destination)?;
+        }
         Ok(())
     })();
-    if result.is_err() {
-        if owns_stage {
-            let _ = std::fs::remove_file(&stage);
-        }
-        if !overwrite
-            && destination
-                .metadata()
-                .is_ok_and(|metadata| metadata.len() == 0)
-        {
-            let _ = std::fs::remove_file(&destination);
-        }
+    if result.is_err()
+        && !overwrite
+        && destination
+            .metadata()
+            .is_ok_and(|metadata| metadata.len() == 0)
+    {
+        let _ = std::fs::remove_file(&destination);
     }
     result
 }
@@ -732,6 +758,19 @@ pub fn recover(live: &Path, supplied: &Secret) -> Result<RecoveryOutcome> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn abandoned_export_stage_removes_every_sidecar() {
+        let files = Files::new();
+        let stage = ExportStage::new(&files.0).unwrap();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut name = stage.0.as_os_str().to_owned();
+            name.push(suffix);
+            std::fs::write(name, b"private").unwrap();
+        }
+        drop(stage);
+        assert_eq!(std::fs::read_dir(&files.0).unwrap().count(), 0);
+    }
+
     use super::*;
     use crate::db::Db;
 

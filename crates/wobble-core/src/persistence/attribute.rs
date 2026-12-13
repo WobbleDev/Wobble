@@ -536,6 +536,7 @@ pub fn replace_worker_attributes_in(
         definitions,
     )?;
     crate::sync::capture::capture_attributes_save(
+        locale,
         &tx,
         worksite,
         &existing,

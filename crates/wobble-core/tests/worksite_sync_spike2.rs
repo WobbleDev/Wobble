@@ -252,3 +252,20 @@ fn full_repair_and_shallow_enrollment_have_distinct_history() {
     ));
     assert!(seal_ack_if_drained(a.conn(), &ws).unwrap().is_none());
 }
+
+#[test]
+fn revoked_authors_cannot_extend_the_cutoff() {
+    let (a, ws) = founder();
+    let b = peer("b");
+    join(&a, &ws, &b);
+    edit(&b, &ws, "Held back").unwrap();
+    let bytes = pending(&b, &ws).remove(0).bytes;
+    revoke_peer_and_rotate_on_db(&a, &ws, "b", Some("13".into())).unwrap();
+    let registry = load_current_epoch_material(a.conn(), &ws).unwrap().3;
+    assert!(!loro::VersionVector::decode(&registry.cutoffs["b"])
+        .unwrap()
+        .is_empty());
+    let err = apply_remote_data_envelope_on_db(&a, &ws, &bytes).unwrap_err();
+    assert_eq!(err.code(), Some("sync_unauthorized_author"));
+    assert_ne!(name(&a, &ws), "Held back");
+}

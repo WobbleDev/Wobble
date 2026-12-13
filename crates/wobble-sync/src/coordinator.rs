@@ -252,16 +252,32 @@ impl<H: Host> Worker<H> {
         let snapshot = self.host.with_db(|db| seal_snapshot(db.conn(), &self.ws))?;
         self.transport.publish(site, &snapshot).await
     }
-    fn rotate(&self, bytes: &[u8]) -> Result<()> {
-        let (_, head, _, _) = self
+    async fn rotate(&self, bytes: &[u8]) -> Result<()> {
+        let (epoch, head, _, _) = self
             .host
             .with_db(|db| load_current_epoch_material(db.conn(), &self.ws))?;
         if *blake3::hash(bytes).as_bytes() == head {
             return Ok(());
         }
+        let mut reserved = None;
+        if self.site()?.mode == SyncMode::AlwaysAvailableDropbox
+            && KeyRotationEnvelope::decode(bytes).is_ok_and(|r| {
+                r.payload.new_epoch == epoch && !r.payload.revoked_device_ids.is_empty()
+            })
+        {
+            match self
+                .host
+                .with_db(|db| preview_merge_accounts(db.conn(), &self.ws, bytes))
+            {
+                Ok(Some(accounts)) => reserved = self.transport.prepare_merge(&accounts).await?,
+                Ok(None) => {}
+                Err(e) if rejected(&e) => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
         match self
             .host
-            .with_db(|db| apply_remote_key_rotation_on_db(db, &self.ws, bytes))
+            .with_db(|db| apply_rotation_with_folder(db, &self.ws, bytes, reserved))
         {
             Ok(ApplyRotationOutcome::SelfRevoked | ApplyRotationOutcome::ConflictHalted { .. }) => {
                 Err(Error::Inactive)
@@ -281,11 +297,11 @@ impl<H: Host> Worker<H> {
             }
         }
         progress.discover = false;
-        self.advance(site, progress)
+        self.advance(site, progress).await
     }
-    fn advance(&self, site: &SyncedWorksite, progress: &mut CatchUp) -> Result<()> {
+    async fn advance(&self, site: &SyncedWorksite, progress: &mut CatchUp) -> Result<()> {
         while let Some((&key, bytes)) = progress.rotations.first_key_value() {
-            self.rotate(bytes)?;
+            self.rotate(bytes).await?;
             progress.rotations.remove(&key);
             if self.site()?.dropbox_shared_folder_id != site.dropbox_shared_folder_id {
                 break;
@@ -357,7 +373,7 @@ impl<H: Host> Worker<H> {
         if progress.discover {
             self.recover(&cur, progress).await?;
         } else {
-            self.advance(&cur, progress)?;
+            self.advance(&cur, progress).await?;
         }
         let current = self.site()?;
         if current.dropbox_shared_folder_id != cur.dropbox_shared_folder_id {

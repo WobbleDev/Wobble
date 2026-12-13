@@ -145,6 +145,7 @@ fn split_edge_key(key: &str) -> Option<(String, String)> {
 /// deterministic post-merge canonicalization pass.
 #[derive(Debug, Clone, Default)]
 pub struct RawCrdtState {
+    pub locale: String,
     pub name: String,
     pub committee_goal: i64,
     pub attributes: Vec<RawAttribute>,
@@ -642,6 +643,14 @@ impl WorksiteCrdt {
 
         crdt.doc.commit();
         Ok(crdt)
+    }
+
+    pub fn set_locale(&self, locale: &str) -> Result<()> {
+        self.doc
+            .get_map(ROOT_META)
+            .insert("locale", if locale == "es-419" { "es-419" } else { "en" })
+            .map_err(map_err)?;
+        Ok(())
     }
 
     pub fn set_worksite_meta(&self, name: &str, committee_goal: i64) -> Result<()> {
@@ -1327,19 +1336,20 @@ impl WorksiteCrdt {
         }
 
         let mut ordered_nodes = Vec::new();
-        fn dfs_tree(tree: &LoroTree, parent: TreeParentId, out: &mut Vec<TreeID>) {
-            if let Some(children) = tree.children(parent) {
-                for child in children {
-                    if !tree.is_node_deleted(&child).unwrap_or(true) {
-                        out.push(child);
-                        dfs_tree(tree, TreeParentId::Node(child), out);
-                    }
-                }
+        let mut stack = tree.children(TreeParentId::Root).unwrap_or_default();
+        stack.reverse();
+        while let Some(child) = stack.pop() {
+            if !tree.is_node_deleted(&child).unwrap_or(true) {
+                ordered_nodes.push(child);
+                stack.extend(
+                    tree.children(TreeParentId::Node(child))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .rev(),
+                );
             }
         }
-        dfs_tree(&tree, TreeParentId::Root, &mut ordered_nodes);
-
-        let mut answers = Vec::with_capacity(ordered_nodes.len());
+        let mut answers = Vec::new();
         for (rank, node_id) in ordered_nodes.into_iter().enumerate() {
             let Ok(m) = tree.get_meta(node_id) else {
                 continue;
@@ -1515,6 +1525,7 @@ impl WorksiteCrdt {
         }
 
         Ok(RawCrdtState {
+            locale: get_str(&meta, "locale").unwrap_or_default(),
             name,
             committee_goal,
             attributes,
@@ -1526,5 +1537,95 @@ impl WorksiteCrdt {
             relationships,
             saved_views,
         })
+    }
+}
+
+#[cfg(test)]
+mod hardening {
+    use super::*;
+    use crate::sync::canonicalize::canonicalize;
+
+    #[test]
+    fn deep_tree_is_iterative_and_bounded_and_uses_spanish_forms() {
+        let doc = WorksiteCrdt::new().unwrap();
+        doc.set_locale("es-419").unwrap();
+        doc.upsert_attribute("a", "Área", "select", 0).unwrap();
+        let tree = doc.doc.get_tree(ROOT_ANSWER_TREE);
+        let mut parent = TreeParentId::Root;
+        for i in 0..1024 {
+            let id = tree.create(parent).unwrap();
+            let m = tree.get_meta(id).unwrap();
+            m.insert("answer_id", i.to_string()).unwrap();
+            m.insert("attribute_id", "a").unwrap();
+            m.insert(
+                "value",
+                if i == 0 {
+                    "Mantenimiento".to_owned()
+                } else {
+                    format!("Item {i}")
+                },
+            )
+            .unwrap();
+            parent = TreeParentId::Node(id);
+        }
+        let state = canonicalize(&doc.extract_raw_state().unwrap());
+        let options = &state.attributes[0].options;
+        assert_eq!(options.len(), 1024);
+        assert_eq!(options[0].abbreviation.as_deref(), Some("Mant."));
+        let mut depths = std::collections::HashMap::new();
+        for opt in options {
+            let depth = opt.parent_id.as_ref().map_or(1, |p| depths[p] + 1);
+            assert!(depth <= 64);
+            depths.insert(opt.id.clone(), depth);
+        }
+    }
+
+    #[test]
+    fn worker_cycles_fold_and_deleted_targets_stay_deleted() {
+        for size in [2, 3] {
+            let mut raw = RawCrdtState::default();
+            for n in 0..size {
+                let id = n.to_string();
+                raw.agitations.push(RawAgitation {
+                    id: id.clone(),
+                    text: id.clone(),
+                    deleted: false,
+                });
+                raw.languages.push(RawLanguage {
+                    id: id.clone(),
+                    name: id.clone(),
+                    deleted: false,
+                });
+                raw.workers.push(RawWorker {
+                    id: id.clone(),
+                    name: id.clone(),
+                    email: String::new(),
+                    phone: if n == 1 { "123".into() } else { String::new() },
+                    assessment: "Unassessed".into(),
+                    deleted: false,
+                    merged_into: Some(((n + 1) % size).to_string()),
+                    attributes: Default::default(),
+                    agitations: [id.clone()].into(),
+                    languages: [id.clone()].into(),
+                    notes: vec![RawWorkerNote {
+                        id: id.clone(),
+                        text: id,
+                        timestamp: "2025-01-01T00:00:00.000Z".into(),
+                        edited_at: None,
+                        deleted: false,
+                    }],
+                });
+            }
+            let state = canonicalize(&raw);
+            assert_eq!(state.workers.len(), 1);
+            let w = &state.workers[0];
+            assert_eq!(w.id, "0");
+            assert_eq!(w.phone, "123");
+            assert_eq!(w.notes.as_array().unwrap().len(), size);
+            assert_eq!(w.agitations.len(), size);
+            assert_eq!(w.languages.len(), size);
+            raw.workers[0].deleted = true;
+            assert!(canonicalize(&raw).workers.is_empty());
+        }
     }
 }

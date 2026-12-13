@@ -1204,10 +1204,20 @@ fn open_earlier(
         &entry.registry,
     )?;
     if current.active_peer(&opened.1.author_device_id).is_none() {
-        return Err(Error::coded(
-            "sync_unauthorized_author",
-            "DataEnvelope author has since been revoked.",
-        ));
+        let cutoff = current
+            .cutoffs
+            .get(&opened.1.author_device_id)
+            .and_then(|v| VersionVector::decode(v).ok());
+        let meta = loro::LoroDoc::decode_import_blob_meta(&opened.1.crdt_bytes, true).ok();
+        if !cutoff
+            .zip(meta)
+            .is_some_and(|(vv, m)| covers_vv(&vv, &m.partial_end_vv))
+        {
+            return Err(Error::coded(
+                "sync_unauthorized_author",
+                "Delta exceeds the revocation cutoff.",
+            ));
+        }
     }
     Ok(opened)
 }
@@ -1354,7 +1364,7 @@ pub fn apply_remote_key_rotation(
     serialized: &[u8],
 ) -> Result<ApplyRotationOutcome> {
     atomically(conn, |conn| {
-        let outcome = apply_rotation_in_transaction(conn, worksite_id, serialized)?;
+        let outcome = apply_rotation_in_transaction(conn, worksite_id, serialized, None)?;
         if matches!(
             outcome,
             ApplyRotationOutcome::Advanced { .. } | ApplyRotationOutcome::MergedConcurrent { .. }
@@ -1371,9 +1381,73 @@ pub fn apply_remote_key_rotation_on_db(
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyRotationOutcome> {
+    apply_rotation_with_folder(db, worksite_id, serialized, None)
+}
+
+pub struct MergeFolder {
+    pub key: EpochKey,
+    pub folder: String,
+}
+
+/// Simulate the exact signed merge before allocating a Dropbox namespace.
+/// Never expose an intermediate registry or hold a transaction across I/O.
+pub fn preview_merge_accounts(
+    conn: &Connection,
+    ws: &str,
+    bytes: &[u8],
+) -> Result<Option<Vec<String>>> {
+    let tx = conn.unchecked_transaction()?;
+    let mut accounts = None;
+    if let ApplyRotationOutcome::MergedConcurrent {
+        merged_epoch_id, ..
+    } = apply_remote_key_rotation(&tx, ws, bytes)?
+    {
+        let merge: Vec<u8> = tx.query_row(
+            "SELECT envelope_bytes FROM sync_key_rotations WHERE worksite_id=?1 AND epoch_id=?2",
+            params![ws, merged_epoch_id],
+            |r| r.get(0),
+        )?;
+        if KeyRotationEnvelope::decode(&merge)?
+            .payload
+            .revoked_device_ids
+            .len()
+            > 1
+        {
+            let (_, _, _, registry) = load_current_epoch_material(&tx, ws)?;
+            let me = device(&tx)?.device_id;
+            accounts = Some(
+                registry
+                    .active_peers
+                    .values()
+                    .filter(|p| p.device_id != me)
+                    .map(|p| {
+                        p.dropbox_account_id.clone().ok_or_else(|| {
+                            Error::coded("sync_missing_account", "Missing Dropbox account.")
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            );
+        }
+    }
+    tx.rollback()?;
+    Ok(accounts)
+}
+
+pub fn apply_rotation_with_folder(
+    db: &Db,
+    worksite_id: &str,
+    serialized: &[u8],
+    reserved: Option<MergeFolder>,
+) -> Result<ApplyRotationOutcome> {
     let outcome = atomically(db.conn(), |conn| {
         let old = folder(conn, worksite_id)?;
-        let outcome = apply_remote_key_rotation(conn, worksite_id, serialized)?;
+        let outcome = apply_rotation_in_transaction(conn, worksite_id, serialized, reserved)?;
+        if matches!(
+            outcome,
+            ApplyRotationOutcome::Advanced { .. } | ApplyRotationOutcome::MergedConcurrent { .. }
+        ) {
+            drain_pending(conn, worksite_id)?;
+        }
         if matches!(
             outcome,
             ApplyRotationOutcome::Advanced { .. } | ApplyRotationOutcome::MergedConcurrent { .. }
@@ -1389,6 +1463,7 @@ pub fn apply_remote_key_rotation_on_db(
 }
 
 struct RotationContext<'a> {
+    reserved: Option<MergeFolder>,
     conn: &'a Connection,
     worksite_id: &'a str,
     identity: DeviceIdentity,
@@ -1654,7 +1729,10 @@ impl RotationContext<'_> {
         let payloads: Vec<&KeyRotationPayload> = opened.iter().map(|b| &b.payload).collect();
         let revoked = revoked_by_any(&payloads);
         let branch_epoch = opened[0].payload.new_epoch;
-        let key = EpochKey::generate()?;
+        let (key, folder) = match self.reserved.take() {
+            Some(plan) => (plan.key, Some(plan.folder)),
+            None => (EpochKey::generate()?, None),
+        };
         let (_, bytes, _) = KeyRotationEnvelope::seal(
             self.worksite_id,
             branch_epoch,
@@ -1666,11 +1744,13 @@ impl RotationContext<'_> {
             &revoked,
             Vec::new(),
             // Prefer a revocation folder over the original namespace of a concurrent join.
-            opened
-                .iter()
-                .filter(|b| !b.payload.revoked_device_ids.is_empty())
-                .chain(opened.iter())
-                .find_map(|b| b.membership.dropbox_shared_folder_id.clone()),
+            folder.or_else(|| {
+                opened
+                    .iter()
+                    .filter(|b| !b.payload.revoked_device_ids.is_empty())
+                    .chain(opened.iter())
+                    .find_map(|b| b.membership.dropbox_shared_folder_id.clone())
+            }),
         )?;
         // Open our own merge as every other peer will, so it meets the same rules.
         let merged =
@@ -1880,6 +1960,7 @@ fn apply_rotation_in_transaction(
     conn: &Connection,
     worksite_id: &str,
     serialized: &[u8],
+    reserved: Option<MergeFolder>,
 ) -> Result<ApplyRotationOutcome> {
     require_active(conn, worksite_id)?;
     let payload = KeyRotationEnvelope::decode(serialized)?.payload;
@@ -1898,6 +1979,7 @@ fn apply_rotation_in_transaction(
     let (mode, _) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
     let (epoch, head_id, _, _) = load_current_epoch_material(conn, worksite_id)?;
     let mut context = RotationContext {
+        reserved,
         conn,
         worksite_id,
         identity: load_device_identity(conn)?
@@ -2187,6 +2269,7 @@ fn apply_worker_diffs(
 /// Emits the changes of a `PUT /api/attributes` save (both legacy and resolved) inside the
 /// caller's active transaction, recording `mergedInto` pointers on folded answers.
 pub(crate) fn capture_attributes_save(
+    locale: &str,
     tx: &Connection,
     worksite: &crate::schema::Worksite,
     previous: &[crate::attribute_migration::PositionedWorkerAttributeDefinition],
@@ -2205,6 +2288,7 @@ pub(crate) fn capture_attributes_save(
         .collect();
     let workers = crate::assembly::read_workers(tx, &Some(worksite.clone()))?;
     capture_worksite_mutation(tx, &worksite.id, |crdt| {
+        crdt.set_locale(locale)?;
         crdt.apply_attributes_configuration(previous, &next)?;
         for (folded, target) in &merged_into_by_answer {
             crdt.delete_answer(folded, Some(target))?;

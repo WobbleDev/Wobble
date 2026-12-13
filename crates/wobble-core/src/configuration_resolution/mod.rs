@@ -443,6 +443,7 @@ pub fn save_attributes_with_resolutions(
         &detect_attribute_moves(&existing, definitions),
     )?;
     crate::sync::capture::capture_attributes_save(
+        locale,
         &tx,
         worksite,
         &existing,

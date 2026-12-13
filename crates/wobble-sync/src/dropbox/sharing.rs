@@ -39,7 +39,7 @@ impl<H: Host> DropboxApiTransport<H> {
         }
         Err(Error::Timeout)
     }
-    async fn share(&self, tag: &[u8; 16]) -> Result<String> {
+    pub(super) async fn share(&self, tag: &[u8; 16]) -> Result<String> {
         let mut status=self.rpc("sharing/share_folder",None,json!({"path":format!("/Wobble Sync/{}",hex(tag)),"acl_update_policy":{".tag":"editors"}})).await?;
         if let Some(id) = status["async_job_id"].as_str() {
             status = self
@@ -48,7 +48,7 @@ impl<H: Host> DropboxApiTransport<H> {
         }
         Ok(field(&status, "shared_folder_id")?.into())
     }
-    async fn add(&self, ns: &str, targets: &[String]) -> Result<()> {
+    pub(super) async fn add(&self, ns: &str, targets: &[String]) -> Result<()> {
         if targets.is_empty() {
             return Ok(());
         }
@@ -417,9 +417,13 @@ impl<H: Host> DropboxApiTransport<H> {
         let mut folders = std::collections::BTreeSet::from([plan.selected.clone()]);
         folders.extend(plan.branches.iter().map(|(ns, _)| ns.clone()));
         for ns in &folders {
+            if ns == &plan.selected && !plan.branches.iter().any(|(id, _)| id == ns) {
+                continue;
+            }
             for account in &plan.accounts {
                 match self.remove(ns, account).await {
                     Ok(()) | Err(Error::NotMember) => {}
+                    Err(Error::AccessDenied | Error::FolderOwner) if ns != &plan.selected => {}
                     Err(e) => return Err(e),
                 }
             }

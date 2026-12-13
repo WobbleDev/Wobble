@@ -148,7 +148,7 @@ pub(super) fn guard_edits(state: Option<LifecycleState>) -> Result<()> {
     }
     Ok(())
 }
-fn device(conn: &Connection) -> Result<DeviceIdentity> {
+pub(super) fn device(conn: &Connection) -> Result<DeviceIdentity> {
     load_device_identity(conn)?
         .ok_or_else(|| Error::coded("sync_missing_identity", "No device identity."))
 }
@@ -290,7 +290,7 @@ pub(super) fn rotate(
         key,
         registry,
         revoked,
-        load_crdt(conn, ws)?.oplog_frontiers().encode(),
+        load_crdt(conn, ws)?.oplog_vv().encode(),
         folder,
     )?;
     if !matches!(
@@ -327,6 +327,9 @@ pub fn revoke_peer_with_key_on_db(
             ));
         }
         registry.revoke_peer(peer);
+        registry
+            .cutoffs
+            .insert(peer.into(), load_crdt(conn, ws)?.oplog_vv().encode());
         rotate(
             conn,
             ws,
@@ -547,6 +550,7 @@ pub fn resolve_peer_conflict_on_db(db: &Db, ws: &str, choice: ConflictResolution
         }
         let (epoch, _, _, _) = load_current_epoch_material(conn, ws)?;
         let mut ctx = RotationContext {
+            reserved: None,
             conn,
             worksite_id: ws,
             mode,

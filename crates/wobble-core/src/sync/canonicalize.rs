@@ -162,9 +162,9 @@ fn resolve_merge_chains(
 /// lexicographically smallest worker ID in any cycle as the survivor and clearing its
 /// `merged_into` pointer so neither worker vanishes.
 fn resolve_worker_merges(workers: &[RawWorker]) -> HashMap<String, String> {
-    let alive: HashSet<&str> = workers
+    let known: HashSet<&str> = workers
         .iter()
-        .filter(|w| !w.deleted && !w.id.trim().is_empty())
+        .filter(|w| !w.id.trim().is_empty())
         .map(|w| w.id.as_str())
         .collect();
 
@@ -174,7 +174,7 @@ fn resolve_worker_merges(workers: &[RawWorker]) -> HashMap<String, String> {
             continue;
         }
         if let Some(target) = w.merged_into.as_deref() {
-            if target != w.id && alive.contains(target) {
+            if target != w.id && known.contains(target) {
                 merge_target.insert(w.id.clone(), target.to_owned());
             }
         }
@@ -576,11 +576,18 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
         // Deterministically break any parent cycles: the lexicographically largest answer_id
         // in the cycle is detached to root.
         let ordered_ids: Vec<String> = parent_of.keys().cloned().collect();
+        let mut done = HashSet::new();
         for start in ordered_ids {
+            if done.contains(&start) {
+                continue;
+            }
             let mut path: Vec<String> = Vec::new();
             let mut idx_map: HashMap<String, usize> = HashMap::new();
             let mut cur = start;
             loop {
+                if !done.insert(cur.clone()) && !idx_map.contains_key(&cur) {
+                    break;
+                }
                 if let Some(&cycle_start) = idx_map.get(&cur) {
                     if let Some(break_id) = path[cycle_start..].iter().max().cloned() {
                         parent_of.insert(break_id, None);
@@ -596,6 +603,30 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
             }
         }
 
+        // Detach over-deep descendants before resolving sibling collisions.
+        const MAX_DEPTH: usize = 64;
+        let mut depths = HashMap::new();
+        for start in parent_of.keys().cloned().collect::<Vec<_>>() {
+            let mut path = vec![];
+            let mut node = Some(start);
+            let mut depth = 0;
+            while let Some(id) = node {
+                if let Some(&known) = depths.get(&id) {
+                    depth = known;
+                    break;
+                }
+                node = parent_of[&id].clone();
+                path.push(id);
+            }
+            for id in path.into_iter().rev() {
+                if depth == MAX_DEPTH {
+                    parent_of.insert(id.clone(), None);
+                    depth = 0;
+                }
+                depth += 1;
+                depths.insert(id, depth);
+            }
+        }
         // Disambiguate colliding case/trim-insensitive sibling labels under the same parent
         // in stable answer_id order.
         let mut siblings_by_parent: BTreeMap<Option<String>, Vec<&RawAnswer>> = BTreeMap::new();
@@ -620,54 +651,54 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
             children_map.entry(parent).or_default().push(ans);
         }
         let mut ordered_answers: Vec<StoredAnswer> = Vec::with_capacity(attr_answers.len());
-        fn push_subtree(
-            parent: Option<String>,
-            children_map: &HashMap<Option<String>, Vec<&RawAnswer>>,
-            canonical_labels: &HashMap<String, String>,
-            out: &mut Vec<StoredAnswer>,
-        ) {
-            let Some(children) = children_map.get(&parent) else {
-                return;
+        let mut stack: Vec<_> = children_map
+            .remove(&None)
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+            .collect();
+        while let Some(ans) = stack.pop() {
+            let parent = parent_of[&ans.answer_id].clone();
+            let value = canonical_labels
+                .get(&ans.answer_id)
+                .cloned()
+                .unwrap_or_else(|| "Option".to_owned());
+            let mode = ans
+                .mode
+                .as_deref()
+                .filter(|m| select_mode::is_mode(m))
+                .map(str::to_owned);
+            // Keep valid edited abbreviation; mark generated for deterministic resolution below.
+            let (abbreviation, abbreviation_origin) = match (
+                ans.abbreviation.as_deref(),
+                ans.abbreviation_origin.as_deref(),
+            ) {
+                (Some(abbr), Some(ORIGIN_EDITED)) if abbreviation::is_valid(abbr) => (
+                    Some(abbreviation::normalise(abbr)),
+                    Some(ORIGIN_EDITED.to_owned()),
+                ),
+                (Some(form), Some(abbreviation::ORIGIN_GENERATED)) => {
+                    (Some(form.to_owned()), ans.abbreviation_origin.clone())
+                }
+                _ => (None, None),
             };
-            for ans in children {
-                let value = canonical_labels
-                    .get(&ans.answer_id)
-                    .cloned()
-                    .unwrap_or_else(|| "Option".to_owned());
-                let mode = ans
-                    .mode
-                    .as_deref()
-                    .filter(|m| select_mode::is_mode(m))
-                    .map(str::to_owned);
-                // Keep valid edited abbreviation; mark generated for deterministic resolution below.
-                let (abbreviation, abbreviation_origin) = match (
-                    ans.abbreviation.as_deref(),
-                    ans.abbreviation_origin.as_deref(),
-                ) {
-                    (Some(abbr), Some(ORIGIN_EDITED)) if abbreviation::is_valid(abbr) => (
-                        Some(abbreviation::normalise(abbr)),
-                        Some(ORIGIN_EDITED.to_owned()),
-                    ),
-                    _ => (None, None),
-                };
-                out.push(StoredAnswer {
-                    id: ans.answer_id.clone(),
-                    value,
-                    parent_id: parent.clone(),
-                    mode,
-                    abbreviation,
-                    abbreviation_origin,
-                    merged_into: None,
-                });
-                push_subtree(
-                    Some(ans.answer_id.clone()),
-                    children_map,
-                    canonical_labels,
-                    out,
-                );
-            }
+            ordered_answers.push(StoredAnswer {
+                id: ans.answer_id.clone(),
+                value,
+                parent_id: parent,
+                mode,
+                abbreviation,
+                abbreviation_origin,
+                merged_into: None,
+            });
+            stack.extend(
+                children_map
+                    .remove(&Some(ans.answer_id.clone()))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .rev(),
+            );
         }
-        push_subtree(None, &children_map, &canonical_labels, &mut ordered_answers);
 
         let kind = if attr.kind == "tag" {
             "tag".to_owned()
@@ -704,10 +735,15 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
                 name: ans.value.as_str(),
                 form: ans.abbreviation.as_deref(),
                 origin: ans.abbreviation_origin.as_deref(),
-                stored: None,
+                stored: ans
+                    .abbreviation
+                    .as_deref()
+                    .zip(ans.abbreviation_origin.as_deref())
+                    .map(|(form, origin)| (ans.value.as_str(), form, origin)),
             })
             .collect();
-        let resolved = abbreviation::resolve_attribute("en", &entries, &worksite_value_refs, true);
+        let resolved =
+            abbreviation::resolve_attribute(&raw.locale, &entries, &worksite_value_refs, true);
         for (ans, (form, origin)) in prep.answers.iter_mut().zip(resolved) {
             ans.abbreviation = Some(form);
             ans.abbreviation_origin = Some(origin);
@@ -767,7 +803,41 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
     let mut workers: Vec<CanonicalWorker> = Vec::with_capacity(surviving_raw_workers.len());
     let mut surviving_worker_ids: HashSet<String> =
         HashSet::with_capacity(surviving_raw_workers.len());
-    for w in surviving_raw_workers {
+    for survivor in surviving_raw_workers {
+        let mut w = survivor.clone();
+        // Only a broken cycle has a live survivor whose pointer still resolves
+        // back to itself. Ordinary merges already applied the user's choices.
+        if w.merged_into
+            .as_ref()
+            .and_then(|id| worker_merge_map.get(id))
+            == Some(&w.id)
+        {
+            let mut absorbed: Vec<_> = raw
+                .workers
+                .iter()
+                .filter(|other| worker_merge_map.get(&other.id) == Some(&w.id))
+                .collect();
+            absorbed.sort_by_key(|other| &other.id);
+            for other in absorbed {
+                if w.email.is_empty() {
+                    w.email.clone_from(&other.email)
+                }
+                if w.phone.is_empty() {
+                    w.phone.clone_from(&other.phone)
+                }
+                if w.assessment == "Unassessed" {
+                    w.assessment.clone_from(&other.assessment)
+                }
+                for (key, value) in &other.attributes {
+                    w.attributes
+                        .entry(key.clone())
+                        .or_insert_with(|| value.clone());
+                }
+                w.notes.extend_from_slice(&other.notes);
+                w.languages.extend(other.languages.iter().cloned());
+                w.agitations.extend(other.agitations.iter().cloned());
+            }
+        }
         let assessment = if ASSESSMENT_OPTIONS.contains(&w.assessment.as_str()) {
             w.assessment.clone()
         } else {
