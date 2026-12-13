@@ -326,6 +326,19 @@ pub fn revoke_peer_with_key_on_db(
                 "Select another active device.",
             ));
         }
+        if worksite_sync_status(conn, ws)?.0 == SyncMode::DirectArti {
+            let seed = random_32()?;
+            let me = device(conn)?.device_id;
+            registry
+                .active_peers
+                .get_mut(&me)
+                .ok_or_else(bad_ticket)?
+                .arti_onion_address = Some(onion_address(&seed));
+            conn.execute(
+                "UPDATE sync_worksite_state SET arti_onion_secret_key=?2,arti_hs_nickname=?3 WHERE worksite_id=?1",
+                params![ws, seed.as_slice(),generate_opaque_hs_nickname()?],
+            )?;
+        }
         registry.revoke_peer(peer);
         registry
             .cutoffs
@@ -705,8 +718,8 @@ pub fn record_join_submission(
     let (_, _, key, _) = load_current_epoch_material(conn, ws)?;
     request.verify(&key.worksite_tag(), &BootstrapSecret::from_bytes(*secret))?;
     conn.execute(
-        "UPDATE sync_pending_invites SET submitted=1 WHERE worksite_id=?1 AND invite_id=?2",
-        params![ws, id],
+        "UPDATE sync_pending_invites SET submitted=1,request_bytes=?3 WHERE worksite_id=?1 AND invite_id=?2",
+        params![ws, id,request.encode()?],
     )?;
     Ok(())
 }

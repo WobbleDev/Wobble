@@ -290,6 +290,29 @@ impl WorksiteCrdt {
         self.doc.export(ExportMode::Snapshot).map_err(map_err)
     }
 
+    pub fn compute_missing_delta_for_vv(&self, remote: &VersionVector) -> Result<Option<Vec<u8>>> {
+        let ours = self.oplog_vv();
+        if ours
+            .iter()
+            .all(|(peer, n)| remote.get(peer).unwrap_or(&0) >= n)
+        {
+            return Ok(None);
+        }
+        if self
+            .doc
+            .shallow_since_vv()
+            .to_vv()
+            .iter()
+            .any(|(peer, n)| remote.get(peer).unwrap_or(&0) < n)
+        {
+            return Err(Error::coded(
+                "sync_needs_snapshot",
+                "Peer predates retained history.",
+            ));
+        }
+        self.export_delta_since(remote).map(Some)
+    }
+
     /// Exports incremental delta bytes since `from_vv`.
     pub fn export_delta_since(&self, from_vv: &VersionVector) -> Result<Vec<u8>> {
         self.doc.commit();

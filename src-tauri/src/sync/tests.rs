@@ -157,7 +157,8 @@ async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
             host.clone(),
             port,
         )?)))
-    });
+    })
+    .with_direct(file.with_file_name("arti-state"));
     (
         Arc::new(Desktop {
             core,
@@ -255,7 +256,12 @@ async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Request; 2]
                 std::thread::yield_now();
             }
         });
+        let root = PathBuf::from(desktop.core.0.lock().unwrap().as_ref().unwrap().db_path())
+            .with_file_name("arti-state");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("marker"), b"cache").unwrap();
         dispatch(desktop, req).await;
+        assert!(!root.exists());
         traffic.await.unwrap();
         assert!(mock
             .0
@@ -386,4 +392,32 @@ async fn lifecycle_error_and_panic_resume_the_worker() {
     })
     .await
     .expect("test timed out");
+}
+
+#[tokio::test]
+async fn last_direct_disable_removes_cache_without_bootstrapping() {
+    timeout(Duration::from_secs(10), async {
+        let temp = Temp::new();
+        let (desktop, mock, ws) = fixture(&temp, false).await;
+        dispatch(&desktop, unlock()).await;
+        let barrier = desktop.coordinator.quiesce().await;
+        let root = temp.0.join("arti-state");
+        std::fs::create_dir_all(&root).unwrap();
+        desktop
+            .core
+            .with_db(|db| enable_worksite_sync_on_db(db, &ws, SyncMode::DirectArti, None))
+            .unwrap();
+        desktop.coordinator.purge_if_unused().await.unwrap();
+        assert!(root.exists());
+        desktop
+            .core
+            .with_db(|db| disable_worksite_sync_on_db(db, &ws))
+            .unwrap();
+        desktop.coordinator.purge_if_unused().await.unwrap();
+        assert!(!root.exists());
+        barrier.resume().unwrap();
+        assert!(mock.0.lock().unwrap().is_empty());
+    })
+    .await
+    .unwrap()
 }

@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   bootstrap_secret BLOB NOT NULL,
   dropbox_target TEXT,
   invite_folder TEXT,
+  request_bytes BLOB,
   submitted INTEGER NOT NULL DEFAULT 0,
   delegation BLOB NOT NULL DEFAULT X'',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -84,6 +85,8 @@ CREATE TABLE IF NOT EXISTS sync_pending_approvals (
   invite_id BLOB NOT NULL,
   invite_folder TEXT,
   dropbox_target TEXT,
+  direct_request_hash BLOB,
+  direct_auth_public BLOB,
   approval_bytes BLOB NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)

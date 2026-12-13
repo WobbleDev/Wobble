@@ -216,7 +216,7 @@ impl DeviceIdentity {
         }
     }
 
-    fn sign(&self, message: &[u8]) -> [u8; 64] {
+    pub(super) fn sign(&self, message: &[u8]) -> [u8; 64] {
         let sk = SigningKey::from_bytes(&self.ed25519_secret);
         sk.sign(message).to_bytes()
     }
@@ -373,7 +373,11 @@ pub fn validate_peer_keys(ed25519: &[u8; 32], x25519: &[u8; 32]) -> Result<()> {
     contributory_dh(&X25519StaticSecret::from([1u8; 32]), x25519).map(|_| ())
 }
 
-fn verify_ed25519(public_key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> Result<()> {
+pub(super) fn verify_ed25519(
+    public_key: &[u8; 32],
+    message: &[u8],
+    signature: &[u8; 64],
+) -> Result<()> {
     let vk = VerifyingKey::from_bytes(public_key)
         .map_err(|_| Error::coded("sync_invalid_signature", "Invalid Ed25519 public key."))?;
     let sig = Signature::from_bytes(signature);
@@ -1330,6 +1334,7 @@ pub struct JoinRequest {
     pub joiner_x25519_pk: [u8; 32],
     pub arti_client_auth_public_key: Option<[u8; 32]>,
     pub dropbox_account_id: Option<String>,
+    pub arti_onion_address: Option<String>,
     pub joiner_nonce: [u8; 32],
     pub mac: [u8; 32],
 }
@@ -1340,7 +1345,7 @@ fn join_request_mac(
     joiner_device_id: &str,
     joiner_ed25519_pk: &[u8; 32],
     joiner_x25519_pk: &[u8; 32],
-    enrollment: (Option<[u8; 32]>, Option<&str>),
+    enrollment: (Option<[u8; 32]>, Option<&str>, Option<&str>),
     joiner_nonce: &[u8; 32],
 ) -> Result<blake3::Hash> {
     let encoded = postcard::to_allocvec(&(
@@ -1380,6 +1385,23 @@ impl JoinRequest {
         arti_client_auth_public_key: Option<[u8; 32]>,
         dropbox_account_id: Option<String>,
     ) -> Result<Self> {
+        Self::with_endpoint(
+            worksite_tag,
+            joiner,
+            bootstrap_secret,
+            arti_client_auth_public_key,
+            dropbox_account_id,
+            None,
+        )
+    }
+    pub fn with_endpoint(
+        worksite_tag: [u8; 16],
+        joiner: &DeviceIdentity,
+        bootstrap_secret: &BootstrapSecret,
+        arti_client_auth_public_key: Option<[u8; 32]>,
+        dropbox_account_id: Option<String>,
+        arti_onion_address: Option<String>,
+    ) -> Result<Self> {
         let joiner_nonce = random_bytes::<32>()?;
         let joiner_ed25519_pk = joiner.ed25519_public_key();
         let joiner_x25519_pk = joiner.x25519_public_key();
@@ -1389,7 +1411,11 @@ impl JoinRequest {
             &joiner.device_id,
             &joiner_ed25519_pk,
             &joiner_x25519_pk,
-            (arti_client_auth_public_key, dropbox_account_id.as_deref()),
+            (
+                arti_client_auth_public_key,
+                dropbox_account_id.as_deref(),
+                arti_onion_address.as_deref(),
+            ),
             &joiner_nonce,
         )?;
         Ok(Self {
@@ -1399,6 +1425,7 @@ impl JoinRequest {
             joiner_x25519_pk,
             arti_client_auth_public_key,
             dropbox_account_id,
+            arti_onion_address,
             joiner_nonce,
             mac: *mac.as_bytes(),
         })
@@ -1424,6 +1451,7 @@ impl JoinRequest {
             (
                 self.arti_client_auth_public_key,
                 self.dropbox_account_id.as_deref(),
+                self.arti_onion_address.as_deref(),
             ),
             &self.joiner_nonce,
         )?;
@@ -1460,7 +1488,7 @@ impl JoinRequest {
             ed25519_public_key: self.joiner_ed25519_pk,
             x25519_public_key: self.joiner_x25519_pk,
             dropbox_account_id: self.dropbox_account_id.clone(),
-            arti_onion_address: None,
+            arti_onion_address: self.arti_onion_address.clone(),
             arti_client_auth_public_key: self.arti_client_auth_public_key,
         }
     }

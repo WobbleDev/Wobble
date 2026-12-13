@@ -39,10 +39,11 @@ pub struct Desktop {
 }
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
+        let state = std::path::Path::new(app.db_path()).with_file_name("arti-state");
         let core = Core(Arc::new(Mutex::new(Some(app))));
         // Public application key only. An unconfigured build cannot contact Dropbox.
         let key = option_env!("WOBBLE_DROPBOX_CLIENT_ID").unwrap_or_default();
-        let coordinator = SyncCoordinator::dropbox(core.clone(), key.to_owned());
+        let coordinator = SyncCoordinator::dropbox(core.clone(), key.to_owned()).with_direct(state);
         Arc::new(Self {
             core,
             coordinator,
@@ -98,6 +99,12 @@ impl Desktop {
         // A failed lifecycle request may have left the original database open.
         // Re-read active enrollments in either case. Local deletion has no remote action.
         if let Some(guard) = barrier {
+            if destructive
+                && matches!(&result,Ok((r,_)) if r.status==200)
+                && self.coordinator.purge_if_unused().await.is_err()
+            {
+                eprintln!("Wobble could not clean up the Direct Sync cache.");
+            }
             let resumed = if unlock && matches!(&result,Ok((r,_)) if r.status==200) {
                 drop(guard);
                 self.coordinator.start_after_unlock().await

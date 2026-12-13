@@ -1,5 +1,6 @@
 //! Transport I/O for Wobble. Only the embedding host owns the open database.
 #![forbid(unsafe_code)]
+pub mod arti;
 pub mod coordinator;
 pub mod dropbox;
 pub mod oauth;

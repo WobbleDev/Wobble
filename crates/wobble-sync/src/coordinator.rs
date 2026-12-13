@@ -20,6 +20,7 @@ struct Running {
 pub struct SyncCoordinator<H> {
     host: H,
     factory: Box<Factory<H>>,
+    tor: Option<Arc<arti::adapter::SharedTor>>,
     running: Mutex<Running>,
 }
 #[must_use]
@@ -35,6 +36,7 @@ impl<H: Host> SyncCoordinator<H> {
         Self {
             host,
             factory: Box::new(factory),
+            tor: None,
             running: Mutex::default(),
         }
     }
@@ -53,6 +55,26 @@ impl<H: Host> SyncCoordinator<H> {
             )?)))
         })
     }
+    pub fn with_direct(mut self, root: std::path::PathBuf) -> Self {
+        self.tor = Some(Arc::new(arti::adapter::SharedTor::new(root)));
+        self
+    }
+    pub fn tor(&self) -> Option<Arc<arti::adapter::SharedTor>> {
+        self.tor.clone()
+    }
+    pub async fn purge_if_unused(&self) -> Result<()> {
+        if let Some(tor) = &self.tor {
+            let active = self
+                .host
+                .with_db(|db| list_synced_worksites(db.conn()))?
+                .iter()
+                .any(|s| s.mode == SyncMode::DirectArti);
+            if !active {
+                tor.purge().await?
+            }
+        }
+        Ok(())
+    }
     pub async fn start_after_unlock(&self) -> Result<()> {
         let mut guard = self.quiesce().await;
         guard.state.unlocked = true;
@@ -61,6 +83,9 @@ impl<H: Host> SyncCoordinator<H> {
     pub async fn quiesce(&self) -> Quiesced<'_, H> {
         let mut state = self.running.lock().await;
         state.tasks.shutdown().await;
+        if let Some(tor) = &self.tor {
+            let _ = tor.drain().await;
+        }
         Quiesced { owner: self, state }
     }
     pub async fn worker_count(&self) -> usize {
@@ -75,6 +100,9 @@ impl<H: Host> SyncCoordinator<H> {
             return Ok(());
         }
         guard.state.stopped = true;
+        if let Some(tor) = &self.tor {
+            tor.stop().await;
+        }
         let mut failure = None;
         for worker in self.workers()? {
             if let Err(e) = worker.flush(true).await {
@@ -100,6 +128,22 @@ impl<H: Host> SyncCoordinator<H> {
 impl<H: Host> Quiesced<'_, H> {
     pub fn resume(mut self) -> Result<()> {
         if self.state.unlocked && !self.state.stopped {
+            if let Some(tor) = &self.owner.tor {
+                for site in self
+                    .owner
+                    .host
+                    .with_db(|db| list_synced_worksites(db.conn()))?
+                    .into_iter()
+                    .filter(|s| s.mode == SyncMode::DirectArti)
+                {
+                    let worker = arti::ArtiTransport {
+                        host: self.owner.host.clone(),
+                        ws: site.worksite_id,
+                        tor: tor.clone(),
+                    };
+                    self.state.tasks.spawn(worker.run());
+                }
+            }
             for worker in self.owner.workers()? {
                 self.state.tasks.spawn(worker.run());
             }

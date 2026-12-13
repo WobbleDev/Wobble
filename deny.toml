@@ -2,6 +2,9 @@
 [advisories]
 version = 2
 ignore = [
+    # Arti's rsa 0.9.10 verifies legacy Tor RSA-1024 relay and directory signatures.
+    # No RSA decryption of Wobble data or v3 onion secrets.
+    { id = "RUSTSEC-2023-0071", reason = "Arti legacy Tor signature verification only" },
     # Unmaintained, pulled in only by Tauri's Linux GTK3 stack. Not ours to replace.
     { id = "RUSTSEC-2024-0370", reason = "transitive via Tauri GTK3 (Linux only), no safe upgrade" },
 ]

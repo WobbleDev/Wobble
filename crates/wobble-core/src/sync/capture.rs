@@ -3,6 +3,8 @@
 //!
 //! All database operations execute synchronously on `wobble-core`'s single SQLCipher connection.
 
+mod direct;
+pub use direct::*;
 mod transport;
 pub use transport::*;
 
@@ -371,7 +373,11 @@ fn enable_in_transaction(
     } else {
         None
     };
-    let peer = identity.peer_record(account, None, arti_client_auth_pk);
+    let peer = identity.peer_record(
+        account,
+        arti_onion_sk.as_deref().map(onion_address),
+        arti_client_auth_pk,
+    );
     let registry = MemberRegistry::with_peer(peer);
     let mut key_store = EpochKeyStore::default();
     key_store.epochs.insert(
@@ -894,6 +900,9 @@ pub fn approve_join_request(
                 approval.encode()?
             ],
         )?;
+        if request.arti_onion_address.is_some() {
+            conn.execute("UPDATE sync_pending_approvals SET direct_request_hash=?3,direct_auth_public=?4 WHERE worksite_id=?1 AND invite_id=?2",params![worksite_id,invite_id,blake3::hash(&request.encode()?).as_bytes(),direct::auth_public(&ticket_access(secret.as_bytes()))])?;
+        }
         record_seen(
             conn,
             worksite_id,
