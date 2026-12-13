@@ -204,6 +204,17 @@ impl App {
     pub fn boot_state(&self) -> crate::key::BootState {
         Self::status(&self.state.borrow())
     }
+    /// Run synchronous sync work on the unlocked SQLCipher connection, never a legacy DB.
+    pub fn with_sync_db<T>(&self, work: impl FnOnce(&Db) -> crate::Result<T>) -> crate::Result<T> {
+        match &*self.state.borrow() {
+            AppState::Encrypted(open) => work(open.db()?),
+            _ => Err(Error::coded(
+                "sync_locked",
+                "Unlock the database before syncing.",
+            )),
+        }
+    }
+
     pub fn db_path(&self) -> &str {
         &self.path
     }

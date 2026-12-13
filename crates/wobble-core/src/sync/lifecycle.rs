@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS sync_dropbox_account (
 CREATE TABLE IF NOT EXISTS sync_worksite_state (
   worksite_id TEXT PRIMARY KEY NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   sync_mode TEXT NOT NULL DEFAULT 'off' CHECK (sync_mode IN ('off', 'direct_arti', 'always_available_dropbox')),
-  lifecycle_state TEXT NOT NULL DEFAULT 'active' CHECK (lifecycle_state IN ('active', 'disconnected_after_restore', 'needs_relink', 'peer_conflict_halted')),
+  lifecycle_state TEXT NOT NULL DEFAULT 'active' CHECK (lifecycle_state IN ('active', 'disconnected_after_restore', 'needs_relink', 'peer_conflict_halted', 'revoked')),
   crdt_doc_blob BLOB NOT NULL DEFAULT X'',
   current_epoch INTEGER NOT NULL DEFAULT 0,
   current_epoch_id BLOB NOT NULL DEFAULT X'',
@@ -46,12 +46,14 @@ CREATE TABLE IF NOT EXISTS sync_key_rotations (
   epoch INTEGER NOT NULL,
   epoch_id BLOB NOT NULL,
   prev_epoch_id BLOB NOT NULL,
+  previous_folder TEXT,
   envelope_bytes BLOB NOT NULL,
   PRIMARY KEY (worksite_id, epoch, epoch_id)
 );
 CREATE TABLE IF NOT EXISTS sync_envelopes_seen (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   envelope_id BLOB NOT NULL,
+  delta_for_gc INTEGER NOT NULL DEFAULT 0,
   received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, envelope_id)
 );
@@ -68,6 +70,9 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   invite_id BLOB NOT NULL,
   bootstrap_secret BLOB NOT NULL,
+  dropbox_target TEXT,
+  invite_folder TEXT,
+  submitted INTEGER NOT NULL DEFAULT 0,
   delegation BLOB NOT NULL DEFAULT X'',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)

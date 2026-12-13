@@ -3,6 +3,9 @@
 //!
 //! All database operations execute synchronously on `wobble-core`'s single SQLCipher connection.
 
+mod transport;
+pub use transport::*;
+
 use std::collections::BTreeMap;
 
 use loro::{Frontiers, VersionVector};
@@ -145,6 +148,7 @@ pub enum ApplyDataOutcome {
 /// Outcome of applying a remote `KeyRotationEnvelope` to a Worksite.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyRotationOutcome {
+    SelfRevoked,
     Duplicate,
     Advanced {
         new_epoch: u64,
@@ -325,6 +329,12 @@ fn enable_in_transaction(
             "Cannot enable sync with mode 'off'.",
         ));
     }
+    if sync_active(conn, worksite_id)? {
+        return Err(Error::coded(
+            "sync_already_active",
+            "Disable sync before founding another group.",
+        ));
+    }
     let identity = load_or_create_device_identity(conn)?;
     let enrollment_id = new_enrollment_id()?;
     let crdt = WorksiteCrdt::seed_from_sqlite_as(
@@ -355,7 +365,12 @@ fn enable_in_transaction(
             (None, None, None, None)
         };
 
-    let peer = identity.peer_record(None, None, arti_client_auth_pk);
+    let account = if mode == SyncMode::AlwaysAvailableDropbox {
+        load_dropbox_account(conn)?.map(|a| a.account_id)
+    } else {
+        None
+    };
+    let peer = identity.peer_record(account, None, arti_client_auth_pk);
     let registry = MemberRegistry::with_peer(peer);
     let mut key_store = EpochKeyStore::default();
     key_store.epochs.insert(
@@ -418,6 +433,7 @@ fn enable_in_transaction(
         ],
     )?;
 
+    record_seen(conn, worksite_id, &initial_envelope_id)?;
     Ok(EnabledSyncInfo {
         worksite_id: worksite_id.to_owned(),
         mode,
@@ -463,6 +479,7 @@ pub fn bootstrap_joined_worksite(
             crdt_snapshot,
             dropbox_shared_folder_id,
             arti_keys,
+            false,
         )
     })
 }
@@ -541,6 +558,7 @@ fn bootstrap_in_transaction(
     crdt_snapshot: &[u8],
     dropbox_shared_folder_id: Option<String>,
     arti_keys: Option<&EnrolledArtiKeys>,
+    replace: bool,
 ) -> Result<()> {
     if !mode.is_enabled() {
         return Err(Error::coded(
@@ -555,7 +573,7 @@ fn bootstrap_in_transaction(
             |r| r.get(0),
         )
         .optional()?;
-    if exists.is_some() {
+    if exists.is_some() && !replace {
         return Err(Error::coded(
             "sync_worksite_exists",
             "This Worksite already exists on this device.",
@@ -567,7 +585,7 @@ fn bootstrap_in_transaction(
 
     // Ensure the worksites row exists before projecting into it.
     conn.execute(
-        "INSERT INTO worksites (id, name, committee_goal) VALUES (?1, ?2, ?3)",
+        "INSERT INTO worksites (id, name, committee_goal) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO NOTHING",
         params![worksite_id, canonical.name, canonical.committee_goal],
     )?;
     if !foreign_ids(conn, worksite_id, &canonical)?.is_empty() {
@@ -717,9 +735,14 @@ fn encode_registry(registry: &MemberRegistry) -> Result<Vec<u8>> {
 }
 
 /// What a joiner needs out of band. The secret never travels over the shared transport.
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Invite {
+    pub mode: SyncMode,
+    pub endpoint: Option<String>,
+    pub epoch: u64,
+    pub submit_by: i64,
     pub invite_id: [u8; 16],
+    #[serde(with = "ticket_secret")]
     pub bootstrap_secret: BootstrapSecret,
     pub worksite_tag: [u8; 16],
     pub inviter_ed25519_pk: [u8; 32],
@@ -743,7 +766,15 @@ pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite
         require_active(conn, worksite_id)?;
         let identity = load_device_identity(conn)?
             .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
-        let (_, _, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
+        let (epoch, _, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
+        let (mode, _) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
+        let endpoint = if mode == SyncMode::DirectArti {
+            registry
+                .active_peer(&identity.device_id)
+                .and_then(|peer| peer.arti_onion_address.clone())
+        } else {
+            folder(conn, worksite_id)?
+        };
         let bootstrap_secret = BootstrapSecret::generate()?;
         let worksite_tag = epoch_key.worksite_tag();
         let delegation = InviterDelegation::sign(
@@ -767,7 +798,17 @@ pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite
                     .map_err(|e| Error::Message(format!("Failed to encode delegation: {e}")))?,
             ],
         )?;
+        let created:i64=conn.query_row("SELECT unixepoch(created_at) FROM sync_pending_invites WHERE worksite_id=?1 AND invite_id=?2",params![worksite_id,invite_id.as_slice()],|r|r.get(0))?;
         Ok(Invite {
+            mode,
+            endpoint,
+            epoch,
+            submit_by: created
+                + if mode == SyncMode::DirectArti {
+                    1800
+                } else {
+                    172800
+                },
             invite_id,
             bootstrap_secret,
             worksite_tag,
@@ -783,7 +824,6 @@ pub fn approve_join_request(
     worksite_id: &str,
     invite_id: [u8; 16],
     request: &JoinRequest,
-    encrypted_snapshot: Vec<u8>,
 ) -> Result<JoinApproval> {
     atomically(conn, |conn| {
         require_active(conn, worksite_id)?;
@@ -814,10 +854,20 @@ pub fn approve_join_request(
             .map_err(|e| Error::Message(format!("Corrupt delegation: {e}")))?;
         let identity = load_device_identity(conn)?
             .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
-        let (epoch, epoch_id, epoch_key, mut registry) =
-            load_current_epoch_material(conn, worksite_id)?;
+        let (_, _, epoch_key, mut registry) = load_current_epoch_material(conn, worksite_id)?;
         request.verify(&epoch_key.worksite_tag(), &secret)?;
         registry.add_peer(request.peer_record())?;
+        let key = EpochKey::generate()?;
+        rotate(
+            conn,
+            worksite_id,
+            &registry,
+            &[],
+            folder(conn, worksite_id)?,
+            &key,
+        )?;
+        let (epoch, epoch_id, epoch_key, _) = load_current_epoch_material(conn, worksite_id)?;
+        let snapshot = load_crdt(conn, worksite_id)?.export_shallow_bootstrap_snapshot()?;
         let approval = JoinApproval::approve(
             request,
             worksite_id,
@@ -828,9 +878,14 @@ pub fn approve_join_request(
             &identity,
             &delegation,
             &registry,
-            encrypted_snapshot,
+            snapshot,
         )?;
-        update_member_registry(conn, worksite_id, &registry)?;
+        approval.encode()?;
+        record_seen(
+            conn,
+            worksite_id,
+            blake3::hash(&approval.payload.encrypted_snapshot).as_bytes(),
+        )?;
         conn.execute(
             "DELETE FROM sync_pending_invites WHERE worksite_id = ?1 AND invite_id = ?2",
             params![worksite_id, invite_id.as_slice()],
@@ -901,6 +956,7 @@ where
     let Some(mode) = SyncMode::parse(&mode_str) else {
         return Ok(None);
     };
+    guard_edits(LifecycleState::parse(&lifecycle_str))?;
     if !mode.is_enabled() || LifecycleState::parse(&lifecycle_str) != Some(LifecycleState::Active) {
         return Ok(None);
     }
@@ -956,6 +1012,7 @@ where
                 pending_transports_json(mode),
             ],
         )?;
+        record_seen(conn, worksite_id, &envelope_id)?;
         last = Some(envelope_id);
     }
 
@@ -1039,6 +1096,7 @@ fn rejects_envelope(error: &Error) -> bool {
                 | "sync_worksite_mismatch"
                 | "sync_zip_bomb"
                 | "sync_payload_too_large"
+                | "sync_unsupported_schema_version"
                 | "sync_unexpected_snapshot"
         )
     )
@@ -1091,14 +1149,16 @@ pub fn apply_remote_data_envelope(
     worksite_id: &str,
     serialized: &[u8],
 ) -> Result<ApplyDataOutcome> {
-    let outcome = apply_one(conn, worksite_id, serialized)?;
-    if matches!(
-        outcome,
-        ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
-    ) {
-        drain_pending(conn, worksite_id)?;
-    }
-    Ok(outcome)
+    atomically(conn, |conn| {
+        let outcome = apply_one(conn, worksite_id, serialized)?;
+        if matches!(
+            outcome,
+            ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
+        ) {
+            drain_pending(conn, worksite_id)?;
+        }
+        Ok(outcome)
+    })
 }
 
 /// Opens a delta a rotation overtook. Its epoch's key must still be held, under the same
@@ -1238,7 +1298,7 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         params![updated_crdt, worksite_id],
     )?;
     conn.execute(
-        "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id) VALUES (?1, ?2)",
+        "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id, delta_for_gc) VALUES (?1, ?2, 1)",
         params![worksite_id, verified_id.as_slice()],
     )?;
     drop_held(conn, worksite_id, &verified_id)?;
@@ -1373,14 +1433,15 @@ impl RotationContext<'_> {
     fn store_rotation(&self, verified: &VerifiedRotation, bytes: &[u8]) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO sync_key_rotations \
-               (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+               (worksite_id, epoch, epoch_id, prev_epoch_id, envelope_bytes, previous_folder) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 self.worksite_id,
                 verified.payload.new_epoch as i64,
                 verified.epoch_id.as_slice(),
                 verified.payload.prev_epoch_ids[0].as_slice(),
                 bytes,
+                folder(self.conn, self.worksite_id)?,
             ],
         )?;
         Ok(())
@@ -1418,6 +1479,7 @@ impl RotationContext<'_> {
     fn advance(&mut self, opened: &OpenedKeyRotation) -> Result<()> {
         let new_epoch = opened.payload.new_epoch;
         let registry = &opened.membership.member_registry;
+        self.reseal_pending(opened)?;
         self.store.epochs.insert(
             new_epoch,
             StoredEpochEntry {
@@ -1432,6 +1494,7 @@ impl RotationContext<'_> {
             "UPDATE sync_worksite_state \
              SET current_epoch = ?1, current_epoch_id = ?2, \
                  epoch_keys_blob = ?3, member_registry_blob = ?4, \
+                 dropbox_cursor = CASE WHEN ?5 IS NOT NULL AND ?5 IS NOT dropbox_shared_folder_id THEN NULL ELSE dropbox_cursor END, \
                  dropbox_shared_folder_id = COALESCE(?5, dropbox_shared_folder_id) \
              WHERE worksite_id = ?6 AND current_epoch < ?1",
             params![
@@ -1455,6 +1518,19 @@ impl RotationContext<'_> {
 
     /// A rotation of the current head.
     fn extend(&mut self, bytes: &[u8]) -> Result<ApplyRotationOutcome> {
+        let outer = KeyRotationEnvelope::verify_outer(
+            bytes,
+            self.worksite_id,
+            &self.entry(self.epoch)?.registry,
+        )?;
+        if outer
+            .payload
+            .revoked_device_ids
+            .contains(&self.identity.device_id)
+        {
+            self.store_rotation(&outer, bytes)?;
+            return self.self_revoked();
+        }
         let opened = KeyRotationEnvelope::verify_and_open(
             bytes,
             self.worksite_id,
@@ -1496,6 +1572,13 @@ impl RotationContext<'_> {
             branches.iter().map(|b| &b.verified.payload).collect();
         if let Some((a, b, reason)) = Self::conflict(&payloads) {
             return self.halt(&a, &b, reason);
+        }
+        if incoming
+            .payload
+            .revoked_device_ids
+            .contains(&self.identity.device_id)
+        {
+            return self.self_revoked();
         }
         let Some(merger) = elected_merger(&fork, &payloads) else {
             return self.halt("", "", "no_eligible_merger");
@@ -1618,6 +1701,14 @@ impl RotationContext<'_> {
                 "sync_invalid_registry",
                 "A merge revokes exactly what its branches revoke.",
             ));
+        }
+        if incoming
+            .payload
+            .revoked_device_ids
+            .contains(&self.identity.device_id)
+        {
+            self.store_rotation(&incoming, bytes)?;
+            return self.self_revoked();
         }
         let merged =
             KeyRotationEnvelope::verify_and_open(bytes, self.worksite_id, &fork, &self.identity)?;
@@ -1981,6 +2072,7 @@ pub(crate) fn worker_to_update(worker: &crate::assembly::Worker) -> crate::servi
 /// its edit is about to change.
 pub(crate) fn sync_active(conn: &Connection, worksite_id: &str) -> Result<bool> {
     let (mode, state) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
+    guard_edits(Some(state))?;
     Ok(mode.is_enabled() && state == LifecycleState::Active)
 }
 

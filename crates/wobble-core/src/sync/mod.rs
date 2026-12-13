@@ -52,6 +52,7 @@ pub enum LifecycleState {
     DisconnectedAfterRestore,
     NeedsRelink,
     PeerConflictHalted,
+    Revoked,
 }
 
 impl LifecycleState {
@@ -60,6 +61,7 @@ impl LifecycleState {
             Self::Active => "active",
             Self::DisconnectedAfterRestore => "disconnected_after_restore",
             Self::NeedsRelink => "needs_relink",
+            Self::Revoked => "revoked",
             Self::PeerConflictHalted => "peer_conflict_halted",
         }
     }
@@ -69,6 +71,7 @@ impl LifecycleState {
             "active" => Some(Self::Active),
             "disconnected_after_restore" => Some(Self::DisconnectedAfterRestore),
             "needs_relink" => Some(Self::NeedsRelink),
+            "revoked" => Some(Self::Revoked),
             "peer_conflict_halted" => Some(Self::PeerConflictHalted),
             _ => None,
         }

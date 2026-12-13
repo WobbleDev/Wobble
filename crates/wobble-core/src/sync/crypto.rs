@@ -39,6 +39,16 @@ pub const MAX_ROTATION_BYTES: usize = 1024 * 1024;
 /// Largest `JoinRequest` accepted from a peer.
 pub const MAX_JOIN_REQUEST_BYTES: usize = 4 * 1024;
 
+fn check_schema(version: u32) -> Result<()> {
+    if version > SYNC_SCHEMA_VERSION {
+        return Err(Error::coded(
+            "sync_unsupported_schema_version",
+            "Upgrade Wobble to receive this data.",
+        ));
+    }
+    Ok(())
+}
+
 fn malformed(message: &str) -> Error {
     Error::coded("sync_malformed_envelope", message)
 }
@@ -705,6 +715,7 @@ impl DataEnvelope {
         );
         verify_ed25519(&author.ed25519_public_key, &transcript, &sig_bytes)?;
 
+        check_schema(signed.body.sync_schema_version)?;
         Ok((header, signed.body, envelope_id))
     }
 }
@@ -1244,6 +1255,8 @@ pub struct JoinRequest {
     pub joiner_device_id: String,
     pub joiner_ed25519_pk: [u8; 32],
     pub joiner_x25519_pk: [u8; 32],
+    pub arti_client_auth_public_key: Option<[u8; 32]>,
+    pub dropbox_account_id: Option<String>,
     pub joiner_nonce: [u8; 32],
     pub mac: [u8; 32],
 }
@@ -1254,6 +1267,7 @@ fn join_request_mac(
     joiner_device_id: &str,
     joiner_ed25519_pk: &[u8; 32],
     joiner_x25519_pk: &[u8; 32],
+    enrollment: (Option<[u8; 32]>, Option<&str>),
     joiner_nonce: &[u8; 32],
 ) -> Result<blake3::Hash> {
     let encoded = postcard::to_allocvec(&(
@@ -1261,6 +1275,7 @@ fn join_request_mac(
         joiner_device_id,
         joiner_ed25519_pk,
         joiner_x25519_pk,
+        enrollment,
         joiner_nonce,
     ))
     .map_err(|e| Error::Message(format!("Failed to encode JoinRequest MAC input: {e}")))?;
@@ -1276,6 +1291,22 @@ impl JoinRequest {
         joiner: &DeviceIdentity,
         bootstrap_secret: &BootstrapSecret,
     ) -> Result<Self> {
+        Self::create_with_transport(worksite_tag, joiner, bootstrap_secret, None, None)
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let bytes = postcard::to_allocvec(self).map_err(|_| malformed("Invalid request."))?;
+        Self::decode(&bytes)?;
+        Ok(bytes)
+    }
+
+    pub fn create_with_transport(
+        worksite_tag: [u8; 16],
+        joiner: &DeviceIdentity,
+        bootstrap_secret: &BootstrapSecret,
+        arti_client_auth_public_key: Option<[u8; 32]>,
+        dropbox_account_id: Option<String>,
+    ) -> Result<Self> {
         let joiner_nonce = random_bytes::<32>()?;
         let joiner_ed25519_pk = joiner.ed25519_public_key();
         let joiner_x25519_pk = joiner.x25519_public_key();
@@ -1285,6 +1316,7 @@ impl JoinRequest {
             &joiner.device_id,
             &joiner_ed25519_pk,
             &joiner_x25519_pk,
+            (arti_client_auth_public_key, dropbox_account_id.as_deref()),
             &joiner_nonce,
         )?;
         Ok(Self {
@@ -1292,6 +1324,8 @@ impl JoinRequest {
             joiner_device_id: joiner.device_id.clone(),
             joiner_ed25519_pk,
             joiner_x25519_pk,
+            arti_client_auth_public_key,
+            dropbox_account_id,
             joiner_nonce,
             mac: *mac.as_bytes(),
         })
@@ -1314,6 +1348,10 @@ impl JoinRequest {
             &self.joiner_device_id,
             &self.joiner_ed25519_pk,
             &self.joiner_x25519_pk,
+            (
+                self.arti_client_auth_public_key,
+                self.dropbox_account_id.as_deref(),
+            ),
             &self.joiner_nonce,
         )?;
         // `blake3::Hash::eq` compares in constant time.
@@ -1325,6 +1363,9 @@ impl JoinRequest {
         }
         // The MAC only proves possession of the invite; the holder chose these freely.
         validate_device_id(&self.joiner_device_id)?;
+        if let Some(key) = self.arti_client_auth_public_key {
+            validate_peer_keys(&self.joiner_ed25519_pk, &key)?;
+        }
         validate_peer_keys(&self.joiner_ed25519_pk, &self.joiner_x25519_pk)
     }
 
@@ -1345,9 +1386,9 @@ impl JoinRequest {
             device_id: self.joiner_device_id.clone(),
             ed25519_public_key: self.joiner_ed25519_pk,
             x25519_public_key: self.joiner_x25519_pk,
-            dropbox_account_id: None,
+            dropbox_account_id: self.dropbox_account_id.clone(),
             arti_onion_address: None,
-            arti_client_auth_public_key: None,
+            arti_client_auth_public_key: self.arti_client_auth_public_key,
         }
     }
 }
@@ -1430,6 +1471,8 @@ impl InviterDelegation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinApprovalPayload {
+    /// The signed starting epoch may differ from the invite epoch after enrollment.
+    pub starting_tag: [u8; 16],
     pub worksite_id: String,
     pub worksite_tag: [u8; 16],
     pub epoch: u64,
@@ -1494,6 +1537,12 @@ fn not_an_approver() -> Error {
 }
 
 impl JoinApproval {
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let bytes = postcard::to_allocvec(self).map_err(|_| malformed("Invalid approval."))?;
+        Self::decode(&bytes)?;
+        Ok(bytes)
+    }
+
     /// Any active peer listed in `delegation` approves; `registry` already holds the joiner.
     #[allow(clippy::too_many_arguments)]
     pub fn approve(
@@ -1506,9 +1555,9 @@ impl JoinApproval {
         approver: &DeviceIdentity,
         delegation: &InviterDelegation,
         registry: &MemberRegistry,
-        encrypted_snapshot: Vec<u8>,
+        snapshot: Vec<u8>,
     ) -> Result<Self> {
-        let worksite_tag = epoch_key.worksite_tag();
+        let worksite_tag = delegation.worksite_tag;
         request.verify(&worksite_tag, bootstrap_secret)?;
         let listed = delegation.approvers.get(&approver.device_id);
         if listed != Some(&approver.ed25519_public_key())
@@ -1538,7 +1587,18 @@ impl JoinApproval {
             )
             .map_err(|_| Error::Message("Failed to encrypt member registry.".to_owned()))?;
 
+        let (_, encrypted_snapshot, _) = DataEnvelope::seal(
+            DataEnvelopeKind::Snapshot,
+            epoch,
+            epoch_id,
+            epoch_key,
+            approver,
+            worksite_id,
+            vec![],
+            snapshot,
+        )?;
         let mut payload = JoinApprovalPayload {
+            starting_tag: epoch_key.worksite_tag(),
             worksite_id: worksite_id.to_owned(),
             worksite_tag,
             epoch,
@@ -1629,7 +1689,7 @@ impl JoinApproval {
             &[p.epoch_id],
             joiner,
         )?;
-        if &epoch_key.worksite_tag() != expected_worksite_tag {
+        if epoch_key.worksite_tag() != p.starting_tag {
             return Err(mismatch());
         }
         let registry_bytes = Zeroizing::new(
@@ -1651,7 +1711,12 @@ impl JoinApproval {
             peer.ed25519_public_key == joiner.ed25519_public_key()
                 && peer.x25519_public_key == joiner.x25519_public_key()
         });
-        if !own_record_matches || registry.active_peer(&p.approver_device_id).is_none() {
+        if !own_record_matches
+            || registry
+                .active_peer(&p.approver_device_id)
+                .map(|peer| &peer.ed25519_public_key)
+                != Some(approver_pk)
+        {
             return Err(Error::coded(
                 "sync_invalid_registry",
                 "The approval's registry does not list this device and its approver.",
@@ -1667,6 +1732,14 @@ impl JoinApproval {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn future_schema_is_refused() {
+        assert_eq!(
+            check_schema(SYNC_SCHEMA_VERSION + 1).unwrap_err().code(),
+            Some("sync_unsupported_schema_version")
+        );
+    }
 
     /// A malicious approver seals a key that is not the invite's Worksite key.
     #[test]

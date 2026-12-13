@@ -284,6 +284,14 @@ fn b3_mutual_revocation_of_two_peers_halts_on_the_revoked_side() {
         "{outcome:?}"
     );
     assert_eq!(node.lifecycle(), LifecycleState::PeerConflictHalted);
+    use wobble_core::sync::capture::{resolve_peer_conflict_on_db, ConflictResolution};
+    let head = node.head().1;
+    assert!(
+        resolve_peer_conflict_on_db(&node.db, &node.ws, ConflictResolution::Adopt([0; 32]))
+            .is_err()
+    );
+    resolve_peer_conflict_on_db(&node.db, &node.ws, ConflictResolution::Adopt(head)).unwrap();
+    assert_eq!(node.lifecycle(), LifecycleState::Active);
 }
 
 #[test]
@@ -663,8 +671,7 @@ fn h5_an_invite_admits_one_device_once() {
     let conn = node.db.conn();
     let invite = create_join_invite(conn, &node.ws).unwrap();
     let request = request_for(&invite, &joiner);
-    let approval =
-        approve_join_request(conn, &node.ws, invite.invite_id, &request, Vec::new()).unwrap();
+    let approval = approve_join_request(conn, &node.ws, invite.invite_id, &request).unwrap();
     let unwrapped = approval
         .verify_and_unwrap(
             &invite.inviter_ed25519_pk,
@@ -677,7 +684,7 @@ fn h5_an_invite_admits_one_device_once() {
     assert!(unwrapped.registry.active_peer("dev-j").is_some());
 
     let second = request_for(&invite, &identity("dev-k"));
-    let replay = approve_join_request(conn, &node.ws, invite.invite_id, &second, Vec::new());
+    let replay = approve_join_request(conn, &node.ws, invite.invite_id, &second);
     assert_eq!(replay.unwrap_err().code(), Some("sync_invite_unknown"));
 }
 
@@ -693,7 +700,7 @@ fn h5_a_failed_approval_keeps_the_invite_and_the_registry() {
          BEGIN SELECT RAISE(ABORT, 'injected'); END;",
     )
     .unwrap();
-    assert!(approve_join_request(conn, &node.ws, invite.invite_id, &request, Vec::new()).is_err());
+    assert!(approve_join_request(conn, &node.ws, invite.invite_id, &request).is_err());
     let (_, _, _, registry) = load_current_epoch_material(conn, &node.ws).unwrap();
     assert!(registry.active_peer("dev-j").is_none());
 }
@@ -712,8 +719,7 @@ fn h5_a_joiner_cannot_take_a_members_or_a_revoked_id() {
     ] {
         let invite = create_join_invite(conn, &node.ws).unwrap();
         let request = request_for(&invite, &identity(id));
-        let error = approve_join_request(conn, &node.ws, invite.invite_id, &request, Vec::new())
-            .unwrap_err();
+        let error = approve_join_request(conn, &node.ws, invite.invite_id, &request).unwrap_err();
         assert_eq!(error.code(), Some(code), "{id}");
     }
 }

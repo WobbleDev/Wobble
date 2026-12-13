@@ -580,7 +580,18 @@ fn c4_bootstrap_keeps_the_enrolled_arti_key() {
 fn c4_enable_again_resets_per_worksite_sync_rows() {
     let peers = two_peers();
     let conn = peers.db.conn();
+    assert_eq!(
+        enable_worksite_sync(conn, &peers.ws, SyncMode::AlwaysAvailableDropbox, None)
+            .unwrap_err()
+            .code(),
+        Some("sync_already_active")
+    );
     populate_sync_state(conn, &peers.ws);
+    conn.execute(
+        "UPDATE sync_worksite_state SET lifecycle_state='needs_relink'",
+        [],
+    )
+    .unwrap();
     enable_worksite_sync(conn, &peers.ws, SyncMode::AlwaysAvailableDropbox, None).unwrap();
 
     let leftover: Vec<&str> = uncleared_columns(conn)
@@ -594,7 +605,11 @@ fn c4_enable_again_resets_per_worksite_sync_rows() {
         .collect();
     assert_eq!(leftover, Vec::<&str>::new());
     assert_eq!(count(conn, "sync_key_rotations"), 0);
-    assert_eq!(count(conn, "sync_envelopes_seen"), 0);
+    assert_eq!(
+        count(conn, "sync_envelopes_seen"),
+        1,
+        "only the new snapshot"
+    );
     assert_eq!(
         count(conn, "sync_outbox"),
         1,

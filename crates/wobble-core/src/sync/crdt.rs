@@ -275,6 +275,10 @@ impl WorksiteCrdt {
         self.doc.oplog_vv()
     }
 
+    pub(crate) fn acknowledged_frontiers(&self, vv: &VersionVector) -> Frontiers {
+        self.doc.vv_to_frontiers(vv)
+    }
+
     pub fn oplog_frontiers(&self) -> Frontiers {
         self.doc.oplog_frontiers()
     }
