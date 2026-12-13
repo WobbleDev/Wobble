@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use wobble_core::db::{open_seeded, open_seeded_keyed, open_seeded_legacy_fixture, Db};
 use wobble_core::handle::{App, Request};
 use wobble_core::id::{CounterId, RandomId};
-use wobble_core::key::{open_keyed_readonly, settle_to_single_file, Secret};
+use wobble_core::key::{copy_db_keyed, open_keyed_readonly, settle_to_single_file, Secret};
 use wobble_core::open_database::OpenDatabase;
 use wobble_core::router::dispatch;
 use wobble_core::sync::capture::{
@@ -819,5 +819,137 @@ fn h9_restore_reactivates_unsynced_rows() {
     assert_eq!(
         worksite_sync_status(open_db.db().unwrap().conn(), "ws-off").unwrap(),
         (SyncMode::Off, LifecycleState::Active)
+    );
+}
+
+// ---- Erase strips older safety copies ----
+
+const EPOCH_CANARY: &[u8] = b"OLDER_COPY_EPOCH_KEY_CANARY_42";
+
+fn epoch_blob_holds_canary(conn: &Connection) -> bool {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_worksite_state WHERE instr(epoch_keys_blob, ?1) > 0",
+        params![EPOCH_CANARY],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap()
+        > 0
+}
+
+fn plant_epoch_canary(live: &Path) {
+    let open_db = OpenDatabase::open(live, secret()).unwrap();
+    open_db
+        .db()
+        .unwrap()
+        .conn()
+        .execute(
+            "UPDATE sync_worksite_state SET epoch_keys_blob = ?1",
+            params![EPOCH_CANARY],
+        )
+        .unwrap();
+}
+
+fn sibling(live: &Path, tail: &str) -> PathBuf {
+    let mut path = std::fs::canonicalize(live).unwrap().into_os_string();
+    path.push(tail);
+    PathBuf::from(path)
+}
+
+#[test]
+fn erase_strips_sync_keys_from_every_older_safety_copy() {
+    let dir = TempDir::new("erase-older");
+    let (live, ws) = synced_live(&dir);
+    plant_epoch_canary(&live);
+    // One full copy of every kind, secrets included, as the live file held them.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+    let copies: Vec<PathBuf> = [
+        "auto",
+        "erase",
+        "restore",
+        "rotation",
+        "conversion",
+        "create",
+        "upgrade",
+    ]
+    .iter()
+    .map(|kind| {
+        let copy = sibling(&live, &format!(".pre-{kind}-20260101T000000.sqlite"));
+        copy_db_keyed(&live, Some(&secret()), &copy, Some(&secret())).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&copy)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        copy
+    })
+    .collect();
+
+    let erased = app_post(&live, "/api/erase", json!({ "confirm": "erase" }));
+    assert_eq!(erased.status, 200, "{:?}", erased.body);
+    assert!(erased.body.get("unstrippedSafetyCopies").is_none());
+
+    for copy in &copies {
+        let conn = open_keyed_readonly(copy, Some(&secret())).unwrap();
+        assert!(!epoch_blob_holds_canary(&conn), "{}", copy.display());
+        assert_stripped(&conn, &ws);
+        assert!(count(&conn, "worksites") > 0, "the data itself is kept");
+        let free: i64 = conn
+            .query_row("PRAGMA freelist_count", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(free, 0, "{}", copy.display());
+        assert_eq!(
+            std::fs::metadata(copy).unwrap().modified().unwrap(),
+            old,
+            "pruning orders copies by this"
+        );
+    }
+    let undo = PathBuf::from(erased.body["safetyCopyPath"].as_str().unwrap());
+    let undo = open_keyed_readonly(&undo, Some(&secret())).unwrap();
+    assert!(count(&undo, "worksites") > 0);
+}
+
+#[test]
+fn erase_names_the_older_copies_it_cannot_open() {
+    let dir = TempDir::new("erase-old-pass");
+    let (live, _) = synced_live(&dir);
+    plant_epoch_canary(&live);
+    let next = "passphrase-lifecycle-next";
+    let rotation_copy = OpenDatabase::open(&live, secret())
+        .unwrap()
+        .rotate(&secret(), Secret::from_passphrase(next).unwrap())
+        .unwrap();
+    let before = std::fs::read(&rotation_copy).unwrap();
+
+    let ids = CounterId::new();
+    let app = App::locked(live.to_str().unwrap());
+    let unlock = app.handle(
+        &request(
+            "POST",
+            "/api/boot-unlock",
+            None,
+            Some(json!({ "passphrase": next })),
+        ),
+        &ids,
+    );
+    assert_eq!(unlock.status, 200, "{:?}", unlock.body);
+    let erased = app.handle(
+        &request(
+            "POST",
+            "/api/erase",
+            None,
+            Some(json!({ "confirm": "erase" })),
+        ),
+        &ids,
+    );
+    assert_eq!(erased.status, 200, "{:?}", erased.body);
+
+    let named = erased.body["unstrippedSafetyCopies"].to_string();
+    let file = rotation_copy.file_name().unwrap().to_str().unwrap();
+    assert!(named.contains(file), "{named}");
+    assert_eq!(
+        std::fs::read(&rotation_copy).unwrap(),
+        before,
+        "kept, untouched"
     );
 }

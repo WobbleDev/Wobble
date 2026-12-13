@@ -219,6 +219,8 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
+    let unstripped = crate::safety_copies::strip_sync_data(target, secret);
+
     if let Err(error) = compact_after_erase(db.conn()) {
         return Ok(coded_message_response(
             500,
@@ -231,10 +233,14 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
-    Ok(json_response(
-        200,
-        json!({ "safetyCopyPath": safety_copy.to_string_lossy() }),
-    ))
+    let mut body = json!({ "safetyCopyPath": safety_copy.to_string_lossy() });
+    if !unstripped.is_empty() {
+        body["unstrippedSafetyCopies"] = unstripped
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+    }
+    Ok(json_response(200, body))
 }
 
 /// Rebuilds the database without freed pages, then empties the write-ahead log that still

@@ -84,6 +84,60 @@ fn prune_keeping(database: &Path, keep: usize) -> usize {
     removed
 }
 
+/// `Erase all data`: removes sync keys and sync data from every safety copy beside `database`
+/// that still holds any, and keeps the copies. Returns those it could not open or rewrite,
+/// which includes any copy made under an earlier passphrase.
+pub(crate) fn strip_sync_data(database: &Path, secret: Option<&key::Secret>) -> Vec<PathBuf> {
+    let database = std::fs::canonicalize(database).unwrap_or_else(|_| database.to_path_buf());
+    let (Some(parent), Some(name)) = (database.parent(), database.file_name()) else {
+        return Vec::new();
+    };
+    let name = name.to_string_lossy();
+    // A pending operation verifies its recovery copy by hash, so that one must not change.
+    let protected = pending_recovery_path(&database);
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return vec![parent.to_path_buf()];
+    };
+    let mut failed: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| {
+            kind_of(&name, &entry.file_name().to_string_lossy()).is_some()
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+        .map(|entry| entry.path())
+        .filter(|path| {
+            is_protected(path, protected.as_deref()) || strip_copy(path, secret).is_err()
+        })
+        .collect();
+    failed.sort();
+    failed
+}
+
+/// Strips one copy in place, if it holds anything to strip, and keeps its modification time,
+/// which is what pruning orders copies by.
+fn strip_copy(path: &Path, secret: Option<&key::Secret>) -> crate::Result<()> {
+    use crate::sync::lifecycle::{
+        assert_device_private_sync_data_stripped, strip_device_private_sync_data,
+    };
+    let modified = std::fs::metadata(path).and_then(|meta| meta.modified());
+    let conn = key::open_keyed(path, secret)?;
+    if assert_device_private_sync_data_stripped(&conn).is_ok() {
+        return Ok(());
+    }
+    strip_device_private_sync_data(&conn)?;
+    assert_device_private_sync_data_stripped(&conn)?;
+    drop(conn);
+    key::settle_to_single_file(path, secret)?;
+    if let Ok(modified) = modified {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(modified))
+            .map_err(|error| crate::Error::Message(error.to_string()))?;
+    }
+    Ok(())
+}
+
 /// The kind of a safety copy file, or `None` when `file_name` is not one of the copies for the
 /// database called `database_name`: `<database>.pre-<kind>-<anything>.sqlite`.
 fn kind_of(database_name: &str, file_name: &str) -> Option<String> {
