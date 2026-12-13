@@ -219,7 +219,7 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
-    let unstripped = crate::safety_copies::strip_sync_data(target, secret);
+    let unstripped = crate::safety_copies::strip_sync_data(target, secret, &safety_copy);
 
     if let Err(error) = compact_after_erase(db.conn()) {
         return Ok(coded_message_response(

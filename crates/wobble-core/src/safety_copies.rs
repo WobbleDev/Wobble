@@ -85,9 +85,15 @@ fn prune_keeping(database: &Path, keep: usize) -> usize {
 }
 
 /// `Erase all data`: removes sync keys and sync data from every safety copy beside `database`
-/// that still holds any, and keeps the copies. Returns those it could not open or rewrite,
-/// which includes any copy made under an earlier passphrase.
-pub(crate) fn strip_sync_data(database: &Path, secret: Option<&key::Secret>) -> Vec<PathBuf> {
+/// that still holds any, and keeps those copies. A copy the current passphrase cannot open,
+/// made before a passphrase change, is deleted instead. `undo_copy`, the copy this erase has
+/// just written, is never deleted. Returns the copies that could be neither stripped nor
+/// deleted.
+pub(crate) fn strip_sync_data(
+    database: &Path,
+    secret: Option<&key::Secret>,
+    undo_copy: &Path,
+) -> Vec<PathBuf> {
     let database = std::fs::canonicalize(database).unwrap_or_else(|_| database.to_path_buf());
     let (Some(parent), Some(name)) = (database.parent(), database.file_name()) else {
         return Vec::new();
@@ -106,7 +112,18 @@ pub(crate) fn strip_sync_data(database: &Path, secret: Option<&key::Secret>) -> 
         })
         .map(|entry| entry.path())
         .filter(|path| {
-            is_protected(path, protected.as_deref()) || strip_copy(path, secret).is_err()
+            if is_protected(path, protected.as_deref()) {
+                return true;
+            }
+            match strip_copy(path, secret) {
+                Ok(()) => false,
+                // Any other failure may pass, so only a copy we hold no key for is removed.
+                Err(error) => {
+                    error.code() != Some(key::WRONG_KEY_CODE)
+                        || path.file_name() == undo_copy.file_name()
+                        || !remove_with_sidecars(path)
+                }
+            }
         })
         .collect();
     failed.sort();

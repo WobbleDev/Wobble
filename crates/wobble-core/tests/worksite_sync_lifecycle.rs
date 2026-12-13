@@ -910,7 +910,7 @@ fn erase_strips_sync_keys_from_every_older_safety_copy() {
 }
 
 #[test]
-fn erase_names_the_older_copies_it_cannot_open() {
+fn erase_deletes_the_older_copies_it_cannot_open() {
     let dir = TempDir::new("erase-old-pass");
     let (live, _) = synced_live(&dir);
     plant_epoch_canary(&live);
@@ -919,7 +919,24 @@ fn erase_names_the_older_copies_it_cannot_open() {
         .unwrap()
         .rotate(&secret(), Secret::from_passphrase(next).unwrap())
         .unwrap();
-    let before = std::fs::read(&rotation_copy).unwrap();
+    let older_erase = sibling(&live, ".pre-erase-20260101T000000.sqlite");
+    copy_db_keyed(
+        &rotation_copy,
+        Some(&secret()),
+        &older_erase,
+        Some(&secret()),
+    )
+    .unwrap();
+    // Files that are not safety copies are never Erase's to remove, old passphrase or not.
+    let own_export = sibling(&live, ".my-backup.sqlite");
+    copy_db_keyed(
+        &rotation_copy,
+        Some(&secret()),
+        &own_export,
+        Some(&secret()),
+    )
+    .unwrap();
+    let export_before = std::fs::read(&own_export).unwrap();
 
     let ids = CounterId::new();
     let app = App::locked(live.to_str().unwrap());
@@ -944,12 +961,12 @@ fn erase_names_the_older_copies_it_cannot_open() {
     );
     assert_eq!(erased.status, 200, "{:?}", erased.body);
 
-    let named = erased.body["unstrippedSafetyCopies"].to_string();
-    let file = rotation_copy.file_name().unwrap().to_str().unwrap();
-    assert!(named.contains(file), "{named}");
-    assert_eq!(
-        std::fs::read(&rotation_copy).unwrap(),
-        before,
-        "kept, untouched"
-    );
+    assert!(!rotation_copy.exists(), "made before the passphrase change");
+    assert!(!older_erase.exists(), "made before the passphrase change");
+    assert!(erased.body.get("unstrippedSafetyCopies").is_none());
+    assert_eq!(std::fs::read(&own_export).unwrap(), export_before);
+    let undo = PathBuf::from(erased.body["safetyCopyPath"].as_str().unwrap());
+    let next = Secret::from_passphrase(next).unwrap();
+    let undo = open_keyed_readonly(&undo, Some(&next)).unwrap();
+    assert!(count(&undo, "worksites") > 0, "the undo copy is kept");
 }
