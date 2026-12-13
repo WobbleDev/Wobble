@@ -23,6 +23,7 @@ impl<H: Host> ArtiTransport<H> {
                 return;
             };
             if self.serve(state).await.is_err() {
+                self.host.retrying(&self.ws, true);
                 sleep(Duration::from_secs(5)).await
             }
         }
@@ -32,6 +33,7 @@ impl<H: Host> ArtiTransport<H> {
             .tor
             .launch(&state.nickname, &state.onion, &state.allowed)
             .await?;
+        self.host.retrying(&self.ws, false);
         tokio::pin!(incoming);
         let mut inbound = JoinSet::new();
         let mut outbound = JoinSet::new();
@@ -52,7 +54,7 @@ impl<H: Host> ArtiTransport<H> {
                 }
                 _=inbound.join_next(),if !inbound.is_empty()=>{}
                 result=outbound.join_next(),if !outbound.is_empty()=>{
-                    if let Some(Ok(id))=result{connected.remove(&id);}
+                    if let Some(Ok(id))=result{connected.remove(&id);self.host.retrying(&self.ws,true);}
                 }
                 _=timer.tick()=>{
                     let fresh=self.host.with_db(|db|direct_state(db.conn(),&self.ws))?;
@@ -67,6 +69,7 @@ impl<H: Host> ArtiTransport<H> {
                         outbound.spawn(async move{
                             if let Ok(Ok(mut stream))=timeout(Duration::from_secs(45),tor.connect(&addr,&auth)).await {
                                 while matches!(timeout(Duration::from_secs(30),protocol::sync(&host,&ws,&mut *stream,&id)).await,Ok(Ok(()))) {
+                                    if direct_pending_empty(&host,&ws){host.retrying(&ws,false)}
                                     sleep(Duration::from_millis(1500)).await;
                                 }
                             }
@@ -77,4 +80,9 @@ impl<H: Host> ArtiTransport<H> {
             }
         }
     }
+}
+
+fn direct_pending_empty<H: Host>(host: &H, ws: &str) -> bool {
+    host.with_db(|db| Ok(direct_pending(db.conn(), ws)?.is_empty()))
+        .unwrap_or(false)
 }

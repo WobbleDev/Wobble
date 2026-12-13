@@ -32,10 +32,22 @@ fn code(e: Error) -> &'static str {
 impl Desktop {
     pub(super) async fn sync_route(&self, r: Request) -> Response {
         if r.method == "GET" {
-            return self
+            let mut response = self
                 .core
                 .with_db(|db| api::dispatch(db, &r, false, !KEY.is_empty()))
                 .unwrap_or_else(|e| api::failure(code(e)));
+            if response.body["mode"] != "off"
+                && response.body["worksiteId"].as_str().is_some_and(|ws| {
+                    self.core
+                        .2
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .contains(ws)
+                })
+            {
+                response.body["retrying"] = true.into();
+            }
+            return response;
         }
         if r.method != "POST" || r.path != "/api/sync" {
             return api::failure("sync_invalid");
@@ -91,7 +103,19 @@ impl Desktop {
             }
             Enable {
                 mode: SyncMode::AlwaysAvailableDropbox,
-            } => self.dropbox()?.enable(ws).await?,
+            } => {
+                let transport = self.dropbox()?;
+                if let Some(id) = self.core.with_db(|db| {
+                    capture::found_from_restore(db, ws, SyncMode::AlwaysAvailableDropbox, None)
+                })? {
+                    transport.resume_enable(&id).await?;
+                    return Ok(SyncReply {
+                        worksite_id: Some(id),
+                        ..Default::default()
+                    });
+                }
+                transport.enable(ws).await?
+            }
             Invite { target } if dropbox => {
                 return Ok(SyncReply::invitation(
                     self.dropbox()?.invite(ws, &target).await?,

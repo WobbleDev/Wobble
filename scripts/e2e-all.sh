@@ -88,7 +88,7 @@ for suite in $suites; do
 	mkdir -p "$(dirname "$db")"
 	rm -f "$db" "$db-shm" "$db-wal" "$db-journal"
 	printf '{"path":"%s"}\n' "$db" >"$suite_dir/database.json"
-	WOBBLE_DB_PATH="$db" WOBBLE_SHIM_PORT=$port WOBBLE_STATIC_DIR=build "$shim" >"$suite_dir/server.log" 2>&1 &
+	WOBBLE_DB_PATH="$db" WOBBLE_SHIM_PORT=$port WOBBLE_SYNC_FIXTURE=1 WOBBLE_STATIC_DIR=build "$shim" >"$suite_dir/server.log" 2>&1 &
 	shim_pid=$!
 	tries=0
 	until curl -fs "http://127.0.0.1:$port/workers" >/dev/null 2>&1; do

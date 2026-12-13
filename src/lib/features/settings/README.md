@@ -25,3 +25,5 @@ Each section of the page is a component under `wells/`, in page order: `data-wel
 Shared pieces beside the building blocks: `picker.svelte` (a select bound to a row), `choice-set.svelte` (the Theme and Density toggle cards), `row-context.ts` (the described-by list a row and its control share), `data-error-notice.svelte`, `choice.ts`, `copy-text.ts`, `reload-page.ts` and `runtime-details.ts` (the About rows and the text Copy writes).
 
 This feature owns the Settings page's building blocks and its wells.
+
+Privacy includes `wells/sync-well.svelte` under the `#sync` anchor. It remounts when the Worksite changes so invitation codes and confirmations stay with their original Worksite. `sync-controls.svelte.ts` owns the account, ticket and command state. The shell supplies shared status and event-driven refresh through `worksiteSyncKey`.

@@ -10,7 +10,9 @@
 	import SettingsRow from '../settings-row.svelte';
 	import SettingsWell from '../settings-well.svelte';
 
-	let { encrypted }: { encrypted: boolean } = $props();
+	import SyncWell from './sync-well.svelte';
+	let { encrypted, name, worksiteId }: { encrypted: boolean; name: string; worksiteId?: string } =
+		$props();
 
 	let changeOpen = $state(false);
 	let confirmInput = $state<HTMLInputElement | null>(null);
@@ -56,6 +58,7 @@
 			}}>{m.settings_change_password()}</Button
 		>
 	</SettingsRow>
+	{#key worksiteId}<SyncWell {name} />{/key}
 </SettingsWell>
 
 <Dialog.Root

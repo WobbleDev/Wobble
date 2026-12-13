@@ -388,9 +388,7 @@ fn replay_sync_lifecycle_without_network() {
     run(Some(
         r#"{"action":"enable","mode":"always_available_dropbox"}"#,
     ));
-    let invite = run(Some(
-        r#"{"action":"invite","target":"peer@example.invalid"}"#,
-    ));
+    let invite = run(Some(r#"{"action":"invite","target":"peer@example.test"}"#));
     assert!(invite["ticket"]
         .as_str()
         .unwrap()
@@ -400,4 +398,31 @@ fn replay_sync_lifecycle_without_network() {
     assert_eq!(run(None)["lifecycleState"], "needs_relink");
     run(Some(r#"{"action":"disable"}"#));
     assert_eq!(run(None)["mode"], "off");
+}
+
+#[test]
+fn restored_worksite_founds_separate_direct_group() {
+    use crate::{
+        id::RandomId,
+        sync::{capture::*, SyncMode},
+    };
+    let db = open_seeded(":memory:", &RandomId).unwrap();
+    let ws = crate::worksite_persistence::list_worksites(db.conn()).unwrap()[0]
+        .id
+        .clone();
+    enable_worksite_sync_on_db(&db, &ws, SyncMode::DirectArti, None).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE sync_worksite_state SET lifecycle_state='disconnected_after_restore'",
+            [],
+        )
+        .unwrap();
+    let new = found_from_restore(&db, &ws, SyncMode::DirectArti, None)
+        .unwrap()
+        .unwrap();
+    assert_ne!(ws, new);
+    assert_eq!(
+        list_synced_worksites(db.conn()).unwrap()[0].worksite_id,
+        new
+    );
 }

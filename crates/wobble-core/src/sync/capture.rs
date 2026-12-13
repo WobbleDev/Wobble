@@ -297,6 +297,48 @@ fn new_enrollment_id() -> Result<[u8; 16]> {
     Ok(id)
 }
 
+/// A restored copy starts an independent group under a fresh Worksite ID. Move
+/// all v29 dependents before discarding the disconnected shell, in one commit.
+pub fn found_from_restore(
+    db: &Db,
+    ws: &str,
+    mode: SyncMode,
+    folder: Option<String>,
+) -> Result<Option<String>> {
+    atomically(db.conn(), |conn| {
+        if crate::sync::lifecycle::worksite_sync_status(conn, ws)?.1
+            != LifecycleState::DisconnectedAfterRestore
+        {
+            return Ok(None);
+        }
+        let id = crate::id::random_id();
+        conn.execute("INSERT INTO worksites(id,name,committee_goal) SELECT ?1,name,committee_goal FROM worksites WHERE id=?2",[id.as_str(),ws])?;
+        for table in [
+            "workers",
+            "worker_attributes",
+            "agitations",
+            "languages",
+            "worker_drafts",
+            "saved_views",
+        ] {
+            conn.execute(
+                &format!("UPDATE {table} SET worksite_id=?1 WHERE worksite_id=?2"),
+                [id.as_str(), ws],
+            )?;
+        }
+        conn.execute(
+            "UPDATE app_settings SET key=?1 WHERE key=?2",
+            [
+                crate::abbreviation_revision::revision_key(&id),
+                crate::abbreviation_revision::revision_key(ws),
+            ],
+        )?;
+        conn.execute("DELETE FROM worksites WHERE id=?1", [ws])?;
+        enable_in_transaction(conn, &id, mode, folder)?;
+        Ok(Some(id))
+    })
+}
+
 /// Enables sync on a Worksite: seeds its Loro CRDT from SQLite, initializes epoch 1,
 /// writes `sync_worksite_state`, and queues the initial encrypted snapshot into `sync_outbox`.
 pub fn enable_worksite_sync(
@@ -332,7 +374,10 @@ fn enable_in_transaction(
             "Cannot enable sync with mode 'off'.",
         ));
     }
-    if sync_active(conn, worksite_id)? {
+    // A paused enrollment still captures edits, but can be explicitly re-founded.
+    let (previous, life) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
+    guard_edits(Some(life))?;
+    if previous.is_enabled() && life == LifecycleState::Active {
         return Err(Error::coded(
             "sync_already_active",
             "Disable sync before founding another group.",
@@ -919,7 +964,7 @@ pub fn approve_join_request(
 /// Emits an explicit semantic CRDT mutation inside the caller's SQLite transaction when sync
 /// is active for `worksite_id`, sealing the incremental delta and inserting it into `sync_outbox`.
 ///
-/// Fast-path no-op (`Ok(None)`) whenever `sync_mode == 'off'` or `lifecycle_state != 'active'`.
+/// Fast-path no-op (`Ok(None)`) for local-only, disconnected and revoked Worksites. Relinking preserves queued edits.
 pub fn capture_worksite_mutation<F>(
     conn: &Connection,
     worksite_id: &str,

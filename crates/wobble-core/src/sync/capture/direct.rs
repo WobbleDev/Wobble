@@ -212,6 +212,14 @@ pub fn direct_pending(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Skip rows waiting only on other devices. Otherwise an offline device
+/// could keep the first batch at the head of every connected peer's queue.
+pub fn direct_pending_for(conn: &Connection, ws: &str, peer: &str) -> Result<Vec<[u8; 32]>> {
+    let mut stmt=conn.prepare("SELECT envelope_id FROM sync_outbox WHERE worksite_id=?1 AND EXISTS(SELECT 1 FROM json_each(pending_transports) WHERE value IN ('arti',?2)) ORDER BY rowid LIMIT 256")?;
+    let rows = stmt.query_map(params![ws, format!("device:{peer}")], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Only retire the exact batch captured before generating the diff. New writes
 /// during the network round and other offline recipients remain outstanding.
 pub fn confirm_direct(

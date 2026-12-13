@@ -148,3 +148,7 @@ the approval. Only the create-invitation reply exposes a ticket. Neither status 
 returns credentials, invitation secrets or key material. The desktop emits
 `wobble://sync-updated` with worksiteId and lifecycleState. The browser fixture requires
 WOBBLE_SYNC_FIXTURE=1 and never opens a network transport.
+
+The Rust-only reads `GET /api/sync/account` and `GET /api/sync/status` report
+installation and Worksite state respectively. The frozen Node oracle predates these
+routes. See `replay_sync_lifecycle_without_network` for local lifecycle coverage.

@@ -122,6 +122,14 @@ async fn three_peers_reconcile_offline_and_rotate_on_revocation() {
         a.sync(&ws, &b).await.unwrap();
         assert_eq!(b.name(&ws), "Offline change");
         assert!(a.pending(&ws) > 0);
+        assert!(a
+            .with_db(|db| direct_pending_for(db.conn(), &ws, "b"))
+            .unwrap()
+            .is_empty());
+        assert!(!a
+            .with_db(|db| direct_pending_for(db.conn(), &ws, "c"))
+            .unwrap()
+            .is_empty());
         a.sync(&ws, &c).await.unwrap();
         assert_eq!(c.name(&ws), "Offline change");
         assert_eq!(a.pending(&ws), 0);

@@ -161,7 +161,7 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
             let vv = read(s, 1024 * 1024).await?;
             let (batch, epoch, bytes, sent) = host.with_db(|db| {
                 Ok((
-                    direct_pending(db.conn(), ws)?,
+                    direct_pending_for(db.conn(), ws, peer)?,
                     load_current_epoch_material(db.conn(), ws)?.0,
                     missing_envelope(db.conn(), ws, &vv)?,
                     direct_version(db.conn(), ws)?,

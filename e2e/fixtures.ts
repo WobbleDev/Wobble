@@ -243,6 +243,28 @@ export const test = base.extend<{
 						body: await response.text()
 					});
 				} catch (error) {
+					// Recordings predating sync describe an unlinked, local-only installation.
+					if (request.method() === 'GET' && url.pathname === '/api/sync/status') {
+						await route.fulfill({
+							json: {
+								worksiteId: request.headers()[activeWorksiteHeaderName] ?? '',
+								mode: 'off',
+								lifecycleState: 'active',
+								deviceId: null,
+								active: [],
+								revoked: [],
+								invites: [],
+								branches: [],
+								pending: false,
+								retrying: false
+							}
+						});
+						return;
+					}
+					if (request.method() === 'GET' && url.pathname === '/api/sync/account') {
+						await route.fulfill({ json: { configured: false, accountId: null } });
+						return;
+					}
 					// The shell reads the automatic backup status on every page load, and no
 					// recording was made before that existed. Off is what a fresh install answers.
 					if (request.method() === 'GET' && url.pathname === '/api/auto-backup') {

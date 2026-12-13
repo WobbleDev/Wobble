@@ -18,9 +18,26 @@ use wobble_sync::{Host, SyncCoordinator};
 struct Core(
     Arc<Mutex<Option<App>>>,
     Arc<std::sync::OnceLock<tauri::AppHandle>>,
+    Arc<Mutex<std::collections::BTreeSet<String>>>,
 );
 mod actions;
 impl Host for Core {
+    fn retrying(&self, ws: &str, retry: bool) {
+        let changed = {
+            let mut set = self
+                .2
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if retry {
+                set.insert(ws.to_owned())
+            } else {
+                set.remove(ws)
+            }
+        };
+        if changed {
+            self.sync_updated(ws)
+        }
+    }
     fn sync_updated(&self, ws: &str) {
         if let Some(app) = self.1.get() {
             let Ok((_, life)) = self
@@ -57,7 +74,11 @@ pub struct Desktop {
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
         let state = std::path::Path::new(app.db_path()).with_file_name("arti-state");
-        let core = Core(Arc::new(Mutex::new(Some(app))), Arc::default());
+        let core = Core(
+            Arc::new(Mutex::new(Some(app))),
+            Arc::default(),
+            Arc::default(),
+        );
         // Public application key only. An unconfigured build cannot contact Dropbox.
         let key = option_env!("WOBBLE_DROPBOX_CLIENT_ID").unwrap_or_default();
         let coordinator = SyncCoordinator::dropbox(core.clone(), key.to_owned()).with_direct(state);

@@ -10,7 +10,6 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import SettingsWell from '../settings-well.svelte';
 	import SettingsRow from '../settings-row.svelte';
 	import { createSyncControls } from '../sync-controls.svelte.ts';
 
@@ -99,7 +98,11 @@
 	</div>
 {/snippet}
 
-<SettingsWell id="sync" title={m.sync_title()} description={m.sync_privacy()}>
+<section id="sync" aria-labelledby="sync-title" class="grid scroll-mt-6 border-t border-rule">
+	<header class="grid gap-1 px-6 py-4">
+		<h3 class="section-title" id="sync-title">{m.sync_title()}</h3>
+		<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
+	</header>
 	<SettingsRow
 		id="sync-account"
 		title={m.sync_account()}
@@ -244,7 +247,7 @@
 	{#if restored && form.submitted}<p role="status" class="px-6 pb-4 text-sm">
 			{m.sync_pending()}
 		</p>{/if}
-</SettingsWell>
+</section>
 
 <Dialog.Root bind:open={recovery}>
 	<Dialog.Content class="max-h-[85vh] overflow-y-auto">
@@ -294,6 +297,7 @@
 			<AlertDialog.Action
 				onclick={() => {
 					if (confirm) void form.run(confirm.command);
+					confirm = undefined;
 				}}>{confirm?.title}</AlertDialog.Action
 			>
 		</AlertDialog.Footer>

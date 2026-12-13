@@ -152,6 +152,7 @@ async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
     let core = Core(
         Arc::new(Mutex::new(Some(App::locked(file.to_str().unwrap())))),
         Arc::default(),
+        Arc::default(),
     );
     let coordinator = SyncCoordinator::new(core.clone(), move |host, _| {
         Ok(Some(Arc::new(DropboxApiTransport::fixture(

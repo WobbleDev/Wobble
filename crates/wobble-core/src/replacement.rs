@@ -821,6 +821,7 @@ mod tests {
             ("sync_key_rotations","(worksite_id,epoch,epoch_id,prev_epoch_id,previous_folder,envelope_bytes) VALUES ('preserved',2,X'01',X'02','old',X'03')"),
             ("sync_envelopes_seen","(worksite_id,envelope_id,delta_for_gc) VALUES ('preserved',X'01',1)"),
             ("sync_pending_invites","(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,submitted) VALUES ('preserved',X'01',X'02','target','folder',1)"),
+            ("sync_join_attempts","(invite_id,request_bytes,client_key,onion_key) VALUES (X'01',X'02',X'03',X'04')"),
             ("sync_pending_envelopes","(worksite_id,envelope_id,epoch,envelope_bytes) VALUES ('preserved',X'01',1,X'02')"),
             ("sync_pending_approvals","(worksite_id,invite_id,approval_bytes) VALUES ('preserved',X'01',X'02')")
         ]{

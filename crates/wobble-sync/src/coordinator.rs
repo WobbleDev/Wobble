@@ -250,6 +250,7 @@ impl<H: Host> Worker<H> {
                     continue;
                 }
             }
+            self.host.retrying(&self.ws, true);
             sleep(retry_delay(failures)).await;
             failures = failures.saturating_add(1);
         }
@@ -450,6 +451,7 @@ impl<H: Host> Worker<H> {
         self.cursor(&current, cur.dropbox_cursor.as_deref())?;
         self.flush(false).await?;
         self.transport.maintain(&current).await?;
+        self.host.retrying(&self.ws, false);
         if progress.acknowledged != Some(current.epoch) {
             let ack = self
                 .host

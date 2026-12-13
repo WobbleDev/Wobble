@@ -246,12 +246,11 @@ pub fn local(db: &Db, a: Action, fixture: bool) -> Result<SyncReply> {
             resolve_peer_conflict_on_db(db, ws, ConflictResolution::Adopt(parse_id(&branch)?))?
         }
         Enable { mode } if mode == Mode::DirectArti || fixture => {
-            enable_worksite_sync_on_db(
-                db,
-                ws,
-                mode,
-                (mode == Mode::AlwaysAvailableDropbox).then(|| "1".into()),
-            )?;
+            let folder = (mode == Mode::AlwaysAvailableDropbox).then(|| "1".to_string());
+            reply.worksite_id = found_from_restore(db, ws, mode, folder.clone())?;
+            if reply.worksite_id.is_none() {
+                enable_worksite_sync_on_db(db, ws, mode, folder)?;
+            }
         }
         Invite { target } => {
             return SyncReply::invitation(if a.mode == Mode::DirectArti {
