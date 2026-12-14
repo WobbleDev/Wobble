@@ -278,6 +278,7 @@ async fn arti_live_tor_roundtrip() {
     .await
     .unwrap()
     .unwrap();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(async move {
         tokio::pin!(incoming);
         let mut stream = incoming.next().await.unwrap().unwrap();
@@ -288,6 +289,7 @@ async fn arti_live_tor_roundtrip() {
         })
         .await
         .unwrap();
+        let _ = done_rx.await;
     });
     let mut stream = timeout(Duration::from_secs(180), async {
         loop {
@@ -303,6 +305,7 @@ async fn arti_live_tor_roundtrip() {
         stream.write_u8(7).await.unwrap();
         stream.flush().await.unwrap();
         assert_eq!(stream.read_u8().await.unwrap(), 8);
+        let _ = done_tx.send(());
         server.await.unwrap();
     })
     .await
