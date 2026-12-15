@@ -1,0 +1,5 @@
+# False-positive generic-api-key matches on SQLite column names (`x25519_secret_key` / `excluded.x25519_secret_key`).
+b8dbcf302b55672dfc31bc993f293f751da6b623:crates/wobble-core/src/sync/capture.rs:generic-api-key:198
+6ae9d56b9b2c2a5cd829621026f59fbdfc995b5d:crates/wobble-core/src/sync/lifecycle.rs:generic-api-key:14
+6ae9d56b9b2c2a5cd829621026f59fbdfc995b5d:crates/wobble-core/src/sync/capture.rs:generic-api-key:141
+6ae9d56b9b2c2a5cd829621026f59fbdfc995b5d:crates/wobble-core/src/sync/capture.rs:generic-api-key:182
