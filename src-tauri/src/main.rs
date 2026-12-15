@@ -6,20 +6,21 @@
 
 mod quit;
 mod remembered_window;
+mod sync;
 
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex,
+    Arc,
 };
 
-use quit::{QuitGate, QuitHost, ANSWER_TIMEOUT, QUIT_REQUESTED_EVENT};
+use quit::{QuitGate, ANSWER_TIMEOUT};
 use serde::Deserialize;
+use sync::{Desktop, TauriHost};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 use wobble_core::handle::{App, Request, Response};
-use wobble_core::id::RandomId;
 
 struct WindowRestoration {
     applied: AtomicBool,
@@ -30,24 +31,16 @@ fn remembered_window_flags() -> StateFlags {
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN
 }
 
-/// Runs one API request through the core and returns its response.
-///
-/// `rusqlite::Connection` is `Send` but not `Sync`, so `App` is not `Sync`; the `Mutex`
-/// is what lets `tauri::State` hold it, and it is also the serialization point every
-/// request goes through — the same single-connection model the Node handlers had.
-///
-/// `async` makes Tauri run this on its blocking thread pool instead of the main thread, so a
-/// slow request (restore, passphrase rotation, backup, import) cannot freeze the window.
+/// Keep blocking SQLite work off both the UI thread and async executor.
 #[tauri::command(async)]
-fn api_request(
-    app: tauri::State<'_, Mutex<App>>,
+async fn api_request(
     window: tauri::WebviewWindow,
     method: String,
     path: String,
     query: String,
     headers: Vec<(String, String)>,
     body: Option<String>,
-) -> Response {
+) -> Result<Response, &'static str> {
     let request = Request {
         method,
         path,
@@ -56,37 +49,21 @@ fn api_request(
         body,
     };
 
-    let app = app
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let response = app.handle(&request, &RandomId);
-    let restoration_state = window.state::<WindowRestoration>();
-    let restoration = restoration_state.inner();
-    if !restoration.applied.load(Ordering::Acquire) {
-        if let Ok(Some(remember)) = app.unlocked_window_preference() {
-            if !restoration.applied.swap(true, Ordering::AcqRel)
-                && remember
-                && restoration
-                    .snapshot
-                    .as_ref()
-                    .is_some_and(|saved| saved.restore(&window).is_err())
-            {
-                eprintln!("Wobble could not restore the remembered window.");
-            }
+    let desktop = window.state::<Arc<Desktop>>().inner().clone();
+    let (response, preference) = desktop.dispatch(request).await?;
+    let restoration = window.state::<WindowRestoration>();
+    if let Some(remember) = preference {
+        if !restoration.applied.swap(true, Ordering::AcqRel)
+            && remember
+            && restoration
+                .snapshot
+                .as_ref()
+                .is_some_and(|saved| saved.restore(&window).is_err())
+        {
+            eprintln!("Wobble could not restore the remembered window.");
         }
     }
-    response
-}
-
-struct TauriHost(tauri::AppHandle);
-
-impl QuitHost for TauriHost {
-    fn emit_quit_requested(&self) {
-        let _ = self.0.emit(QUIT_REQUESTED_EVENT, ());
-    }
-    fn exit(&self) {
-        self.0.exit(0);
-    }
+    Ok(response)
 }
 
 type Gate = QuitGate<TauriHost>;
@@ -168,7 +145,7 @@ fn initialize_native_locale(
 }
 
 /// The page confirmed the quit (nothing unsaved, or the organizer chose to discard).
-#[tauri::command]
+#[tauri::command(async)]
 fn exit_app(gate: tauri::State<'_, Gate>) {
     gate.exit();
 }
@@ -331,12 +308,20 @@ fn main() {
             // No database open or preference read occurs before explicit authentication.
             let mut core = App::locked(&db_path.to_string_lossy());
             core.set_event_log(&logs);
-            app.manage(Mutex::new(core));
+            let desktop = Desktop::new(core);
+            desktop.emit_to(app.handle().clone());
+            app.manage(desktop.clone());
             app.manage(WindowRestoration {
                 applied: AtomicBool::new(false),
                 snapshot: remembered_window::RememberedWindow::snapshot(app.handle()),
             });
-            app.manage(Gate::new(TauriHost(app.handle().clone()), ANSWER_TIMEOUT));
+            app.manage(Gate::new(
+                TauriHost {
+                    shell: app.handle().clone(),
+                    desktop,
+                },
+                ANSWER_TIMEOUT,
+            ));
 
             // A native menu whose Quit asks the page first. The Edit items keep
             // copy/paste working in the webview on macOS.

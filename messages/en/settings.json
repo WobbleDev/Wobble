@@ -72,7 +72,7 @@
 	"settings_exporting": "Exporting…",
 	"settings_backup_saved": "Backup saved at:",
 	"settings_restore_title": "Restore from a backup",
-	"settings_restore_description": "Replace everything on this computer with the contents of a backup file.",
+	"settings_restore_description": "Replace everything on this computer with the contents of a backup file. Restored synced Worksites open locally until reconnected in Configuration.",
 	"settings_restore_button": "Restore…",
 	"settings_restore_needs_desktop": "Restoring a backup needs the desktop app.",
 	"settings_auto_backup_title": "Back up automatically",
@@ -183,10 +183,10 @@
 	"settings_reset_settings_description": "Returns every saved setting to its default. Controls you have changed but not saved are left as they are. Workers, Notes and Worksites are not affected.",
 	"settings_reset_settings_button": "Reset settings…",
 	"settings_erase_title": "Erase all data",
-	"settings_erase_description": "Removes every Worksite, Worker, Note and Relationship from the active database. A safety copy is kept.",
+	"settings_erase_description": "Removes every Worksite, Worker, Note and Relationship from this computer, disconnects any Dropbox account connected on this computer and clears local sync caches. Teammates’ copies are not affected. A safety copy is kept.",
 	"settings_erase_button": "Erase all data…",
 	"settings_restore_dialog_title": "Restore from a backup?",
-	"settings_restore_dialog_description": "Restoring replaces every Worksite on this computer with the contents of the backup file you choose. Before it does, Wobble saves a copy of the current data beside the database, adding a .pre-restore- timestamp before its file extension, so you can go back.",
+	"settings_restore_dialog_description": "Restoring replaces every Worksite on this computer with the contents of the backup file you choose. Restored synced Worksites open locally until reconnected in Configuration. Before it does, Wobble saves a copy of the current data beside the database, adding a .pre-restore- timestamp before its file extension, so you can go back.",
 	"settings_restore_safety_copy": "Restored. The data that was replaced is saved at:",
 	"settings_reload": "Reload",
 	"settings_restoring": "Restoring…",
@@ -195,7 +195,7 @@
 	"settings_reset_dialog_description": "Every saved setting returns to its default. Controls you have changed but not saved are left as they are. Your Worksites and workers are not changed.",
 	"settings_reset_dialog_action": "Reset settings",
 	"settings_erase_dialog_title": "Erase all data on this computer?",
-	"settings_erase_dialog_description": "Wobble saves a safety copy beside the database before removing every Worksite, Worker, Note and Relationship. Settings are kept. Earlier backups and exports are not removed. Restore the safety copy to recover the erased data.",
+	"settings_erase_dialog_description": "Wobble saves a safety copy beside the database before removing every Worksite, Worker, Note and Relationship from this computer, disconnecting any Dropbox account connected on this computer and clearing local sync caches without affecting teammates’ copies. Settings are kept. Earlier backups and exports are not removed. Restore the safety copy to recover the erased data.",
 	"settings_erase_safety_copy": "Erased from the active database. To recover the data, restore this safety copy:",
 	"settings_erase_confirm_label": "Type {token} to confirm",
 	"settings_erasing": "Erasing…",
@@ -260,5 +260,18 @@
 				"countPlural=other": "{count} planned features"
 			}
 		}
-	]
+	],
+	"settings_sync_signpost_title": "Looking for per-Worksite sync?",
+	"settings_sync_signpost_body": "Per-Worksite sync lives in Configuration → Sync.",
+	"settings_sync_signpost_action": "Open Configuration → Sync",
+	"settings_dropbox_title": "Dropbox account",
+	"settings_dropbox_description": "This computer’s Dropbox account for Always-Available Sync.",
+	"settings_dropbox_not_linked": "No Dropbox account connected on this computer.",
+	"settings_dropbox_unconfigured": "Dropbox is not configured in this build.",
+	"settings_dropbox_used_by": "Used by",
+	"settings_dropbox_unused": "Not used by any Worksite yet",
+	"settings_dropbox_unlink_title": "Unlink Dropbox?",
+	"settings_dropbox_unlink_body": "Cloud syncing pauses until Dropbox is connected again. Local data stays safe.",
+	"settings_dropbox_affected": "Affected Worksites: {worksites}",
+	"settings_dropbox_used_by_badge": "Used by {name}"
 }

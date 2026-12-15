@@ -13,6 +13,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getContext } from 'svelte';
+	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -32,6 +33,12 @@
 	}: { worksite: Worksite; worksiteCount: number; workerCount: number } = $props();
 
 	const configurationDraft = getContext<ConfigurationDraftContext>(configurationDraftContextKey);
+	const sync = getContext<WorksiteSync>(worksiteSyncKey);
+	const syncActive = $derived(
+		sync.status !== undefined &&
+			sync.status.mode !== 'off' &&
+			sync.status.lifecycleState === 'active'
+	);
 
 	let confirmOpen = $state(false);
 	let pending = $state(false);
@@ -43,13 +50,23 @@
 	const isOnlyWorksite = $derived(worksiteCount === 1);
 	const cascadeSummary = $derived(m.configuration_delete_cascade({ count: workerCount }));
 	const sectionDescription = $derived(
-		m.configuration_delete_section_description({ name: worksite.name, cascade: cascadeSummary })
+		syncActive
+			? m.configuration_delete_section_description_synced({
+					name: worksite.name,
+					cascade: cascadeSummary
+				})
+			: m.configuration_delete_section_description({ name: worksite.name, cascade: cascadeSummary })
 	);
 	const confirmationDescription = $derived(
-		m.configuration_delete_confirmation_description({
-			name: worksite.name,
-			cascade: cascadeSummary
-		})
+		syncActive
+			? m.configuration_delete_confirmation_description_synced({
+					name: worksite.name,
+					cascade: cascadeSummary
+				})
+			: m.configuration_delete_confirmation_description({
+					name: worksite.name,
+					cascade: cascadeSummary
+				})
 	);
 	const armed = $derived(
 		workerCount === 0 ||
@@ -88,26 +105,28 @@
 	aria-labelledby="worksite-danger-zone-heading"
 	aria-describedby="worksite-danger-zone-description"
 >
-	<div class="grid gap-1">
-		<!-- The description stays a sentence in the sans voice: it is the text the
-		     region and its button are described by, so it is read, not scanned. -->
-		<h2 id="worksite-danger-zone-heading" class="section-title text-state-error">
-			{m.configuration_danger_zone()}
-		</h2>
-		<Field.Description id="worksite-danger-zone-description">
-			{sectionDescription}
-		</Field.Description>
-	</div>
-	<div>
-		<Button
-			type="button"
-			variant="destructive"
-			class="min-h-tap md:min-h-(--control-h)"
-			aria-describedby="worksite-danger-zone-description"
-			onclick={openConfirmation}
-		>
-			{deleteButtonLabel}
-		</Button>
+	<div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+		<div class="grid gap-1">
+			<!-- The description stays a sentence in the sans voice: it is the text the
+			     region and its button are described by, so it is read, not scanned. -->
+			<h2 id="worksite-danger-zone-heading" class="section-title text-state-error">
+				{m.configuration_danger_zone()}
+			</h2>
+			<Field.Description id="worksite-danger-zone-description">
+				{sectionDescription}
+			</Field.Description>
+		</div>
+		<div>
+			<Button
+				type="button"
+				variant="destructive"
+				class="min-h-tap md:min-h-(--control-h)"
+				aria-describedby="worksite-danger-zone-description"
+				onclick={openConfirmation}
+			>
+				{deleteButtonLabel}
+			</Button>
+		</div>
 	</div>
 </SectionCard>
 

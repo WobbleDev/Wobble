@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	/**
 	 * The top bar: the breadcrumbs, and the contact import.
 	 *
 	 * The Worksite mutation actions live on the data views only — Overview,
 	 * Workers, Mapping — while theme and navigation stay shared everywhere.
 	 */
+	import { getContext } from 'svelte';
+	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { page } from '$app/state';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import UploadIcon from '@lucide/svelte/icons/upload';
@@ -12,6 +15,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { navSyncLabel, syncDotClass, syncDotTone } from '#lib/shared/sync/status-summary.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import AppBreadcrumbs from './app-breadcrumbs.svelte';
 	import ContactCsvImportDialog from '../../features/workers/contact-import/contact-csv-import-dialog.svelte';
@@ -25,6 +29,7 @@
 		worksite: Worksite | null;
 		class?: string;
 	} = $props();
+	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const rail = Sidebar.useSidebar();
 	/** Import contacts mutates the Worksite, so it stands on the
 	    data views and nowhere else. */
@@ -66,7 +71,20 @@
 		data-tauri-drag-region
 		class="pointer-events-auto col-start-3 row-start-1 flex items-center gap-1 lg:order-3 lg:col-auto lg:row-auto lg:ml-auto lg:gap-2"
 	>
-		{#if worksite && isDataView}
+		{#if sync.status && worksite}
+			<a
+				href={resolve('/configuration#sync')}
+				class="inline-flex items-center gap-1.5 rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2 lg:hidden"
+				data-mobile-sync-pill
+			>
+				<span
+					class="size-2 shrink-0 rounded-full {syncDotClass(syncDotTone(sync.status))}"
+					aria-hidden="true"
+				></span>
+				<span>{navSyncLabel(sync.status)}</span>
+			</a>
+		{/if}
+		{#if worksite && isDataView && sync.status?.lifecycleState !== 'peer_conflict_halted'}
 			<IconTip label={m.shell_import_contacts()}>
 				{#snippet child({ props })}
 					<Button

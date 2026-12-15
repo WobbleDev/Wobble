@@ -295,6 +295,8 @@ pub fn run_scenario(db: &Db, scenario: &Scenario, id_source: &impl IdSource) -> 
     let mut expected = scenario.state.clone();
     normalize_answer_ids(&mut state);
     normalize_answer_ids(&mut expected);
+    normalize_bootstrap_version(&mut state);
+    normalize_bootstrap_version(&mut expected);
     if state != expected {
         return Err(crate::Error::Message(format!(
             "{}: database dump mismatch",
@@ -303,6 +305,20 @@ pub fn run_scenario(db: &Db, scenario: &Scenario, id_source: &impl IdSource) -> 
     }
 
     Ok(())
+}
+
+/// Normalizes a single `current-schema-bootstrap` migration row's version number to
+/// `CURRENT_SCHEMA_VERSION` so recorded contract fixtures stay valid across additive schema
+/// versions without churning the fixture file.
+fn normalize_bootstrap_version(state: &mut BTreeMap<String, Vec<Value>>) {
+    let Some(rows) = state.get_mut("schema_migrations") else {
+        return;
+    };
+    if rows.len() == 1
+        && rows[0].get("name").and_then(Value::as_str) == Some("current-schema-bootstrap")
+    {
+        rows[0]["version"] = Value::from(crate::schema::CURRENT_SCHEMA_VERSION);
+    }
 }
 
 /// Stamps the core writes from the wall clock (a Worker draft's `updatedAt` and its table's
@@ -346,4 +362,120 @@ pub fn record_scenario(scenario: &mut Scenario) -> crate::Result<()> {
     scenario.state = dump_state(conn)?;
 
     Ok(())
+}
+
+#[test]
+fn replay_sync_lifecycle_without_network() {
+    use crate::{id::RandomId, sync::api};
+    let db = open_seeded(":memory:", &RandomId).unwrap();
+    let run = |body: Option<&str>| {
+        let req = Request {
+            method: if body.is_some() { "POST" } else { "GET" }.into(),
+            path: if body.is_some() {
+                "/api/sync"
+            } else {
+                "/api/sync/status"
+            }
+            .into(),
+            headers: vec![],
+            query: String::new(),
+            body: body.map(String::from),
+        };
+        api::dispatch(&db, &req, true, true).unwrap().body
+    };
+    assert_eq!(run(None)["mode"], "off");
+    run(Some(r#"{"action":"link"}"#));
+    run(Some(
+        r#"{"action":"enable","mode":"always_available_dropbox"}"#,
+    ));
+    let invite = run(Some(r#"{"action":"invite","target":"peer@example.test"}"#));
+    assert!(invite["ticket"]
+        .as_str()
+        .unwrap()
+        .starts_with("wobble-invite://"));
+    assert_eq!(run(None)["invites"].as_array().unwrap().len(), 1);
+    run(Some(r#"{"action":"unlink"}"#));
+    assert_eq!(run(None)["lifecycleState"], "needs_relink");
+    run(Some(r#"{"action":"disable"}"#));
+    assert_eq!(run(None)["mode"], "off");
+}
+
+#[test]
+fn restored_worksite_founds_separate_direct_group() {
+    use crate::{
+        id::RandomId,
+        sync::{capture::*, SyncMode},
+    };
+    let db = open_seeded(":memory:", &RandomId).unwrap();
+    let ws = crate::worksite_persistence::list_worksites(db.conn()).unwrap()[0]
+        .id
+        .clone();
+    enable_worksite_sync_on_db(&db, &ws, SyncMode::DirectArti, None).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE sync_worksite_state SET lifecycle_state='disconnected_after_restore'",
+            [],
+        )
+        .unwrap();
+    let new = found_from_restore(&db, &ws, SyncMode::DirectArti, None)
+        .unwrap()
+        .unwrap();
+    assert_ne!(ws, new);
+    assert_eq!(
+        list_synced_worksites(db.conn()).unwrap()[0].worksite_id,
+        new
+    );
+}
+
+#[test]
+fn join_attempts_cleaned_on_worksite_delete_and_sync_reset() {
+    use crate::{
+        id::RandomId,
+        sync::{api, capture::*, SyncMode},
+    };
+    let db = open_seeded(":memory:", &RandomId).unwrap();
+    let ws1 = crate::worksite_persistence::list_worksites(db.conn()).unwrap()[0]
+        .id
+        .clone();
+    let ws2 = crate::worksite_persistence::create_worksite(db.conn(), &RandomId)
+        .unwrap()
+        .id;
+    enable_worksite_sync_on_db(&db, &ws1, SyncMode::DirectArti, None).unwrap();
+    let ticket1 = create_direct_invite(db.conn(), &ws1).unwrap();
+    let ticket2 = create_direct_invite(db.conn(), &ws1).unwrap();
+    let ticket_fresh = create_direct_invite(db.conn(), &ws1).unwrap();
+    let pair1 = direct_request(db.conn(), &ticket1).unwrap();
+    let pair2 = direct_request(db.conn(), &ticket2).unwrap();
+    let pair_fresh = direct_request(db.conn(), &ticket_fresh).unwrap();
+    api::save_attempt(&db, &ticket1.invite_id, &(pair1.0, Some(pair1.1))).unwrap();
+    api::confirm_destination(&db, &ticket1.invite_id, Some(&ws1)).unwrap();
+    api::save_attempt(&db, &ticket2.invite_id, &(pair2.0, Some(pair2.1))).unwrap();
+    api::confirm_destination(&db, &ticket2.invite_id, Some(&ws2)).unwrap();
+    api::save_attempt(
+        &db,
+        &ticket_fresh.invite_id,
+        &(pair_fresh.0, Some(pair_fresh.1)),
+    )
+    .unwrap();
+    assert!(has_pending_direct_join_attempts(db.conn()).unwrap());
+
+    // Sync reset (disable / localOnly) removes replace_worksite attempt for ws1.
+    disable_worksite_sync_on_db(&db, &ws1).unwrap();
+    assert!(api::attempt(&db, &ticket1.invite_id).unwrap().is_none());
+    assert!(api::attempt(&db, &ticket2.invite_id).unwrap().is_some());
+    assert!(api::attempt(&db, &ticket_fresh.invite_id)
+        .unwrap()
+        .is_some());
+
+    // Deleting ws2 cascades and removes its replace_worksite attempt, leaving fresh join intact.
+    db.conn()
+        .execute("DELETE FROM worksites WHERE id = ?1", [&ws2])
+        .unwrap();
+    assert!(api::attempt(&db, &ticket2.invite_id).unwrap().is_none());
+    assert!(api::attempt(&db, &ticket_fresh.invite_id)
+        .unwrap()
+        .is_some());
+
+    api::clear_attempt(&db, &ticket_fresh.invite_id).unwrap();
+    assert!(!has_pending_direct_join_attempts(db.conn()).unwrap());
 }

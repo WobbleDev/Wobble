@@ -83,9 +83,10 @@ fn a_v25_database_ends_with_the_abbreviation_keys_alone_and_keeps_everything_els
     drop(App::open_legacy_fixture(&path));
     // LEGACY-PLAINTEXT-FIXTURE: temp-constructed legacy-schema source for upgrade-read test (intentional plaintext, never production).
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(raw_version(&conn), Some(28));
+    assert_eq!(raw_version(&conn), Some(30));
     assert!(migration_rows(&conn).contains(&(26, "abbreviation".to_owned())));
     assert!(migration_rows(&conn).contains(&(28, "abbreviation-contract".to_owned())));
+    assert!(migration_rows(&conn).contains(&(30, "worksite-sync-metadata".to_owned())));
     assert_eq!(
         options_of(&conn, "dept"),
         json!([
@@ -127,7 +128,7 @@ fn every_upgradable_version_ends_with_the_abbreviation_keys_alone() {
         drop(App::open_legacy_fixture(&path));
         // LEGACY-PLAINTEXT-FIXTURE: temp-constructed legacy-schema source for upgrade-read test (intentional plaintext, never production).
         let conn = Connection::open(&path).unwrap();
-        assert_eq!(raw_version(&conn), Some(28), "v{version}");
+        assert_eq!(raw_version(&conn), Some(30), "v{version}");
         let options = options_of(&conn, "dept");
         let answers = options.as_array().unwrap();
         assert_eq!(answers.len(), 2, "v{version}");
@@ -241,10 +242,10 @@ fn a_v27_database_loses_the_old_keys_and_settings_and_keeps_the_new_ones() {
     drop(App::open_legacy_fixture(&path));
     // LEGACY-PLAINTEXT-FIXTURE: temp-constructed legacy-schema source for upgrade-read test (intentional plaintext, never production).
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(raw_version(&conn), Some(28));
+    assert_eq!(raw_version(&conn), Some(30));
     assert_eq!(
         migration_rows(&conn).last().unwrap(),
-        &(28, "abbreviation-contract".to_owned())
+        &(30, "worksite-sync-metadata".to_owned())
     );
     assert_eq!(
         options_of(&conn, "dept"),

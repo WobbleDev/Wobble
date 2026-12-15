@@ -22,27 +22,64 @@ fn io(error: std::io::Error) -> Error {
 /// Hash every stored application row with type/length framing, independent of row order.
 /// This checks data preservation across SQLCipher's independently salted exports.
 pub(crate) fn records(path: &Path, secret: Option<&Secret>) -> Result<Vec<u8>> {
-    let conn = key::open_keyed_readonly(path, secret)?;
-    records_connection(&conn)
+    records_filtered(path, secret, false)
 }
 
-fn records_connection(conn: &rusqlite::Connection) -> Result<Vec<u8>> {
+fn records_filtered(
+    path: &Path,
+    secret: Option<&Secret>,
+    strip_device_private: bool,
+) -> Result<Vec<u8>> {
+    let conn = key::open_keyed_readonly(path, secret)?;
+    if strip_device_private {
+        crate::sync::lifecycle::assert_device_private_sync_data_stripped(&conn)?;
+    }
+    records_connection_filtered(&conn, strip_device_private)
+}
+
+fn records_connection_filtered(
+    conn: &rusqlite::Connection,
+    strip_device_private: bool,
+) -> Result<Vec<u8>> {
     let mut tables = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?;
     let names = tables
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut result = Sha256::new();
     for name in names {
+        if strip_device_private
+            && crate::sync::lifecycle::DEVICE_PRIVATE_SYNC_TABLES.contains(&name.as_str())
+        {
+            continue;
+        }
         result.update((name.len() as u64).to_le_bytes());
         result.update(name.as_bytes());
         let mut statement =
             conn.prepare(&format!("SELECT * FROM \"{}\"", name.replace('"', "\"\"")))?;
         let columns = statement.column_count();
+        let skip_cols: Vec<bool> = (0..columns)
+            .map(|idx| {
+                strip_device_private
+                    && name == "sync_worksite_state"
+                    && statement.column_name(idx).ok().is_some_and(|col| {
+                        // Rewritten by stripping; `assert_device_private_sync_data_stripped`
+                        // checks the exact value of each on the copy.
+                        col == "lifecycle_state"
+                            || crate::sync::lifecycle::CLEARED_WORKSITE_COLUMNS
+                                .iter()
+                                .any(|(cleared, _)| *cleared == col)
+                    })
+            })
+            .collect();
         let mut rows = statement.query([])?;
         let mut hashes = Vec::new();
         while let Some(row) = rows.next()? {
             let mut hash = Sha256::new();
-            for column in 0..columns {
+            for (column, &skip) in skip_cols.iter().enumerate().take(columns) {
+                if skip {
+                    hash.update([0]);
+                    continue;
+                }
                 match row.get_ref(column)? {
                     ValueRef::Null => hash.update([0]),
                     ValueRef::Integer(value) => {
@@ -92,6 +129,24 @@ fn advance(marker: &mut Marker, phase: MarkerPhase) -> Result<()> {
     Ok(())
 }
 
+struct ExportStage(PathBuf);
+impl ExportStage {
+    fn new(dir: &Path) -> Result<Self> {
+        let path = dir.join(format!(".wobble-export-{}.stage", uuid::Uuid::new_v4()));
+        reserve(&path)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for ExportStage {
+    fn drop(&mut self) {
+        for suffix in ["-wal", "-shm", "-journal", ""] {
+            let mut path = self.0.as_os_str().to_owned();
+            path.push(suffix);
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// Export an open database through a private, verified staging file. Overwriting a
 /// chosen export is atomic; safety-copy callers require a new destination. A failure
 /// never truncates an existing destination or attaches it as another schema.
@@ -130,39 +185,51 @@ pub(crate) fn export_connection(
     if !overwrite {
         reserve(&destination)?;
     }
-    let stage = parent.join(format!(".wobble-export-{}.stage", uuid::Uuid::new_v4()));
-    let mut owns_stage = false;
     let result = (|| -> Result<()> {
-        reserve(&stage)?;
-        owns_stage = true;
-        let expected = records_connection(source)?;
+        let local = Path::new(&source_path)
+            .parent()
+            .map(Path::to_owned)
+            .unwrap_or_else(std::env::temp_dir);
+        let ExportStage(ref stage) = ExportStage::new(&local)?;
+        let expected = records_connection_filtered(source, true)?;
         match secret {
-            Some(_) => key::export_via_attach(source, &stage, secret)?,
+            Some(_) => key::export_via_attach(source, stage, secret)?,
             None => {
                 // Intentional ephemeral/legacy tests only; production callers supply a key.
-                let mut target = rusqlite::Connection::open(&stage)?;
+                let mut target = rusqlite::Connection::open(stage)?;
                 key::backup_via_handles(source, &mut target)?;
             }
         }
-        key::settle_to_single_file(&stage, secret)?;
-        key::verify_copy_keyed(&stage, secret)?;
-        if records(&stage, secret)? != expected {
+        {
+            let stage_conn = key::open_keyed(stage, secret)?;
+            stage_conn.pragma_update(None, "journal_mode", "DELETE")?;
+            crate::sync::lifecycle::strip_device_private_sync_data(&stage_conn)?;
+        }
+        key::settle_to_single_file(stage, secret)?;
+        key::verify_copy_keyed(stage, secret)?;
+        if records_filtered(stage, secret, true)? != expected {
             return Err(recovery_error());
         }
-        key::atomic_replace(&stage, &destination)?;
+        if local == parent {
+            key::atomic_replace(stage, &destination)?;
+        } else {
+            // Only the stripped, verified single file may cross volumes.
+            let transfer = ExportStage::new(&parent)?;
+            std::fs::copy(stage, &transfer.0).map_err(io)?;
+            if key::file_hash_hex(stage)? != key::file_hash_hex(&transfer.0)? {
+                return Err(recovery_error());
+            }
+            key::atomic_replace(&transfer.0, &destination)?;
+        }
         Ok(())
     })();
-    if result.is_err() {
-        if owns_stage {
-            let _ = std::fs::remove_file(&stage);
-        }
-        if !overwrite
-            && destination
-                .metadata()
-                .is_ok_and(|metadata| metadata.len() == 0)
-        {
-            let _ = std::fs::remove_file(&destination);
-        }
+    if result.is_err()
+        && !overwrite
+        && destination
+            .metadata()
+            .is_ok_and(|metadata| metadata.len() == 0)
+    {
+        let _ = std::fs::remove_file(&destination);
     }
     result
 }
@@ -467,6 +534,9 @@ pub fn prepare(
         let conn = key::open_keyed(&stage, Some(next))?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         crate::schema::apply_migrations(&conn)?;
+        if operation == "restore" {
+            crate::sync::lifecycle::sanitize_restored_database(&conn)?;
+        }
         crate::store_validation::validate(&conn)?;
     }
     key::settle_to_single_file(&stage, Some(next))?;
@@ -688,6 +758,19 @@ pub fn recover(live: &Path, supplied: &Secret) -> Result<RecoveryOutcome> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn abandoned_export_stage_removes_every_sidecar() {
+        let files = Files::new();
+        let stage = ExportStage::new(&files.0).unwrap();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut name = stage.0.as_os_str().to_owned();
+            name.push(suffix);
+            std::fs::write(name, b"private").unwrap();
+        }
+        drop(stage);
+        assert_eq!(std::fs::read_dir(&files.0).unwrap().count(), 0);
+    }
+
     use super::*;
     use crate::db::Db;
 
@@ -725,6 +808,28 @@ mod tests {
             .unwrap();
         drop(db);
         key::settle_to_single_file(path, key).unwrap();
+    }
+
+    #[test]
+    fn filtered_records_refuse_a_copy_that_was_not_stripped() {
+        let files = Files::new();
+        create(&files.live(), None);
+        assert!(records_filtered(&files.live(), None, true).is_ok());
+        let conn = rusqlite::Connection::open(files.live()).unwrap();
+        for (table,values) in [
+            ("sync_dropbox_account","(id,account_id,refresh_token) VALUES (1,'dbid:left','behind')"),
+            ("sync_key_rotations","(worksite_id,epoch,epoch_id,prev_epoch_id,previous_folder,envelope_bytes) VALUES ('preserved',2,X'01',X'02','old',X'03')"),
+            ("sync_envelopes_seen","(worksite_id,envelope_id,delta_for_gc) VALUES ('preserved',X'01',1)"),
+            ("sync_pending_invites","(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,request_bytes,submitted) VALUES ('preserved',X'01',X'02','target','folder',X'05',1)"),
+            ("sync_join_attempts","(invite_id,request_bytes,client_key,onion_key,replace_worksite) VALUES (X'01',X'02',X'03',X'04','preserved')"),
+            ("sync_pending_envelopes","(worksite_id,envelope_id,epoch,envelope_bytes) VALUES ('preserved',X'01',1,X'02')"),
+            ("sync_pending_approvals","(worksite_id,invite_id,direct_request_hash,direct_auth_public,approval_bytes) VALUES ('preserved',X'01',X'06',X'07',X'02')")
+        ]{
+            conn.execute(&format!("INSERT INTO {table} {values}"),[]).unwrap();
+            assert!(records_filtered(&files.live(),None,true).is_err(),"{table}");
+            conn.execute(&format!("DELETE FROM {table}"),[]).unwrap();
+            assert!(records_filtered(&files.live(),None,true).is_ok());
+        }
     }
 
     #[test]
@@ -931,8 +1036,8 @@ mod tests {
         let safety = files.0.join("safety.sqlite");
         export_connection(db.conn(), &safety, Some(&current), false).unwrap();
         assert_eq!(
-            records(&safety, Some(&current)).unwrap(),
-            records_connection(db.conn()).unwrap()
+            records_filtered(&safety, Some(&current), true).unwrap(),
+            records_connection_filtered(db.conn(), true).unwrap()
         );
     }
     #[test]

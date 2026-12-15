@@ -1,0 +1,90 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { createWorksiteSync } from './worksite-sync.svelte.ts';
+import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
+import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
+
+function setup(lifecycleState: SyncStatus['lifecycleState']) {
+	let active = 'one';
+	let emit: (id: string) => void = () => {};
+	const release = vi.fn();
+	const refresh = vi.fn<(current: () => boolean) => Promise<void>>().mockResolvedValue(undefined);
+	const status = vi.fn(async (): Promise<SyncStatus> => ({
+		worksiteId: 'one',
+		mode: 'direct_arti',
+		lifecycleState,
+		epoch: 1,
+		lastSyncedAt: null,
+		deviceId: null,
+		deviceName: null,
+		peers: [],
+		revokedPeers: [],
+		invites: [],
+		conflictBranches: [],
+		pending: false,
+		retrying: false
+	}));
+	const account = vi.fn(async (): Promise<SyncAccount> => ({
+		configured: true,
+		accountId: null,
+		email: null,
+		deviceName: null,
+		worksites: []
+	}));
+	const sync = createWorksiteSync({
+		active: () => active,
+		status,
+		account,
+		refresh,
+		listen: async (f) => {
+			emit = f;
+			return release;
+		}
+	});
+	return {
+		sync,
+		refresh,
+		release,
+		status,
+		account,
+		send: (id: string) => emit(id),
+		change: () => (active = 'two')
+	};
+}
+afterEach(() => vi.useRealTimers());
+it.each([
+	['disconnected_after_restore', 'restored', 'Needs attention'],
+	['peer_conflict_halted', 'paused', 'Sync paused — conflict'],
+	['revoked', 'removed', 'Device removed'],
+	['needs_relink', 'paused', 'Needs attention']
+] as const)('shows the %s recovery notice', async (state, copy, label) => {
+	const { sync } = setup(state);
+	await sync.load();
+	expect(sync.notice).toContain(copy);
+	expect(sync.label).toBe(label);
+});
+it('loads the Active Worksite status and installation-wide account together', async () => {
+	const { sync, status, account } = setup('active');
+	await sync.load();
+	expect(status).toHaveBeenCalledTimes(1);
+	expect(account).toHaveBeenCalledTimes(1);
+	expect(sync.account?.configured).toBe(true);
+});
+it('coalesces updates and prevents a late read from replacing another Worksite’s drafts', async () => {
+	vi.useFakeTimers();
+	const { sync, refresh, release, status, send, change } = setup('active');
+	const stop = sync.start();
+	send('two');
+	await vi.advanceTimersByTimeAsync(110);
+	expect(refresh).not.toHaveBeenCalled();
+	send('one');
+	send('one');
+	await vi.advanceTimersByTimeAsync(110);
+	expect(refresh).toHaveBeenCalledTimes(1);
+	expect(status).toHaveBeenCalledTimes(1);
+	const current = refresh.mock.calls[0][0];
+	expect(current()).toBe(true);
+	change();
+	expect(current()).toBe(false);
+	stop();
+	expect(release).toHaveBeenCalledOnce();
+});

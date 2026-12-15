@@ -232,6 +232,43 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
         body: if body.is_empty() { None } else { Some(body) },
     };
 
+    // Only the disposable Playwright store can simulate an external lifecycle transition.
+    if std::env::var("WOBBLE_SYNC_FIXTURE").as_deref() == Ok("1")
+        && forwarded.method == "POST"
+        && forwarded.path == "/api/sync/fixture"
+    {
+        use wobble_core::{
+            request_worksite::resolve_request_worksite,
+            sync::{api, LifecycleState},
+        };
+        let response=app.with_sync_db(|db|{
+            let Some(site)=resolve_request_worksite(db.conn(),&forwarded)? else{return Ok(api::failure("sync_invalid"))};
+            let Some(state)=LifecycleState::parse(&forwarded.query) else{return Ok(api::failure("sync_invalid"))};
+            if state == LifecycleState::PeerConflictHalted {
+                let current = wobble_core::sync::lifecycle::worksite_sync_status(db.conn(), &site.id)?;
+                if current.0.is_enabled() && current.1 == LifecycleState::Active {
+                    api::seed_fixture_conflict(db, &site.id)?;
+                    return Ok(api::SyncReply::default().response());
+                }
+            }
+            let n=db.conn().execute("UPDATE sync_worksite_state SET lifecycle_state=?1 WHERE worksite_id=?2 AND lifecycle_state='active'",[state.as_str(),&site.id])?;
+            if n==0{return Ok(api::failure("sync_invalid"))}
+            Ok(api::SyncReply::default().response())
+        });
+        return to_http_response(response.unwrap_or_else(|_| api::failure("sync_invalid")));
+    }
+    if std::env::var("WOBBLE_SYNC_FIXTURE").as_deref() == Ok("1")
+        && matches!(
+            forwarded.path.as_str(),
+            "/api/sync" | "/api/sync/account" | "/api/sync/status"
+        )
+    {
+        use wobble_core::sync::api;
+        return to_http_response(
+            app.with_sync_db(|db| api::dispatch(db, &forwarded, true, true))
+                .unwrap_or_else(|e| api::failure(e.code().unwrap_or("sync_invalid"))),
+        );
+    }
     to_http_response(app.handle(&forwarded, ids))
 }
 

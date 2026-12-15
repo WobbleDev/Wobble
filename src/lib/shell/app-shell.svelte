@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, setContext, untrack } from 'svelte';
+	import { resolve } from '$app/paths';
+	import { onMount, setContext, tick, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
 	import {
 		destroyWindow,
@@ -41,7 +42,7 @@
 	} from '#lib/features/overview/overview-entrance-animation.svelte.ts';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import { PanCapability } from '#lib/hooks/pan-capability.svelte.ts';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { cn } from '#lib/utils.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -58,7 +59,61 @@
 	import type { Snippet } from 'svelte';
 	import type { WorksiteDataset } from '#lib/client/dataset-api.ts';
 
+	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
+	import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
+	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { scrollToCurrentHash } from '#lib/shared/sync/scroll-to-section.ts';
+	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
 	let { children, data }: { children: Snippet; data: WorksiteDataset } = $props();
+	const sync = createWorksiteSync({
+		active: () => data.worksite?.id ?? '',
+		listen: listenForSync,
+		status: syncStatus,
+		account: syncAccount,
+		action: syncAction,
+		activate: async (id) => {
+			await setActiveWorksite(id);
+			await invalidateAll();
+		},
+		refresh: refreshWorkers
+	});
+	setContext(worksiteSyncKey, sync);
+	$effect(() => {
+		const id = data.worksite?.id;
+		untrack(() => {
+			if (id !== sync.status?.worksiteId) void sync.load();
+		});
+	});
+	$effect(() => {
+		const pathname = page.url.pathname;
+		const hash = page.url.hash;
+		const activeId = data.worksite?.id;
+		untrack(() => {
+			if (!hash) return;
+			void tick().then(() => {
+				let frames = 0;
+				const attempt = () => {
+					void pathname;
+					void activeId;
+					const id = decodeURIComponent(hash.slice(1));
+					const target = document.getElementById(id);
+					if (!target && frames < 60) {
+						frames += 1;
+						requestAnimationFrame(attempt);
+						return;
+					}
+					if (!target) return;
+					scrollToCurrentHash({
+						reducedMotion: reducedMotion(),
+						highlight: hash === '#sync'
+					});
+				};
+				requestAnimationFrame(attempt);
+			});
+		});
+	});
+	onMount(sync.start);
 	/* A desktop app has no browser menu. Fields keep theirs (paste, spell check), and
 	   so does selected text in a selectable element, so Copy still works. */
 	function suppressContextMenu(event: MouseEvent) {
@@ -304,7 +359,7 @@
 				   navigation rail, in the chart backdrop and the fitted form alike. */
 				isOverview || chartBackdropShown
 					? '[clip-path:inset(0_0_0_calc(-1*var(--overview-rail-reach)))]'
-					: 'overflow-hidden'
+					: 'overflow-clip'
 			)}
 			data-bullseye-base-surface={chartBackdropShown && data.worksite ? '' : undefined}
 		>
@@ -313,6 +368,15 @@
 		     focused chart backdrop, so the zoomed chart slides under the breadcrumbs and
 		     actions instead of covering them. -->
 			<AppHeaderBar worksite={data.worksite} class="relative z-[4]" />
+			{#if sync.notice}
+				<div
+					role="alert"
+					class="relative z-[4] flex items-center justify-between gap-3 border-y border-rule bg-inset px-6 py-2 text-sm font-medium text-state-error"
+				>
+					{sync.notice}
+					<a class="shrink-0 underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
+				</div>
+			{/if}
 			{#if settingsContext.saveError}
 				<p role="alert" class="bg-inset px-4 py-2 text-sm text-state-error lg:px-6">
 					{settingsContext.saveError}

@@ -359,7 +359,7 @@ fn candidates(lists: &Lists, name: &str, worksite_values: &[&str]) -> Vec<String
     out.extend(stated_form(lists, name).filter(|form| fits(form)));
     out.extend(acronym_forms(lists, name, worksite_values));
     out.extend(word_shortenings(lists, name));
-    out.extend(initials_form(lists, name));
+    out.extend(initials_form(lists, name).filter(|s| fits(s)));
     // The spec rule is literal: 9 graphemes and then the ellipsis, even when the
     // ninth grapheme is a space ("Rotating …"). Trimming the cut broke the reviewed
     // Agitations header expectation, so the space stays.
@@ -500,6 +500,14 @@ pub fn resolve(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn expanding_initials_still_fit() {
+        let name = "ﬃrst ﬃrst ﬃrst ﬃrst";
+        assert!(candidates(lists_for("en"), name, &[])
+            .iter()
+            .all(|s| fits(s)));
+    }
+
     use super::*;
     use crate::abbreviation_lists::Lists;
 

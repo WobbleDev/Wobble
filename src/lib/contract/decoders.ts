@@ -15,6 +15,7 @@ import { decodeBootStatus } from '#lib/client/boot-api.ts';
 import { decodeWorksiteDataset } from '#lib/client/dataset-api.ts';
 import { decodeDraft } from '#lib/client/worker-drafts-api.ts';
 import { decodeWorkerReply } from '#lib/client/worker-writes-api.ts';
+import { decodeSyncAccount, decodeSyncReply, decodeSyncStatus } from '#lib/client/sync-api.ts';
 
 /** A contact import body: the accepted rows with the Attribute ids the review saw. */
 function isReviewedImport(requestBody: unknown) {
@@ -46,6 +47,9 @@ const decoders: Record<string, Decoder> = {
 	'POST /api/configuration/preview': (body) => decodeConfigurationPreview(body),
 	'POST /api/configuration/abbreviations': (body) => decodeAbbreviationSuggestions(body),
 	'GET /api/data-file': (body) => decodeDataFile(body),
+	'GET /api/sync/status': (body) => decodeSyncStatus(body),
+	'GET /api/sync/account': (body) => decodeSyncAccount(body),
+	'POST /api/sync': (body) => decodeSyncReply(body),
 	'GET /api/runtime': (body) => decodeRuntimeInfo(body),
 	'POST /api/restore': (body) => decodeSafetyCopyPath(body),
 	'POST /api/erase': (body) => decodeSafetyCopyPath(body)

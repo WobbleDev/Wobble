@@ -17,3 +17,19 @@
 @import './styles/glass.css';
 @import './styles/reading-sheet.css';
 @import './styles/ruled-sheet-menus.css';
+
+/* Brief outline highlight after a "Sync ↓" or alert-banner jump lands on the Sync card. */
+.sync-anchor-highlight {
+	outline: 2px solid var(--action);
+	outline-offset: 2px;
+	animation: sync-anchor-fade 1.2s ease-out;
+}
+@keyframes sync-anchor-fade {
+	0%,
+	60% {
+		outline-color: var(--action);
+	}
+	100% {
+		outline-color: transparent;
+	}
+}

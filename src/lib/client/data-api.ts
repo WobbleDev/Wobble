@@ -1,3 +1,4 @@
+import type { EraseReceipt } from './generated/EraseReceipt.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { ApiError } from './api-error.ts';
 import { decodeDataFile, decodeSafetyCopyPath, isRecord, type DataFileInfo } from './api-decode.ts';
@@ -127,12 +128,19 @@ export async function restoreBackup(path: string, credential: RestoreCredential)
  * Asks the core to erase every Worksite (C05). It writes the safety copy first and keeps
  * the schema and the settings; the reply names the copy.
  */
-export function eraseAllData(): Promise<string> {
+export function eraseAllData(receipt?: (copies: string[]) => void): Promise<string> {
 	return requestJson(
 		'/api/erase',
 		jsonInit('POST', { confirm: 'erase' }),
 		(status) => m.settings_data_error_http_erase({ status }),
-		decodeSafetyCopyPath
+		(value) => {
+			const path = decodeSafetyCopyPath(value);
+			const copies = (value as EraseReceipt).unstrippedSafetyCopies ?? [];
+			if (!Array.isArray(copies) || !copies.every((p) => typeof p === 'string'))
+				throw new Error('Invalid safety copy receipt.');
+			receipt?.(copies);
+			return path;
+		}
 	);
 }
 

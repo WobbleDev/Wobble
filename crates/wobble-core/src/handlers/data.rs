@@ -1,6 +1,15 @@
 //! The data-control routes: where the database file is, restoring it from a backup, and
 //! erasing every Worksite while keeping the settings and the schema.
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+struct EraseReceipt {
+    safety_copy_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    unstripped_safety_copies: Option<Vec<String>>,
+}
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags};
@@ -199,7 +208,16 @@ pub(crate) fn post_erase_keyed(
         Ok(path) => path,
         Err(response) => return Ok(response),
     };
-    if let Err(error) = db.conn().execute("DELETE FROM worksites", []) {
+    let erase_result = (|| -> Result<()> {
+        // Before the transaction, so the cascade from `worksites` overwrites what it frees.
+        db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
+        let tx = db.conn().unchecked_transaction()?;
+        tx.execute("DELETE FROM worksites", [])?;
+        crate::sync::lifecycle::wipe_all_sync_tables(&tx)?;
+        tx.commit()?;
+        Ok(())
+    })();
+    if let Err(error) = erase_result {
         return Ok(coded_message_response(
             500,
             ERASE_FAILED_CODE,
@@ -210,10 +228,45 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
+    let unstripped = crate::safety_copies::strip_sync_data(target, secret, &safety_copy);
+
+    if let Err(error) = compact_after_erase(db.conn()) {
+        return Ok(coded_message_response(
+            500,
+            ERASE_FAILED_CODE,
+            &format!(
+                "The data was erased, but the database file could not be compacted: {error}. \
+                 The data that was there is saved at {}.",
+                safety_copy.display()
+            ),
+        ));
+    }
+
     Ok(json_response(
         200,
-        json!({ "safetyCopyPath": safety_copy.to_string_lossy() }),
+        serde_json::to_value(EraseReceipt {
+            safety_copy_path: safety_copy.to_string_lossy().into_owned(),
+            unstripped_safety_copies: (!unstripped.is_empty()).then(|| {
+                unstripped
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect()
+            }),
+        })?,
     ))
+}
+
+/// Rebuilds the database without freed pages, then empties the write-ahead log that still
+/// holds earlier page images. `VACUUM` writes through the log, so the checkpoint comes last.
+fn compact_after_erase(conn: &Connection) -> Result<()> {
+    conn.execute_batch("VACUUM;")?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |row| row.get(0))?;
+    if busy != 0 {
+        return Err(crate::Error::Message(
+            "another connection is holding the write-ahead log".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Checks the chosen file is a readable, intact SQLite database this app can upgrade. It
@@ -458,6 +511,11 @@ fn upgrade_staging_keyed(
     schema::apply_migrations(&conn).map_err(|error| {
         format!(
             "The restored database could not be upgraded: {error}. The live database was left unchanged."
+        )
+    })?;
+    crate::sync::lifecycle::sanitize_restored_database(&conn).map_err(|error| {
+        format!(
+            "The restored database could not be sanitized: {error}. The live database was left unchanged."
         )
     })?;
     // A single file is simpler to swap and cannot leave a staging WAL behind.

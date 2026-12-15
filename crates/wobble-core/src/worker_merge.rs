@@ -695,6 +695,7 @@ pub(crate) fn commit_merge(
         return Ok((MergeOutcome::DecisionsRequired, None));
     };
 
+    let survivor_before = crate::assembly::read_worker(&tx, &Some(worksite.clone()), survivor_id)?;
     update_survivor(&tx, survivor_id, &plan.survivor)?;
     write_children(&tx, survivor_id, &plan.survivor)?;
     delete_incident_edges(&tx, ids)?;
@@ -712,6 +713,27 @@ pub(crate) fn commit_merge(
     }
 
     let post = capture(&tx, worksite, ids)?;
+    if let Some(survivor_w) =
+        crate::assembly::read_worker(&tx, &Some(worksite.clone()), survivor_id)?
+    {
+        let survivor_update = crate::sync::capture::worker_to_update(&survivor_w);
+        let survivor_before = survivor_before.as_ref().map_or_else(
+            || survivor_update.clone(),
+            crate::sync::capture::worker_to_update,
+        );
+        let removed_edges: Vec<(String, String)> = pre.edges.iter().cloned().collect();
+        let added_edges: Vec<(String, String)> = post.edges.iter().cloned().collect();
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.record_worker_merge(
+                survivor_id,
+                absorbed_id,
+                &survivor_before,
+                &survivor_update,
+                &removed_edges,
+                &added_edges,
+            )
+        })?;
+    }
     tx.commit()?;
 
     let token = id_source.next_id();
@@ -752,6 +774,7 @@ pub(crate) fn undo_merge(
         return Ok(MergeOutcome::UndoExpired);
     }
 
+    let merged = crate::assembly::read_worker(&tx, &Some(worksite.clone()), &snapshot.survivor_id)?;
     delete_incident_edges(&tx, ids)?;
     for id in ids {
         let Some(Some(rows)) = snapshot.pre.workers.get(id) else {
@@ -785,6 +808,25 @@ pub(crate) fn undo_merge(
     if capture(&tx, worksite, ids)? != snapshot.pre {
         // Dropping the transaction rolls every write back.
         return Ok(MergeOutcome::UndoExpired);
+    }
+    if let (Some(merged), Some(restored)) = (
+        merged,
+        crate::assembly::read_worker(&tx, &Some(worksite.clone()), &snapshot.survivor_id)?,
+    ) {
+        let merged = crate::sync::capture::worker_to_update(&merged);
+        let restored = crate::sync::capture::worker_to_update(&restored);
+        let post_edges: Vec<(String, String)> = snapshot.post.edges.iter().cloned().collect();
+        let pre_edges: Vec<(String, String)> = snapshot.pre.edges.iter().cloned().collect();
+        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
+            crdt.undo_worker_merge(
+                &snapshot.survivor_id,
+                &snapshot.absorbed_id,
+                &merged,
+                &restored,
+                &post_edges,
+                &pre_edges,
+            )
+        })?;
     }
     tx.commit()?;
 

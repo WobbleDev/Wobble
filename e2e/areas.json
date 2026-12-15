@@ -21,6 +21,7 @@
 		"**/operation-feedback.spec.ts"
 	],
 	"settings-ui": [
+		"**/worksite-sync.spec.ts",
 		"**/settings.spec.ts",
 		"**/no-scroll-density.spec.ts",
 		"**/i18n-shell.spec.ts",

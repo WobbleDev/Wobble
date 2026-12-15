@@ -9,4 +9,4 @@ rm -f "$db" "$db-shm" "$db-wal" "$db-journal"
 npm run build
 echo "Run tests with:"
 echo "  WOBBLE_E2E_REUSE=1 WOBBLE_E2E_PORT=$port WOBBLE_E2E_SUITE=regular WOBBLE_E2E_DB=$db npx playwright test e2e/<file> --project=chromium --workers=1"
-WOBBLE_DB_PATH="$db" WOBBLE_SHIM_PORT=$port WOBBLE_STATIC_DIR=build exec cargo run -p wobble-dev-shim
+WOBBLE_DB_PATH="$db" WOBBLE_SHIM_PORT=$port WOBBLE_SYNC_FIXTURE=1 WOBBLE_STATIC_DIR=build exec cargo run -p wobble-dev-shim

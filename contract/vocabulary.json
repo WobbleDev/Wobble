@@ -1,4 +1,12 @@
 {
+	"syncMode": ["off", "always_available_dropbox", "direct_arti"],
+	"syncLifecycle": [
+		"active",
+		"disconnected_after_restore",
+		"needs_relink",
+		"peer_conflict_halted",
+		"revoked"
+	],
 	"assessment": ["Unassessed", "Leader", "Activist", "Supporter", "Disengaged", "Hostile"],
 	"theme": ["system", "light", "dark"],
 	"density": ["compact", "standard", "comfortable"],

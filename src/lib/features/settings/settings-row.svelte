@@ -46,6 +46,7 @@
 </script>
 
 <div
+	{id}
 	data-row={id}
 	data-unavailable={unavailable ? 'true' : undefined}
 	class={cn(

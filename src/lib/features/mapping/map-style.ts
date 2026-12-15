@@ -139,6 +139,26 @@ export function nodeRadius(relationshipCount: number): number {
 }
 
 /**
+ * Counter-scales node radius in SVG user units when zoomed in past whole-map
+ * `referenceZoom`, so rendered screen radius grows at most 1.25× instead of
+ * scaling linearly into chunky dots.
+ */
+export function drawnNodeRadius(baseRadius: number, zoom: number, referenceZoom: number): number {
+	if (
+		!Number.isFinite(zoom) ||
+		zoom <= 0 ||
+		!Number.isFinite(referenceZoom) ||
+		referenceZoom <= 0
+	) {
+		return baseRadius;
+	}
+	const ratio = zoom / referenceZoom;
+	if (ratio <= 1) return baseRadius;
+	const screenGrowth = Math.min(1.25, ratio);
+	return baseRadius * (screenGrowth / ratio);
+}
+
+/**
  * A node's own boundary: hollow for the Unassessed, panel-edged for everyone
  * else, so a filled dot always reads as a standing.
  */

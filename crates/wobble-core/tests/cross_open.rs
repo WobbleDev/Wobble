@@ -62,8 +62,8 @@ fn reads_a_node_created_v12_database_fully() {
     assert_eq!(state.len(), 12, "all 12 current tables are dumped");
     assert_eq!(
         state["schema_migrations"].len(),
-        17,
-        "12, then 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 and 28"
+        19,
+        "12, then 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29 and 30"
     );
     assert_eq!(state["app_settings"].len(), 2);
     assert_eq!(state["worksites"].len(), 1);
@@ -139,6 +139,12 @@ fn reads_a_node_created_v12_database_fully() {
     assert_eq!(migrations[16]["version"], 28);
     assert_eq!(migrations[16]["name"], "abbreviation-contract");
     assert_eq!(migrations[16]["applied_at"], "$t");
+    assert_eq!(migrations[17]["version"], 29);
+    assert_eq!(migrations[17]["name"], "worksite-sync-tables");
+    assert_eq!(migrations[17]["applied_at"], "$t");
+    assert_eq!(migrations[18]["version"], 30);
+    assert_eq!(migrations[18]["name"], "worksite-sync-metadata");
+    assert_eq!(migrations[18]["applied_at"], "$t");
 
     // The answers are `{id, value}` now: the reader returns each one with its id.
     let worksite = active_worksite(conn);
@@ -171,7 +177,7 @@ fn reads_a_rust_created_v12_database_fully() {
     let conn = db.conn();
 
     let migrations = dump_state(conn).expect("dumps every table")["schema_migrations"].clone();
-    assert_eq!(migrations.len(), 17);
+    assert_eq!(migrations.len(), 19);
     assert_eq!(migrations[2]["version"], 14);
     assert_eq!(migrations[3]["version"], 15);
     assert_eq!(migrations[3]["name"], "lookup-indexes");
@@ -209,6 +215,12 @@ fn reads_a_rust_created_v12_database_fully() {
     assert_eq!(migrations[16]["version"], 28);
     assert_eq!(migrations[16]["name"], "abbreviation-contract");
     assert_eq!(migrations[16]["applied_at"], "$t");
+    assert_eq!(migrations[17]["version"], 29);
+    assert_eq!(migrations[17]["name"], "worksite-sync-tables");
+    assert_eq!(migrations[17]["applied_at"], "$t");
+    assert_eq!(migrations[18]["version"], 30);
+    assert_eq!(migrations[18]["name"], "worksite-sync-metadata");
+    assert_eq!(migrations[18]["applied_at"], "$t");
 
     let workers = read_workers(conn, &Some(active_worksite(conn))).expect("decodes both workers");
     assert_eq!(workers.len(), 2);

@@ -101,11 +101,19 @@ pub fn enforce_modes(
         kept: &HashSet<&'a str>,
         out: &mut Vec<&'a str>,
     ) {
-        if kept.contains(root) {
-            out.push(root);
-        }
-        for child in children.get(&Some(root)).into_iter().flatten() {
-            held_in(&child.id, children, kept, out);
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if kept.contains(id) {
+                out.push(id)
+            }
+            stack.extend(
+                children
+                    .get(&Some(id))
+                    .into_iter()
+                    .flatten()
+                    .rev()
+                    .map(|child| child.id.as_str()),
+            );
         }
     }
 

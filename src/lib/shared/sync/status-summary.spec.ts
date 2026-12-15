@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
+import type { WorksiteSyncSummary } from '#lib/client/generated/WorksiteSyncSummary.ts';
+import {
+	activeSyncReadout,
+	navSyncLabel,
+	pendingRequestCount,
+	peerActivityLabel,
+	switcherSyncSubtitle,
+	syncDotClass,
+	syncDotTone
+} from './status-summary.ts';
+
+const base: SyncStatus = {
+	worksiteId: 'one',
+	mode: 'always_available_dropbox',
+	lifecycleState: 'active',
+	epoch: 1,
+	lastSyncedAt: 1_700_000_000,
+	deviceId: 'dev-a',
+	deviceName: 'Kitchen laptop',
+	peers: [
+		{
+			deviceId: 'dev-a',
+			deviceName: 'Kitchen laptop',
+			thisComputer: true,
+			lastSeenAt: null,
+			reachable: false
+		}
+	],
+	revokedPeers: [],
+	invites: [],
+	conflictBranches: [],
+	pending: false,
+	retrying: false
+};
+
+describe('sync status summary', () => {
+	it('derives dot tones and CSS classes for local, active, warning and error states', () => {
+		expect(syncDotTone(undefined)).toBe('neutral');
+		expect(syncDotTone({ ...base, mode: 'off' })).toBe('neutral');
+		expect(syncDotTone(base)).toBe('success');
+		expect(syncDotTone({ ...base, retrying: true })).toBe('warning');
+		expect(syncDotTone({ ...base, lifecycleState: 'needs_relink' })).toBe('warning');
+		expect(syncDotTone({ ...base, lifecycleState: 'peer_conflict_halted' })).toBe('error');
+		expect(syncDotTone({ ...base, lifecycleState: 'revoked' })).toBe('error');
+		expect(syncDotClass('success')).toBe('bg-state-success');
+		expect(syncDotClass('warning')).toBe('bg-[var(--state-warning)]');
+		expect(syncDotClass('error')).toBe('bg-state-error');
+		expect(syncDotClass('neutral')).toBe('bg-ink-3');
+	});
+	it('labels the navigation rail statuses', () => {
+		expect(navSyncLabel({ ...base, mode: 'off' })).toBe('Local only');
+		expect(navSyncLabel(base)).toBe('Synced');
+		expect(navSyncLabel({ ...base, pending: true })).toBe('Syncing');
+		expect(navSyncLabel({ ...base, retrying: true })).toBe('Offline · Retrying');
+		expect(navSyncLabel({ ...base, lifecycleState: 'needs_relink' })).toBe('Needs attention');
+		expect(navSyncLabel({ ...base, lifecycleState: 'peer_conflict_halted' })).toBe(
+			'Sync paused — conflict'
+		);
+		expect(navSyncLabel({ ...base, lifecycleState: 'revoked' })).toBe('Device removed');
+	});
+	it('counts pending requests and labels the rail with them', () => {
+		const status: SyncStatus = {
+			...base,
+			invites: [
+				{
+					inviteId: 'a',
+					target: null,
+					requester: 'dev-b',
+					requesterName: 'Sam',
+					safetyNumber: '111 222',
+					ticket: null,
+					expiresAt: 10
+				}
+			]
+		};
+		expect(pendingRequestCount(status)).toBe(1);
+		expect(navSyncLabel(status)).toBe('1 join request');
+	});
+	it('labels switcher subtitles for each mode and lifecycle', () => {
+		const summary = (over: Partial<WorksiteSyncSummary>): WorksiteSyncSummary => ({
+			worksiteId: 'one',
+			mode: 'always_available_dropbox',
+			lifecycleState: 'active',
+			activeCount: 2,
+			pendingRequests: 0,
+			...over
+		});
+		expect(switcherSyncSubtitle(undefined)).toBe('Local only');
+		expect(switcherSyncSubtitle(summary({}))).toBe('Always-Available · 2 devices');
+		expect(switcherSyncSubtitle(summary({ mode: 'direct_arti' }))).toBe('Direct Sync · 2 devices');
+		expect(switcherSyncSubtitle(summary({ lifecycleState: 'disconnected_after_restore' }))).toBe(
+			'Restored · disconnected'
+		);
+		expect(switcherSyncSubtitle(summary({ lifecycleState: 'peer_conflict_halted' }))).toBe(
+			'Sync paused — conflict'
+		);
+	});
+	it('formats peer activity and active readouts', () => {
+		const now = 1_700_000_060_000;
+		expect(peerActivityLabel({ ...base.peers[0], reachable: true }, now)).toBe('Reachable');
+		expect(peerActivityLabel({ ...base.peers[0], lastSeenAt: 1_700_000_000 }, now)).toContain(
+			'Last seen'
+		);
+		expect(activeSyncReadout({ ...base, lastSyncedAt: 1_700_000_000 }, now)).toContain('Synced');
+		expect(
+			activeSyncReadout(
+				{
+					...base,
+					mode: 'direct_arti',
+					peers: [
+						base.peers[0],
+						{
+							deviceId: 'dev-b',
+							deviceName: 'Sam',
+							thisComputer: false,
+							lastSeenAt: null,
+							reachable: true
+						}
+					]
+				},
+				now
+			)
+		).toBe('1 peer reachable');
+	});
+});

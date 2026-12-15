@@ -1,6 +1,7 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
 import {
+	drawnNodeRadius,
 	hitRadius,
 	isEgoLink,
 	linkOpacity,
@@ -40,6 +41,38 @@ describe('nodeRadius', () => {
 	it('treats missing or negative counts as alone', () => {
 		expect(nodeRadius(-3)).toBe(4);
 		expect(nodeRadius(Number.NaN)).toBe(4);
+	});
+});
+
+describe('drawnNodeRadius', () => {
+	it('returns baseRadius when zoom <= referenceZoom', () => {
+		expect(drawnNodeRadius(8, 1, 1)).toBe(8);
+		expect(drawnNodeRadius(8, 0.5, 1)).toBe(8);
+		expect(drawnNodeRadius(8, 0.25, 0.5)).toBe(8);
+	});
+
+	it('grows linearly in screen space for 1 < zoom / referenceZoom < 1.25', () => {
+		expect(drawnNodeRadius(8, 1.1, 1)).toBe(8);
+		expect(drawnNodeRadius(8, 1.2, 1)).toBe(8);
+		expect(drawnNodeRadius(12, 0.6, 0.5)).toBe(12);
+	});
+
+	it('counter-scales when zoom / referenceZoom >= 1.25', () => {
+		expect(drawnNodeRadius(8, 1.25, 1)).toBe(8);
+		const drawn = drawnNodeRadius(8, 3, 1);
+		expect(drawn).toBeCloseTo((8 * 1.25) / 3);
+		expect(drawn * 3).toBeCloseTo(8 * 1 * 1.25);
+
+		const refScaled = drawnNodeRadius(10, 1.5, 0.5);
+		expect(refScaled).toBeCloseTo((10 * 1.25) / 3);
+		expect(refScaled * 1.5).toBeCloseTo(10 * 0.5 * 1.25);
+	});
+
+	it('returns baseRadius when zoom or referenceZoom is 0, negative, NaN, or Infinity', () => {
+		for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			expect(drawnNodeRadius(8, bad, 1)).toBe(8);
+			expect(drawnNodeRadius(8, 1, bad)).toBe(8);
+		}
 	});
 });
 
