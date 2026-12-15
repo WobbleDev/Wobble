@@ -5,7 +5,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { dismissSplash } from '#lib/shell/dismiss-splash.ts';
 	import { createStartupRecovery } from '#lib/shell/startup-recovery.svelte.ts';
-	import { copyText } from '#lib/features/settings/copy-text.ts';
+	import { copyText } from '#lib/shared/text/clipboard.ts';
 	import { version } from '../../package.json';
 	const recovery = createStartupRecovery({
 		reload: () => window.location.reload(),

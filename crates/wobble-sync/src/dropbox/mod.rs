@@ -67,13 +67,32 @@ impl<H: Host> DropboxApiTransport<H> {
         if token.refresh_token.is_empty() {
             return Err(Error::OAuth);
         }
+        let account_id = token.account_id.ok_or(Error::OAuth)?;
+        self.api.set_access(token.access_token).await;
+        let email = match self
+            .api
+            .call(
+                &self.host,
+                "users/get_current_account",
+                None,
+                Value::Null,
+                None,
+                RPC_CAP,
+            )
+            .await
+        {
+            Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .and_then(|value| value["email"].as_str().map(str::to_owned)),
+            Err(_) => None,
+        };
         let account = DropboxAccount {
-            account_id: token.account_id.ok_or(Error::OAuth)?,
+            account_id,
             refresh_token: token.refresh_token,
+            email,
         };
         self.host
             .with_db(|db| save_dropbox_account(db.conn(), &account))?;
-        self.api.set_access(token.access_token).await;
         Ok(())
     }
     async fn rpc(&self, method: &'static str, ns: Option<&str>, arg: Value) -> Result<Value> {

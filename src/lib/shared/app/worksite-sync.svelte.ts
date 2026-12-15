@@ -1,5 +1,9 @@
+import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
+import type { SyncCommand } from '#lib/client/generated/SyncCommand.ts';
+import type { SyncReply } from '#lib/client/generated/SyncReply.ts';
 import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { navSyncLabel } from '#lib/shared/sync/status-summary.ts';
 
 export const worksiteSyncKey = Symbol('worksite-sync');
 export type WorksiteSync = ReturnType<typeof createWorksiteSync>;
@@ -7,21 +11,37 @@ export type WorksiteSync = ReturnType<typeof createWorksiteSync>;
 export function createWorksiteSync(host: {
 	active: () => string;
 	status: () => Promise<SyncStatus>;
+	account: () => Promise<SyncAccount>;
+	action?: (command: SyncCommand) => Promise<SyncReply>;
+	activate?: (id: string) => Promise<void>;
 	listen: (notify: (id: string) => void) => Promise<() => void>;
 	refresh: (stillActive: () => boolean) => Promise<void>;
 }) {
 	let status = $state.raw<SyncStatus>();
+	let account = $state.raw<SyncAccount>();
 	let failed = $state(false);
 	let generation = 0;
+	async function loadAccount() {
+		try {
+			account = await host.account();
+		} catch {
+			// The status read owns the visible failure; account metadata can stay absent.
+		}
+	}
 	async function load() {
 		const version = ++generation;
 		const id = host.active();
 		if (status?.worksiteId !== id) status = undefined;
 		try {
-			const next = await host.status();
-			if (version === generation && id === host.active() && next.worksiteId === id) {
-				status = next;
-				failed = false;
+			const [next] = await Promise.all([
+				id ? host.status() : Promise.resolve(undefined),
+				loadAccount()
+			]);
+			if (version === generation && id === host.active()) {
+				if (!id || !next || next.worksiteId === id) {
+					if (next) status = next;
+					failed = false;
+				}
 			}
 		} catch {
 			if (version === generation) failed = true;
@@ -31,6 +51,7 @@ export function createWorksiteSync(host: {
 		let stopped = false;
 		let release: (() => void) | undefined;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		void loadAccount();
 		function notify(id: string) {
 			if (!id || id !== host.active() || stopped) return;
 			clearTimeout(timer);
@@ -63,16 +84,33 @@ export function createWorksiteSync(host: {
 	return {
 		start,
 		load,
+		loadAccount,
+		readAccount() {
+			return host.account();
+		},
+		runAction(command: SyncCommand) {
+			if (!host.action) {
+				return Promise.reject(new Error('Sync action host not configured.'));
+			}
+			return host.action(command);
+		},
+		activateWorksite(id: string) {
+			if (!host.activate) {
+				return Promise.resolve();
+			}
+			return host.activate(id);
+		},
 		get status() {
 			return status;
+		},
+		get account() {
+			return account;
 		},
 		get failed() {
 			return failed;
 		},
 		get label() {
-			if (status?.lifecycleState !== 'active') return m.sync_action_needed();
-			if (failed || status.retrying) return m.sync_retrying();
-			return status.pending ? m.sync_syncing() : m.sync_synced();
+			return navSyncLabel(status);
 		},
 		get notice() {
 			switch (status?.lifecycleState) {

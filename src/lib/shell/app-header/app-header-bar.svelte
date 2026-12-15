@@ -15,6 +15,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { navSyncLabel, syncDotClass, syncDotTone } from '#lib/shared/sync/status-summary.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import AppBreadcrumbs from './app-breadcrumbs.svelte';
 	import ContactCsvImportDialog from '../../features/workers/contact-import/contact-csv-import-dialog.svelte';
@@ -70,12 +71,18 @@
 		data-tauri-drag-region
 		class="pointer-events-auto col-start-3 row-start-1 flex items-center gap-1 lg:order-3 lg:col-auto lg:row-auto lg:ml-auto lg:gap-2"
 	>
-		{#if sync.status && sync.status.mode !== 'off'}
+		{#if sync.status && worksite}
 			<a
-				href={resolve('/settings#sync')}
-				class="rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2"
-				>{sync.label}</a
+				href={resolve('/configuration#sync')}
+				class="inline-flex items-center gap-1.5 rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2 lg:hidden"
+				data-mobile-sync-pill
 			>
+				<span
+					class="size-2 shrink-0 rounded-full {syncDotClass(syncDotTone(sync.status))}"
+					aria-hidden="true"
+				></span>
+				<span>{navSyncLabel(sync.status)}</span>
+			</a>
 		{/if}
 		{#if worksite && isDataView && sync.status?.lifecycleState !== 'peer_conflict_halted'}
 			<IconTip label={m.shell_import_contacts()}>

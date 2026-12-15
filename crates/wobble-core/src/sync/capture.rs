@@ -22,10 +22,11 @@ use crate::sync::canonicalize::{
 };
 use crate::sync::crdt::{stable_peer_id, WorksiteCrdt};
 use crate::sync::crypto::{
-    elected_merger, merged_registry, revoked_by_any, rotation_conflict, BootstrapSecret,
-    DataEnvelope, DataEnvelopeHeader, DataEnvelopeKind, DeviceIdentity, EpochKey, InnerBody,
-    InviterDelegation, JoinApproval, JoinRequest, KeyRotationEnvelope, KeyRotationPayload,
-    MemberRegistry, OpenedKeyRotation, VerifiedRotation,
+    default_device_name, elected_merger, merged_registry, revoked_by_any, rotation_conflict,
+    sanitize_device_name, sanitize_or_default_device_name, BootstrapSecret, DataEnvelope,
+    DataEnvelopeHeader, DataEnvelopeKind, DeviceIdentity, EpochKey, InnerBody, InviterDelegation,
+    JoinApproval, JoinRequest, KeyRotationEnvelope, KeyRotationPayload, MemberRegistry,
+    OpenedKeyRotation, VerifiedRotation,
 };
 use crate::sync::lifecycle::generate_opaque_hs_nickname;
 use crate::sync::{LifecycleState, SyncMode};
@@ -191,20 +192,20 @@ fn pending_transports_json(mode: SyncMode) -> &'static str {
 
 /// Loads the installation's `DeviceIdentity` from `sync_device_identity` if present.
 pub fn load_device_identity(conn: &Connection) -> Result<Option<DeviceIdentity>> {
-    type Secrets = (String, Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>);
+    type Secrets = (String, String, Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>);
     let row: Option<Secrets> = conn
         .query_row(
-            "SELECT device_id, ed25519_secret_key, x25519_secret_key \
+            "SELECT device_id, device_name, ed25519_secret_key, x25519_secret_key \
              FROM sync_device_identity WHERE id = 1",
             [],
             |r| {
-                let ed = r.get::<_, Vec<u8>>(1).map(Zeroizing::new)?;
-                let x = r.get::<_, Vec<u8>>(2).map(Zeroizing::new)?;
-                Ok((r.get(0)?, ed, x))
+                let ed = r.get::<_, Vec<u8>>(2).map(Zeroizing::new)?;
+                let x = r.get::<_, Vec<u8>>(3).map(Zeroizing::new)?;
+                Ok((r.get(0)?, r.get(1)?, ed, x))
             },
         )
         .optional()?;
-    let Some((device_id, ed_vec, x_vec)) = row else {
+    let Some((device_id, device_name, ed_vec, x_vec)) = row else {
         return Ok(None);
     };
     let ed: [u8; 32] = ed_vec
@@ -215,7 +216,9 @@ pub fn load_device_identity(conn: &Connection) -> Result<Option<DeviceIdentity>>
         .as_slice()
         .try_into()
         .map_err(|_| Error::Message("Invalid x25519_secret_key length.".to_owned()))?;
-    Ok(Some(DeviceIdentity::from_raw(device_id, ed, x)))
+    Ok(Some(
+        DeviceIdentity::from_raw(device_id, ed, x).with_device_name(&device_name),
+    ))
 }
 
 /// Loads or creates the installation's `DeviceIdentity` inside `sync_device_identity`.
@@ -224,22 +227,25 @@ pub fn load_or_create_device_identity(conn: &Connection) -> Result<DeviceIdentit
         return Ok(existing);
     }
     let device_id = format!("dev-{}", uuid::Uuid::new_v4());
-    let identity = DeviceIdentity::generate(device_id)?;
+    let identity = DeviceIdentity::generate_named(device_id, default_device_name())?;
     save_device_identity(conn, &identity)?;
     Ok(identity)
 }
 
 /// Persists a specific `DeviceIdentity` (replacing any prior row `id = 1`).
 pub fn save_device_identity(conn: &Connection, identity: &DeviceIdentity) -> Result<()> {
+    let name = sanitize_or_default_device_name(&identity.device_name);
     conn.execute(
-        "INSERT INTO sync_device_identity (id, device_id, ed25519_secret_key, x25519_secret_key) \
-         VALUES (1, ?1, ?2, ?3) \
+        "INSERT INTO sync_device_identity (id, device_id, device_name, ed25519_secret_key, x25519_secret_key) \
+         VALUES (1, ?1, ?2, ?3, ?4) \
          ON CONFLICT(id) DO UPDATE SET \
            device_id = excluded.device_id, \
+           device_name = excluded.device_name, \
            ed25519_secret_key = excluded.ed25519_secret_key, \
            x25519_secret_key = excluded.x25519_secret_key",
         params![
             identity.device_id,
+            name,
             identity.ed25519_secret_bytes().as_slice(),
             identity.x25519_secret_bytes().as_slice(),
         ],
@@ -280,6 +286,7 @@ fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> 
         "sync_pending_approvals",
         "sync_pending_invites",
         "sync_pending_envelopes",
+        "sync_peer_activity",
     ] {
         conn.execute(
             &format!("DELETE FROM {table} WHERE worksite_id = ?1"),
@@ -705,6 +712,125 @@ fn bootstrap_in_transaction(
     Ok(())
 }
 
+mod legacy_v29 {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[derive(Deserialize)]
+    pub struct PeerRecord {
+        pub device_id: String,
+        pub ed25519_public_key: [u8; 32],
+        pub x25519_public_key: [u8; 32],
+        pub dropbox_account_id: Option<String>,
+        pub arti_onion_address: Option<String>,
+        pub arti_client_auth_public_key: Option<[u8; 32]>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct MemberRegistry {
+        pub active_peers: BTreeMap<String, PeerRecord>,
+        pub revoked_device_ids: BTreeSet<String>,
+        pub cutoffs: BTreeMap<String, Vec<u8>>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct EpochStore {
+        pub epochs: BTreeMap<u64, StoredEpochEntry>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct StoredEpochEntry {
+        pub epoch_id: [u8; 32],
+        #[serde(with = "crate::sync::capture::zeroizing_key")]
+        pub epoch_key: Zeroizing<[u8; 32]>,
+        pub registry: MemberRegistry,
+        pub parents: Vec<[u8; 32]>,
+    }
+
+    impl MemberRegistry {
+        pub fn into_current(self) -> crate::sync::crypto::MemberRegistry {
+            let active_peers = self
+                .active_peers
+                .into_iter()
+                .map(|(id, peer)| {
+                    (
+                        id,
+                        PeerRecordCurrent {
+                            device_id: peer.device_id,
+                            device_name: String::new(),
+                            ed25519_public_key: peer.ed25519_public_key,
+                            x25519_public_key: peer.x25519_public_key,
+                            dropbox_account_id: peer.dropbox_account_id,
+                            arti_onion_address: peer.arti_onion_address,
+                            arti_client_auth_public_key: peer.arti_client_auth_public_key,
+                        },
+                    )
+                })
+                .collect();
+            crate::sync::crypto::MemberRegistry {
+                active_peers,
+                revoked_device_ids: self.revoked_device_ids,
+                cutoffs: self.cutoffs,
+                revoked_peer_names: BTreeMap::new(),
+            }
+        }
+    }
+
+    use crate::sync::crypto::PeerRecord as PeerRecordCurrent;
+}
+
+/// Re-encodes any non-empty v29 serialized member registry (and epoch key store) in the
+/// v30 shape with empty device names and an empty revoked-peer-name map.
+pub(crate) fn migrate_v29_registry_blobs(conn: &Connection) -> Result<()> {
+    let rows: Vec<(String, Vec<u8>, Zeroizing<Vec<u8>>)> = conn
+        .prepare(
+            "SELECT worksite_id, member_registry_blob, epoch_keys_blob FROM sync_worksite_state",
+        )?
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get::<_, Vec<u8>>(2).map(Zeroizing::new)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for (worksite_id, registry_blob, epoch_blob) in rows {
+        let mut new_registry_blob = registry_blob.clone();
+        if !registry_blob.is_empty() {
+            let legacy: legacy_v29::MemberRegistry = postcard::from_bytes(&registry_blob)
+                .map_err(|e| Error::Message(format!("Corrupt v29 member_registry_blob: {e}")))?;
+            new_registry_blob = encode_registry(&legacy.into_current())?;
+        }
+        let mut new_epoch_blob = epoch_blob.clone();
+        if !epoch_blob.is_empty() {
+            if let Ok(legacy) = postcard::from_bytes::<legacy_v29::EpochStore>(&epoch_blob) {
+                let mut current = EpochKeyStore::default();
+                for (epoch, entry) in legacy.epochs {
+                    current.epochs.insert(
+                        epoch,
+                        StoredEpochEntry {
+                            epoch_id: entry.epoch_id,
+                            epoch_key: entry.epoch_key,
+                            registry: entry.registry.into_current(),
+                            parents: entry.parents,
+                        },
+                    );
+                }
+                new_epoch_blob = Zeroizing::new(current.encode()?.as_slice().to_vec());
+            }
+        }
+        conn.execute(
+            "UPDATE sync_worksite_state SET member_registry_blob = ?2, epoch_keys_blob = ?3 WHERE worksite_id = ?1",
+            params![
+                worksite_id,
+                new_registry_blob,
+                new_epoch_blob.as_slice()
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 /// Reads the current `(epoch, epoch_id, EpochKey, MemberRegistry)` for a synced Worksite.
 pub fn load_current_epoch_material(
     conn: &Connection,
@@ -785,6 +911,83 @@ fn load_key_store(conn: &Connection, worksite_id: &str) -> Result<EpochKeyStore>
     EpochKeyStore::decode(&blob)
 }
 
+/// Upserts the last time a verified peer envelope was ingested for a Worksite.
+pub fn record_peer_activity(conn: &Connection, worksite_id: &str, device_id: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_peer_activity (worksite_id, device_id, last_seen_at) \
+         VALUES (?1, ?2, unixepoch()) \
+         ON CONFLICT(worksite_id, device_id) DO UPDATE SET \
+           last_seen_at = MAX(last_seen_at, excluded.last_seen_at)",
+        params![worksite_id, device_id],
+    )?;
+    Ok(())
+}
+
+/// Reads the registry stored for an epoch of a Worksite, if that epoch is held.
+pub(crate) fn registry_at_epoch(
+    conn: &Connection,
+    worksite_id: &str,
+    epoch: u64,
+) -> Result<Option<MemberRegistry>> {
+    let store = load_key_store(conn, worksite_id)?;
+    Ok(store.epochs.get(&epoch).map(|entry| entry.registry.clone()))
+}
+
+/// Returns the current active registry for a synced Worksite, if material exists.
+pub fn load_registry(conn: &Connection, worksite_id: &str) -> Result<Option<MemberRegistry>> {
+    let registry = load_current_epoch_material(conn, worksite_id).map(|(_, _, _, r)| r);
+    match registry {
+        Ok(registry) => Ok(Some(registry)),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Renames the local device identity and refreshes its name in every active synced registry.
+pub fn rename_device_on_db(db: &Db, raw_name: &str) -> Result<()> {
+    let name = sanitize_device_name(raw_name);
+    if name.is_empty() {
+        return Err(Error::coded(
+            "sync_invalid_device_name",
+            "Enter a device name.",
+        ));
+    }
+    crate::sync::crypto::validate_device_name(&name)?;
+    atomically(db.conn(), |conn| {
+        let identity = load_or_create_device_identity(conn)?;
+        conn.execute(
+            "UPDATE sync_device_identity SET device_name = ?1 WHERE id = 1",
+            params![name],
+        )?;
+        let worksites: Vec<String> = conn
+            .prepare("SELECT worksite_id FROM sync_worksite_state WHERE sync_mode != 'off'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for worksite_id in worksites {
+            let Ok((epoch, _, _, mut registry)) = load_current_epoch_material(conn, &worksite_id)
+            else {
+                continue;
+            };
+            let Some(peer) = registry.active_peers.get_mut(&identity.device_id) else {
+                continue;
+            };
+            if peer.device_name == name {
+                continue;
+            }
+            peer.device_name = name.clone();
+            let encoded_registry = encode_registry(&registry)?;
+            let mut store = load_key_store(conn, &worksite_id)?;
+            if let Some(entry) = store.epochs.get_mut(&epoch) {
+                entry.registry = registry;
+            }
+            conn.execute(
+                "UPDATE sync_worksite_state SET epoch_keys_blob = ?1, member_registry_blob = ?2 WHERE worksite_id = ?3",
+                params![store.encode()?.as_slice(), encoded_registry, worksite_id],
+            )?;
+        }
+        Ok(())
+    })
+}
+
 fn encode_registry(registry: &MemberRegistry) -> Result<Vec<u8>> {
     postcard::to_allocvec(registry)
         .map_err(|e| Error::Message(format!("Failed to encode member_registry: {e}")))
@@ -795,6 +998,8 @@ fn encode_registry(registry: &MemberRegistry) -> Result<Vec<u8>> {
 pub struct Invite {
     pub mode: SyncMode,
     pub endpoint: Option<String>,
+    pub worksite_name: String,
+    pub inviter_name: String,
     pub epoch: u64,
     pub submit_by: i64,
     pub invite_id: [u8; 16],
@@ -843,6 +1048,15 @@ pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite
         let mut invite_id = [0u8; 16];
         getrandom::fill(&mut invite_id)
             .map_err(|e| Error::Message(format!("OS randomness unavailable: {e}")))?;
+        let worksite_name: String = conn
+            .query_row(
+                "SELECT name FROM worksites WHERE id = ?1",
+                params![worksite_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default();
+        let inviter_name = sanitize_or_default_device_name(&identity.device_name);
         conn.execute(
             "INSERT INTO sync_pending_invites \
                (worksite_id, invite_id, bootstrap_secret, delegation) VALUES (?1, ?2, ?3, ?4)",
@@ -855,9 +1069,11 @@ pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite
             ],
         )?;
         let created:i64=conn.query_row("SELECT unixepoch(created_at) FROM sync_pending_invites WHERE worksite_id=?1 AND invite_id=?2",params![worksite_id,invite_id.as_slice()],|r|r.get(0))?;
-        Ok(Invite {
+        let invite = Invite {
             mode,
             endpoint,
+            worksite_name,
+            inviter_name,
             epoch,
             submit_by: created
                 + if mode == SyncMode::DirectArti {
@@ -869,7 +1085,13 @@ pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite
             bootstrap_secret,
             worksite_tag,
             inviter_ed25519_pk: identity.ed25519_public_key(),
-        })
+        };
+        let ticket_text = invite.encode()?;
+        conn.execute(
+            "UPDATE sync_pending_invites SET ticket_text = ?3 WHERE worksite_id = ?1 AND invite_id = ?2",
+            params![worksite_id, invite_id.as_slice(), ticket_text.as_str()],
+        )?;
+        Ok(invite)
     })
 }
 
@@ -1387,6 +1609,7 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id, delta_for_gc) VALUES (?1, ?2, 1)",
         params![worksite_id, verified_id.as_slice()],
     )?;
+    record_peer_activity(conn, worksite_id, &body.author_device_id)?;
     drop_held(conn, worksite_id, &verified_id)?;
 
     Ok(outcome)
@@ -1607,6 +1830,13 @@ impl RotationContext<'_> {
                 folder(self.conn, self.worksite_id)?,
             ],
         )?;
+        if verified.payload.signer_device_id != self.identity.device_id {
+            record_peer_activity(
+                self.conn,
+                self.worksite_id,
+                &verified.payload.signer_device_id,
+            )?;
+        }
         Ok(())
     }
 

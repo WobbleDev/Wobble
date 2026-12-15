@@ -292,5 +292,9 @@
 	"configuration_reorder_moved": "{name} movido a {position} de {count}.",
 	"configuration_reorder_at_end": "{name} sigue en {position} de {count}.",
 	"configuration_reorder_dropped": "{name} soltado en {position} de {count}.",
-	"configuration_reorder_cancelled": "Se canceló el reordenamiento de {name}."
+	"configuration_reorder_cancelled": "Se canceló el reordenamiento de {name}.",
+	"configuration_sync_status": "Sincronización: {status}",
+	"configuration_sync_jump": "Sincronización ↓",
+	"configuration_delete_section_description_synced": "Eliminar {name} quita permanentemente {cascade} solo de esta computadora. Las copias sincronizadas del equipo no se ven afectadas.",
+	"configuration_delete_confirmation_description_synced": "Esto elimina permanentemente {name} y {cascade} solo de esta computadora. Las copias sincronizadas del equipo no se ven afectadas. No se puede deshacer."
 }

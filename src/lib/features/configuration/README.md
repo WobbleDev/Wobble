@@ -7,4 +7,6 @@ about its Workers, the Agitations and Languages they can hold, and its own delet
 `configuration-draft-state.svelte.ts` owns that draft for the visit — which is why the
 sidebar can warn about unsaved changes before you switch Worksite.
 
-Configuration belongs to one Worksite. Installation-wide Theme and Density are Settings.
+Configuration belongs to one Worksite. It owns that Worksite's Sync section (`#sync`) directly below the Worksite bar and above Attributes: enabling or turning off sync, inviting coworkers, reviewing join requests and authorized devices, and resolving lifecycle recovery states. Installation-wide controls (Theme, Density, backups, passphrase and this computer's Dropbox account) are Settings.
+
+The Sync well is keyed by the Active Worksite so in-flight invitations, rename inputs and confirmation dialogs never leak across a switch. It uses the shared sync layer (`#lib/shared/sync/`) and runs its commands immediately, outside the Configuration draft save bar. The Worksite bar carries the Worker count, inline sync status and a `Sync ↓` jump link; the danger zone switches to local-only deletion copy while sync is active.

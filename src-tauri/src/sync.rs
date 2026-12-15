@@ -15,17 +15,18 @@ use wobble_core::{
 use wobble_sync::{Host, SyncCoordinator};
 
 #[derive(Clone)]
-struct Core(
-    Arc<Mutex<Option<App>>>,
-    Arc<std::sync::OnceLock<tauri::AppHandle>>,
-    Arc<Mutex<std::collections::BTreeSet<String>>>,
-);
+struct Core {
+    app: Arc<Mutex<Option<App>>>,
+    handle: Arc<std::sync::OnceLock<tauri::AppHandle>>,
+    retrying: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    reachable: Arc<Mutex<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+}
 mod actions;
 impl Host for Core {
     fn retrying(&self, ws: &str, retry: bool) {
         let changed = {
             let mut set = self
-                .2
+                .retrying
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if retry {
@@ -38,8 +39,25 @@ impl Host for Core {
             self.sync_updated(ws)
         }
     }
+    fn peer_reachable(&self, ws: &str, peer: &str, reachable: bool) {
+        let changed = {
+            let mut all = self
+                .reachable
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let set = all.entry(ws.to_owned()).or_default();
+            if reachable {
+                set.insert(peer.to_owned())
+            } else {
+                set.remove(peer)
+            }
+        };
+        if changed {
+            self.sync_updated(ws)
+        }
+    }
     fn sync_updated(&self, ws: &str) {
-        if let Some(app) = self.1.get() {
+        if let Some(app) = self.handle.get() {
             let Ok((_, life)) = self
                 .with_db(|db| wobble_core::sync::lifecycle::worksite_sync_status(db.conn(), ws))
             else {
@@ -56,7 +74,7 @@ impl Host for Core {
         work: impl FnOnce(&Db) -> wobble_core::Result<T>,
     ) -> wobble_sync::Result<T> {
         let app = self
-            .0
+            .app
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(app
@@ -74,11 +92,12 @@ pub struct Desktop {
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
         let state = std::path::Path::new(app.db_path()).with_file_name("arti-state");
-        let core = Core(
-            Arc::new(Mutex::new(Some(app))),
-            Arc::default(),
-            Arc::default(),
-        );
+        let core = Core {
+            app: Arc::new(Mutex::new(Some(app))),
+            handle: Arc::default(),
+            retrying: Arc::default(),
+            reachable: Arc::default(),
+        };
         // Public application key only. An unconfigured build cannot contact Dropbox.
         let key = option_env!("WOBBLE_DROPBOX_CLIENT_ID").unwrap_or_default();
         let coordinator = SyncCoordinator::dropbox(core.clone(), key.to_owned()).with_direct(state);
@@ -90,7 +109,7 @@ impl Desktop {
     }
 
     pub fn emit_to(&self, app: tauri::AppHandle) {
-        let _ = self.core.1.set(app);
+        let _ = self.core.handle.set(app);
     }
     pub async fn dispatch(
         &self,
@@ -128,7 +147,7 @@ impl Desktop {
         let core = self.core.clone();
         let result = tokio::task::spawn_blocking(move || {
             let state = core
-                .0
+                .app
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let app = state.as_ref().ok_or("Wobble is closing.")?;
@@ -176,7 +195,7 @@ impl Desktop {
         let core = self.core.clone();
         let _ = tokio::task::spawn_blocking(move || {
             let app = core
-                .0
+                .app
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();

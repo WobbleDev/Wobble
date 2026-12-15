@@ -9,7 +9,7 @@
 		unlockStorage,
 		type BootStatus
 	} from '#lib/client/boot-api.ts';
-	import { copyText } from '#lib/features/settings/copy-text.ts';
+	import { copyText } from '#lib/shared/text/clipboard.ts';
 	import FileReceipt from '#lib/features/settings/file-receipt.svelte';
 	import { applyAppLocale, appliedLocale, type AppLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';

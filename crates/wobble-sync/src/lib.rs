@@ -56,6 +56,8 @@ impl From<reqwest::Error> for Error {
 /// Synchronous closures cannot carry a connection, statement or mutex guard across an await.
 pub trait Host: Clone + Send + Sync + 'static {
     fn retrying(&self, _ws: &str, _retry: bool) {}
+    /// Reports whether a Direct Sync peer was reachable during reconciliation.
+    fn peer_reachable(&self, _ws: &str, _peer: &str, _reachable: bool) {}
     fn sync_updated(&self, _ws: &str) {}
     fn with_db<T>(&self, work: impl FnOnce(&Db) -> wobble_core::Result<T>) -> Result<T>;
 }

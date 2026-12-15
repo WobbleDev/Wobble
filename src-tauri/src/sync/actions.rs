@@ -36,18 +36,52 @@ impl Desktop {
                 .core
                 .with_db(|db| api::dispatch(db, &r, false, !KEY.is_empty()))
                 .unwrap_or_else(|e| api::failure(code(e)));
-            if response.body["mode"] != "off"
-                && response.body["worksiteId"].as_str().is_some_and(|ws| {
-                    self.core
-                        .2
+            if let Some(ws) = response.body["worksiteId"].as_str().map(str::to_owned) {
+                let ws = ws.as_str();
+                if response.body["mode"] != "off"
+                    && self
+                        .core
+                        .retrying
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .contains(ws)
-                })
-            {
-                response.body["retrying"] = true.into();
+                {
+                    response.body["retrying"] = true.into();
+                }
+                let reachable = self
+                    .core
+                    .reachable
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(ws)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(peers) = response.body["peers"].as_array_mut() {
+                    for peer in peers {
+                        if let Some(id) = peer["deviceId"].as_str() {
+                            peer["reachable"] = reachable.contains(id).into();
+                        }
+                    }
+                }
             }
             return response;
+        }
+        if r.method == "POST" && r.path == "/api/sync" {
+            let is_inspect = r
+                .body
+                .as_deref()
+                .and_then(|body| serde_json::from_str::<api::SyncCommand>(body).ok())
+                .is_some_and(|command| matches!(command, api::SyncCommand::Inspect { .. }));
+            if is_inspect {
+                let reply = self.core.with_db(|db| {
+                    let action = api::parse(db, &r)?;
+                    api::local(db, action, false)
+                });
+                return match reply {
+                    Ok(reply) => reply.response(),
+                    Err(e) => api::failure(code(e)),
+                };
+            }
         }
         if r.method != "POST" || r.path != "/api/sync" {
             return api::failure("sync_invalid");
@@ -208,6 +242,8 @@ impl Desktop {
                 .into_iter()
                 .find(|w| !before.iter().any(|s| s.worksite_id == w.worksite_id))
                 .map(|w| w.worksite_id);
+        } else {
+            reply.safety_number = Some(wobble_core::sync::crypto::join_safety_number(&request)?);
         }
         Ok(reply)
     }

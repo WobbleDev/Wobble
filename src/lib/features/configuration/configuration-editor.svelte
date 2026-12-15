@@ -30,6 +30,7 @@
 	import LanguagesEditor from './languages-editor.svelte';
 	import SectionCard from '#lib/shared/ui/section-card.svelte';
 	import WorksiteCard from './worksite-card.svelte';
+	import ConfigurationSyncWell from './configuration-sync-well.svelte';
 	import WorksiteDangerZone from './worksite-danger-zone.svelte';
 
 	let {
@@ -167,7 +168,13 @@
 			dirty={draftState.dirtyName}
 			bind:committeeGoal={draftState.draftCommitteeGoal}
 			committeeGoalError={draftState.committeeGoalError}
+			{workerCount}
+			{reducedMotion}
 		/>
+
+		{#key worksite.id}
+			<ConfigurationSyncWell {worksite} />
+		{/key}
 
 		<SectionCard
 			data-testid="worker-column"

@@ -38,6 +38,7 @@ impl Peer {
             &DropboxAccount {
                 refresh_token: Zeroizing::new(account_id.clone()),
                 account_id,
+                email: None,
             },
         )
         .unwrap();
@@ -134,6 +135,15 @@ async fn get(port: u16, path: &str) -> String {
     s
 }
 
+fn unwrap_account(peer: &Peer, check: impl FnOnce(&DropboxAccount)) {
+    peer.with_db(|db| {
+        let account = load_dropbox_account(db.conn())?.unwrap();
+        check(&account);
+        Ok(())
+    })
+    .unwrap();
+}
+
 #[tokio::test]
 async fn pkce_port_fallback_state_single_callback_and_refresh() {
     timeout(Duration::from_secs(10), async {
@@ -167,13 +177,31 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         .contains("200"));
         task.await.unwrap().unwrap();
         assert!(TcpStream::connect(("127.0.0.1", 53683)).await.is_err());
-        assert_eq!(
-            peer.with_db(|db| load_dropbox_account(db.conn()))
-                .unwrap()
-                .unwrap()
-                .account_id,
-            "dbid:a"
-        );
+        unwrap_account(&peer, |account| {
+            assert_eq!(account.account_id, "dbid:a");
+            assert_eq!(account.email.as_deref(), Some("organizer@example.test"));
+        });
+        // A failing users/get_current_account never fails OAuth; metadata falls back to None.
+        peer.with_db(|db| clear_dropbox_account(db.conn())).unwrap();
+        let oauth = PendingOAuth::bind("fixture").await.unwrap();
+        let link = oauth.browser_url().unwrap();
+        let url = url::Url::parse(&link).unwrap();
+        let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+        s.state().challenge = args["code_challenge"].to_string();
+        s.state().fail_account = true;
+        let receiver = api.clone();
+        let task = tokio::spawn(async move { receiver.authorize(oauth).await });
+        assert!(get(
+            53683,
+            &format!("/callback?code=valid&state={}", args["state"])
+        )
+        .await
+        .contains("200"));
+        task.await.unwrap().unwrap();
+        unwrap_account(&peer, |account| {
+            assert_eq!(account.account_id, "dbid:a");
+            assert_eq!(account.email, None);
+        });
         s.state().unauthorized = true;
         api.enable(&peer.ws()).await.unwrap();
         assert_eq!(
@@ -182,7 +210,7 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
                 .iter()
                 .filter(|c| c.starts_with("/oauth2/token"))
                 .count(),
-            2
+            3
         );
     })
     .await

@@ -243,7 +243,7 @@ fn converts_the_required_ada_bea_cy_example() {
 
     // LEGACY-PLAINTEXT-FIXTURE: temp-constructed legacy-schema source for upgrade-read test (intentional plaintext, never production).
     let conn = Connection::open(&path).expect("opens the upgraded database");
-    assert_eq!(raw_version(&conn), Some(29));
+    assert_eq!(raw_version(&conn), Some(30));
     for table in [
         "work_assignments",
         "work_assignment_answers",
@@ -940,15 +940,15 @@ fn every_previously_supported_source_version_reaches_v29() {
         let data = dataset(&app, WS);
         // LEGACY-PLAINTEXT-FIXTURE: temp-constructed legacy-schema source for upgrade-read test (intentional plaintext, never production).
         let conn = Connection::open(&path).expect("opens the upgraded database");
-        assert_eq!(raw_version(&conn), Some(29), "v{version}");
+        assert_eq!(raw_version(&conn), Some(30), "v{version}");
         let rows = migration_rows(&conn);
         assert_eq!(
             rows.last().unwrap(),
-            &(29, "worksite-sync-tables".to_owned())
+            &(30, "worksite-sync-metadata".to_owned())
         );
         assert_eq!(
             rows.len() as i64,
-            30 - version,
+            31 - version,
             "v{version} runs each step once"
         );
         assert_eq!(rows[0].0, version);

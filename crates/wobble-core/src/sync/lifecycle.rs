@@ -11,6 +11,7 @@ pub(crate) const SYNC_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS sync_device_identity (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   device_id TEXT NOT NULL,
+  device_name TEXT NOT NULL DEFAULT '',
   ed25519_secret_key BLOB NOT NULL,
   x25519_secret_key BLOB NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS sync_dropbox_account (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   account_id TEXT NOT NULL,
   refresh_token TEXT NOT NULL,
+  email TEXT,
   access_token TEXT,
   access_token_expires_at TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -39,7 +41,8 @@ CREATE TABLE IF NOT EXISTS sync_worksite_state (
   arti_client_auth_secret_key BLOB,
   peer_ack_frontiers_blob BLOB NOT NULL DEFAULT X'',
   last_compacted_frontier BLOB NOT NULL DEFAULT X'',
-  enrollment_id BLOB NOT NULL DEFAULT X''
+  enrollment_id BLOB NOT NULL DEFAULT X'',
+  last_synced_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS sync_key_rotations (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
@@ -84,6 +87,7 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   request_bytes BLOB,
   submitted INTEGER NOT NULL DEFAULT 0,
   delegation BLOB NOT NULL DEFAULT X'',
+  ticket_text TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)
 );
@@ -105,6 +109,12 @@ CREATE TABLE IF NOT EXISTS sync_pending_envelopes (
   envelope_bytes BLOB NOT NULL,
   PRIMARY KEY (worksite_id, envelope_id)
 );
+CREATE TABLE IF NOT EXISTS sync_peer_activity (
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  PRIMARY KEY (worksite_id, device_id)
+);
 DROP TRIGGER IF EXISTS worker_drafts_cascade_worker;
 CREATE TRIGGER worker_drafts_cascade_worker
 AFTER DELETE ON workers
@@ -115,7 +125,7 @@ END;
 
 /// Tables holding keys, credentials or transport state. They are emptied in every exported copy
 /// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 9] = [
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 10] = [
     "sync_device_identity",
     "sync_dropbox_account",
     "sync_outbox",
@@ -125,11 +135,12 @@ pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 9] = [
     "sync_pending_invites",
     "sync_join_attempts",
     "sync_pending_envelopes",
+    "sync_peer_activity",
 ];
 
 /// `sync_worksite_state` columns reset in an exported or restored copy, with the SQL value
 /// each is reset to. Only `worksite_id`, `sync_mode` and `lifecycle_state` travel.
-pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 13] = [
+pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 14] = [
     ("crdt_doc_blob", "X''"),
     ("current_epoch", "0"),
     ("current_epoch_id", "X''"),
@@ -143,11 +154,65 @@ pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 13] = [
     ("peer_ack_frontiers_blob", "X''"),
     ("last_compacted_frontier", "X''"),
     ("enrollment_id", "X''"),
+    ("last_synced_at", "NULL"),
 ];
 
 /// A synced Worksite in a copy is disconnected; an unsynced one is simply active.
 const COPIED_LIFECYCLE: &str =
     "CASE WHEN sync_mode <> 'off' THEN 'disconnected_after_restore' ELSE 'active' END";
+
+fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>> {
+    let mut statement = conn.prepare(&format!("PRAGMA table_info('{table}')"))?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(columns)
+}
+
+/// Schema v29 -> v30: device names, Dropbox account email, timestamps, open invite tickets,
+/// and device-local peer activity. Idempotent for schemas already created at v30.
+pub(crate) fn upgrade_v29_to_v30(conn: &Connection) -> Result<()> {
+    if has_table(conn, "sync_device_identity")
+        && !table_columns(conn, "sync_device_identity")?
+            .iter()
+            .any(|c| c == "device_name")
+    {
+        conn.execute_batch(
+            "ALTER TABLE sync_device_identity ADD COLUMN device_name TEXT NOT NULL DEFAULT '';",
+        )?;
+    }
+    if has_table(conn, "sync_dropbox_account")
+        && !table_columns(conn, "sync_dropbox_account")?
+            .iter()
+            .any(|c| c == "email")
+    {
+        conn.execute_batch("ALTER TABLE sync_dropbox_account ADD COLUMN email TEXT;")?;
+    }
+    if has_table(conn, "sync_worksite_state")
+        && !table_columns(conn, "sync_worksite_state")?
+            .iter()
+            .any(|c| c == "last_synced_at")
+    {
+        conn.execute_batch("ALTER TABLE sync_worksite_state ADD COLUMN last_synced_at INTEGER;")?;
+    }
+    if has_table(conn, "sync_pending_invites")
+        && !table_columns(conn, "sync_pending_invites")?
+            .iter()
+            .any(|c| c == "ticket_text")
+    {
+        conn.execute_batch("ALTER TABLE sync_pending_invites ADD COLUMN ticket_text TEXT;")?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS sync_peer_activity ( \
+           worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE, \
+           device_id TEXT NOT NULL, \
+           last_seen_at INTEGER NOT NULL, \
+           PRIMARY KEY (worksite_id, device_id) \
+         );",
+    )?;
+    crate::sync::capture::migrate_v29_registry_blobs(conn)?;
+    Ok(())
+}
 
 fn has_table(conn: &Connection, name: &str) -> bool {
     conn.query_row(
@@ -277,6 +342,7 @@ pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
         "sync_pending_invites",
         "sync_join_attempts",
         "sync_pending_envelopes",
+        "sync_peer_activity",
     ] {
         if !has_table(conn, table) {
             return Err(Error::Message(format!(

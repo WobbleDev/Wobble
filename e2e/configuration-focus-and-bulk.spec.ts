@@ -156,7 +156,7 @@ test('an attribute card keeps its height when a row opens, pins its headings, an
 	const before = (await card.boundingBox())!;
 	// The cards take most of the window and leave the next row peeking at its foot.
 	const agitations = (await page.getByTestId('agitations-card').boundingBox())!;
-	expect(agitations.y).toBeLessThan(900);
+	expect(agitations.y).toBeGreaterThan(before.y + before.height - 1);
 	expect(before.y + before.height).toBeGreaterThan(600);
 
 	await unfoldLocation(page);

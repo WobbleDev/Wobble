@@ -177,6 +177,7 @@ fn persistence_retry_disable_and_halt_guards() {
         &DropboxAccount {
             account_id: "dbid:a".into(),
             refresh_token: Zeroizing::new("fixture".into()),
+            email: None,
         },
     )
     .unwrap();

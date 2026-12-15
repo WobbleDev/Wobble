@@ -26,7 +26,7 @@ const PASS: &str = "passphrase-lifecycle-test";
 
 /// Every `sync_worksite_state` column that carries keys or transport state, with the SQL
 /// predicate that is true once it has been cleared.
-const CLEARED_COLUMNS: [(&str, &str); 13] = [
+const CLEARED_COLUMNS: [(&str, &str); 14] = [
     ("epoch_keys_blob", "length(epoch_keys_blob) = 0"),
     ("enrollment_id", "length(enrollment_id) = 0"),
     ("member_registry_blob", "length(member_registry_blob) = 0"),
@@ -52,6 +52,7 @@ const CLEARED_COLUMNS: [(&str, &str); 13] = [
         "arti_client_auth_secret_key",
         "arti_client_auth_secret_key IS NULL",
     ),
+    ("last_synced_at", "last_synced_at IS NULL"),
 ];
 
 struct TempDir(PathBuf);
@@ -134,7 +135,8 @@ fn populate_sync_state(conn: &Connection, worksite_id: &str) {
         "UPDATE sync_worksite_state SET dropbox_shared_folder_id = 'ns-canary', \
            dropbox_cursor = 'cursor-canary', arti_hs_nickname = 'nick-canary', \
            arti_onion_secret_key = X'0A', arti_client_auth_secret_key = X'0B', \
-           peer_ack_frontiers_blob = X'00', last_compacted_frontier = X'02' \
+           peer_ack_frontiers_blob = X'00', last_compacted_frontier = X'02', \
+           last_synced_at = 1700000000 \
          WHERE worksite_id = ?1",
         params![worksite_id],
     )
@@ -156,13 +158,19 @@ fn populate_sync_state(conn: &Connection, worksite_id: &str) {
     )
     .unwrap();
     conn.execute(
-        "INSERT OR REPLACE INTO sync_dropbox_account (id, account_id, refresh_token) \
-         VALUES (1, 'dbid:canary', 'refresh-canary')",
+        "INSERT OR REPLACE INTO sync_dropbox_account (id, account_id, refresh_token, email) \
+         VALUES (1, 'dbid:canary', 'refresh-canary', 'canary@example.test')",
         [],
     )
     .unwrap();
-    conn.execute("INSERT INTO sync_pending_invites(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,submitted)
-                VALUES(?1,X'01',X'02','target-canary','invite-folder-canary',1)",[worksite_id]).unwrap();
+    conn.execute(
+        "UPDATE sync_device_identity SET device_name = 'Canary laptop'",
+        [],
+    )
+    .unwrap();
+    conn.execute("INSERT OR REPLACE INTO sync_peer_activity (worksite_id, device_id, last_seen_at) VALUES (?1, 'dev-canary', 1700000000)", [worksite_id]).unwrap();
+    conn.execute("INSERT INTO sync_pending_invites(worksite_id,invite_id,bootstrap_secret,dropbox_target,invite_folder,submitted,ticket_text)
+                VALUES(?1,X'01',X'02','target-canary','invite-folder-canary',1,'wobble-invite://canary')",[worksite_id]).unwrap();
     conn.execute(
         "INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
                 VALUES(?1,X'03',1,CAST('held-canary' AS BLOB))",
@@ -225,6 +233,7 @@ fn assert_stripped(conn: &Connection, ws: &str) {
         "sync_pending_invites",
         "sync_pending_envelopes",
         "sync_pending_approvals",
+        "sync_peer_activity",
     ] {
         assert!(has_table(conn, table), "{table} is missing");
         assert_eq!(count(conn, table), 0, "{table} still has rows");
@@ -287,6 +296,7 @@ fn b5_rotation_copy_keeps_sync_state() {
             "sync_pending_envelopes",
             "sync_pending_approvals",
             "sync_envelopes_seen",
+            "sync_peer_activity",
         ] {
             assert!(count(conn, table) > 0, "{table} was emptied by rotation");
         }

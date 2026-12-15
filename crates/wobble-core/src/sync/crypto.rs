@@ -11,6 +11,7 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation;
 use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
@@ -18,7 +19,7 @@ use crate::error::{Error, Result};
 
 pub const DATA_ENVELOPE_MAGIC: [u8; 4] = *b"WBLD";
 pub const KEY_ROTATION_MAGIC: [u8; 4] = *b"WBLK";
-pub const ENVELOPE_FORMAT_VERSION: u8 = 1;
+pub const ENVELOPE_FORMAT_VERSION: u8 = 2;
 pub const SYNC_SCHEMA_VERSION: u32 = 1;
 
 /// Streaming zstd decompression hard caps (zip-bomb defense).
@@ -71,6 +72,84 @@ pub fn decode_canonical<T: Serialize + DeserializeOwned>(bytes: &[u8]) -> Result
     }
     Ok(value)
 }
+const JOIN_SAFETY_DOMAIN: &str = "Wobble join safety number v1";
+const BRANCH_SAFETY_DOMAIN: &str = "Wobble branch safety number v1";
+/// Maximum number of Unicode grapheme clusters kept in a device name.
+pub const MAX_DEVICE_NAME_GRAPHEMES: usize = 64;
+/// Fallback device name when the computer name is unavailable or blank.
+pub const DEFAULT_DEVICE_NAME: &str = "This computer";
+
+/// Trims a device name, strips control characters, and caps it at 64 graphemes.
+pub fn sanitize_device_name(raw: &str) -> String {
+    let cleaned: String = raw.chars().filter(|ch| !ch.is_control()).collect();
+    let trimmed = cleaned.trim();
+    let mut out: String = trimmed
+        .graphemes(true)
+        .take(MAX_DEVICE_NAME_GRAPHEMES)
+        .collect();
+    let trimmed_end = out.trim_end().len();
+    out.truncate(trimmed_end);
+    out
+}
+
+/// Sanitizes a device name and falls back to `DEFAULT_DEVICE_NAME` when empty.
+pub fn sanitize_or_default_device_name(raw: &str) -> String {
+    let clean = sanitize_device_name(raw);
+    if clean.is_empty() {
+        DEFAULT_DEVICE_NAME.to_owned()
+    } else {
+        clean
+    }
+}
+
+/// Enforces the canonical wire shape of a device name: non-empty, trimmed, no control
+/// characters, and at most 64 graphemes.
+pub fn validate_device_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name.trim() != name
+        || name.chars().any(char::is_control)
+        || name.graphemes(true).count() > MAX_DEVICE_NAME_GRAPHEMES
+        || sanitize_device_name(name) != name
+    {
+        return Err(Error::coded(
+            "sync_invalid_device_name",
+            "Invalid device name.",
+        ));
+    }
+    Ok(())
+}
+
+/// The local computer's name when the OS exposes one, sanitized, or `This computer`.
+pub fn default_device_name() -> String {
+    for key in ["COMPUTERNAME", "HOSTNAME"] {
+        if let Ok(value) = std::env::var(key) {
+            let name = sanitize_device_name(&value);
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    DEFAULT_DEVICE_NAME.to_owned()
+}
+
+fn safety_number_for(domain: &str, bytes: &[u8]) -> String {
+    let mut hasher = blake3::Hasher::new_derive_key(domain);
+    hasher.update(bytes);
+    let hash = hasher.finalize();
+    let value = u32::from_be_bytes([
+        hash.as_bytes()[0],
+        hash.as_bytes()[1],
+        hash.as_bytes()[2],
+        hash.as_bytes()[3],
+    ]) % 1_000_000;
+    format!("{:03} {:03}", value / 1000, value % 1000)
+}
+
+/// Deterministic six-digit Conflict Branch Safety Number (`NNN NNN`) from the 32-byte epoch id.
+pub fn branch_safety_number(epoch_id: &[u8; 32]) -> String {
+    safety_number_for(BRANCH_SAFETY_DOMAIN, epoch_id)
+}
+
 const JOIN_REQUEST_MAC_DOMAIN: &[u8] = b"wobble-join-request-mac-v1";
 const JOIN_APPROVAL_MAC_DOMAIN: &[u8] = b"wobble-join-approval-mac-v1";
 const JOIN_APPROVAL_SIG_DOMAIN: &[u8] = b"wobble-join-approval-sig-v1";
@@ -161,14 +240,20 @@ impl BootstrapSecret {
 #[derive(Clone)]
 pub struct DeviceIdentity {
     pub device_id: String,
+    pub device_name: String,
     ed25519_secret: Zeroizing<[u8; 32]>,
     x25519_secret: Zeroizing<[u8; 32]>,
 }
 
 impl DeviceIdentity {
     pub fn generate(device_id: String) -> Result<Self> {
+        Self::generate_named(device_id, DEFAULT_DEVICE_NAME.to_owned())
+    }
+
+    pub fn generate_named(device_id: String, device_name: String) -> Result<Self> {
         Ok(Self {
             device_id,
+            device_name: sanitize_or_default_device_name(&device_name),
             ed25519_secret: Zeroizing::new(random_bytes::<32>()?),
             x25519_secret: Zeroizing::new(random_bytes::<32>()?),
         })
@@ -177,9 +262,15 @@ impl DeviceIdentity {
     pub fn from_raw(device_id: String, ed25519_secret: [u8; 32], x25519_secret: [u8; 32]) -> Self {
         Self {
             device_id,
+            device_name: DEFAULT_DEVICE_NAME.to_owned(),
             ed25519_secret: Zeroizing::new(ed25519_secret),
             x25519_secret: Zeroizing::new(x25519_secret),
         }
+    }
+
+    pub fn with_device_name(mut self, name: &str) -> Self {
+        self.device_name = sanitize_or_default_device_name(name);
+        self
     }
 
     pub fn ed25519_secret_bytes(&self) -> &[u8; 32] {
@@ -208,6 +299,7 @@ impl DeviceIdentity {
     ) -> PeerRecord {
         PeerRecord {
             device_id: self.device_id.clone(),
+            device_name: self.device_name.clone(),
             ed25519_public_key: self.ed25519_public_key(),
             x25519_public_key: self.x25519_public_key(),
             dropbox_account_id,
@@ -230,6 +322,7 @@ impl DeviceIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeerRecord {
     pub device_id: String,
+    pub device_name: String,
     pub ed25519_public_key: [u8; 32],
     pub x25519_public_key: [u8; 32],
     pub dropbox_account_id: Option<String>,
@@ -243,6 +336,8 @@ pub struct MemberRegistry {
     pub active_peers: BTreeMap<String, PeerRecord>,
     pub revoked_device_ids: BTreeSet<String>,
     pub cutoffs: BTreeMap<String, Vec<u8>>,
+    #[serde(default)]
+    pub revoked_peer_names: BTreeMap<String, String>,
 }
 
 impl MemberRegistry {
@@ -253,6 +348,7 @@ impl MemberRegistry {
             active_peers,
             revoked_device_ids: BTreeSet::new(),
             cutoffs: BTreeMap::new(),
+            revoked_peer_names: BTreeMap::new(),
         }
     }
 
@@ -278,6 +374,9 @@ impl MemberRegistry {
             ));
         }
         validate_device_id(&peer.device_id)?;
+        if !peer.device_name.is_empty() {
+            validate_device_name(&peer.device_name)?;
+        }
         validate_peer_keys(&peer.ed25519_public_key, &peer.x25519_public_key)?;
         self.active_peers.insert(peer.device_id.clone(), peer);
         Ok(())
@@ -293,7 +392,15 @@ impl MemberRegistry {
                 ));
             }
             validate_device_id(id)?;
+            if !peer.device_name.is_empty() {
+                validate_device_name(&peer.device_name)?;
+            }
             validate_peer_keys(&peer.ed25519_public_key, &peer.x25519_public_key)?;
+        }
+        for name in self.revoked_peer_names.values() {
+            if !name.is_empty() {
+                validate_device_name(name)?;
+            }
         }
         Ok(())
     }
@@ -332,8 +439,22 @@ impl MemberRegistry {
     }
 
     pub fn revoke_peer(&mut self, device_id: &str) {
-        self.active_peers.remove(device_id);
+        if let Some(peer) = self.active_peers.remove(device_id) {
+            if !peer.device_name.is_empty() {
+                self.revoked_peer_names
+                    .insert(device_id.to_owned(), peer.device_name);
+            }
+        }
         self.revoked_device_ids.insert(device_id.to_owned());
+    }
+
+    /// Human-readable name for a peer that is no longer active, falling back to its id.
+    pub fn revoked_name(&self, device_id: &str) -> String {
+        self.revoked_peer_names
+            .get(device_id)
+            .filter(|name| !name.is_empty())
+            .cloned()
+            .unwrap_or_else(|| device_id.to_owned())
     }
 }
 
@@ -1289,6 +1410,14 @@ pub fn merged_registry(
     ordered.sort_by(|a, b| a.payload.signer_device_id.cmp(&b.payload.signer_device_id));
     let mut merged = fork.clone();
     for branch in &ordered {
+        for (id, name) in &branch.membership.member_registry.revoked_peer_names {
+            if !name.is_empty() {
+                merged
+                    .revoked_peer_names
+                    .entry(id.clone())
+                    .or_insert_with(|| name.clone());
+            }
+        }
         for (id, peer) in &branch.membership.member_registry.active_peers {
             match merged.active_peers.get(id) {
                 None => {
@@ -1330,6 +1459,7 @@ pub fn merged_registry(
 pub struct JoinRequest {
     pub worksite_tag: [u8; 16],
     pub joiner_device_id: String,
+    pub joiner_device_name: String,
     pub joiner_ed25519_pk: [u8; 32],
     pub joiner_x25519_pk: [u8; 32],
     pub arti_client_auth_public_key: Option<[u8; 32]>,
@@ -1339,10 +1469,12 @@ pub struct JoinRequest {
     pub mac: [u8; 32],
 }
 
+#[allow(clippy::too_many_arguments)]
 fn join_request_mac(
     bootstrap_secret: &BootstrapSecret,
     worksite_tag: &[u8; 16],
     joiner_device_id: &str,
+    joiner_device_name: &str,
     joiner_ed25519_pk: &[u8; 32],
     joiner_x25519_pk: &[u8; 32],
     enrollment: (Option<[u8; 32]>, Option<&str>, Option<&str>),
@@ -1351,6 +1483,7 @@ fn join_request_mac(
     let encoded = postcard::to_allocvec(&(
         worksite_tag,
         joiner_device_id,
+        joiner_device_name,
         joiner_ed25519_pk,
         joiner_x25519_pk,
         enrollment,
@@ -1405,10 +1538,12 @@ impl JoinRequest {
         let joiner_nonce = random_bytes::<32>()?;
         let joiner_ed25519_pk = joiner.ed25519_public_key();
         let joiner_x25519_pk = joiner.x25519_public_key();
+        let joiner_device_name = sanitize_or_default_device_name(&joiner.device_name);
         let mac = join_request_mac(
             bootstrap_secret,
             &worksite_tag,
             &joiner.device_id,
+            &joiner_device_name,
             &joiner_ed25519_pk,
             &joiner_x25519_pk,
             (
@@ -1421,6 +1556,7 @@ impl JoinRequest {
         Ok(Self {
             worksite_tag,
             joiner_device_id: joiner.device_id.clone(),
+            joiner_device_name,
             joiner_ed25519_pk,
             joiner_x25519_pk,
             arti_client_auth_public_key,
@@ -1446,6 +1582,7 @@ impl JoinRequest {
             bootstrap_secret,
             &self.worksite_tag,
             &self.joiner_device_id,
+            &self.joiner_device_name,
             &self.joiner_ed25519_pk,
             &self.joiner_x25519_pk,
             (
@@ -1464,6 +1601,7 @@ impl JoinRequest {
         }
         // The MAC only proves possession of the invite; the holder chose these freely.
         validate_device_id(&self.joiner_device_id)?;
+        validate_device_name(&self.joiner_device_name)?;
         if let Some(key) = self.arti_client_auth_public_key {
             validate_peer_keys(&self.joiner_ed25519_pk, &key)?;
         }
@@ -1485,6 +1623,7 @@ impl JoinRequest {
     pub fn peer_record(&self) -> PeerRecord {
         PeerRecord {
             device_id: self.joiner_device_id.clone(),
+            device_name: self.joiner_device_name.clone(),
             ed25519_public_key: self.joiner_ed25519_pk,
             x25519_public_key: self.joiner_x25519_pk,
             dropbox_account_id: self.dropbox_account_id.clone(),
@@ -1492,6 +1631,19 @@ impl JoinRequest {
             arti_client_auth_public_key: self.arti_client_auth_public_key,
         }
     }
+}
+
+/// Deterministic six-digit Join Safety Number (`NNN NNN`) shared by the joiner and inviter.
+pub fn join_safety_number(request: &JoinRequest) -> Result<String> {
+    let encoded = postcard::to_allocvec(&(
+        request.worksite_tag,
+        &request.joiner_device_id,
+        &request.joiner_ed25519_pk,
+        &request.joiner_x25519_pk,
+        &request.joiner_nonce,
+    ))
+    .map_err(|e| Error::Message(format!("Failed to encode join safety input: {e}")))?;
+    Ok(safety_number_for(JOIN_SAFETY_DOMAIN, &encoded))
 }
 
 /// The inviter's signed list of who may approve one invite: every member at invite time, so
