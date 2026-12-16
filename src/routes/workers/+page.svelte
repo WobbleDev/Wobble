@@ -30,11 +30,26 @@
 		WorkerTextField
 	} from '#lib/domain-vocabulary.ts';
 	import { page } from '$app/state';
+	import { afterNavigate } from '$app/navigation';
+	import { createFirstWorkerLink } from '#lib/shared/workers/first-worker-link.svelte.ts';
+	import { replaceCurrentUrl } from '#lib/shared/app/navigation.ts';
+	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import { personState } from '#lib/shared/workers/person-state.svelte.ts';
 	import { parseWorkerFilters, toColumnFilters } from '#lib/shared/workers/worker-filters.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	const edits = getEditModel();
+
+	// Consume the link after the table has mounted and can answer the request.
+	afterNavigate(
+		createFirstWorkerLink({
+			replaceUrl: (edit) => replaceCurrentUrl(edit, page.state),
+			emptyWorksite: () => !!data.worksite && data.workers.length === 0,
+			requestNewWorker: () => edits.requestNewWorker()
+		})
+	);
+
 	let columnsMemo: { key: string; columns: ReturnType<typeof createColumns> } | undefined;
 	const columns = $derived.by(() => {
 		const key = columnsKey(data.attributes, data.agitations, data.languages);

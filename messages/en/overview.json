@@ -1,7 +1,7 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"overview_support_title": "Overall support",
-	"overview_support_empty": "No workers in this worksite yet. Import contacts, or add one in Workers.",
+	"overview_support_empty": "No workers in this worksite yet.",
 	"overview_support_count": "{support} of {total}, of all Workers",
 	"overview_summary_help_coverage": "Committee coverage: a filled mark is a Leader, an open mark is still needed. The target is 1 Leader per {count} workers.",
 	"overview_summary_help_support": "Overall support counts Leader, Activist and Supporter as Support; Unassessed workers count in the total.",

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { firstWorkerHref } from '#lib/shared/workers/first-worker-link.svelte.ts';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -117,7 +117,7 @@
 				variant="outline"
 				size="sm"
 				class="mt-2 min-h-tap lg:min-h-8"
-				href={resolve('/workers')}
+				href={firstWorkerHref()}
 				data-add-first-worker
 			>
 				{m.workers_add_first_worker()}

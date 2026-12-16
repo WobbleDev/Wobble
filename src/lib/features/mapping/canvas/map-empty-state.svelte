@@ -4,7 +4,7 @@
 	 * matches the cause. An empty Worksite routes to Workers, filters that leave nobody
 	 * clear the filters, and an empty Isolate exits Isolate.
 	 */
-	import { resolve } from '$app/paths';
+	import { firstWorkerHref } from '#lib/shared/workers/first-worker-link.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { MapEmptyKind } from '../map-scope.ts';
@@ -38,7 +38,7 @@
 	<div class="pointer-events-auto flex max-w-sm flex-col items-center gap-3 text-center">
 		{#if kind === 'worksite'}
 			<p class="text-sm text-ink">{m.mapping_empty_worksite()}</p>
-			<Button variant="outline" size="sm" class={actionClass} href={resolve('/workers')}>
+			<Button variant="outline" size="sm" class={actionClass} href={firstWorkerHref()}>
 				{m.mapping_add_first_worker()}
 			</Button>
 		{:else if kind === 'isolate'}

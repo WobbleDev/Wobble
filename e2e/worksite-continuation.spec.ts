@@ -40,7 +40,41 @@ test('the Worksite menu counts agree with each Worksite, and an empty one offers
 
 	await page.getByRole('link', { name: 'Add first worker' }).click();
 	await expect(page).toHaveURL('/workers');
-	await page.getByRole('button', { name: 'Add first worker' }).click();
 	await expect(page.getByTestId('new-worker-row')).toBeVisible();
+	const name = page.getByPlaceholder('Add name');
+	await expect(name).toBeFocused();
+	await name.press('Escape');
+	await expect(page.getByTestId('new-worker-row')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'New Worker', exact: true })).toBeFocused();
+	await page.goBack();
+	await expect(page.getByRole('link', { name: 'Add first worker' })).toBeVisible();
+	await page.goForward();
+	await expect(page.getByRole('button', { name: 'Add first worker' })).toBeVisible();
+	await page.reload();
+	await appReady(page);
+	await expect(page.getByRole('button', { name: 'Add first worker' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Import contacts' })).toBeVisible();
+});
+
+test('the first Worker from Mapping opens in the narrow sheet and saves only on confirmation', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/mapping');
+	await appReady(page);
+	await page.getByRole('link', { name: 'Add first worker' }).click();
+	await expect(page).toHaveURL('/workers');
+	const name = page.getByPlaceholder('Add name');
+	await expect(name).toBeFocused();
+	expect((await readDataset(request)).workers).toHaveLength(0);
+	await name.fill('Avery Hill');
+	await name.press('Enter');
+	await expect(page.getByTestId('new-worker-row')).toHaveCount(0);
+	expect((await readDataset(request)).workers.map((worker) => worker.name)).toEqual(['Avery Hill']);
+	await page.goto('/workers?add=first');
+	await appReady(page);
+	await expect(page).toHaveURL('/workers');
+	await expect(page.getByTestId('new-worker-row')).toHaveCount(0);
+	await expect(page.getByRole('row', { name: /Avery Hill/ })).toBeVisible();
 });

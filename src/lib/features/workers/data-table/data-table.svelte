@@ -381,7 +381,7 @@
 		},
 		reportAdded: (name, refreshed, created) => {
 			// Undo is bound to this Worker by value (ticket 25).
-			const added = refreshed ? 'Added ' + name : m.workers_added_not_refreshed({ name });
+			const added = refreshed ? m.workers_added({ name }) : m.workers_added_not_refreshed({ name });
 			editModel.setStatus(added, async () => {
 				await onDeleteWorker(created.id);
 				await onRefresh();

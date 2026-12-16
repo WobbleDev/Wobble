@@ -18,7 +18,7 @@ describe('MapEmptyState', () => {
 	it('offers Workers for an empty Worksite, with no Clear filters', () => {
 		const body = html('worksite');
 		expect(body).toContain('Add first worker');
-		expect(body).toContain('href="/workers"');
+		expect(body).toContain('href="/workers?add=first"');
 		expect(body).not.toContain('Clear filters');
 	});
 

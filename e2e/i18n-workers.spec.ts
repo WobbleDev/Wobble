@@ -335,3 +335,14 @@ test('a restored draft banner reads in Spanish and Discard them forgets it', asy
 	await expect(restored).toHaveCount(0);
 	await expect(panel.getByRole('textbox', { name: 'Correo electrónico' })).toHaveCount(0);
 });
+
+test('adding the first Worker confirms their name in Spanish', async ({ page }) => {
+	await page.goto('/overview');
+	await appReady(page);
+	await page.getByRole('link', { name: 'Agregar primer trabajador' }).click();
+	const name = page.getByPlaceholder('Agregar nombre');
+	await expect(name).toBeFocused();
+	await name.fill('María Díaz');
+	await name.press('Enter');
+	await expect(page.getByTestId('status-line')).toContainText('Se agregó a María Díaz');
+});
