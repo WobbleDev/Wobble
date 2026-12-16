@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Check from '@lucide/svelte/icons/check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { page } from '$app/state';
 	import { getContext, onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -19,7 +22,6 @@
 	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
 	import {
 		activeSyncReadout,
-		navSyncLabel,
 		peerActivityLabel,
 		relativeTimestamp,
 		syncDotClass,
@@ -71,7 +73,7 @@
 		status?.invites.filter((invite) => invite.requester !== null) ?? []
 	);
 	const openInvites = $derived(status?.invites.filter((invite) => invite.requester === null) ?? []);
-	const tone = $derived(syncDotTone(status));
+	const tone = $derived(sync.failed ? 'warning' : syncDotTone(status));
 	const toneClass = $derived(syncDotClass(tone));
 	const qrMarkup = $derived(
 		form.ticket ? qrSvg(form.ticket, { label: m.sync_qr_aria(), border: 4 }) : ''
@@ -85,19 +87,25 @@
 			<div class="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
 				{#each choices as choice (choice.mode)}
 					<label
-						class="group/cell relative flex min-h-tap min-w-0 cursor-pointer flex-col items-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left transition-colors duration-(--motion-fast) has-checked:border-action has-checked:bg-action has-checked:text-on-action has-disabled:cursor-not-allowed has-disabled:opacity-60"
+						class="group/cell relative flex min-h-tap min-w-0 cursor-pointer flex-col items-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left transition-colors duration-(--motion-fast) hover:not-has-disabled:bg-hover has-checked:border-action has-checked:bg-action has-checked:text-on-action has-checked:hover:bg-action has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-focus-visible:outline-solid has-disabled:cursor-not-allowed has-disabled:opacity-60"
 					>
 						<input
 							type="radio"
 							name="sync-mode-{worksite.id}"
-							class="absolute inset-0 z-10 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+							class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
 							value={choice.mode}
 							bind:group={form.mode}
 							disabled={form.busy ||
 								(choice.mode === 'always_available_dropbox' && dropboxDisabled)}
 						/>
-						<span class="text-sm font-medium">{choice.title}</span>
-						<span class="text-sm text-ink-3 group-has-checked:text-on-action/80">
+						<span class="flex w-full items-start justify-between gap-1 text-sm font-medium">
+							{choice.title}
+							<Check
+								aria-hidden="true"
+								class="mt-0.5 size-4 shrink-0 opacity-0 group-has-checked/cell:opacity-100"
+							/>
+						</span>
+						<span class="text-sm text-ink-3 group-has-checked/cell:text-on-action">
 							{choice.mode === 'always_available_dropbox' && dropboxDisabled
 								? m.sync_unconfigured()
 								: choice.body}
@@ -110,42 +118,34 @@
 {/snippet}
 
 {#snippet consent()}
-	{#if form.mode === 'always_available_dropbox'}
-		<div
-			class="grid gap-3 rounded-control border border-rule bg-inset p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
-			data-sync-consent
+	{@const dropbox = form.mode === 'always_available_dropbox'}
+	<div
+		class="grid gap-3 rounded-control border border-rule bg-inset p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
+		data-sync-consent
+	>
+		<p class="min-w-0 text-sm wrap-anywhere text-ink-2">
+			{#if !dropbox}
+				{m.sync_consent_direct()}
+			{:else if account?.accountId}
+				{m.sync_consent_dropbox_linked({ account: account.email ?? account.accountId })}
+			{:else}
+				{m.sync_consent_dropbox()}
+			{/if}
+		</p>
+		<Button
+			class="h-auto min-h-9 py-2 whitespace-normal max-md:min-h-tap"
+			disabled={form.busy || (dropbox && (dropboxDisabled || account === undefined))}
+			onclick={() => void ui.enableSelected()}
 		>
-			<p class="text-sm text-ink-2">
-				{#if account?.accountId}
-					{m.sync_consent_dropbox_linked({
-						account: account.email ?? account.accountId
-					})}
-				{:else}
-					{m.sync_consent_dropbox()}
-				{/if}
-			</p>
-			<Button
-				disabled={form.busy || dropboxDisabled || account === undefined}
-				onclick={() => void ui.enableSelected()}
-			>
-				{form.busy
-					? m.sync_working()
+			{form.busy
+				? m.sync_working()
+				: !dropbox
+					? m.sync_enable_direct()
 					: account?.accountId
 						? m.sync_enable_dropbox()
 						: m.sync_link_and_enable()}
-			</Button>
-		</div>
-	{:else if form.mode === 'direct_arti'}
-		<div
-			class="grid gap-3 rounded-control border border-rule bg-inset p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"
-			data-sync-consent
-		>
-			<p class="text-sm text-ink-2">{m.sync_consent_direct()}</p>
-			<Button disabled={form.busy} onclick={() => void ui.enableSelected()}>
-				{form.busy ? m.sync_working() : m.sync_enable_direct()}
-			</Button>
-		</div>
-	{/if}
+		</Button>
+	</div>
 {/snippet}
 
 {#snippet deviceActivity(peer: SyncPeer)}
@@ -160,54 +160,86 @@
 	{/if}
 {/snippet}
 
+{#snippet syncHeading()}
+	<span id="sync-title" class="section-title">{m.sync_title()}</span>
+	<span class="size-2.5 shrink-0 rounded-full {toneClass}" aria-hidden="true" data-sync-dot={tone}
+	></span>
+
+	<span class="text-sm font-normal text-ink-2" data-sync-status-label>{sync.label}</span>
+{/snippet}
+
 <SectionCard
 	id="sync"
 	data-testid="sync-well"
 	aria-labelledby="sync-title"
-	class="scroll-mt-6 {active ? '' : 'gap-4'}"
+	class="min-w-0 scroll-mt-6 {status && status.mode !== 'off' ? '' : 'py-3'}"
 >
-	<header class="grid gap-2">
-		<div class="flex flex-wrap items-center gap-3">
-			<h2 id="sync-title" class="section-title">{m.sync_title()}</h2>
-			<span
-				class="size-2.5 shrink-0 rounded-full {toneClass}"
-				aria-hidden="true"
-				data-sync-dot={tone}
-			></span>
-			{#if status}
-				<span class="text-sm text-ink-2" data-sync-status-label>{navSyncLabel(status)}</span>
-			{/if}
-			{#if active && status}
-				<Badge variant="secondary" class="font-mono" data-sync-epoch
-					>{m.sync_epoch({ epoch: status.epoch })}</Badge
-				>
-			{/if}
-		</div>
-		{#if active && status}
-			<div class="flex flex-wrap items-center justify-between gap-3">
-				<p class="text-sm text-ink-3" data-sync-readout>
-					{status.mode === 'always_available_dropbox' ? m.sync_dropbox() : m.sync_direct()} ·
-					{activeSyncReadout(status, ui.now)}
-				</p>
-				<div class="flex flex-wrap items-center gap-2">
-					<Button disabled={form.busy} onclick={ui.openInvite}>{m.sync_invite_coworker()}</Button>
-					<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
-						>{m.sync_turn_off()}</Button
+	{#if !status}
+		<h2 class="flex min-h-9 items-center gap-3" aria-busy={!sync.failed}>
+			{@render syncHeading()}
+		</h2>
+	{:else if status.mode === 'off'}
+		<details class="group/sync min-w-0" data-section-disclosure open={page.url.hash === '#sync'}>
+			<summary
+				class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
+			>
+				<h2 class="flex min-h-9 items-center gap-3 max-md:min-h-tap coarse:min-h-tap">
+					<ChevronDown
+						aria-hidden="true"
+						class="size-4 shrink-0 -rotate-90 text-ink-3 transition-transform group-open/sync:rotate-0 motion-reduce:transition-none"
+					/>
+					{@render syncHeading()}
+				</h2>
+			</summary>
+			<div class="grid gap-4 py-3">
+				<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
+				{@render modeSelector()}
+				{#if form.mode !== 'off'}{@render consent()}{/if}
+				<div>
+					<Button
+						variant="outline"
+						class="h-auto min-h-9 max-w-full py-2 whitespace-normal max-md:min-h-tap"
+						onclick={ui.openJoin}>{m.sync_join_coworker()}</Button
 					>
 				</div>
 			</div>
-		{:else if status?.lifecycleState === 'needs_relink'}
-			<p class="text-sm font-medium text-[var(--state-warning)]" role="status">{m.sync_relink()}</p>
-		{:else if status?.lifecycleState === 'disconnected_after_restore'}
-			<p class="text-sm font-medium text-ink-2" role="status">{m.sync_restored()}</p>
-		{:else if status?.lifecycleState === 'peer_conflict_halted'}
-			<p class="text-sm font-medium text-state-error" role="alert">{m.sync_conflict()}</p>
-		{:else if status?.lifecycleState === 'revoked'}
-			<p class="text-sm font-medium text-ink-2" role="status">{m.sync_revoked()}</p>
-		{:else}
-			<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
-		{/if}
-	</header>
+		</details>
+	{:else}
+		<header class="grid gap-2">
+			<div class="flex flex-wrap items-center gap-3">
+				<h2 class="flex flex-wrap items-center gap-3">{@render syncHeading()}</h2>
+				{#if active && status}
+					<Badge variant="secondary" class="font-mono" data-sync-epoch
+						>{m.sync_epoch({ epoch: status.epoch })}</Badge
+					>
+				{/if}
+			</div>
+			{#if active && status}
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<p class="text-sm text-ink-3" data-sync-readout>
+						{status.mode === 'always_available_dropbox' ? m.sync_dropbox() : m.sync_direct()} ·
+						{activeSyncReadout(status, ui.now)}
+					</p>
+					<div class="flex flex-wrap items-center gap-2">
+						<Button disabled={form.busy} onclick={ui.openInvite}>{m.sync_invite_coworker()}</Button>
+						<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
+							>{m.sync_turn_off()}</Button
+						>
+					</div>
+				</div>
+			{:else if status?.lifecycleState === 'needs_relink'}
+				<p class="text-sm font-medium text-[var(--state-warning)]" role="status">
+					{m.sync_relink()}
+				</p>
+			{:else if status?.lifecycleState === 'disconnected_after_restore'}
+				<p class="text-sm font-medium text-ink-2" role="status">{m.sync_restored()}</p>
+			{:else if status?.lifecycleState === 'peer_conflict_halted'}
+				<p class="text-sm font-medium text-state-error" role="alert">{m.sync_conflict()}</p>
+			{:else if status?.lifecycleState === 'revoked'}
+				<p class="text-sm font-medium text-ink-2" role="status">{m.sync_revoked()}</p>
+			{/if}
+		</header>
+	{/if}
 
 	{#if status?.mode === 'direct_arti' && status.revokedPeers.length && (active || status.lifecycleState === 'peer_conflict_halted')}
 		<div class="grid gap-2">
@@ -238,13 +270,7 @@
 			{/if}
 		</div>
 	{/if}
-	{#if !status || status.mode === 'off'}
-		{@render modeSelector()}
-		{#if form.mode !== 'off'}{@render consent()}{/if}
-		<div>
-			<Button variant="outline" onclick={ui.openJoin}>{m.sync_join_coworker()}</Button>
-		</div>
-	{:else if status.lifecycleState === 'needs_relink'}
+	{#if status?.lifecycleState === 'needs_relink'}
 		<div class="flex flex-wrap items-center gap-2">
 			<Button disabled={form.busy} onclick={() => void form.run({ action: 'link' })}>
 				{form.busy ? m.sync_working() : m.sync_link()}
@@ -253,7 +279,7 @@
 				{m.sync_turn_off()}
 			</Button>
 		</div>
-	{:else if status.lifecycleState === 'disconnected_after_restore'}
+	{:else if status?.lifecycleState === 'disconnected_after_restore'}
 		<div class="grid gap-3 md:grid-cols-3">
 			<div class="grid content-start gap-2 rounded-control border border-rule p-4">
 				<h3 class="text-sm font-medium">{m.sync_keep()}</h3>
@@ -288,7 +314,7 @@
 				{#if form.mode !== 'off'}{@render consent()}{/if}
 			</div>
 		{/if}
-	{:else if status.lifecycleState === 'peer_conflict_halted'}
+	{:else if status?.lifecycleState === 'peer_conflict_halted'}
 		<p class="text-sm text-ink-3">{m.sync_branch_body()}</p>
 		<p>{m.sync_queue({ count: status.queued })}</p>
 		<strong>{m.sync_devices()}</strong>
@@ -333,11 +359,11 @@
 				onclick={() => void form.run({ action: 'localOnly' })}>{m.sync_private()}</Button
 			>
 		</div>
-	{:else if status.lifecycleState === 'revoked'}
+	{:else if status?.lifecycleState === 'revoked'}
 		<div>
 			<Button disabled={form.busy} onclick={() => void ui.acknowledge()}>{m.sync_ack()}</Button>
 		</div>
-	{:else if active && status.needsSetup}
+	{:else if active && status?.needsSetup}
 		<Button
 			disabled={form.busy}
 			onclick={() => void form.run({ action: 'enable', mode: 'always_available_dropbox' })}
@@ -346,7 +372,7 @@
 		<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
 			>{m.sync_turn_off()}</Button
 		>
-	{:else if active}
+	{:else if active && status}
 		<div class="grid gap-6 lg:grid-cols-2">
 			<div class="grid content-start gap-3">
 				<div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -535,7 +561,10 @@
 		<p role="alert" class="text-sm text-state-error">{form.error}</p>
 	{/if}
 	{#if sync.failed}
-		<p role="alert" class="text-sm text-state-error">{m.sync_error()}</p>
+		<div class="flex flex-wrap items-center gap-3">
+			<p role="alert" class="text-sm text-state-error">{m.sync_error()}</p>
+			<Button variant="outline" onclick={() => void sync.load()}>{m.common_retry()}</Button>
+		</div>
 	{/if}
 </SectionCard>
 

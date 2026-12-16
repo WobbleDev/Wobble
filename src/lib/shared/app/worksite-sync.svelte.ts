@@ -31,17 +31,18 @@ export function createWorksiteSync(host: {
 	async function loadStatus(deliveryOnly = false) {
 		const version = ++generation;
 		const id = host.active();
-		if (status?.worksiteId !== id) status = undefined;
+		if (status?.worksiteId !== id) {
+			status = undefined;
+			failed = false;
+		}
 		try {
 			const [next] = await Promise.all([
 				id ? host.status() : Promise.resolve(undefined),
 				deliveryOnly ? undefined : loadAccount()
 			]);
 			if (version === generation && id === host.active()) {
-				if (!id || !next || next.worksiteId === id) {
-					if (next) status = next;
-					failed = false;
-				}
+				failed = Boolean(id && next?.worksiteId !== id);
+				if (!failed) status = next;
 			}
 		} catch {
 			if (version === generation) failed = true;
@@ -124,9 +125,9 @@ export function createWorksiteSync(host: {
 			return failed;
 		},
 		get label() {
-			return failed && status?.lifecycleState === 'active'
-				? m.sync_retrying()
-				: navSyncLabel(status);
+			if (!status) return failed ? m.sync_unknown() : m.common_loading();
+			if (failed && status.lifecycleState === 'active') return m.sync_unknown();
+			return navSyncLabel(status);
 		},
 		get notice() {
 			switch (status?.lifecycleState) {

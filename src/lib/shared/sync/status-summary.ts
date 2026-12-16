@@ -63,7 +63,8 @@ export function syncDotTone(status: SyncStatus | undefined): SyncDotTone {
 }
 
 export function navSyncLabel(status: SyncStatus | undefined): string {
-	if (!status || status.mode === 'off') return m.sync_local();
+	if (!status) return m.sync_unknown();
+	if (status.mode === 'off') return m.sync_local();
 	switch (status.lifecycleState) {
 		case 'needs_relink':
 		case 'disconnected_after_restore':

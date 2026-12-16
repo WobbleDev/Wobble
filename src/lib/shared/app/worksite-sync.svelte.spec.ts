@@ -123,3 +123,27 @@ it('requires all current peers to confirm and invalidates success on a new save'
 	await sync.load();
 	expect(sync.label).toBe('Waiting for teammates');
 });
+
+it('only reports Local only after a successful status read for this Worksite', async () => {
+	const { sync, status, change } = setup('active');
+	const local = { ...(await status()), mode: 'off' as const };
+	expect(sync.label).toBe('Loading…');
+	status.mockRejectedValueOnce(new Error('unavailable'));
+	await sync.load();
+	expect(sync.label).toBe('Unconfirmed');
+	expect(sync.failed).toBe(true);
+	status.mockResolvedValue(local);
+	await sync.load();
+	expect(sync.label).toBe('Local only');
+	expect(sync.failed).toBe(false);
+	status.mockRejectedValueOnce(new Error('unavailable'));
+	await sync.load();
+	expect(sync.label).toBe('Unconfirmed');
+	change();
+	const loading = sync.load();
+	expect(sync.label).toBe('Loading…');
+	await loading;
+	expect(sync.status).toBeUndefined();
+	expect(sync.failed).toBe(true);
+	expect(sync.label).toBe('Unconfirmed');
+});

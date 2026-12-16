@@ -11,6 +11,14 @@ export function scrollToSection(
 	const viewport = document.querySelector<HTMLElement>('[data-scroll-viewport]');
 	if (!target || !viewport) return false;
 
+	// Open a folded section before measuring it, so a jump also reveals its controls.
+	const disclosure = target.querySelector<HTMLDetailsElement>(
+		':scope > details[data-section-disclosure]'
+	);
+	if (disclosure) {
+		disclosure.open = true;
+		disclosure.querySelector('summary')?.focus({ preventScroll: true });
+	}
 	const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
 	const offset = target.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
 	viewport.scrollTo({

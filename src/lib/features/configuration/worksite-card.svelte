@@ -4,7 +4,7 @@
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { scrollToSection } from '#lib/shared/sync/scroll-to-section.ts';
-	import { navSyncLabel, syncDotClass, syncDotTone } from '#lib/shared/sync/status-summary.ts';
+	import { syncDotClass, syncDotTone } from '#lib/shared/sync/status-summary.ts';
 	import CommitteeGoalEditor from './committee-goal-editor.svelte';
 	import WorksiteNameEditor from './worksite-name-editor.svelte';
 
@@ -33,8 +33,8 @@
 	}: Props = $props();
 
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
-	const toneClass = $derived(syncDotClass(syncDotTone(sync.status)));
-	const label = $derived(navSyncLabel(sync.status));
+	const toneClass = $derived(syncDotClass(sync.failed ? 'warning' : syncDotTone(sync.status)));
+	const label = $derived(sync.label);
 </script>
 
 <!--

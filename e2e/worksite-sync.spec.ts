@@ -381,3 +381,56 @@ test('keep paused edits in a separate local Worksite from Configuration', async 
 		page.getByRole('gridcell', { name: 'Name for Local edit: Local edit', exact: true })
 	).toBeVisible();
 });
+
+test('local Sync keeps Attributes in reach and opens from both shortcuts with keyboard focus', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/configuration');
+	await appReady(page);
+	const well = page.getByTestId('sync-well');
+	const summary = well.locator('summary');
+	const local = well.getByRole('radio', { name: /Local only/ });
+	await expect(summary).toContainText('Local only');
+	await expect(local).toBeHidden();
+	await expect(page.getByTestId('add-attribute')).toBeInViewport();
+	await button(page, 'Sync ↓').click();
+	await expect(summary).toBeFocused();
+	await expect(local).toBeChecked();
+	await page.keyboard.press('Tab');
+	await expect(local).toBeFocused();
+	const choice = well.locator('label:has(input:checked)');
+	await expect(choice).toHaveCSS('outline-style', 'solid');
+	await expect
+		.poll(() =>
+			choice.evaluate(
+				(el) => getComputedStyle(el.lastElementChild!).color === getComputedStyle(el).color
+			)
+		)
+		.toBe(true);
+	await page.keyboard.press('ArrowRight');
+	await expect(well.locator('[data-sync-consent]')).toBeVisible();
+	await summary.click();
+	await expect(local).toBeHidden();
+	await page.locator('[data-rail-sync-status]').click();
+	await expect(summary).toBeFocused();
+	await expect(well.getByRole('radio', { name: /Always-Available Sync/ })).toBeChecked();
+	await expect(well.locator('[data-sync-status-label]')).toHaveText('Local only');
+	await expect(page.getByRole('heading', { name: 'Configuration', exact: true })).toBeInViewport();
+});
+
+test('unavailable Sync status offers a retry without showing local setup', async ({ page }) => {
+	await page.route('**/api/sync/status', (route) =>
+		route.fulfill({ status: 503, json: { message: 'unavailable' } })
+	);
+	await page.goto('/configuration#sync');
+	await appReady(page);
+	const well = page.getByTestId('sync-well');
+	await expect(well.getByRole('alert')).toBeVisible();
+	await expect(well.locator('input[type="radio"]')).toHaveCount(0);
+	await expect(page.locator('[data-rail-sync-status]')).toHaveText('Unconfirmed');
+	await page.unroute('**/api/sync/status');
+	await well.getByRole('button', { name: 'Try again' }).click();
+	await expect(well.getByRole('radio', { name: /Local only/ })).toBeChecked();
+	await expect(well.getByRole('alert')).toHaveCount(0);
+});

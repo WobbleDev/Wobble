@@ -23,7 +23,6 @@
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { scrollToSection } from '#lib/shared/sync/scroll-to-section.ts';
 	import {
-		navSyncLabel,
 		switcherSyncSubtitle,
 		syncDotClass,
 		syncDotTone
@@ -46,8 +45,8 @@
 	let isPending = $state(false);
 	let errorMessage = $state('');
 	let joinOpen = $state(false);
-	const syncLabel = $derived(navSyncLabel(sync.status));
-	const syncToneClass = $derived(syncDotClass(syncDotTone(sync.status)));
+	const syncLabel = $derived(sync.label);
+	const syncToneClass = $derived(syncDotClass(sync.failed ? 'warning' : syncDotTone(sync.status)));
 	/** Worker counts by Worksite id, read from one grouped query each time the menu opens. */
 	const countsId = $props.id();
 	let counts = $state<Record<string, number>>({});
