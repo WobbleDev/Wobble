@@ -186,9 +186,10 @@
 		bind:ref={triggerNode}
 		variant="ghost"
 		class={cn(
+			// Extend into both negative margins to keep the full text width.
 			// A minimum, not a height: the row grows when a value wraps, and
 			// `h-auto` keeps the control's own body height out of the way.
-			'-mx-1 h-auto min-h-tap w-full max-w-full min-w-0 justify-start gap-1.5 rounded-item px-1 text-left font-normal lg:min-h-7',
+			'-mx-1 h-auto min-h-tap w-[calc(100%+0.5rem)] min-w-0 justify-start gap-1.5 rounded-item px-1 text-left font-normal lg:min-h-7',
 			updateState.pending && 'opacity-60'
 		)}
 		aria-label={props.type === 'multi' && props.selected.length > 0

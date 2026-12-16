@@ -71,9 +71,9 @@ describe('workersTableWidth', () => {
 		const ids = ['selection', 'name', 'assessment', 'dept'] as const;
 		const content = { dept: 8 };
 		expect(workersColumnRem('dept', content)).toBe(8);
-		expect(workersMinWidth([...ids], content)).toBe('calc(var(--workers-table-name-w) + 13.75rem)');
+		expect(workersMinWidth([...ids], content)).toBe('calc(var(--workers-table-name-w) + 14.75rem)');
 		expect(workersTableWidth([...ids], content)).toBe(
-			'max(100%, calc(var(--workers-table-name-w) + 13.75rem))'
+			'max(100%, calc(var(--workers-table-name-w) + 14.75rem))'
 		);
 	});
 
@@ -112,6 +112,11 @@ describe('workersTableWidth', () => {
 });
 
 describe('workersColumnMinRem', () => {
+	it('keeps the common headings readable but caps the cost of long custom labels', () => {
+		expect(workersColumnMinRem('dept', 10, 'Department')).toBe(6.25);
+		expect(workersColumnMinRem('role', 8, 'Role')).toBe(CONTENT_SHRINK_MIN_REM);
+		expect(workersColumnMinRem('dept', 10, 'A much longer name')).toBe(6.25);
+	});
 	it('keeps pinned columns fixed and floors shrinkable ones for a table that fits', () => {
 		expect(workersColumnMinRem('selection', WORKERS_SELECT_REM)).toBe(WORKERS_SELECT_REM);
 		expect(workersColumnMinRem('name', 10)).toBe(10);

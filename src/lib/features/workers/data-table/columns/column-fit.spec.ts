@@ -45,13 +45,9 @@ describe('workersTableStyleFor', () => {
 		expect(withoutMin).toContain('width: max(100%, calc(var(--workers-table-name-w) + 5rem));');
 	});
 
-	it('shares a short table as a percentage and a wide table as measured px', () => {
+	it('shares only measured spare pixels, including when the table fits', () => {
 		const columns = [{ id: 'name' }, { id: 'a', width: '8rem', minWidth: '5rem', grow: true }];
-		expect(workersTableStyleFor(columns, 1)).toContain(
-			'--workers-table-slack: max(0px, calc(100% - calc(var(--workers-table-name-w) + 8rem)));'
-		);
-		expect(workersTableStyleFor(columns, 1, 32.5, true)).toContain(
-			'--workers-table-slack: 32.5px;'
-		);
+		expect(workersTableStyleFor(columns, 1)).toContain('--workers-table-slack: 0px;');
+		expect(workersTableStyleFor(columns, 1, 32.5)).toContain('--workers-table-slack: 32.5px;');
 	});
 });

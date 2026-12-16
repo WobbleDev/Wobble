@@ -246,18 +246,20 @@ export function workersFloorRem(): number {
 
 /**
  * The scroll floor for the standard fixture, in rem: the pinned columns plus
- * every shrinkable column at its narrow shrink minimum (Assessment 6, content
- * 5). Below this sum the scrollport scrolls; above it the columns shrink instead.
+ * every shrinkable column at its narrowest with controls under the labels.
+ * Below this sum the scrollport scrolls; above it the columns shrink instead.
  */
 export function workersMinFloorRem(): number {
 	const fixed = 2.75 + nameColumnRem(workerNames) + workersColumnMinRem('assessment', 9);
 	const languages = workersColumnMinRem(
 		'languages',
-		contentColumnRem(['Spanish', 'Polish', 'Vietnamese'])
+		contentColumnRem(['Spanish', 'Polish', 'Vietnamese']),
+		'Languages'
 	);
 	const attributes = attributeDefs.reduce(
 		(sum, attribute) =>
-			sum + workersColumnMinRem(attribute.name, contentColumnRem(attribute.options)),
+			sum +
+			workersColumnMinRem(attribute.name, contentColumnRem(attribute.options), attribute.name),
 		0
 	);
 	return fixed + languages + attributes;

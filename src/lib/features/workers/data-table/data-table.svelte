@@ -352,7 +352,6 @@
 				minWidth: column.columnDef.meta?.minWidth,
 				grow: column.columnDef.meta?.grow
 			})),
-		wideAttributes: () => attributes.length >= WIDE_ATTRIBUTES_MIN,
 		nameRem: () => nameRem
 	});
 
@@ -649,7 +648,13 @@
 <div
 	class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0 max-lg:h-[calc(100%+1rem)] max-lg:shrink-0"
 >
-	<div class="relative flex min-h-0 min-w-0 flex-1 gap-4">
+	<div
+		class="relative flex min-h-0 min-w-0 flex-1 gap-4"
+		style="--workers-card-width: 21rem"
+		style:--workers-card-space={!mobileViewport.current && cardOpen
+			? 'var(--workers-card-width)'
+			: '0px'}
+	>
 		<div
 			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface"
 		>
@@ -671,7 +676,9 @@
 				workerCount={table.getFilteredRowModel().rows.length}
 			/>
 			<SavedViewReviewDialog views={savedViews} {attributes} />
-			<div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+			<!-- Keep each column in place when opening a Worker, but make the last
+                 column reachable without closing the card. Only the scrollport narrows. -->
+			<div class="grid-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div
@@ -701,6 +708,10 @@
 						aria-colcount={mobileViewport.current ? undefined : tableColspan}
 						class="w-auto table-fixed p-0"
 						style={columnFit.style}
+						data-stack-headings={(!mobileViewport.current &&
+							attributes.length < WIDE_ATTRIBUTES_MIN &&
+							columnFit.shrinking) ||
+							undefined}
 					>
 						<Table.Header class="sticky top-0 z-20 bg-panel">
 							{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
@@ -839,18 +850,16 @@
 					></div>
 				{/if}
 			</div>
-			<!-- At lg the footer is one fixed-height slot: the hint line, or the bulk bar laid
-			     over it, and the status line floats above it — none of them resizes the table.
-			     Below lg the bar stays in flow under the status line, and its measured height
-			     keeps the fixed status line clear of the bar's actions. -->
+			<!-- Reserve the normal hint slot, then let a wrapped bulk bar grow above
+                 that floor. No row or scrollbar should end up behind its actions. -->
 			<div
-				class="relative flex shrink-0 flex-col max-lg:flex-col-reverse lg:h-12"
+				class="relative flex shrink-0 flex-col max-lg:flex-col-reverse lg:min-h-12"
 				style="--bulk-bar-height: {bulkBarHeight}px"
 			>
 				{#if selection.count === 0}
 					<p
 						data-testid="shortcut-hint"
-						class="hidden h-full items-center border-t border-rule px-4 text-xs text-ink-3 lg:flex"
+						class="hidden flex-1 items-center border-t border-rule px-4 text-xs text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
 					>
 						{m.workers_shortcut_hint()}
 					</p>
@@ -956,6 +965,14 @@
 {/if}
 
 <style>
+	.grid-frame {
+		margin-inline-end: var(--workers-card-space);
+	}
+
+	.grid-frame :global([data-slot='table-container']) {
+		width: calc(100% + var(--workers-card-space));
+	}
+
 	/* Below lg every header carries two 44px controls, so the column keeps the width the
 	   cell declared for its full label. The value rides each cell's custom property; the
 	   table's fit logic and its desktop widths are untouched. */

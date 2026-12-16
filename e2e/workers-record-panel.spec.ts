@@ -150,6 +150,36 @@ test('opening the card does not move the header cells or the bulk bar', async ({
 	expect(await bulk.boundingBox()).toEqual(bulkBefore);
 });
 
+test('the open card leaves the toolbar, last column filter and bulk actions reachable', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await page.getByRole('checkbox', { name: /Select Grace Hopper/ }).check();
+	await selectWorker(page, 'Ada Lovelace');
+	const card = inspector(page, 'Ada Lovelace');
+	await expect(card).toBeVisible();
+	for (const width of [1440, 1280, 1024]) {
+		await page.setViewportSize({ width, height: 720 });
+		await page.getByRole('button', { name: 'New Worker', exact: true }).click({ trial: true });
+		await page.getByRole('button', { name: 'Columns', exact: true }).click({ trial: true });
+		await page
+			.getByTestId('bulk-bar')
+			.getByRole('button', { name: /Delete/ })
+			.click({ trial: true });
+		const viewport = (await page.getByTestId('workers-scroll-viewport').boundingBox())!;
+		const bulk = (await page.getByTestId('bulk-bar').boundingBox())!;
+		expect(viewport.y + viewport.height).toBeLessThanOrEqual(bulk.y + 1);
+		const filter = page.getByRole('button', { name: 'Filter Shifts', exact: true });
+		await filter.click();
+		await expect(page.getByRole('menuitemcheckbox', { name: /Dinner/ })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(card).toBeVisible();
+		const box = (await filter.boundingBox())!;
+		expect(box.x + box.width).toBeLessThanOrEqual((await card.boundingBox())!.x + 1);
+	}
+});
+
 test('Escape and the Close button each close the card, clear the selection and focus the row', async ({
 	page,
 	request

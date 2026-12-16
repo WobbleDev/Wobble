@@ -247,7 +247,7 @@ export function createColumns(
 	/**
 	 * Six or more Attributes means the table will scroll anyway, so every content
 	 * column keeps the width its header and values actually need. A short table
-	 * keeps the older shrink floor and still fits a narrow desktop frame.
+	 * can put the controls below the label to fit a narrow desktop frame.
 	 */
 	const readableFloors = attributes.length >= WIDE_ATTRIBUTES_MIN;
 
@@ -263,9 +263,10 @@ export function createColumns(
 		// width for its whole label and both controls; above lg the fit logic is untouched.
 		const mobileWidth = `${Math.max(preferredRem, mobileContentColumnRem(label, values, options))}rem`;
 		if (!readableFloors) {
+			const inline = Math.max(preferredRem, contentColumnNeedRem(label, []));
 			return {
-				width: `${preferredRem}rem`,
-				minWidth: `${workersColumnMinRem(columnId, preferredRem)}rem`,
+				width: `${inline}rem`,
+				minWidth: `${workersColumnMinRem(columnId, inline, label)}rem`,
 				mobileWidth
 			};
 		}

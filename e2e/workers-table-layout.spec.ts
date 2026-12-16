@@ -75,7 +75,7 @@ test('the Workers table shrinks to the 1024px window instead of scrolling', asyn
 	expect(report.documentOverflowX).toBe(false);
 	await expect(page.getByTestId('workers-scroll-fade')).toHaveCount(0);
 	// The table fills the frame but never goes below its minimum sum (the pinned
-	// checkbox 2.75rem, Name at its longest name, Assessment 6rem, and Languages
+	// checkbox 2.75rem, Name at its longest name, Assessment at its floor, and Languages
 	// plus the three Attributes at their readable content floors).
 	expect(report.tableScrollWidth).toBeGreaterThanOrEqual(
 		workersMinFloorRem() * report.rootFont - 2
@@ -239,9 +239,7 @@ test.describe('E6 folds product-gap-08 menu sync', () => {
 
 	/** The desktop toolbar Filters menu, opened. */
 	async function openFiltersMenu(page: Page): Promise<void> {
-		// Keyboard-open: an open Worker card can sit over the toolbar's right edge.
-		await page.getByRole('button', { name: /^Filters/ }).focus();
-		await page.keyboard.press('Enter');
+		await page.getByRole('button', { name: /^Filters/ }).click();
 	}
 
 	/** The Agitations submenu of the desktop Filters menu. */

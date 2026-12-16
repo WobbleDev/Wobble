@@ -25,6 +25,25 @@ test('columns shrink just under the preferred sum and scroll below the minima', 
 	);
 	await expect(page.getByTestId('workers-scroll-fade')).toHaveCount(0);
 
+	// Every default heading remains readable beside an independently clickable
+	// sort and filter. The title itself is also a pointer target for sorting.
+	for (const label of ['Name', 'Assessment', 'Languages', 'Department', 'Role', 'Shifts']) {
+		const header = page.getByRole('columnheader', { name: new RegExp(label) });
+		const title = header.getByText(label, { exact: true });
+		await expect
+			.poll(() => title.evaluate((el) => el.scrollWidth - el.clientWidth), { message: label })
+			.toBeLessThanOrEqual(1);
+	}
+	const department = page.getByRole('columnheader', { name: /Department/ });
+	await department.getByText('Department', { exact: true }).click();
+	await expect(department).toHaveAttribute('aria-sort', 'ascending');
+	const filter = department.getByRole('button', { name: /Filter/ });
+	await filter.click();
+	await expect(filter).toHaveAttribute('aria-expanded', 'true');
+	await page.keyboard.press('Escape');
+	await expect(filter).toBeFocused();
+	await expect(department).toHaveAttribute('aria-sort', 'ascending');
+
 	// Below the minimum sum (phone width): the table floors and scrolls sideways.
 	await page.setViewportSize({ width: 390, height: 844 });
 	await appReady(page);

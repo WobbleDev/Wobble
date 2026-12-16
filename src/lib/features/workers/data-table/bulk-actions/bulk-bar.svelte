@@ -436,12 +436,13 @@
 {/snippet}
 
 {#if selection.count > 0}
-	<!-- Pinned under the table; at lg it lies over the hint line's fixed slot, so checking rows resizes nothing. -->
+	<!-- A single row fits the desktop hint's slot, including the shared top
+         border. When the actions wrap the footer grows with them. -->
 	<div
 		bind:this={barRef}
 		data-testid="bulk-bar"
 		in:fly={barMotion}
-		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:absolute lg:inset-x-0 lg:bottom-0 lg:flex-wrap lg:px-4"
+		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:relative lg:-mt-px lg:flex-wrap lg:px-4 lg:pe-[calc(1rem+var(--workers-card-space))]"
 	>
 		<div class="flex min-w-0 items-center gap-2 lg:flex-wrap">
 			<p

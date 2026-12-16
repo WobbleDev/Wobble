@@ -7,7 +7,6 @@ import { tick } from 'svelte';
 import {
 	NO_GROW_SHARE_REM,
 	shrinkFactor,
-	workersPreferredWidth,
 	workersTableWidth,
 	workersVisibleRem
 } from './workers-table-width.ts';
@@ -26,8 +25,6 @@ export type WorkersColumnFitHost = {
 	viewport: () => HTMLElement | null;
 	/** The visible leaf columns, left to right. */
 	columns: () => readonly FitColumn[];
-	/** Whether the Worksite has six or more Attributes. */
-	wideAttributes: () => boolean;
 	/** The Name column's width, in rem, when the viewport names none. */
 	nameRem: () => number;
 };
@@ -74,27 +71,13 @@ export function namePxFrom(rawName: string, fallbackRem: number, rootFont: numbe
 export function workersTableStyleFor(
 	columns: readonly FitColumn[],
 	frameFit: number,
-	slackPx = 0,
-	wideAttributes = false
+	slackPx = 0
 ): string {
-	const { contentRem, minRem, growRem } = workersVisibleRem(
-		columns.map((column) => ({
-			id: column.id,
-			width: column.width,
-			minWidth: column.minWidth,
-			grow: column.grow
-		}))
-	);
+	const { contentRem, minRem, growRem } = workersVisibleRem(columns);
 	const ids = columns.map((column) => column.id);
-	// A short table is exactly the frame width, so the percentage below resolves
-	// against that width: the browser shares the frame's room beyond the columns'
-	// preferred sum among the growing columns, in proportion to their own widths.
-	// A wide table is wider than the frame, where that percentage is indefinite
-	// and invalid inside a column's calc(), so the fit controller measures the
-	// spare width in px instead.
-	const slack = wideAttributes
-		? `${Math.max(0, slackPx)}px`
-		: `max(0px, calc(100% - ${workersPreferredWidth(ids, contentRem)}))`;
+	// A percentage inside a fixed-layout cell's max() can discard the entire
+	// declaration. Use the measured spare pixels even when the table fits.
+	const slack = `${Math.max(0, slackPx)}px`;
 	return `width: ${workersTableWidth(ids, contentRem, minRem)}; --workers-table-slack: ${slack}; --workers-table-grow-rem: ${growRem || NO_GROW_SHARE_REM}; --workers-table-t: ${frameFit};`;
 }
 
@@ -112,9 +95,7 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 	let overflowing = $state(false);
 	let scrolledToEnd = $state(true);
 
-	const style = $derived(
-		workersTableStyleFor(host.columns(), frameFit, slackPx, host.wideAttributes())
-	);
+	const style = $derived(workersTableStyleFor(host.columns(), frameFit, slackPx));
 
 	function measureOverflow() {
 		const viewport = host.viewport();
@@ -134,16 +115,29 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 		const rawName = viewportStyle.getPropertyValue('--workers-table-name-w').trim();
 		const namePx = namePxFrom(rawName, host.nameRem(), rootFont);
 		const { minPx, prefPx } = columnWidthsPx(host.columns(), namePx, rootFont);
-		const next = shrinkFactor(viewport.clientWidth, minPx, prefPx);
+		// The table container keeps the full frame width when the record card
+		// covers part of it. Fit against that width, scroll against the visible part.
+		const frameWidth =
+			viewport.querySelector('[data-slot="table-container"]')?.clientWidth ?? viewport.clientWidth;
+		const next = shrinkFactor(frameWidth, minPx, prefPx);
 		if (next !== frameFit) frameFit = next;
-		const nextSlack = Math.max(0, viewport.clientWidth - prefPx);
+		const nextSlack = Math.max(0, frameWidth - prefPx);
 		if (nextSlack !== slackPx) slackPx = nextSlack;
 	}
 
 	$effect(() => {
 		const viewport = host.viewport();
 		if (!viewport) return;
-		const observer = new ResizeObserver(measureOverflow);
+		// Reflowing the headings can resize the observed table. Let this resize
+		// notification finish before changing its geometry again.
+		let pending = 0;
+		const observer = new ResizeObserver(() => {
+			if (pending) return;
+			pending = requestAnimationFrame(() => {
+				pending = 0;
+				measureOverflow();
+			});
+		});
 		observer.observe(viewport);
 		const tableElement = viewport.querySelector('table');
 		if (tableElement) observer.observe(tableElement);
@@ -158,6 +152,7 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 		measureOverflow();
 		return () => {
 			observer.disconnect();
+			cancelAnimationFrame(pending);
 			viewport.removeEventListener('scroll', onScroll);
 		};
 	});
@@ -167,7 +162,7 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 	$effect(() => {
 		const widths = host
 			.columns()
-			.map((column) => column.width)
+			.map((column) => [column.id, column.width, column.minWidth].join(':'))
 			.join();
 		void widths;
 		void host.nameRem();
@@ -177,6 +172,9 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 	return {
 		get style() {
 			return style;
+		},
+		get shrinking() {
+			return frameFit < 1;
 		},
 		get overflowing() {
 			return overflowing;
