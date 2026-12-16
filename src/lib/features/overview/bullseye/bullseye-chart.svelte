@@ -631,8 +631,8 @@
 
 	.tie {
 		transition:
-			stroke 120ms ease,
-			opacity 200ms ease;
+			stroke var(--motion-fast) var(--ease-out),
+			opacity var(--motion-base) var(--ease-out);
 	}
 
 	/* A selection pushes everything outside the selected worker's reach back, so
@@ -642,7 +642,7 @@
 	}
 
 	circle[data-worker-id] {
-		transition: opacity 200ms ease;
+		transition: opacity var(--motion-base) var(--ease-out);
 	}
 
 	.entrance-animation-running circle[data-worker-id] {

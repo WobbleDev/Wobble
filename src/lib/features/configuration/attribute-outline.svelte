@@ -28,6 +28,8 @@
 	import AttributeTools from './attribute-tools.svelte';
 	import ParentRemovalChoice from './parent-removal-choice.svelte';
 	import OutlineCount from './outline-count.svelte';
+	import { fold } from '#lib/shell/fold-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 
 	/**
 	 * One Attribute as a treeitem: its own row (name, kind, counts) and, when unfolded,
@@ -500,6 +502,7 @@
 	{#if expanded}
 		<!-- In list and detail, the whole block fills the detail column beside the list. -->
 		<div
+			transition:fold={{ floating: detail, reduced: reducedMotion() }}
 			bind:clientHeight={detailHeight}
 			class={cn(
 				detail && 'absolute top-1 right-0 left-56 border-s border-rule pl-4 [--abbr-w:5rem]'

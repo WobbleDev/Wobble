@@ -31,6 +31,9 @@
 	} from '../../answers.ts';
 	import { bulkCopy, selectedCount } from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { fly } from 'svelte/transition';
+	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import {
 		deleteWorker as deleteWorkerRequest,
@@ -76,6 +79,9 @@
 		onAfterDelete,
 		onFocusReturn
 	}: Props = $props();
+
+	/** The bar rises 8 px as it fades in: a selection is a state change worth seeing. It does not fade out, because the hint line it covers returns beneath it the moment the selection clears, and the two would overlap. */
+	const barMotion = $derived({ y: 8, ...transitionParams(MOTION_MS.base, motionIsReduced()) });
 
 	/** The complete, count-aware copy this bar's batches report with. */
 	const copy = bulkCopy();
@@ -434,6 +440,7 @@
 	<div
 		bind:this={barRef}
 		data-testid="bulk-bar"
+		in:fly={barMotion}
 		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:absolute lg:inset-x-0 lg:bottom-0 lg:flex-wrap lg:px-4"
 	>
 		<div class="flex min-w-0 items-center gap-2 lg:flex-wrap">

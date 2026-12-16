@@ -234,7 +234,7 @@
 							event.preventDefault();
 							jumpTo(section.id);
 						}}
-						class="block rounded-control px-3 py-1.5 text-sm text-ink-3 transition-colors duration-150 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid aria-[current=location]:bg-panel aria-[current=location]:font-medium aria-[current=location]:text-ink aria-[current=location]:shadow-surface"
+						class="block rounded-control px-3 py-1.5 text-sm text-ink-3 transition-colors duration-(--motion-fast) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid aria-[current=location]:bg-panel aria-[current=location]:font-medium aria-[current=location]:text-ink aria-[current=location]:shadow-surface"
 					>
 						{section.label}
 					</a>

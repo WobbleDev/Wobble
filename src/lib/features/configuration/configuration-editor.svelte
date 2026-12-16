@@ -9,6 +9,7 @@
 <script lang="ts">
 	import { getContext, tick, untrack } from 'svelte';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import { fly } from 'svelte/transition';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -80,7 +81,7 @@
 	}
 
 	const reducedMotion = $derived(motionIsReduced());
-	const saveBarMotion = $derived({ y: 8, duration: reducedMotion ? 0 : 150 });
+	const saveBarMotion = $derived({ y: 8, ...transitionParams(MOTION_MS.base, reducedMotion) });
 
 	/**
 	 * The overlaid save bar's measured height. Its content wraps and its dirty-section

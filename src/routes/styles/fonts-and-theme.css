@@ -23,6 +23,25 @@
 	--breakpoint-sm: 40rem;
 	--breakpoint-md: 48rem;
 	--breakpoint-lg: 64rem;
+
+	/* The motion scale. Every transition in the app reads these (CSS) or
+	   src/lib/shell/motion-tokens.ts (script), so a change of feel is one edit.
+	   fast: a control answering (hover, press, a popover opening).
+	   base: a surface arriving or leaving (a panel, a bar, a fold).
+	   slow: a deliberate reveal, rare.
+	   travel: the Overview focus move, long because it carries a card across the screen.
+	   Nothing else is a duration; reduced-motion.css still freezes them all. */
+	--motion-fast: 150ms;
+	--motion-base: 200ms;
+	--motion-slow: 320ms;
+	--motion-travel: 650ms;
+	/* One easing family: quint out for things that arrive, quint in-out for things
+	   that move a distance. */
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-in-out: cubic-bezier(0.83, 0, 0.17, 1);
+	/* Tailwind's bare `transition` utilities read these. */
+	--default-transition-duration: var(--motion-fast);
+	--default-transition-timing-function: var(--ease-out);
 }
 
 /* The swap from the local fallback to Public Sans holds the line box at every

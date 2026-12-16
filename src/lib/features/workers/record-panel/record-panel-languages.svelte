@@ -13,6 +13,8 @@
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import type { Language, Worker } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 
 	let {
 		worker,
@@ -72,7 +74,11 @@
 	{#if spoken.length}
 		<ul class="flex flex-wrap gap-2">
 			{#each spoken as language (language.id)}
-				<li class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm">
+				<li
+					transition:chip={{ reduced: reducedMotion() }}
+					animate:chipFlip={{ reduced: reducedMotion() }}
+					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
+				>
 					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={language.name}
 						>{language.name}</span
 					>

@@ -10,6 +10,10 @@
 	import HighlighterIcon from '@lucide/svelte/icons/highlighter';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { fade } from 'svelte/transition';
+	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
+	import { chip as chipMotion, chipFlip } from '#lib/shell/chip-motion.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -136,6 +140,9 @@
 	}: Props = $props();
 
 	const noneValue = '__none__';
+
+	/** The undo offer confirms a clear or reset: it fades in, and fades out when it lapses. */
+	const offerMotion = $derived(transitionParams(MOTION_MS.base, motionIsReduced()));
 
 	/** The result list shows while the search has text and the organizer has not chosen or dismissed it. */
 	let resultsOpen = $state(true);
@@ -447,6 +454,8 @@
 	>
 		{#each chips as chip (`${chip.attributeId}:${chip.value}`)}
 			<span
+				transition:chipMotion={{ reduced: motionIsReduced() }}
+				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-material="glass"
 				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
 			>
@@ -465,6 +474,8 @@
 
 		{#each languageChips as chip (chip.id)}
 			<span
+				transition:chipMotion={{ reduced: motionIsReduced() }}
+				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-material="glass"
 				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
 			>
@@ -483,6 +494,8 @@
 
 		{#each contextChips as chip (chip.key)}
 			<span
+				transition:chipMotion={{ reduced: motionIsReduced() }}
+				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-testid="context-filter-chip"
 				data-attribute-id={chip.attributeId}
 				data-value={chip.value}
@@ -509,6 +522,7 @@
 
 		{#if undo}
 			<div
+				transition:fade={offerMotion}
 				data-material="glass"
 				class="pointer-events-auto flex items-center gap-2 rounded-item px-3 py-1"
 			>

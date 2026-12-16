@@ -18,6 +18,9 @@
 		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { fade } from 'svelte/transition';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 
 	let {
 		worker,
@@ -60,7 +63,7 @@
 	{#if worker.notes.length}
 		<ul class="grid gap-4">
 			{#each shown as note (note.id)}
-				<li>
+				<li in:fade={transitionParams(MOTION_MS.base, reducedMotion())}>
 					<RecordPanelNoteEntry
 						{worker}
 						{note}

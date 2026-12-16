@@ -1904,7 +1904,7 @@
 					? 'opacity-0'
 					: reducedMotion
 						? ''
-						: 'opacity-100 transition-opacity duration-200 ease-out'
+						: 'opacity-100 transition-opacity duration-(--motion-base) ease-(--ease-out)'
 			}`}
 		>
 			<LayerChart width={Math.max(1, width)} height={Math.max(1, height)}>
@@ -1945,7 +1945,7 @@
 									style:stroke-opacity={shownLinkOpacity(link)}
 									style:transition={reducedMotion || isolateTransitionActive
 										? 'none'
-										: 'stroke-opacity 200ms ease-out'}
+										: 'stroke-opacity var(--motion-base) var(--ease-out)'}
 									vector-effect="non-scaling-stroke"
 									data-tie={isCross ? 'cross' : 'within'}
 									data-tie-id={link.id}
@@ -1971,10 +1971,11 @@
 									viewModel.selectedId === node.id || viewModel.hoveredId === node.id}
 								<g>
 									<g
-										class="outline-none focus-visible:[&>circle[data-focus-ring]]:stroke-ring"
-										class:transition-opacity={!isolateTransitionActive}
-										class:duration-150={!isolateTransitionActive}
-										class:ease-out={!isolateTransitionActive}
+										class={[
+											'outline-none focus-visible:[&>circle[data-focus-ring]]:stroke-ring',
+											!isolateTransitionActive &&
+												'transition-opacity duration-(--motion-fast) ease-(--ease-out)'
+										]}
 										style:opacity={shownNodeOpacity(node)}
 										pointer-events={fadingIds.has(node.id) ? 'none' : undefined}
 										aria-hidden={fadingIds.has(node.id) ? 'true' : undefined}
@@ -2021,7 +2022,7 @@
 											cx={point.x}
 											cy={point.y}
 											r={radius + screenFixed(6, panZoom.zoom)}
-											class="fill-none stroke-transparent transition-colors duration-150 ease-out"
+											class="fill-none stroke-transparent transition-colors duration-(--motion-fast) ease-(--ease-out)"
 											class:stroke-ring={isActive}
 											data-focus-ring
 											pointer-events="none"
@@ -2033,7 +2034,7 @@
 											cy={point.y}
 											r={radius}
 											fill={colorFor(node)}
-											class="stroke-2 transition-colors duration-150 ease-out"
+											class="stroke-2 transition-colors duration-(--motion-fast) ease-(--ease-out)"
 											stroke={nodeStroke(node, colorFor)}
 										/>
 										{#if viewModel.selectedId === node.id}
@@ -2080,10 +2081,11 @@
 											data-name-metrics={textSnapshot?.names.has(node.id)
 												? `${textSnapshot.names.get(node.id)?.width}x${textSnapshot.names.get(node.id)?.height}`
 												: undefined}
-											class="pointer-events-none fill-ink font-medium"
-											class:transition-opacity={!isolateTransitionActive}
-											class:duration-150={!isolateTransitionActive}
-											class:ease-out={!isolateTransitionActive}
+											class={[
+												'pointer-events-none fill-ink font-medium',
+												!isolateTransitionActive &&
+													'transition-opacity duration-(--motion-fast) ease-(--ease-out)'
+											]}
 											style:opacity={shownLabelOpacity(node)}
 											font-size={screenFixed(12, panZoom.zoom) + labelShapeEpoch * 0.0001}
 											paint-order="stroke"
