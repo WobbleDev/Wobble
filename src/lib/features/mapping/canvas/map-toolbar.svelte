@@ -13,6 +13,7 @@
 	import { fade } from 'svelte/transition';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
+	import { chip as chipMotion, chipFlip } from '#lib/shell/chip-motion.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -453,6 +454,8 @@
 	>
 		{#each chips as chip (`${chip.attributeId}:${chip.value}`)}
 			<span
+				transition:chipMotion={{ reduced: motionIsReduced() }}
+				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-material="glass"
 				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
 			>
@@ -471,6 +474,8 @@
 
 		{#each languageChips as chip (chip.id)}
 			<span
+				transition:chipMotion={{ reduced: motionIsReduced() }}
+				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-material="glass"
 				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
 			>
@@ -489,6 +494,8 @@
 
 		{#each contextChips as chip (chip.key)}
 			<span
+				transition:chipMotion={{ reduced: motionIsReduced() }}
+				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-testid="context-filter-chip"
 				data-attribute-id={chip.attributeId}
 				data-value={chip.value}
