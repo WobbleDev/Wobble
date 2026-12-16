@@ -467,9 +467,10 @@
 	{/if}
 
 	{#if expandable && expanded}
+		<!-- Intro only: when a move leaves this value childless the old rows must go at once, not linger while they slide out. -->
 		<!-- One guide line for the level these children sit on (a tree only; the table indents rows instead). -->
 		<div
-			transition:fold={{ floating: detail, reduced: reducedMotion() }}
+			in:fold={{ floating: detail, reduced: reducedMotion() }}
 			id={`${answer.id}-answers`}
 			role="group"
 			class={cn(!detail && 'ml-4 border-l border-rule pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1')}

@@ -9,8 +9,13 @@ import { MOTION_MS, transitionParams } from './motion-tokens.ts';
  */
 export function fold(
 	node: Element,
-	{ floating = false, reduced = false }: { floating?: boolean; reduced?: boolean } = {}
+	{ floating = false, reduced = false }: { floating?: boolean; reduced?: boolean } = {},
+	{ direction }: { direction: 'in' | 'out' | 'both' }
 ) {
-	const params = transitionParams(MOTION_MS.base, reduced);
-	return floating ? fade(node, params) : slide(node, params);
+	// A floating region only fades in. Leaving at once matters: picking another Attribute
+	// swaps the detail, and an old one fading out beside the new would be two details at once.
+	if (floating) {
+		return fade(node, transitionParams(MOTION_MS.base, reduced || direction === 'out'));
+	}
+	return slide(node, transitionParams(MOTION_MS.base, reduced));
 }
