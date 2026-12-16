@@ -1,5 +1,5 @@
 import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { normalizeForMatch } from '#lib/shared/text/text.ts';
+import { workerNameForSearch } from '#lib/shared/workers/name-search.ts';
 import { compareNames } from '#lib/i18n/format.ts';
 import { heldIds } from '#lib/shared/workers/select-mode.ts';
 
@@ -35,7 +35,7 @@ export function relationshipCandidates(
 	attributes: readonly WorkerAttributeDefinition[],
 	query: string
 ): { matches: RelationshipCandidate[]; more: boolean } {
-	const needle = normalizeForMatch(query);
+	const needle = workerNameForSearch(query);
 	const related = new Set(worker.relationships);
 	const matches: RelationshipCandidate[] = [];
 	let more = false;
@@ -44,7 +44,7 @@ export function relationshipCandidates(
 		(candidate) =>
 			candidate.id !== worker.id &&
 			!related.has(candidate.id) &&
-			(needle === '' || candidate.name.toLowerCase().includes(needle))
+			(needle === '' || workerNameForSearch(candidate.name).includes(needle))
 	);
 	// Name order as the Workers table reads it: the system regional locale at call
 	// time, case-blind, digits by value. Names themselves are never rewritten.

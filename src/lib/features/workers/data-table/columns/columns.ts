@@ -1,7 +1,13 @@
 /**
  * The Workers table's columns and the cell components they render.
  */
-import { createColumnHelper, renderComponent, type Row, type Table } from '@tanstack/svelte-table';
+import {
+	constructFilterFn,
+	createColumnHelper,
+	renderComponent,
+	type Row,
+	type Table
+} from '@tanstack/svelte-table';
 import {
 	assessmentOptions,
 	type Agitation,
@@ -11,6 +17,7 @@ import {
 	type WorkerAttributeValue
 } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { workerNameForSearch } from '#lib/shared/workers/name-search.ts';
 import { compareNames } from '#lib/i18n/format.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import {
@@ -103,6 +110,14 @@ export function pinClass(meta: DataTableColumnMeta | undefined): string | undefi
 /** A Workers table row: hover, the selected tint, and the selected marker on the first pinned cell. */
 export const workersRowClass =
 	'not-in-data-[keyboard-nav=true]:hover:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=selected]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&:has([aria-expanded=true])>td[data-pin]]:bg-inset not-in-data-[keyboard-nav=true]:[&:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] [&[data-state=selected]:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[data-state=selected]>td]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[aria-current=true]>td:first-child]:shadow-[inset_2px_0_0_var(--action)]';
+
+// TanStack resolves the query once per filter and the name once per row.
+const matchesWorkerName = constructFilterFn<DataTableFeatures, Worker>({
+	filter: (name: string, query: string) => name.includes(query),
+	autoRemove: (value) => value == null || value === '',
+	resolveFilterValue: workerNameForSearch,
+	resolveDataValue: workerNameForSearch
+});
 
 function matchesSelectedValues(
 	row: Row<DataTableFeatures, Worker>,
@@ -300,7 +315,7 @@ export function createColumns(
 		}),
 		columnHelper.accessor('name', {
 			header: ({ column }) => renderComponent(DataTableColumnHeader, { column, title: nameLabel }),
-			filterFn: 'includesString',
+			filterFn: matchesWorkerName,
 			// Name order follows the system regional locale, never the catalog language.
 			sortFn: (first, second) => compareNames(first.original.name, second.original.name),
 			meta: { label: nameLabel, ...columnLayout.name, width: 'var(--workers-table-name-w)' }

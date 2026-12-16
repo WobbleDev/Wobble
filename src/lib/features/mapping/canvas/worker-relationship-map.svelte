@@ -12,7 +12,6 @@
 	import { assessmentOptions, type Worker } from '#lib/domain-vocabulary.ts';
 	import type { Agitation, Language, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { formatAttributeValue } from '#lib/shared/text/format.ts';
-	import { normalizeForMatch } from '#lib/shared/text/text.ts';
 	import { toPopulationFilters } from '#lib/shared/workers/contextual-filters.ts';
 	import { heldIds, storesList } from '#lib/shared/workers/select-mode.ts';
 	import { selectWorkerPopulation } from '#lib/shared/workers/worker-population.ts';
@@ -214,23 +213,10 @@
 				)
 	);
 
-	const queryMatches = $derived.by(() => {
-		const query = normalizeForMatch(view.query);
-		if (!query) return new Set<string>();
-
-		return new Set(
-			workers
-				.filter((worker) => worker.name.toLowerCase().includes(query))
-				.map((worker) => worker.id)
-		);
-	});
-
 	const highlightIds = $derived(evaluateHighlightQuery(view.highlight, workers, attributes));
 
 	const spotlightIds = $derived.by(() => {
-		const ids = new SvelteSet<string>();
-
-		for (const id of queryMatches) ids.add(id);
+		const ids = new SvelteSet(searchResultList.matchedIds);
 
 		const anchor = view.hoveredId || view.selectedId;
 		if (anchor) {
@@ -559,7 +545,7 @@
 				<MapToolbar
 					{panZoom}
 					bind:query={view.query}
-					matchCount={queryMatches.size}
+					matchCount={searchResultList.matchedIds.length}
 					results={searchResultList.results}
 					onChooseResult={chooseResult}
 					onOpenResultInWorkers={openResultInWorkers}

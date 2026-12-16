@@ -29,7 +29,7 @@ describe('searchResults', () => {
 			attributes,
 			drawnIds: new Set(['1'])
 		});
-		expect(out).toEqual({ results: [], total: 0 });
+		expect(out).toEqual({ results: [], matchedIds: [] });
 	});
 
 	it('separates same-named Workers by their answer and marks hidden ones', () => {
@@ -39,7 +39,7 @@ describe('searchResults', () => {
 			attributes,
 			drawnIds: new Set(['1'])
 		});
-		expect(out.total).toBe(2);
+		expect(out.matchedIds).toEqual(['1', '2']);
 		expect(out.results.map((r) => [r.id, r.detail, r.hidden])).toEqual([
 			['1', 'Kitchen', false],
 			['2', '', true]
@@ -52,6 +52,6 @@ describe('searchResults', () => {
 		);
 		const out = searchResults({ query: 'w', workers, attributes, drawnIds: new Set() });
 		expect(out.results).toHaveLength(searchResultLimit);
-		expect(out.total).toBe(searchResultLimit + 3);
+		expect(out.matchedIds).toEqual(workers.map((worker) => worker.id));
 	});
 });
