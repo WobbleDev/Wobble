@@ -10,6 +10,8 @@
 	import EditableChip from './editable-chip.svelte';
 	import MergeConfirmDialog from './merge-confirm-dialog.svelte';
 	import type { ValueTextCheck } from './configuration-draft.ts';
+	import { fold } from '#lib/shell/fold-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 
 	type Props = {
 		agitations: Agitation[];
@@ -70,7 +72,7 @@
 		onToggle={() => (open = !open)}
 	/>
 	{#if open}
-		<div id={bodyId} class="grid gap-2">
+		<div id={bodyId} class="grid gap-2" transition:fold={{ reduced: reducedMotion() }}>
 			<Field.Description>{m.configuration_agitations_description()}</Field.Description>
 			<form
 				class="mt-2 flex flex-wrap items-center gap-2 rounded-surface bg-inset p-2"
