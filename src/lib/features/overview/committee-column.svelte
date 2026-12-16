@@ -385,7 +385,7 @@
 	   over it. The Leaders arrive after the head has landed and leave before it flies. */
 	.committee-column {
 		opacity: 0;
-		transition: opacity 650ms cubic-bezier(0.22, 1, 0.36, 1);
+		transition: opacity var(--motion-travel) var(--ease-out);
 	}
 	.committee-column.is-focused {
 		opacity: 1;

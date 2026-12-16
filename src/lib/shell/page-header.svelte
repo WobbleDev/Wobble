@@ -27,7 +27,12 @@
 <header>
 	<div class="flex items-center gap-2">
 		{#key title}
-			<h1 class="page-title text-2xl font-semibold tracking-display">{title}</h1>
+			<h1
+				class="page-title text-2xl font-semibold tracking-display"
+				class:on-column-beat={page.url.pathname === '/overview'}
+			>
+				{title}
+			</h1>
 		{/key}
 		{@render titleAccessory?.()}
 		{@render titleTrailing?.()}
@@ -35,9 +40,14 @@
 </header>
 
 <style>
-	/* The title changes on the column's own beat: after the card has left, as the head lands. */
+	/* A title arrives with its page, so it fades in at once. */
 	.page-title {
-		animation: title-in 320ms ease-out 200ms backwards;
+		animation: title-in var(--motion-fast) var(--ease-out) backwards;
+	}
+	/* On the Overview it changes on the column's own beat instead: after the card has
+	   left, as the head lands. */
+	.page-title.on-column-beat {
+		animation: title-in var(--motion-slow) var(--ease-out) 200ms backwards;
 	}
 	@keyframes title-in {
 		from {

@@ -12,6 +12,7 @@
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
 	import { createLayoutGate, expectedRootFontPx } from '../map-layout-gate.ts';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { NARROW_BREAKPOINT } from '#lib/hooks/is-mobile.svelte.ts';
 	import { fade } from 'svelte/transition';
 	import { cubicInOut } from 'svelte/easing';
@@ -1789,7 +1790,7 @@
 					? 'opacity-0'
 					: reducedMotion
 						? ''
-						: 'opacity-100 transition-opacity duration-200 ease-out'
+						: 'opacity-100 transition-opacity duration-(--motion-base) ease-(--ease-out)'
 			}`}
 		>
 			<LayerChart width={Math.max(1, width)} height={Math.max(1, height)}>
@@ -1823,7 +1824,7 @@
 								<!-- A tie that crosses between groups is drawn heavier, so the
 								     bridges between groups stand out from the ties inside them. -->
 								<path
-									in:fade={{ duration: reducedMotion ? 0 : 150 }}
+									in:fade={{ duration: reducedMotion ? 0 : MOTION_MS.fast }}
 									d={path}
 									class={isEgoLink(link, viewModel) ? 'stroke-ink' : 'stroke-ink-3'}
 									fill="none"
@@ -1831,7 +1832,9 @@
 									style:stroke-opacity={fadingLinkIds.has(link.id)
 										? 0
 										: linkOpacity(link, viewModel)}
-									style:transition={reducedMotion ? 'none' : 'stroke-opacity 200ms ease-out'}
+									style:transition={reducedMotion
+										? 'none'
+										: 'stroke-opacity var(--motion-base) var(--ease-out)'}
 									vector-effect="non-scaling-stroke"
 									data-tie={isCross ? 'cross' : 'within'}
 									data-tie-id={link.id}
@@ -1856,11 +1859,11 @@
 								{@const isActive =
 									viewModel.selectedId === node.id || viewModel.hoveredId === node.id}
 								<g
-									in:fade={{ duration: reducedMotion ? 0 : 150 }}
-									out:fade={{ duration: reducedMotion ? 0 : 150 }}
+									in:fade={{ duration: reducedMotion ? 0 : MOTION_MS.fast }}
+									out:fade={{ duration: reducedMotion ? 0 : MOTION_MS.fast }}
 								>
 									<g
-										class="transition-opacity duration-150 ease-out outline-none focus-visible:[&>circle[data-focus-ring]]:stroke-ring"
+										class="transition-opacity duration-(--motion-fast) ease-(--ease-out) outline-none focus-visible:[&>circle[data-focus-ring]]:stroke-ring"
 										opacity={fadingIds.has(node.id) ? 0 : nodeOpacity(node, viewModel)}
 										pointer-events={fadingIds.has(node.id) ? 'none' : undefined}
 										aria-hidden={fadingIds.has(node.id) ? 'true' : undefined}
@@ -1907,7 +1910,7 @@
 											cx={point.x}
 											cy={point.y}
 											r={radius + 6}
-											class="fill-none stroke-transparent transition-colors duration-150 ease-out"
+											class="fill-none stroke-transparent transition-colors duration-(--motion-fast) ease-(--ease-out)"
 											class:stroke-ring={isActive}
 											data-focus-ring
 											pointer-events="none"
@@ -1918,7 +1921,7 @@
 											cy={point.y}
 											r={radius}
 											fill={colorFor(node)}
-											class="stroke-2 transition-colors duration-150 ease-out"
+											class="stroke-2 transition-colors duration-(--motion-fast) ease-(--ease-out)"
 											stroke={nodeStroke(node, colorFor)}
 										/>
 										{#if viewModel.selectedId === node.id}
@@ -1965,7 +1968,7 @@
 											data-name-metrics={textSnapshot?.names.has(node.id)
 												? `${textSnapshot.names.get(node.id)?.width}x${textSnapshot.names.get(node.id)?.height}`
 												: undefined}
-											class="pointer-events-none fill-ink font-medium transition-opacity duration-150 ease-out"
+											class="pointer-events-none fill-ink font-medium transition-opacity duration-(--motion-fast) ease-(--ease-out)"
 											opacity={timedGliding ? 0 : nodeOpacity(node, viewModel)}
 											font-size={screenFixed(12, panZoom.zoom) + labelShapeEpoch * 0.0001}
 											paint-order="stroke"

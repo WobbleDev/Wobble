@@ -211,7 +211,7 @@
 			<Popover.Trigger
 				bind:ref={trigger}
 				class={cn(
-					'flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-150 outline-none',
+					'flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-(--motion-fast) outline-none',
 					'hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none',
 					editing && 'bg-hover'
 				)}

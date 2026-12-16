@@ -44,14 +44,14 @@
 	aria-describedby={row?.describedby}
 	{disabled}
 	onclick={toggle}
-	class="group/switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-rule-strong bg-inset transition-colors duration-150 outline-none before:absolute before:-inset-3 before:content-[''] hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-action aria-checked:bg-action aria-checked:hover:bg-action-hover"
+	class="group/switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-rule-strong bg-inset transition-colors duration-(--motion-fast) outline-none before:absolute before:-inset-3 before:content-[''] hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-action aria-checked:bg-action aria-checked:hover:bg-action-hover"
 >
 	<span
 		aria-hidden="true"
-		class="pointer-events-none ml-0.5 grid size-4.5 place-items-center rounded-full bg-ink-3 text-on-action transition-transform duration-150 group-aria-checked/switch:translate-x-5 group-aria-checked/switch:bg-on-action group-aria-checked/switch:text-action"
+		class="pointer-events-none ml-0.5 grid size-4.5 place-items-center rounded-full bg-ink-3 text-on-action transition-transform duration-(--motion-fast) group-aria-checked/switch:translate-x-5 group-aria-checked/switch:bg-on-action group-aria-checked/switch:text-action"
 	>
 		<Check
-			class="size-3 opacity-0 transition-opacity duration-150 group-aria-checked/switch:opacity-100"
+			class="size-3 opacity-0 transition-opacity duration-(--motion-fast) group-aria-checked/switch:opacity-100"
 		/>
 	</span>
 </button>

@@ -17,7 +17,7 @@
    aria-current="page" so the state is not tone alone.
    ===================================================================== */
 [data-slot='sidebar-menu-button'] {
-	transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
+	transition: background-color var(--motion-fast) var(--ease-out);
 }
 [data-slot='sidebar-menu-button']:not([data-active='true']):hover {
 	background-color: color-mix(in srgb, var(--ink) 5%, transparent);

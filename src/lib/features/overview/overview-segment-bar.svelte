@@ -78,7 +78,7 @@
 	/* Segments render through tooltip triggers, so these selectors are global. */
 	:global(.seg) {
 		background-color: var(--seg);
-		transition: filter 120ms ease-out;
+		transition: filter var(--motion-fast) var(--ease-out);
 	}
 	:global(.seg:hover),
 	:global(.seg:focus-visible) {
@@ -98,7 +98,7 @@
 		position: relative;
 		background-color: var(--rule);
 		border-radius: 0;
-		transition: background 150ms;
+		transition: background var(--motion-fast) var(--ease-out);
 	}
 	:global(.neutral-bar .seg.support) {
 		background: var(--ink-2);
@@ -130,7 +130,7 @@
 	}
 	:global(.neutral-bar .seg-count) {
 		opacity: 0;
-		transition: opacity 150ms;
+		transition: opacity var(--motion-fast) var(--ease-out);
 	}
 	:global(.neutral-bar:hover .seg-count),
 	:global(.neutral-bar:focus-within .seg-count) {

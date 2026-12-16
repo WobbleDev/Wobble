@@ -414,10 +414,10 @@
 	   the dashboard by 150ms going in so the chart answers it rather than moving with it.
 	   The blur switches without animating: animating it was measured as too slow. */
 	.focus-scale {
-		transition: scale 650ms cubic-bezier(0.22, 1, 0.36, 1);
+		transition: scale var(--motion-travel) var(--ease-out);
 	}
 	.chart-drawing {
-		transition: opacity 650ms cubic-bezier(0.22, 1, 0.36, 1);
+		transition: opacity var(--motion-travel) var(--ease-out);
 	}
 	.focus-scale.is-focusing,
 	.focus-scale.is-focusing :global(.chart-drawing) {
