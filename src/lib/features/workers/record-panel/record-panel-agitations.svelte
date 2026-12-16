@@ -21,6 +21,8 @@
 	import { agitationCandidates } from './agitation-candidates.ts';
 	import type { Agitation, Worker } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 
 	let {
 		worker,
@@ -184,7 +186,11 @@
 	{#if texts.length}
 		<ul class="flex flex-wrap gap-2">
 			{#each texts as agitation (agitation.id)}
-				<li class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm">
+				<li
+					transition:chip={{ reduced: reducedMotion() }}
+					animate:chipFlip={{ reduced: reducedMotion() }}
+					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
+				>
 					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={agitation.text}
 						>{agitation.text}</span
 					>

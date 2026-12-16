@@ -18,6 +18,8 @@
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 
 	let {
@@ -150,7 +152,11 @@
 	{#if related.length}
 		<ul class="flex flex-wrap gap-2">
 			{#each related as other (other.id)}
-				<li class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm">
+				<li
+					transition:chip={{ reduced: reducedMotion() }}
+					animate:chipFlip={{ reduced: reducedMotion() }}
+					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
+				>
 					<!-- Kept raw: the left half of a split chip, joined to its remove control. -->
 					<button
 						type="button"
