@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { expect, test, testId } from './fixtures.ts';
 import { settled, waitForMapInteraction, waitForMapReady } from './map.ts';
 import { selectOnMap } from './person.ts';
@@ -748,7 +748,7 @@ test('Isolate spreads a small neighbourhood, and gives the whole map back', asyn
 	await selectOnMap(page, hubId);
 	await expect(page.locator('svg g[role="button"]')).toHaveCount(18);
 
-	// Measured at 1×, so a change in size is Isolate's fit and not the camera's.
+	// Start at the whole-map fit, which the zoom controls call 100%.
 	await page.getByRole('button', { name: 'Reset zoom' }).click();
 	const before = await workerOffsetsFromSelection(page);
 	const radiusBefore = await radiusOf(page, 'W01');
@@ -759,11 +759,11 @@ test('Isolate spreads a small neighbourhood, and gives the whole map back', asyn
 	await isolate.click();
 	await expect(page.locator('svg g[role="button"]')).toHaveCount(3);
 
-	// The neighbourhood is spread to fill the free canvas, and its dot is drawn larger.
-	// The growth and the spread are unit-tested in map-view-model.spec.ts.
+	// The camera enlarges the neighbourhood while limiting the growth of its dots.
 	await expect
 		.poll(() => radiusOf(page, 'W01'), { message: 'Isolate draws the dot larger' })
 		.toBeGreaterThan(radiusBefore);
+	expect(await radiusOf(page, 'W01')).toBeLessThanOrEqual(radiusBefore * 1.25 + 0.001);
 
 	// Leaving Isolate gives the whole map back, with the arrangement it had and the
 	// base dot radius.
@@ -913,15 +913,16 @@ test('the Isolate focus ghosts the second degree and removes the rest', async ({
 
 	// Rank, not exact stops: the selected Worker outranks its neighbour, and the
 	// second degree sits below both.
-	const restingGhost = Number(await cy.getAttribute('opacity'));
-	expect(restingGhost).toBeLessThan(Number(await bo.getAttribute('opacity')));
-	expect(restingGhost).toBeLessThan(Number(await ada.getAttribute('opacity')));
+	const opacity = (node: Locator) =>
+		node.evaluate((element) => Number(getComputedStyle(element).opacity));
+	const restingGhost = await opacity(cy);
+	expect(restingGhost).toBeGreaterThan(0);
+	expect(restingGhost).toBeLessThan(await opacity(bo));
+	expect(restingGhost).toBeLessThan(await opacity(ada));
 
 	// Pointing at the ghosted Worker lifts it above its resting stop.
 	await cy.hover();
-	await expect
-		.poll(async () => Number(await cy.getAttribute('opacity')))
-		.toBeGreaterThan(restingGhost);
+	await expect.poll(() => opacity(cy)).toBeGreaterThan(restingGhost);
 
 	// A link carrying the removed mode still opens the fixed reading, and the
 	// stale parameter survives load — the address is not rewritten on load.

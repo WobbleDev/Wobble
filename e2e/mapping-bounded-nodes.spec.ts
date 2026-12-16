@@ -685,69 +685,70 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 
 test.describe('the Isolate camera', () => {
 	const sampleZooms = (page: Page) =>
-		page.evaluate(
-			() =>
+		page.getByTestId('relationship-map-layer').evaluate(
+			(layer) =>
 				new Promise<number[]>((resolve) => {
 					const zooms: number[] = [];
-					const read = () => {
-						const raw = document
-							.querySelector('[data-testid="relationship-map-layer"]')
-							?.getAttribute('transform');
-						zooms.push(Number(/scale\(([-\d.]+)\)/.exec(raw ?? '')?.[1]));
-					};
+					const surface = layer.closest('[data-testid="relationship-map-surface"]')!;
 					const tick = () => {
-						read();
-						if (zooms.length < 6) requestAnimationFrame(tick);
-						else resolve(zooms);
+						const camera = layer as SVGGElement;
+						zooms.push(camera.transform.baseVal.getItem(1).matrix.a);
+						if (surface.hasAttribute('data-camera-idle')) resolve(zooms);
+						else requestAnimationFrame(tick);
 					};
 					requestAnimationFrame(tick);
 				})
 		);
 
-	test('eases toward 1× entering Isolate, instant under reduced motion', async ({
+	function expectGlide(zooms: number[], start: number, target: number) {
+		const direction = Math.sign(target - start);
+		expect(
+			zooms.some((zoom) => direction * (zoom - start) > 1e-5 && direction * (target - zoom) > 1e-5),
+			'the camera passes through an intermediate scale'
+		).toBe(true);
+		let previous = start;
+		for (const zoom of zooms) {
+			expect(direction * (zoom - previous)).toBeGreaterThanOrEqual(-1e-6);
+			previous = zoom;
+		}
+		expect(previous).toBeCloseTo(target, 5);
+	}
+
+	test('eases to the Isolate fit and back, instant under reduced motion', async ({
 		page,
 		request
 	}) => {
 		await seedRelatedPair(request);
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await openMap(page);
 		const isolate = page
 			.getByTestId('relationship-map-canvas')
 			.getByRole('button', { name: 'Isolate' });
-		await clickWorker(page, /^Ada, /);
 		const zoomIn = page.getByRole('button', { name: 'Zoom in' });
-
-		for (const reduced of [false, true]) {
+		// A neighbourhood is fitted to its bounds. Its 100% need not be SVG scale 1.
+		let isolatedFit = 0;
+		for (const reduced of [true, false]) {
 			await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
 			await openMap(page);
 			await clickWorker(page, /^Ada, /);
+			const whole = await layerTransform(page);
 			await zoomIn.click();
 			await zoomIn.click();
 			const before = (await layerTransform(page)).scale;
-			expect(before).toBeGreaterThan(1.2);
+			expect(before).toBeGreaterThan(whole.scale);
 			await isolate.click();
-			const zooms = await sampleZooms(page);
+			const entering = await sampleZooms(page);
+			await expect(page.getByText('100%', { exact: true })).toBeVisible();
 			if (reduced) {
-				expect(zooms[0]).toBe(1);
-			} else {
-				for (let index = 1; index < zooms.length; index += 1) {
-					expect(zooms[index], `frame ${index}`).toBeLessThanOrEqual(zooms[index - 1] + 1e-6);
-				}
-				expect(zooms[0]).toBeLessThan(before);
-				expect(zooms[0]).toBeGreaterThan(1);
-				await expect.poll(async () => (await layerTransform(page)).scale).toBe(1);
+				expect(entering).toHaveLength(1);
+				isolatedFit = entering[0];
+				expect(isolatedFit).toBeGreaterThan(whole.scale);
+			} else expectGlide(entering, before, isolatedFit);
 
-				// Leaving Isolate eases to the fitted camera, again without a jump.
-				await isolate.click();
-				const back = await sampleZooms(page);
-				const sign = Math.sign(back[5] - back[0]) || 1;
-				for (let index = 1; index < back.length; index += 1) {
-					expect(sign * (back[index] - back[index - 1]), `leaving frame ${index}`).toBeGreaterThan(
-						-1e-6
-					);
-				}
-				expect(back[0]).not.toBe(back[5]);
-			}
+			await isolate.click();
+			const leaving = await sampleZooms(page);
+			if (reduced) expect(leaving).toHaveLength(1);
+			else expectGlide(leaving, isolatedFit, whole.scale);
+			expect(await layerTransform(page)).toEqual(whole);
 		}
 	});
 });

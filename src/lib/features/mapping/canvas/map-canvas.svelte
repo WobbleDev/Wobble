@@ -170,7 +170,17 @@
 	 * Reset returns to it: a name keeps its offset from its dot on screen, so any other pan
 	 * can stand one under a key it was placed clear of (#190).
 	 */
-	let fitCamera: { key: string; size: string; camera: Camera } | undefined;
+	let fitCamera: { key: string; size: string; revision: number; camera: Camera } | undefined;
+
+	function savedFreeFrame(): Camera | undefined {
+		if (
+			fitCamera?.key !== fitKey ||
+			fitCamera.size !== `${width}x${height}` ||
+			fitCamera.revision !== manualRevision
+		)
+			return undefined;
+		return fitCamera.camera;
+	}
 
 	/** Finish whole-map framing against the names the renderer actually placed. */
 	function finishNameFit(bounds: Rect) {
@@ -237,6 +247,7 @@
 				anchorFreeNames();
 				fitCamera = {
 					key: untrack(() => fitKey),
+					revision: manualRevision,
 					size: `${width}x${height}`,
 					camera: { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY }
 				};
@@ -268,9 +279,11 @@
 		if (dots) {
 			// On the canvas the map was framed for, Reset goes back to that framing itself. A
 			// resized canvas is framed afresh below, to the frame that holds its names.
-			if (fitCamera && fitCamera.key === fitKey && fitCamera.size === `${width}x${height}`) {
-				panZoom.setView(fitCamera.camera);
-				wholeMapFramedZoom = panZoom.framedZoom;
+			const saved = savedFreeFrame();
+			if (saved) {
+				panZoom.setView(saved);
+				panZoom.framedZoom = saved.zoom;
+				wholeMapFramedZoom = saved.zoom;
 				anchorFreeNames();
 				settleLabelShape();
 				return;
@@ -524,7 +537,19 @@
 			// pans the drawing away from the camera the packet was solved for, which can
 			// leave a reused name under a floating key (#210).
 			// Whichever way it arrives, the whole-map framing is the view's 100%.
-			if (isInitial || (staticFrame && framed && hasPacket && target)) {
+			// Reuse the whole-map fit, including its sparse-map cap and name adjustments.
+			// Measuring the outgoing Isolate drawing can leave the map magnified.
+			const saved = leavingIsolate && !framed ? savedFreeFrame() : undefined;
+			if (saved) {
+				panZoom.framedZoom = saved.zoom;
+				wholeMapFramedZoom = saved.zoom;
+				anchorFreeNames(saved);
+				if (staticFrame) panZoom.setView(saved);
+				else {
+					isolateTargetCamera = saved;
+					panZoom.glideTo(saved, { start: performance.now(), duration: glideDuration });
+				}
+			} else if (isInitial || (staticFrame && framed && hasPacket && target)) {
 				const named = target && !framed ? withNames(target) : undefined;
 				const camera = target
 					? panZoom.fitTo(named?.frame ?? target, 28, named?.zoom ?? fitCap)

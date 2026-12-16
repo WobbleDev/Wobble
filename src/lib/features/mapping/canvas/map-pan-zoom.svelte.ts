@@ -409,13 +409,22 @@ export function createPanZoom() {
 		const startY = panY;
 
 		const step = (now: number) => {
-			const progress = Math.min(1, Math.max(0, (now - clock.start) / clock.duration));
+			const progress = Math.max(0, (now - clock.start) / clock.duration);
+			if (progress >= 1) {
+				// Land on the saved camera exactly, without interpolation round-off.
+				zoom = target.zoom;
+				panX = target.panX;
+				panY = target.panY;
+				glideProgress = 1;
+				animation = undefined;
+				return;
+			}
 			const eased = cubicInOut(progress);
 			zoom = startZoom + (target.zoom - startZoom) * eased;
 			panX = startX + (target.panX - startX) * eased;
 			panY = startY + (target.panY - startY) * eased;
-			glideProgress = progress >= 1 ? 1 : eased;
-			animation = progress < 1 ? requestAnimationFrame(step) : undefined;
+			glideProgress = eased;
+			animation = requestAnimationFrame(step);
 		};
 
 		animation = requestAnimationFrame(step);
