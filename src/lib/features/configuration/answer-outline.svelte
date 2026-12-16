@@ -39,6 +39,8 @@
 	import AbbreviationField from './abbreviation-field.svelte';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import Self from './answer-outline.svelte';
+	import { fold } from '#lib/shell/fold-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 
 	/**
 	 * One answer of an Attribute's outline, and its subtree. The answer is a treeitem
@@ -467,6 +469,7 @@
 	{#if expandable && expanded}
 		<!-- One guide line for the level these children sit on (a tree only; the table indents rows instead). -->
 		<div
+			transition:fold={{ floating: detail, reduced: reducedMotion() }}
 			id={`${answer.id}-answers`}
 			role="group"
 			class={cn(!detail && 'ml-4 border-l border-rule pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1')}
