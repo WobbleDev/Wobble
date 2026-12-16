@@ -43,7 +43,7 @@
 	{@const count = counts.get(region.key)}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<g
-		class="transition-opacity duration-150 ease-out"
+		class="transition-opacity duration-(--motion-fast) ease-(--ease-out)"
 		class:cursor-grab={grabbable && !grabbing}
 		class:cursor-grabbing={grabbable && grabbing}
 		opacity={regionOpacity(region.key)}
@@ -63,7 +63,7 @@
 		{#each region.subRegions as subRegion (subRegion.key)}
 			{@const subCount = counts.get(subRegion.key)}
 			<g
-				class="transition-opacity duration-150 ease-out"
+				class="transition-opacity duration-(--motion-fast) ease-(--ease-out)"
 				opacity={regionOpacity(subRegion.key)}
 				data-sub-hull={subRegion.key}
 			>

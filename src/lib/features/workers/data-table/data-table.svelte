@@ -6,6 +6,7 @@
 	import { tick, untrack } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import { type ColumnDef, createTable, FlexRender } from '@tanstack/svelte-table';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import { cn } from '#lib/utils.ts';
@@ -330,14 +331,12 @@
 	const reducedMotion = $derived(motionIsReduced());
 	/** How far the record card slides in from the right, in px: the rail's width, 21rem. */
 	const CARD_SLIDE_PX = 336;
-	/** How long the record card takes to slide in, in ms; reduced motion skips it. */
-	const CARD_MOTION_MS = 220;
 	// opacity stays 1: fly's default fade-in leaves the translucent glass see-through, so the
 	// Workers table shows through the card while it travels, and the backdrop blur pops at the end.
 	const cardMotion = $derived({
 		x: CARD_SLIDE_PX,
 		opacity: 1,
-		duration: reducedMotion ? 0 : CARD_MOTION_MS
+		...transitionParams(MOTION_MS.base, reducedMotion)
 	});
 	const tableColspan = $derived(table.getVisibleLeafColumns().length);
 

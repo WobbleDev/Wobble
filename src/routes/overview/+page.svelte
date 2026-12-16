@@ -270,8 +270,8 @@
 	/* Returning, the dashboard waits for the column to fold away, then fades back in. */
 	.dashboard {
 		transition:
-			transform 650ms cubic-bezier(0.22, 1, 0.36, 1),
-			opacity 360ms ease-out 290ms;
+			transform var(--motion-travel) var(--ease-out),
+			opacity 360ms var(--ease-out) 290ms;
 	}
 	/* The slide runs only on the no-scroll surface: below the floor the fitted
 	   chart is drawn instead, the edge control is gone, and the page scrolls. */
@@ -283,8 +283,8 @@
 			transform: translateX(calc(-100% + 34rem));
 			opacity: 0;
 			transition:
-				transform 650ms cubic-bezier(0.22, 1, 0.36, 1),
-				opacity 220ms ease-out;
+				transform var(--motion-travel) var(--ease-out),
+				opacity var(--motion-base) var(--ease-out);
 		}
 		/* The scroll viewport keeps the clip the no-scroll surface gives it. It once gave that
 		   up (overflow-x visible, overflow-y clip) so the slid strip could paint under the
