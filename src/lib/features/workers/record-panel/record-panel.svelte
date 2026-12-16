@@ -36,11 +36,6 @@
 	import RecordPanelDelete from './record-panel-delete.svelte';
 	import RecordPanelField from './record-panel-field.svelte';
 	import type { DataTableEditReport } from '../data-table/features.ts';
-	import {
-		deleteWorkerDraft,
-		saveWorkerDraft,
-		type WorkerDraftInput
-	} from '#lib/client/worker-drafts-api.ts';
 	import { relativeTime } from '#lib/shared/text/format.ts';
 	import { buildPanelDraft, hasUnsavedInput } from './panel-draft.ts';
 	import { panelMode } from './panel-mode.ts';
@@ -218,8 +213,6 @@
 		);
 		return creating.onCreate(name, values);
 	}
-	/** Bumped by Discard them, so the sections remount with their editors closed. */
-	let draftRevision = $state(0);
 	/** Runs the armed draft save at once, so a hide or unload does not lose it. */
 	let pendingSave: (() => void) | null = null;
 	/** The Worker the panel is showing, kept for the draft a selection change must store. */
@@ -245,20 +238,6 @@
 		});
 	});
 
-	/** Writes one built draft. Only a write the core accepted counts as stored. */
-	function writeDraft(id: string, payload: WorkerDraftInput): void {
-		void saveWorkerDraft(id, payload).then(
-			() => {
-				if (panelDraft.workerId !== id) return;
-				panelDraft.stored = true;
-				panelDraft.status = 'stored';
-			},
-			() => {
-				if (panelDraft.workerId === id) panelDraft.status = 'failed';
-			}
-		);
-	}
-
 	/**
 	 * Stores what the open editors hold now, if anything is unsaved. The autosave timer is
 	 * only armed once the selected Worker's stored draft has been read, and only after its
@@ -271,7 +250,7 @@
 		if (!forWorker || panelDraft.workerId !== forWorker.id) return;
 		const open = $state.snapshot(panelDraft.open);
 		if (!hasUnsavedInput(forWorker, open)) return;
-		writeDraft(forWorker.id, buildPanelDraft(forWorker, forAttributes, open));
+		void panelDraft.save(forWorker.id, buildPanelDraft(forWorker, forAttributes, open));
 	}
 
 	/** Leaves the page: run the armed save, or store the open editors when none is armed. */
@@ -292,22 +271,17 @@
 		const id = worker.id;
 		const open = $state.snapshot(panelDraft.open);
 		if (!hasUnsavedInput(worker, open)) {
-			panelDraft.status = 'idle';
-			if (panelDraft.stored) {
-				panelDraft.stored = false;
-				untrack(() => (panelDraft.restoredAt = null));
-				void deleteWorkerDraft(id).catch(() => {});
-			}
+			panelDraft.markClean();
 			return;
 		}
 		const payload = buildPanelDraft(worker, attributes, open);
-		panelDraft.status = 'unsaved';
+		panelDraft.markUnsaved();
 		// The built draft, not the editors read again: a field that saves as the page
 		// leaves has already closed, and its typing is what this save must still hold.
 		const save = () => {
 			clearTimeout(timer);
 			pendingSave = null;
-			writeDraft(id, payload);
+			void panelDraft.save(id, payload);
 		};
 		const timer = setTimeout(save, 1000);
 		pendingSave = save;
@@ -316,7 +290,10 @@
 
 	// Leaving the Workers page (nav rail, Worksite switch) unmounts the panel inside the
 	// autosave window; the pending draft is written then, not dropped with the timer.
-	$effect(() => () => flushDraft());
+	$effect(() => () => {
+		flushDraft();
+		panelDraft.leave();
+	});
 
 	// Hiding or unloading the page stores a pending draft immediately (best effort).
 	$effect(() => {
@@ -331,11 +308,6 @@
 			document.removeEventListener('visibilitychange', onVisibility);
 		};
 	});
-
-	async function discardDraft() {
-		await panelDraft.discard();
-		draftRevision += 1;
-	}
 
 	/**
 	 * Binds a write to one Worker by value. Each editor snapshots the callback it
@@ -400,7 +372,7 @@
 			<div class="absolute top-2 right-2">{@render actions?.()}</div>
 		{/if}
 	{:else if worker}
-		{#key `${worker.id}:${draftRevision}:${panelDraft.restoreRevision}`}
+		{#key `${worker.id}:${panelDraft.editorRevision}`}
 			<RecordPanelHeader
 				{worker}
 				{onUpdateField}
@@ -470,7 +442,7 @@
 							variant="ghost"
 							size="xs"
 							class="-my-0.5 font-medium"
-							onclick={() => void discardDraft()}
+							onclick={() => void panelDraft.discard()}
 						>
 							{m.workers_draft_discard()}
 						</Button>

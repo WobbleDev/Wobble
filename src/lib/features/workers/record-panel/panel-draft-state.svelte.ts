@@ -11,6 +11,8 @@ import type {
 import {
 	deleteWorkerDraft,
 	getWorkerDraft,
+	saveWorkerDraft,
+	type WorkerDraftInput,
 	type PendingNoteDraft
 } from '#lib/client/worker-drafts-api.ts';
 import {
@@ -47,13 +49,23 @@ export class PanelDraftState {
 	/** False while the selected Worker's stored draft is being read. The record shows
 	 *  regardless; this only holds back saving a new draft until the stored one is known. */
 	ready = $state(false);
-	/** Bumped when a stored draft arrives, so the sections remount with its editors open. */
-	restoreRevision = $state(0);
+	/** Remount the editors only when this visit restores or discards a draft. */
+	editorRevision = $state(0);
 	/** Whether the core holds a draft for `workerId`. Not reactive on purpose. */
 	stored = false;
 	workerId: string | null = null;
+	// A Worker can be selected again while a request from the first visit is still in flight.
+	private visit = 0;
+	private writeRevision = 0;
+
+	/** The panel has flushed its last draft. Ignore replies after unmount. */
+	leave() {
+		this.visit += 1;
+		this.workerId = null;
+	}
 
 	async load(worker: Worker | null, attributes: readonly WorkerAttributeDefinition[]) {
+		const visit = ++this.visit;
 		const id = worker?.id ?? null;
 		this.workerId = id;
 		// Reset only what holds something: replacing an already-empty value would still
@@ -71,19 +83,19 @@ export class PanelDraftState {
 			return;
 		}
 		await new Promise((resolve) => setTimeout(resolve, DRAFT_READ_SETTLE_MS));
-		if (this.workerId !== id) return;
+		if (this.visit !== visit) return;
 		let draft = null;
 		try {
 			draft = await getWorkerDraft(id);
 		} catch {
 			// A draft that cannot be read must not stop the record from showing.
 		}
-		if (this.workerId !== id) return;
+		if (this.visit !== visit) return;
 		if (draft) {
 			const reopen = readPanelDraft(draft);
 			if (hasOpenEditors(reopen)) {
 				this.restored = reopen;
-				this.restoreRevision += 1;
+				this.editorRevision += 1;
 				this.restoredAt = draft.updatedAt;
 				this.baseChanged = draftBaseChanged(draft, worker, attributes);
 				this.differences = this.baseChanged ? draftDifferences(draft, worker) : [];
@@ -94,6 +106,40 @@ export class PanelDraftState {
 			}
 		}
 		this.ready = true;
+	}
+
+	/** A previous save cannot describe input typed since it started. */
+	markUnsaved() {
+		this.writeRevision += 1;
+		this.status = 'unsaved';
+	}
+
+	/** All the editors have been committed or canceled. Retire any outstanding save status. */
+	markClean() {
+		this.writeRevision += 1;
+		this.status = 'idle';
+		if (!this.stored) return;
+		this.stored = false;
+		this.restoredAt = null;
+		if (this.workerId) void deleteWorkerDraft(this.workerId).catch(() => {});
+	}
+
+	async save(id: string, payload: WorkerDraftInput) {
+		if (id !== this.workerId) return;
+		const visit = this.visit;
+		const write = ++this.writeRevision;
+		try {
+			await saveWorkerDraft(id, payload);
+		} catch {
+			if (this.visit === visit && this.writeRevision === write) this.status = 'failed';
+			return;
+		}
+		if (this.visit !== visit) return;
+		this.stored = true;
+		if (this.writeRevision === write) this.status = 'stored';
+		// The save succeeded after Escape or a commit. Remove the obsolete draft only
+		// if the same visit is still clean, leaving any newer typing intact.
+		else if (this.status === 'idle') this.markClean();
 	}
 
 	setField(field: PanelTextField, value: string | undefined) {
@@ -120,6 +166,10 @@ export class PanelDraftState {
 	/** "Discard them": forget the stored draft and close what it reopened. */
 	async discard() {
 		const id = this.workerId;
+		this.visit += 1;
+		// Close now. By the time the delete returns the organizer may be editing someone else.
+		this.editorRevision += 1;
+		this.open = noEditors();
 		this.restored = noEditors();
 		this.restoredAt = null;
 		this.baseChanged = false;
