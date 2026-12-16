@@ -755,7 +755,7 @@ async fn poison_and_unverified_rotations_do_not_block_recovery() {
                 .iter()
                 .filter(|c| *c == "files/download:0")
                 .count()
-                > 64
+                == 0
         );
         cb.shutdown().await.unwrap();
     })
@@ -978,4 +978,88 @@ async fn denied_removal_requires_confirmed_ownership() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn audit_chain_after_restart() {
+    let s = Server::start().await;
+    let (a, b, c, d) = (
+        Peer::new("a"),
+        Peer::new("b"),
+        Peer::new("c"),
+        Peer::new("d"),
+    );
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    a.add(&s, &b, "b").await;
+    a.deliver(&s).await;
+    a.add(&s, &c, "c").await;
+    a.deliver(&s).await;
+    c.add(&s, &d, "d").await;
+    c.deliver(&s).await;
+    d.edit("Newest");
+    d.deliver(&s).await;
+    for _ in 0..2 {
+        let count = s.state().calls.iter().filter(|v| *v == "Ack:1").count();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| s.state().calls.iter().filter(|v| *v == "Ack:1").count() > count).await;
+        cb.shutdown().await.unwrap();
+    }
+    assert_eq!((b.site().epoch, b.name()), (4, "Newest".into()));
+}
+
+#[tokio::test]
+async fn audit_other_worksite_invite() {
+    let s = Server::start().await;
+    let (a, b) = (Peer::new("a"), Peer::new("b"));
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    b.api(&s).enable(&b.ws()).await.unwrap();
+    let ticket = a.api(&s).invite(&a.ws(), "dbid:b").await.unwrap();
+    let cb = b.coordinator(&s);
+    cb.start_after_unlock().await.unwrap();
+    until(|| b.site().dropbox_cursor.is_some()).await;
+    cb.shutdown().await.unwrap();
+    assert!(!s
+        .state()
+        .calls
+        .iter()
+        .any(|v| v == "sharing/mount_folder:1"));
+    b.api(&s).submit(&ticket).await.unwrap();
+}
+
+#[tokio::test]
+async fn audit_future_snapshot() {
+    let s = Server::start().await;
+    let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    a.add(&s, &b, "b").await;
+    a.deliver(&s).await;
+    a.add(&s, &c, "c").await;
+    a.deliver(&s).await;
+    c.edit("Snapshot only");
+    let ws = c.site().worksite_id;
+    let snapshot = c.with_db(|db| seal_snapshot(db.conn(), &ws)).unwrap();
+    c.api(&s).publish(&c.site(), &snapshot).await.unwrap();
+    let cb = b.coordinator(&s);
+    cb.start_after_unlock().await.unwrap();
+    until(|| s.state().calls.iter().any(|v| v == "Ack:1")).await;
+    cb.shutdown().await.unwrap();
+    assert_eq!(b.site().epoch, 3);
+    assert_eq!(b.name(), "Snapshot only");
+}
+
+#[tokio::test]
+async fn audit_failed_enable() {
+    let s = Server::start().await;
+    let a = Peer::new("a");
+    let ws = a.ws();
+    s.state().unverified = true;
+    assert_eq!(a.api(&s).enable(&ws).await, Err(Error::UnverifiedEmail));
+    s.state().unverified = false;
+    let ca = SyncCoordinator::dropbox(a.clone(), "fixture".to_string());
+    ca.start_after_unlock().await.unwrap();
+    assert_eq!(ca.worker_count().await, 0);
+    ca.shutdown().await.unwrap();
+    assert!(a.site().dropbox_shared_folder_id.is_none());
+    a.api(&s).enable(&ws).await.unwrap();
 }

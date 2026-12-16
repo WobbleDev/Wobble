@@ -178,6 +178,24 @@ local development and tests; never point a rehearsal at the installed beta's own
 Window geometry is restored after unlock only when the decrypted Remember window preference
 allows it. Remembering the window does not remember the passphrase.
 
+### Experimental Worksite sync
+
+Open **Settings → Privacy → Sync** after unlocking. The schema v30 upgrade retires
+experimental v29 groups. Your local records and drafts stay on this device. Choose
+a local copy or start a fresh group and invite teammates again. Check for
+unshared changes on each device before replacing a copy.
+
+Open the sync status in the header for pending changes and delivery times.
+“Synced” requires confirmation from every other current device. Uploading to
+Dropbox alone does not confirm delivery. A device without teammates waits.
+
+If removals conflict, sharing pauses. You can keep editing locally. With Direct
+Sync, exchange signed group proofs privately if you lost contact after a removal.
+Review the group ID, devices and pending changes together. Resume only if you
+want to share all pending changes with that group. To preserve edits separately,
+choose **Keep a separate local copy**. A new group started from that copy
+will include those edits.
+
 ### Encrypted exports, restore and recovery
 
 **Settings → Backups → Export backup** writes an encrypted copy to the chosen path using the

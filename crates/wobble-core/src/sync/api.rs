@@ -29,15 +29,38 @@ use zeroize::Zeroizing;
 pub enum SyncCommand {
     Link,
     Unlink,
-    Enable { mode: Mode },
+    Enable {
+        mode: Mode,
+    },
     Disable,
-    Invite { target: String },
-    Cancel { invite_id: String },
-    Decline { invite_id: String },
-    Approve { invite_id: String },
-    Join { ticket: String, replace: bool },
-    Revoke { device_id: String },
-    Adopt { branch: String },
+    Invite {
+        target: String,
+    },
+    Cancel {
+        invite_id: String,
+    },
+    Decline {
+        invite_id: String,
+    },
+    Approve {
+        invite_id: String,
+    },
+    Join {
+        ticket: String,
+        replace: bool,
+        consent: Mode,
+    },
+    CheckEvidence {
+        proof: String,
+    },
+    ExportEvidence,
+    Revoke {
+        device_id: String,
+    },
+    Adopt {
+        branch: String,
+        review: String,
+    },
     LocalOnly,
     Acknowledge,
 }
@@ -71,6 +94,13 @@ struct SyncStatus {
     branches: Vec<String>,
     pending: bool,
     retrying: bool,
+    confirmed: Vec<String>,
+    queued: u32,
+    missing_history: bool,
+    confirmed_at: Option<f64>,
+    uploaded_at: Option<f64>,
+    review: Option<String>,
+    needs_setup: bool,
 }
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,12 +165,26 @@ fn status(db: &Db, ws: String) -> Result<SyncStatus> {
         branches: vec![],
         pending: false,
         retrying: false,
+        confirmed: vec![],
+        queued: 0,
+        missing_history: false,
+        confirmed_at: None,
+        uploaded_at: None,
+        review: None,
+        needs_setup: false,
     };
     if !mode.is_enabled() || matches!(life, Life::Revoked | Life::DisconnectedAfterRestore) {
         return Ok(s);
     }
     s.device_id = load_device_identity(c)?.map(|d| d.device_id.clone());
-    let registry = load_current_epoch_material(c, &ws)?.3;
+    let (_, head, _, registry) = load_current_epoch_material(c, &ws)?;
+    s.confirmed = confirmed_devices(c, &ws)?;
+    (s.queued,s.missing_history,s.confirmed_at,s.uploaded_at,s.needs_setup)=c.query_row(
+    "SELECT (SELECT count(*) FROM sync_outbox WHERE worksite_id=?1),
+    EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id=?1),
+    d.confirmed_at,d.uploaded_at,w.sync_mode='always_available_dropbox' AND w.dropbox_shared_folder_id IS NULL
+    FROM sync_worksite_state w LEFT JOIN sync_delivery d USING(worksite_id) WHERE w.worksite_id=?1",
+    [&ws],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
     s.active = registry.active_peers.into_keys().collect();
     s.revoked = registry.revoked_device_ids.into_iter().collect();
     (s.pending, s.retrying) = c.query_row(
@@ -163,9 +207,26 @@ fn status(db: &Db, ws: String) -> Result<SyncStatus> {
         });
     }
     if life == Life::PeerConflictHalted {
-        s.branches=c.prepare("SELECT lower(hex(epoch_id)) FROM sync_key_rotations WHERE worksite_id=?1 AND epoch=(SELECT max(epoch) FROM sync_key_rotations WHERE worksite_id=?1)")?.query_map([&ws],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        // Only offer the verified membership displayed in this review.
+        s.branches
+            .push(blake3::Hash::from_bytes(head).to_hex().to_string());
+        s.review = Some(review_id(db, &ws)?);
     }
     Ok(s)
+}
+fn review_id(db: &Db, ws: &str) -> Result<String> {
+    let (head, doc): (Vec<u8>, Vec<u8>) = db.conn().query_row(
+        "SELECT current_epoch_id,crdt_doc_blob FROM sync_worksite_state WHERE worksite_id=?1",
+        [ws],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(blake3::Hasher::new()
+        .update(ws.as_bytes())
+        .update(&head)
+        .update(&doc)
+        .finalize()
+        .to_hex()
+        .to_string())
 }
 pub struct Action {
     pub ws: String,
@@ -179,9 +240,17 @@ pub fn parse(db: &Db, r: &Request) -> Result<Action> {
     let body = r
         .body
         .as_deref()
-        .filter(|b| b.len() < 16384)
+        .filter(|b| b.len() < 2 * super::crypto::MAX_ROTATION_BYTES)
         .ok_or_else(invalid)?;
     let command: SyncCommand = serde_json::from_str(body).map_err(|_| invalid())?;
+    if let Join {
+        ticket, consent, ..
+    } = &command
+    {
+        if !consent.is_enabled() || super::capture::Invite::decode(ticket)?.mode != *consent {
+            return Err(invalid());
+        }
+    }
     let active = mode.is_enabled() && life == Life::Active;
     if matches!(
         command,
@@ -194,12 +263,15 @@ pub fn parse(db: &Db, r: &Request) -> Result<Action> {
     }
     let valid = match &command {
         Link | Unlink => true,
+        ExportEvidence => mode == Mode::DirectArti && (active || life == Life::PeerConflictHalted),
+        CheckEvidence { .. } => active && mode == Mode::DirectArti,
         Join { replace, .. } => !replace || life == Life::DisconnectedAfterRestore,
         Enable { mode: new } => {
             !ws.is_empty()
                 && new.is_enabled()
                 && (life == Life::DisconnectedAfterRestore
-                    || (mode == Mode::Off && life == Life::Active))
+                    || (mode == Mode::Off && life == Life::Active)
+                    || (*new==Mode::AlwaysAvailableDropbox && mode==*new && active && db.conn().query_row("SELECT dropbox_shared_folder_id IS NULL FROM sync_worksite_state WHERE worksite_id=?1",[&ws],|r|r.get::<_,bool>(0))?))
         }
         Disable => mode.is_enabled() && matches!(life, Life::Active | Life::NeedsRelink),
         LocalOnly => matches!(
@@ -239,10 +311,54 @@ pub fn local(db: &Db, a: Action, fixture: bool) -> Result<SyncReply> {
             c.execute("UPDATE sync_worksite_state SET lifecycle_state='needs_relink' WHERE sync_mode='always_available_dropbox' AND lifecycle_state='active'",[])?;
             clear_dropbox_account(c)?;
         }
+        LocalOnly if worksite_sync_status(c, ws)?.1 == Life::PeerConflictHalted => {
+            reply.worksite_id = Some(keep_private_copy(db, ws)?);
+        }
         Disable | Acknowledge | LocalOnly => {
             disable_worksite_sync_on_db(db, ws)?;
         }
-        Adopt { branch } => {
+        ExportEvidence => {
+            let proof:Vec<u8>=c.query_row("SELECT envelope_bytes FROM sync_key_rotations WHERE worksite_id=?1 AND epoch_id=(SELECT current_epoch_id FROM sync_worksite_state WHERE worksite_id=?1)",[ws],|r|r.get(0))?;
+            reply.ticket = Some(format!(
+                "wobble-proof://{}",
+                data_encoding::BASE32_NOPAD.encode(&proof)
+            ));
+        }
+        CheckEvidence { proof } => {
+            if proof.len()
+                > "wobble-proof://".len()
+                    + data_encoding::BASE32_NOPAD.encode_len(super::crypto::MAX_ROTATION_BYTES)
+            {
+                return Err(invalid());
+            }
+            let bytes = data_encoding::BASE32_NOPAD
+                .decode(
+                    proof
+                        .strip_prefix("wobble-proof://")
+                        .ok_or_else(invalid)?
+                        .as_bytes(),
+                )
+                .map_err(|_| invalid())?;
+            let (_, head, _, _) = load_current_epoch_material(c, ws)?;
+            let mine:Vec<u8>=c.query_row("SELECT envelope_bytes FROM sync_key_rotations WHERE worksite_id=?1 AND epoch_id=?2",rusqlite::params![ws,head],|r|r.get(0))?;
+            let own = super::crypto::KeyRotationEnvelope::decode(&mine)?.payload;
+            let other = verify_rotation_candidate(c, ws, &bytes)?;
+            if other.epoch_id == head
+                || own.prev_epoch_ids.len() != 1
+                || own.prev_epoch_ids != other.payload.prev_epoch_ids
+                || own.new_epoch != other.payload.new_epoch
+                || super::crypto::rotation_conflict(&own, &other.payload).is_none()
+            {
+                return Err(invalid());
+            }
+            apply_remote_key_rotation_on_db(db, ws, &bytes)?;
+        }
+        Adopt { branch, review } => {
+            if review != review_id(db, ws)?
+                || parse_id::<32>(&branch)? != load_current_epoch_material(c, ws)?.1
+            {
+                return Err(invalid());
+            }
             resolve_peer_conflict_on_db(db, ws, ConflictResolution::Adopt(parse_id(&branch)?))?
         }
         Enable { mode } if mode == Mode::DirectArti || fixture => {
@@ -261,7 +377,9 @@ pub fn local(db: &Db, a: Action, fixture: bool) -> Result<SyncReply> {
                 return Err(invalid());
             })
         }
-        Join { ticket, replace } if fixture => {
+        Join {
+            ticket, replace, ..
+        } if fixture => {
             let t = super::capture::Invite::decode(&Zeroizing::new(ticket))?;
             t.check_submission(c.query_row("SELECT unixepoch()", [], |r| r.get(0))?)?;
             let source:String=c.query_row("SELECT worksite_id FROM sync_pending_invites WHERE invite_id=?1 AND bootstrap_secret=?2",rusqlite::params![t.invite_id,t.bootstrap_secret.as_bytes()],|r|r.get(0))?;
@@ -313,19 +431,84 @@ pub fn dispatch(db: &Db, r: &Request, fixture: bool, configured: bool) -> Result
 
 /// Resume the same nonce and ephemeral identity even after restarting the app.
 pub type Attempt = (JoinRequest, Option<EnrolledArtiKeys>);
-pub fn save_attempt(db: &Db, id: &[u8; 16], (request, keys): &Attempt) -> Result<()> {
+fn insert_attempt(
+    db: &Db,
+    id: &[u8; 16],
+    (request, keys): (&JoinRequest, &Option<EnrolledArtiKeys>),
+    consent: &[u8; 32],
+    destination: Option<&str>,
+) -> Result<()> {
     db.conn().execute(
-        "INSERT INTO sync_join_attempts VALUES (?1,?2,?3,?4,NULL)",
+        "INSERT INTO sync_join_attempts(invite_id,request_bytes,client_key,onion_key,consent_hash,replace_worksite) VALUES (?1,?2,?3,?4,?5,?6)",
         rusqlite::params![
             id,
             request.encode()?,
             keys.as_ref().map(|k| k.client_auth_secret_key.as_slice()),
             keys.as_ref()
                 .and_then(|k| k.onion_secret_key.as_ref())
-                .map(|k| k.as_slice())
+                .map(|k| k.as_slice()),consent,destination
         ],
     )?;
     Ok(())
+}
+
+/// Bind retries to the entire invite (including endpoint), account and replacement target.
+pub fn prepare_join(db: &Db, t: &Invite, destination: Option<&str>) -> Result<Attempt> {
+    let hash = blake3::hash(t.encode()?.as_bytes());
+    let account = if t.mode == Mode::AlwaysAvailableDropbox {
+        Some(
+            load_dropbox_account(db.conn())?
+                .ok_or_else(|| Error::coded("sync_missing_account", "Connect Dropbox."))?
+                .account_id
+                .clone(),
+        )
+    } else {
+        None
+    };
+    if let Some(pair) = attempt(db, &t.invite_id)? {
+        if pair.0.dropbox_account_id != account {
+            return Err(Error::coded("email_mismatch", "Check the Dropbox account."));
+        }
+        let matches:bool=db.conn().query_row("SELECT consent_hash IS ?2 AND replace_worksite IS ?3 FROM sync_join_attempts WHERE invite_id=?1",rusqlite::params![t.invite_id,hash.as_bytes(),destination],|r|r.get(0))?;
+        if !matches {
+            return Err(invalid());
+        }
+        return Ok(pair);
+    }
+    t.check_submission(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+    )?;
+    let pair = match t.mode {
+        Mode::DirectArti => {
+            let (r, k) = direct_request(db.conn(), t)?;
+            (r, Some(k))
+        }
+        Mode::AlwaysAvailableDropbox => {
+            let identity = load_or_create_device_identity(db.conn())?;
+            (
+                JoinRequest::create_with_transport(
+                    t.worksite_tag,
+                    &identity,
+                    &t.bootstrap_secret,
+                    None,
+                    account,
+                )?,
+                None,
+            )
+        }
+        _ => return Err(invalid()),
+    };
+    insert_attempt(
+        db,
+        &t.invite_id,
+        (&pair.0, &pair.1),
+        hash.as_bytes(),
+        destination,
+    )?;
+    Ok(pair)
 }
 pub fn attempt(db: &Db, id: &[u8; 16]) -> Result<Option<Attempt>> {
     let mut q = db.conn().prepare(
@@ -356,13 +539,5 @@ pub fn clear_attempt(db: &Db, id: &[u8; 16]) -> Result<()> {
 
 pub fn needs_relink(db: &Db, ws: &str) -> Result<()> {
     db.conn().execute("UPDATE sync_worksite_state SET lifecycle_state='needs_relink' WHERE worksite_id=?1 AND sync_mode='always_available_dropbox' AND lifecycle_state='active'",[ws])?;
-    Ok(())
-}
-
-pub fn confirm_destination(db: &Db, id: &[u8; 16], destination: Option<&str>) -> Result<()> {
-    db.conn().execute(
-        "UPDATE sync_join_attempts SET replace_worksite=?2 WHERE invite_id=?1",
-        rusqlite::params![id, destination],
-    )?;
     Ok(())
 }

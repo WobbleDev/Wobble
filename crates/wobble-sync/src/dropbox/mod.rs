@@ -31,6 +31,17 @@ fn hex(bytes: &[u8]) -> String {
 fn filename(bytes: &[u8]) -> String {
     format!("{}.wbld", blake3::hash(bytes).to_hex())
 }
+// Scope discovery to holders of the previous epoch. The folder hint
+// never authorizes data exchange. Signed lineage is checked separately.
+fn successor_name(previous: &EpochKey, nonce: &[u8]) -> [u8; 16] {
+    let mut input = b"Wobble Dropbox successor v1".to_vec();
+    input.extend_from_slice(nonce);
+    let hash = blake3::keyed_hash(previous.as_bytes(), &input);
+    let mut tag = [0; 16];
+    tag[..8].copy_from_slice(nonce);
+    tag[8..].copy_from_slice(&hash.as_bytes()[..8]);
+    tag
+}
 fn file_cap() -> usize {
     DataEnvelopeKind::Snapshot.max_serialized_bytes()
 }
@@ -287,6 +298,15 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
     }
     async fn subscribe(&self, site: &SyncedWorksite) -> Result<Listener> {
         let ns = folder(site)?.to_owned();
+        if site.dropbox_cursor.is_none()
+            && self
+                .mountable()
+                .await?
+                .iter()
+                .any(|f| f["shared_folder_id"] == ns)
+        {
+            self.mount(&ns).await?;
+        }
         let cursor = match &site.dropbox_cursor {
             Some(c) => c.clone(),
             None => field(
@@ -340,7 +360,15 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
             let Ok(ns) = field(&candidate, "shared_folder_id") else {
                 continue;
             };
-            // An unrelated invitation must not consume another Worksite's budget.
+            let nonce = wobble_core::sync::api::parse_id::<8>(&name[..16])?;
+            let known = self.host.with_db(|db| {
+                matches_successor(db.conn(), &site.worksite_id, |key| {
+                    hex(&successor_name(key, &nonce)) == name
+                })
+            })?;
+            if !known {
+                continue;
+            }
             if self.mount(ns).await.is_err() {
                 continue;
             }

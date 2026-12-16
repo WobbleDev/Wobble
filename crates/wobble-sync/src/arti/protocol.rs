@@ -171,17 +171,14 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
                 ))
             })?;
             send(s, bytes.as_deref().unwrap_or_default()).await?;
-            let ack = read(s, 1024 * 1024).await?;
-            if ack.as_slice() != sent.as_slice() {
-                let remote = loro::VersionVector::decode(&ack).map_err(|_| Error::Protocol)?;
-                let ours = loro::VersionVector::decode(&sent).map_err(|_| Error::Protocol)?;
-                if !remote.includes_vv(&ours) {
-                    return Err(Error::Protocol);
-                }
-            }
-            host.with_db(|db| confirm_direct(db.conn(), ws, peer, epoch, &batch))?;
-            if !batch.is_empty() {
-                host.sync_updated(ws);
+            let ack = read(s, DataEnvelopeKind::Ack.max_serialized_bytes()).await?;
+            let changed = host.with_db(|db| {
+                let changed = accept_direct_ack(db.conn(), ws, peer, &sent, &ack)?;
+                confirm_direct(db.conn(), ws, peer, epoch, &batch)?;
+                Ok(changed)
+            })?;
+            if changed || !batch.is_empty() {
+                host.delivery_updated(ws);
             }
         } else {
             send(s, &host.with_db(|db| direct_version(db.conn(), ws))?).await?;
@@ -196,7 +193,7 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
                     host.sync_updated(ws);
                 }
             }
-            send(s, &host.with_db(|db| direct_version(db.conn(), ws))?).await?;
+            send(s, &host.with_db(|db| seal_peer_ack(db.conn(), ws))?).await?;
         }
     }
     Ok(())

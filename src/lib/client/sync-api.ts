@@ -32,6 +32,12 @@ export function syncStatus() {
 			!strings(v.active) ||
 			!strings(v.revoked) ||
 			!strings(v.branches) ||
+			!strings(v.confirmed) ||
+			!Number.isSafeInteger(v.queued) ||
+			typeof v.missingHistory !== 'boolean' ||
+			!nullable(v.review) ||
+			typeof v.needsSetup !== 'boolean' ||
+			![v.uploadedAt, v.confirmedAt].every((t) => t === null || Number.isFinite(t)) ||
 			typeof v.pending !== 'boolean' ||
 			typeof v.retrying !== 'boolean' ||
 			!Array.isArray(v.invites) ||
@@ -63,14 +69,27 @@ export function syncAction(command: SyncCommand) {
 }
 
 /** One event for native commits and the offline browser fixture. */
-export async function listenForSync(updated: (id: string) => void) {
+export async function listenForSync(updated: (id: string, deliveryOnly?: boolean) => void) {
 	const name = 'wobble://sync-updated';
 	const receive = (data: unknown) => {
 		if (isRecord(data) && typeof data.worksiteId === 'string') updated(data.worksiteId);
 	};
 	if (isTauriTransport()) {
 		const { listen } = await import('@tauri-apps/api/event');
-		return listen(name, (e) => receive(e.payload));
+		const stop = await listen(name, (e) => receive(e.payload));
+		try {
+			const status = await listen('wobble://sync-delivery', ({ payload }) => {
+				if (isRecord(payload) && typeof payload.worksiteId === 'string')
+					updated(payload.worksiteId, true);
+			});
+			return () => {
+				stop();
+				status();
+			};
+		} catch (error) {
+			stop();
+			throw error;
+		}
 	}
 	const handler = (event: Event) => {
 		if (event instanceof CustomEvent) receive(event.detail);

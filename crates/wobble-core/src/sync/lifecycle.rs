@@ -8,6 +8,11 @@ use crate::sync::{LifecycleState, SyncMode};
 
 /// Schema v29 addition: sync tables encrypted at rest inside SQLCipher.
 pub(crate) const SYNC_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS sync_delivery (
+  worksite_id TEXT PRIMARY KEY REFERENCES worksites(id) ON DELETE CASCADE,
+  confirmed_at INTEGER,
+  uploaded_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS sync_device_identity (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   device_id TEXT NOT NULL,
@@ -73,6 +78,7 @@ CREATE TABLE IF NOT EXISTS sync_join_attempts (
   request_bytes BLOB NOT NULL,
   client_key BLOB,
   onion_key BLOB,
+  consent_hash BLOB,
   replace_worksite TEXT REFERENCES worksites(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS sync_pending_invites (
@@ -115,7 +121,8 @@ END;
 
 /// Tables holding keys, credentials or transport state. They are emptied in every exported copy
 /// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 9] = [
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 10] = [
+    "sync_delivery",
     "sync_device_identity",
     "sync_dropbox_account",
     "sync_outbox",
@@ -158,6 +165,24 @@ fn has_table(conn: &Connection, name: &str) -> bool {
     .is_ok()
 }
 
+/// v29 was experimental. Retain the relational projection and local drafts.
+pub(crate) fn retire_experimental_groups(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TEMP TABLE retired_groups AS SELECT worksite_id,sync_mode FROM sync_worksite_state WHERE sync_mode!='off'")?;
+    for table in DEVICE_PRIVATE_SYNC_TABLES
+        .iter()
+        .chain(&["sync_worksite_state"])
+    {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+    }
+    conn.execute_batch(SYNC_DDL)?;
+    conn.execute_batch(
+        "INSERT INTO sync_worksite_state(worksite_id,sync_mode,lifecycle_state)
+        SELECT worksite_id,sync_mode,'disconnected_after_restore' FROM retired_groups;
+        DROP TABLE temp.retired_groups",
+    )?;
+    Ok(())
+}
+
 /// Deletes the private rows and resets the private columns. Returns whether anything changed.
 fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
     let mut changed = 0;
@@ -169,7 +194,16 @@ fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
     if has_table(conn, "sync_worksite_state") {
         let mut resets = vec![format!("lifecycle_state = {COPIED_LIFECYCLE}")];
         let mut stale = vec![format!("lifecycle_state IS NOT {COPIED_LIFECYCLE}")];
+        // Experimental v29 copies can predate individual transport columns.
+        let mut columns =
+            conn.prepare("SELECT name FROM pragma_table_info('sync_worksite_state')")?;
+        let present = columns
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         for (column, value) in CLEARED_WORKSITE_COLUMNS {
+            if !present.iter().any(|name| name == column) {
+                continue;
+            }
             resets.push(format!("{column} = {value}"));
             stale.push(format!("{column} IS NOT {value}"));
         }
@@ -231,7 +265,16 @@ pub(crate) fn assert_device_private_sync_data_stripped(conn: &Connection) -> Res
         }
     }
     if has_table(conn, "sync_worksite_state") {
+        // Experimental v29 copies can predate individual transport columns.
+        let mut columns =
+            conn.prepare("SELECT name FROM pragma_table_info('sync_worksite_state')")?;
+        let present = columns
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         for (column, value) in CLEARED_WORKSITE_COLUMNS {
+            if !present.iter().any(|name| name == column) {
+                continue;
+            }
             remaining(format!(
                 "SELECT COUNT(*) FROM sync_worksite_state WHERE {column} IS NOT {value}"
             ))?;

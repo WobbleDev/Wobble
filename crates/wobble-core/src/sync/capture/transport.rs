@@ -104,6 +104,9 @@ pub fn mark_outbox_delivered(conn: &Connection, ws: &str, id: &[u8; 32]) -> Resu
                 |r| r.get(0),
             )
             .optional()?;
+        if bytes.is_some() {
+            conn.execute("INSERT INTO sync_delivery(worksite_id,uploaded_at) VALUES(?1,unixepoch()) ON CONFLICT(worksite_id) DO UPDATE SET uploaded_at=excluded.uploaded_at",[ws])?;
+        }
         if bytes.is_some_and(|bytes| {
             DataEnvelope::decode(&bytes).is_ok_and(|env| env.header.kind == DataEnvelopeKind::Delta)
         }) {
@@ -605,6 +608,12 @@ pub fn resolve_peer_conflict_on_db(db: &Db, ws: &str, choice: ConflictResolution
         let ConflictResolution::Adopt(id) = choice else {
             return reset_worksite_sync_rows(conn, ws);
         };
+        // A verified merged head can be retained without rewinding or opening it
+        // as a single-parent branch.
+        if load_current_epoch_material(conn, ws)?.1 == id {
+            conn.execute("UPDATE sync_worksite_state SET lifecycle_state='active',dropbox_cursor=NULL WHERE worksite_id=?1",[ws])?;
+            return Ok(());
+        }
         let bytes: Vec<u8> = conn.query_row(
             "SELECT envelope_bytes FROM sync_key_rotations WHERE worksite_id=?1 AND epoch_id=?2",
             params![ws, id],
@@ -967,4 +976,18 @@ pub fn merge_cleanup(conn: &Connection, ws: &str, bytes: &[u8]) -> Result<Option
         accounts,
         branches,
     }))
+}
+
+pub fn matches_successor(
+    conn: &Connection,
+    ws: &str,
+    matches: impl Fn(&EpochKey) -> bool,
+) -> Result<bool> {
+    let store = load_key_store(conn, ws)?;
+    Ok(store
+        .epochs
+        .values()
+        .rev()
+        .take(2)
+        .any(|e| matches(&EpochKey::from_bytes(*e.epoch_key))))
 }

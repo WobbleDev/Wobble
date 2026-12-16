@@ -21,6 +21,7 @@ test('link, enable, cancel, join, inspect devices and disable', async ({ page, r
 	await page.getByLabel('Paste invitation code').fill(await ticket.inputValue());
 	const old = await page.evaluate(() => localStorage.getItem('wobble.active-worksite-id'));
 	await button(page, 'Request access').click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Request access' }).click();
 	await expect
 		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
 		.not.toBe(old);
@@ -33,8 +34,8 @@ test('link, enable, cancel, join, inspect devices and disable', async ({ page, r
 	await expect(button(page, 'Link Dropbox')).toBeVisible();
 });
 for (const [state, message] of [
-	['disconnected_after_restore', 'This restored copy is disconnected'],
-	['peer_conflict_halted', 'Read only.'],
+	['disconnected_after_restore', 'This copy is disconnected'],
+	['peer_conflict_halted', 'Sharing paused.'],
 	['revoked', 'This device was removed.']
 ] as const) {
 	test('resolve ' + state, async ({ page, request }) => {
@@ -43,8 +44,8 @@ for (const [state, message] of [
 		).toBe(true);
 		expect((await request.post('/api/sync/fixture?' + state)).ok()).toBe(true);
 		if (state === 'peer_conflict_halted')
-			expect((await request.post('/api/workers', { data: [{ name: 'Blocked Edit' }] })).ok()).toBe(
-				false
+			expect((await request.post('/api/workers', { data: { name: 'Private edit' } })).ok()).toBe(
+				true
 			);
 		await page.goto('/settings#sync');
 		await expect(page.getByRole('alert').filter({ hasText: message }).first()).toBeVisible();
@@ -55,11 +56,25 @@ for (const [state, message] of [
 				await expect(button(page, 'Reconnect and replace local edits')).toBeVisible();
 				await expect(button(page, 'Start a new synced Worksite')).toBeVisible();
 			}
-			await button(page, 'Keep local only').click();
+			await button(
+				page,
+				state === 'peer_conflict_halted' ? 'Keep a separate local copy' : 'Keep local only'
+			).click();
 		}
 		await expect(page.getByRole('radio', { name: /Local only/ })).toBeChecked();
 	});
 }
+test('solo delivery details open and close from the keyboard', async ({ page, request }) => {
+	expect(
+		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
+	).toBe(true);
+	await page.goto('/workers');
+	const status = button(page, 'Waiting for teammates');
+	await status.press('Enter');
+	await expect(page.getByText('Delivered to 0 of 0 devices')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(status).toBeFocused();
+});
 test('remote row appears while the open Worker draft and stored draft survive', async ({
 	page,
 	request,

@@ -8,7 +8,12 @@ function controls() {
 	const form = createSyncControls({ account: vi.fn(), action, activate, reload: vi.fn() });
 	return { form, action, activate };
 }
-const join = { action: 'join', ticket: 'wobble-invite://aabb', replace: false } as const;
+const join = {
+	action: 'join',
+	ticket: 'wobble-invite://aabb',
+	replace: false,
+	consent: 'direct_arti'
+} as const;
 it('rejects incomplete or malformed invite codes locally', async () => {
 	const { form, action } = controls();
 	for (const ticket of ['', 'wobble-invite://abc', 'wobble-invite://xyz', 'https://example.test']) {
@@ -41,4 +46,20 @@ it('waits for approval before activating the joined Worksite', async () => {
 	await form.run(join);
 	expect(activate).toHaveBeenCalledWith('joined');
 	expect(form.submitted).toBe('');
+});
+
+it('previews the ticket transport locally and binds consent to that code', () => {
+	const { form, action } = controls();
+	const direct = form.joinPrompt('wobble-invite://01aa', false);
+	expect(direct?.body).toContain('Tor');
+	expect(direct?.command.consent).toBe('direct_arti');
+	const cloud = form.joinPrompt('wobble-invite://02bb', true);
+	expect(cloud?.body).toContain('Dropbox');
+	expect(cloud?.command).toMatchObject({
+		consent: 'always_available_dropbox',
+		replace: true,
+		ticket: 'wobble-invite://02bb'
+	});
+	expect(form.joinPrompt('wobble-invite://ff', false)).toBeUndefined();
+	expect(action).not.toHaveBeenCalled();
 });

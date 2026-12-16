@@ -166,6 +166,7 @@ async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
             core,
             coordinator,
             exiting: AtomicBool::new(false),
+            cancel_actions: Default::default(),
         }),
         mock,
     )
@@ -487,8 +488,7 @@ async fn pending_direct_join_keeps_arti_state_until_cleared() {
                     endpoint: Some("example.onion".into()),
                     submit_by: i64::MAX,
                 };
-                let (req, keys) = direct_request(db.conn(), &ticket)?;
-                wobble_core::sync::api::save_attempt(db, &id, &(req, Some(keys)))?;
+                wobble_core::sync::api::prepare_join(db, &ticket, None)?;
                 let _ = ws;
                 Ok(id)
             })

@@ -7,7 +7,7 @@ export type WorksiteSync = ReturnType<typeof createWorksiteSync>;
 export function createWorksiteSync(host: {
 	active: () => string;
 	status: () => Promise<SyncStatus>;
-	listen: (notify: (id: string) => void) => Promise<() => void>;
+	listen: (notify: (id: string, deliveryOnly?: boolean) => void) => Promise<() => void>;
 	refresh: (stillActive: () => boolean) => Promise<void>;
 }) {
 	let status = $state.raw<SyncStatus>();
@@ -31,8 +31,12 @@ export function createWorksiteSync(host: {
 		let stopped = false;
 		let release: (() => void) | undefined;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		function notify(id: string) {
+		function notify(id: string, deliveryOnly = false) {
 			if (!id || id !== host.active() || stopped) return;
+			if (deliveryOnly) {
+				void load();
+				return;
+			}
 			clearTimeout(timer);
 			timer = setTimeout(() => {
 				if (stopped || id !== host.active()) return;
@@ -60,7 +64,21 @@ export function createWorksiteSync(host: {
 			release?.();
 		};
 	}
+	function delivery(s: SyncStatus) {
+		const peers = s.active.filter((id) => id !== s.deviceId);
+		return { count: peers.filter((id) => s.confirmed.includes(id)).length, total: peers.length };
+	}
 	return {
+		get counts() {
+			return status ? delivery(status) : { count: 0, total: 0 };
+		},
+		time(value: number | null) {
+			return value === null
+				? m.sync_unknown()
+				: new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(
+						value * 1000
+					);
+		},
 		start,
 		load,
 		get status() {
@@ -71,8 +89,19 @@ export function createWorksiteSync(host: {
 		},
 		get label() {
 			if (status?.lifecycleState !== 'active') return m.sync_action_needed();
+			if (status.needsSetup) return m.sync_action_needed();
+			if (status.missingHistory) return m.sync_gap();
+			const { count, total } = delivery(status);
+			if (!total && status.mode === 'direct_arti') return m.sync_waiting();
 			if (failed || status.retrying) return m.sync_retrying();
-			return status.pending ? m.sync_syncing() : m.sync_synced();
+			if (status.pending)
+				return count && count < total ? m.sync_count({ count, total }) : m.sync_saved();
+			if (!total) return m.sync_waiting();
+			if (count === total) return m.sync_synced();
+			if (count) return m.sync_count({ count, total });
+			return status.mode === 'always_available_dropbox' && status.uploadedAt !== null
+				? m.sync_uploaded()
+				: m.sync_unknown();
 		},
 		get notice() {
 			switch (status?.lifecycleState) {

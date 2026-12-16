@@ -28,6 +28,7 @@
 	onMount(form.start);
 	let target = $state('');
 	let code = $state('');
+	let proof = $state('');
 	let recovery = $state(false);
 	let confirm = $state<{ command: SyncCommand; title: string; body: string }>();
 	const choices = $derived([
@@ -83,11 +84,8 @@
 		<Button
 			disabled={!code.trim() || form.busy}
 			onclick={() => {
-				const command = { action: 'join', ticket: code.trim(), replace } as const;
-				if (replace) {
-					recovery = false;
-					confirm = { command, title: m.sync_replace(), body: m.sync_replace_body() };
-				} else void form.run(command);
+				confirm = form.joinPrompt(code, replace);
+				if (confirm) recovery = false;
 			}}
 			>{form.submitted && form.submitted === code.trim()
 				? m.sync_check()
@@ -102,6 +100,9 @@
 	<header class="grid gap-1 px-6 py-4">
 		<h3 class="section-title" id="sync-title">{m.sync_title()}</h3>
 		<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
+		{#if form.account?.configured}<p class="max-w-prose text-sm text-ink-3">
+				{m.sync_permission()}
+			</p>{/if}
 	</header>
 	<SettingsRow
 		id="sync-account"
@@ -129,7 +130,13 @@
 	</SettingsRow>
 	{#if site?.worksiteId}
 		<SettingsRow id="sync-site" title={m.sync_site({ name })} stacked>
-			{#if sync.notice}
+			{#if site.needsSetup && site.lifecycleState === 'active'}
+				<Button
+					disabled={form.busy}
+					onclick={() => void form.run({ action: 'enable', mode: 'always_available_dropbox' })}
+					>{m.sync_setup()}</Button
+				>
+			{:else if sync.notice}
 				<p class="text-sm font-medium text-state-error">{sync.notice}</p>
 				{#if restored || halted}
 					<Button disabled={form.busy} onclick={() => (recovery = true)}>{m.sync_resolve()}</Button>
@@ -156,7 +163,31 @@
 				>
 			{/if}
 		</SettingsRow>
-		{#if site.mode !== 'off' && site.lifecycleState === 'active'}
+		{#if site.mode === 'direct_arti' && (site.lifecycleState === 'active' || halted) && site.revoked.length}
+			<SettingsRow id="sync-proof" stacked title={m.sync_proof()} description={m.sync_proof_help()}>
+				<Button disabled={form.busy} onclick={() => void form.run({ action: 'exportEvidence' })}
+					>{m.sync_proof()}</Button
+				>
+				{#if form.proof}<Input
+						readonly
+						aria-label={m.sync_proof()}
+						value={form.proof}
+						onclick={(e) => e.currentTarget.select()}
+					/>{/if}
+				{#if !halted}<Input
+						aria-label={m.sync_compare()}
+						bind:value={proof}
+						autocomplete="off"
+						spellcheck={false}
+					/>
+					<Button
+						disabled={form.busy || !proof.trim()}
+						onclick={() => void form.run({ action: 'checkEvidence', proof: proof.trim() })}
+						>{m.sync_compare()}</Button
+					>{/if}
+			</SettingsRow>
+		{/if}
+		{#if site.mode !== 'off' && site.lifecycleState === 'active' && !site.needsSetup}
 			<SettingsRow id="sync-invite" title={m.sync_invite()} stacked>
 				<div class="grid w-full min-w-0 gap-3">
 					{#if site.mode === 'always_available_dropbox'}<Input
@@ -261,7 +292,7 @@
 			onclick={() => {
 				recovery = false;
 				void form.run({ action: 'localOnly' });
-			}}>{m.sync_keep()}</Button
+			}}>{halted ? m.sync_private() : m.sync_keep()}</Button
 		>
 		{#if restored}
 			<p class="text-sm">{m.sync_replace_body()}</p>
@@ -269,12 +300,20 @@
 			<h3 class="font-medium">{m.sync_start()}</h3>
 			{@render modes()}
 		{:else if halted}
+			<p>{m.sync_queue({ count: site?.queued ?? 0 })}</p>
+			<strong>{m.sync_devices()}</strong>
+			{#each site?.active ?? [] as id (id)}<code class="break-all">{id}</code>{/each}
 			{#each site?.branches ?? [] as branch (branch)}
 				<code class="text-xs break-all">{branch}</code>
 				<Button
 					onclick={() => {
 						recovery = false;
-						void form.run({ action: 'adopt', branch });
+						if (site?.review)
+							confirm = {
+								command: { action: 'adopt', branch, review: site.review },
+								title: m.sync_branch(),
+								body: m.sync_resume_confirm()
+							};
 					}}>{m.sync_branch()}</Button
 				>
 			{/each}

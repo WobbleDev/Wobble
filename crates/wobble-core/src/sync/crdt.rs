@@ -150,6 +150,8 @@ pub struct RawCrdtState {
     pub committee_goal: i64,
     pub attributes: Vec<RawAttribute>,
     pub answers: Vec<RawAnswer>,
+    pub language_merges: BTreeMap<String, String>,
+    pub agitation_merges: BTreeMap<String, String>,
     pub answer_merges: BTreeMap<String, String>,
     pub agitations: Vec<RawAgitation>,
     pub languages: Vec<RawLanguage>,
@@ -512,7 +514,14 @@ impl WorksiteCrdt {
 
     /// The raw `folded answer -> target` pointers.
     pub fn answer_merges(&self) -> BTreeMap<String, String> {
-        let merges = self.doc.get_map(ROOT_ANSWER_MERGES);
+        self.merge_targets(ROOT_ANSWER_MERGES)
+    }
+    pub(crate) fn record_fold(&self, root: &str, id: &str, target: &str) -> Result<()> {
+        self.doc.get_map(root).insert(id, target).map_err(map_err)?;
+        Ok(())
+    }
+    fn merge_targets(&self, root: &str) -> BTreeMap<String, String> {
+        let merges = self.doc.get_map(root);
         merges
             .keys()
             .filter_map(|key| {
@@ -1553,6 +1562,8 @@ impl WorksiteCrdt {
             committee_goal,
             attributes,
             answers,
+            language_merges: self.merge_targets("language_merges"),
+            agitation_merges: self.merge_targets("agitation_merges"),
             answer_merges,
             agitations,
             languages,

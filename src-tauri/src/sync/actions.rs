@@ -52,12 +52,17 @@ impl Desktop {
         if r.method != "POST" || r.path != "/api/sync" {
             return api::failure("sync_invalid");
         }
-        let guard = self.coordinator.quiesce().await;
+        let mut guard = self.coordinator.quiesce().await;
+        if self.exiting.load(std::sync::atomic::Ordering::Acquire) {
+            guard.stop();
+            return api::failure("sync_unavailable");
+        }
         let result = match self.core.with_db(|db| api::parse(db, &r)) {
             Ok(action) => {
-                tokio::time::timeout(std::time::Duration::from_secs(180), self.execute(action))
-                    .await
-                    .unwrap_or(Err(Error::Timeout))
+                tokio::select! {
+                _=self.cancel_actions.notified()=>{guard.stop();return api::failure("sync_unavailable");}
+                result=tokio::time::timeout(std::time::Duration::from_secs(180), self.execute(action))=>result.unwrap_or(Err(Error::Timeout)),
+                }
             }
             Err(e) => Err(e),
         };
@@ -137,7 +142,9 @@ impl Desktop {
                     .await?
             }
             Revoke { device_id } if dropbox => self.dropbox()?.revoke(ws, &device_id).await?,
-            Join { ticket, replace } => {
+            Join {
+                ticket, replace, ..
+            } => {
                 return self
                     .join(
                         capture::Invite::decode(&Zeroizing::new(ticket))?,
@@ -152,31 +159,10 @@ impl Desktop {
     async fn join(&self, t: capture::Invite, destination: Option<&str>) -> Result<SyncReply> {
         let id = &t.invite_id;
         let before = self.core.with_db(|db| list_synced_worksites(db.conn()))?;
-        let (request, keys) = match self.core.with_db(|db| api::attempt(db, id))? {
-            Some(pair) => pair,
-            None => {
-                let pair = match t.mode {
-                    SyncMode::DirectArti => {
-                        t.check_submission(
-                            std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_secs() as i64,
-                        )?;
-                        let (r, k) = self
-                            .core
-                            .with_db(|db| capture::direct_request(db.conn(), &t))?;
-                        (r, Some(k))
-                    }
-                    SyncMode::AlwaysAvailableDropbox => (self.dropbox()?.submit(&t).await?, None),
-                    _ => return Err(Error::Protocol),
-                };
-                self.core.with_db(|db| api::save_attempt(db, id, &pair))?;
-                pair
-            }
-        };
-        self.core
-            .with_db(|db| api::confirm_destination(db, id, destination))?;
+        let (request, keys) = self
+            .core
+            .with_db(|db| api::prepare_join(db, &t, destination))?;
+        request.verify(&t.worksite_tag, &t.bootstrap_secret)?;
         let replace = destination.is_some();
         let joined = if let Some(keys) = keys {
             let tor = self.coordinator.tor().ok_or(Error::Inactive)?;
@@ -186,11 +172,9 @@ impl Desktop {
                 .await?;
             protocol::join(&self.core, &mut *stream, &t, &request, &keys, replace).await?
         } else {
-            match self
-                .dropbox()?
-                .receive_approval(&t, &request, replace)
-                .await
-            {
+            let transport = self.dropbox()?;
+            transport.ensure_mounted(&t).await?;
+            match transport.receive_approval(&t, &request, replace).await {
                 Ok(()) => true,
                 Err(Error::NotFound) => false,
                 Err(e) => return Err(e),

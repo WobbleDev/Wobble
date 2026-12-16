@@ -117,6 +117,12 @@ impl<H: Host> DropboxApiTransport<H> {
         }
     }
     pub async fn enable(&self, ws: &str) -> Result<()> {
+        if self
+            .site(ws)
+            .is_ok_and(|s| s.dropbox_shared_folder_id.is_none())
+        {
+            return self.resume_enable(ws).await;
+        }
         let info = self.host.with_db(|db| {
             enable_worksite_sync_on_db(db, ws, SyncMode::AlwaysAvailableDropbox, None)
         })?;
@@ -245,8 +251,7 @@ impl<H: Host> DropboxApiTransport<H> {
         }
         Ok(())
     }
-    pub async fn submit(&self, ticket: &Invite) -> Result<JoinRequest> {
-        ticket.check_submission(now()).map_err(|_| Error::Expired)?;
+    pub async fn ensure_mounted(&self, ticket: &Invite) -> Result<()> {
         let ns = endpoint(ticket)?;
         if !self
             .mountable()
@@ -254,23 +259,25 @@ impl<H: Host> DropboxApiTransport<H> {
             .iter()
             .any(|entry| entry["shared_folder_id"] == ns)
         {
-            return Err(Error::EmailMismatch);
+            // The previous attempt may already have mounted the folder.
+            match self.list(ns, None).await {
+                Ok(_) => {}
+                Err(Error::AccessDenied | Error::NotFound) => return Err(Error::EmailMismatch),
+                Err(e) => return Err(e),
+            }
+        } else {
+            self.mount(ns).await?;
         }
-        self.mount(ns).await?;
+        Ok(())
+    }
+    pub async fn submit(&self, ticket: &Invite) -> Result<JoinRequest> {
+        ticket.check_submission(now()).map_err(|_| Error::Expired)?;
+        let (request, _) = self
+            .host
+            .with_db(|db| wobble_core::sync::api::prepare_join(db, ticket, None))?;
+        self.ensure_mounted(ticket).await?;
         self.check_pending(ticket).await?;
-        let request = self.host.with_db(|db| {
-            let identity = load_or_create_device_identity(db.conn())?;
-            let account = load_dropbox_account(db.conn())?.ok_or_else(|| {
-                wobble_core::Error::coded("sync_missing_account", "Connect Dropbox.")
-            })?;
-            JoinRequest::create_with_transport(
-                ticket.worksite_tag,
-                &identity,
-                &ticket.bootstrap_secret,
-                None,
-                Some(account.account_id),
-            )
-        })?;
+        let ns = endpoint(ticket)?;
         self.put(
             ns,
             &invite_name(&ticket.invite_id, "request"),
@@ -334,6 +341,23 @@ impl<H: Host> DropboxApiTransport<H> {
         {
             Err(Error::NotFound) => {
                 self.check_pending(ticket).await?;
+                let ns = endpoint(ticket)?;
+                let name = invite_name(&ticket.invite_id, "request");
+                match self
+                    .rpc(
+                        "files/get_metadata",
+                        Some(ns),
+                        json!({"path":format!("/{name}")}),
+                    )
+                    .await
+                {
+                    Err(Error::NotFound) => {
+                        ticket.check_submission(now()).map_err(|_| Error::Expired)?;
+                        self.put(ns, &name, &request.encode()?).await?;
+                    }
+                    Err(e) => return Err(e),
+                    Ok(_) => {}
+                }
                 return Err(Error::NotFound);
             }
             res => res?.0,
@@ -402,7 +426,12 @@ impl<H: Host> DropboxApiTransport<H> {
                 .with_db(|db| mark_outbox_delivered(db.conn(), ws, &row.envelope_id))?;
         }
         let key = EpochKey::generate()?;
-        let new_folder = self.share(&key.worksite_tag()).await?;
+        let previous = self
+            .host
+            .with_db(|db| Ok(load_current_epoch_material(db.conn(), ws)?.2))?;
+        let new_folder = self
+            .share(&successor_name(&previous, &key.worksite_tag()[..8]))
+            .await?;
         self.add(&new_folder, &remaining).await?;
         let bytes = self.host.with_db(|db| {
             revoke_peer_with_key_on_db(db, ws, peer, Some(new_folder.clone()), head, &key)

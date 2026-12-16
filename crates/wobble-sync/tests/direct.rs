@@ -315,3 +315,56 @@ async fn arti_live_tor_roundtrip() {
     tor.purge().await.unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[tokio::test]
+async fn audit_same_removal() {
+    let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+    let ws = a.enable();
+    a.add(&ws, &c).await;
+    a.add(&ws, &b).await;
+    a.edit(&ws, "Different frontier");
+    let ra = a
+        .with_db(|db| revoke_peer_and_rotate_on_db(db, &ws, "c", None))
+        .unwrap();
+    let rb = b
+        .with_db(|db| revoke_peer_and_rotate_on_db(db, &ws, "c", None))
+        .unwrap();
+    b.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &ra))
+        .unwrap();
+    a.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &rb))
+        .unwrap();
+    let merge = a
+        .with_db(|db| direct_rotations(db.conn(), &ws, 5))
+        .unwrap()
+        .pop()
+        .unwrap();
+    b.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &merge))
+        .unwrap();
+}
+#[tokio::test]
+async fn audit_mutual_removal() {
+    let (a, b) = (Peer::new("a"), Peer::new("b"));
+    let ws = a.enable();
+    a.add(&ws, &b).await;
+    a.sync(&ws, &b).await.unwrap();
+    let left = a
+        .with_db(|db| revoke_peer_and_rotate_on_db(db, &ws, "b", None))
+        .unwrap();
+    let right = b
+        .with_db(|db| revoke_peer_and_rotate_on_db(db, &ws, "a", None))
+        .unwrap();
+    assert!(a.state(&ws).peers.is_empty() && b.state(&ws).peers.is_empty());
+    assert!(a.sync(&ws, &b).await.is_err());
+    // Disconnected peers need independently supplied signed evidence.
+    a.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &right))
+        .unwrap();
+    b.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &left))
+        .unwrap();
+    for p in [a, b] {
+        let state = p
+            .with_db(|db| wobble_core::sync::lifecycle::worksite_sync_status(db.conn(), &ws))
+            .unwrap()
+            .1;
+        assert_eq!(state, wobble_core::sync::LifecycleState::PeerConflictHalted);
+    }
+}

@@ -444,19 +444,16 @@ fn join_attempts_cleaned_on_worksite_delete_and_sync_reset() {
     let ticket1 = create_direct_invite(db.conn(), &ws1).unwrap();
     let ticket2 = create_direct_invite(db.conn(), &ws1).unwrap();
     let ticket_fresh = create_direct_invite(db.conn(), &ws1).unwrap();
-    let pair1 = direct_request(db.conn(), &ticket1).unwrap();
-    let pair2 = direct_request(db.conn(), &ticket2).unwrap();
-    let pair_fresh = direct_request(db.conn(), &ticket_fresh).unwrap();
-    api::save_attempt(&db, &ticket1.invite_id, &(pair1.0, Some(pair1.1))).unwrap();
-    api::confirm_destination(&db, &ticket1.invite_id, Some(&ws1)).unwrap();
-    api::save_attempt(&db, &ticket2.invite_id, &(pair2.0, Some(pair2.1))).unwrap();
-    api::confirm_destination(&db, &ticket2.invite_id, Some(&ws2)).unwrap();
-    api::save_attempt(
-        &db,
-        &ticket_fresh.invite_id,
-        &(pair_fresh.0, Some(pair_fresh.1)),
-    )
-    .unwrap();
+    let first = api::prepare_join(&db, &ticket1, Some(&ws1)).unwrap();
+    let again = api::prepare_join(&db, &ticket1, Some(&ws1)).unwrap();
+    assert_eq!(first.0.joiner_nonce, again.0.joiner_nonce);
+    assert!(api::prepare_join(&db, &ticket1, Some(&ws2)).is_err());
+    assert!(api::prepare_join(&db, &ticket1, None).is_err());
+    api::prepare_join(&db, &ticket2, Some(&ws2)).unwrap();
+    api::prepare_join(&db, &ticket_fresh, None).unwrap();
+    let mut changed = Invite::decode(&ticket_fresh.encode().unwrap()).unwrap();
+    changed.endpoint = Some("changed.onion".into());
+    assert!(api::prepare_join(&db, &changed, None).is_err());
     assert!(has_pending_direct_join_attempts(db.conn()).unwrap());
 
     // Sync reset (disable / localOnly) removes replace_worksite attempt for ws1.

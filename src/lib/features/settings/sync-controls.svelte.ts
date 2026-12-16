@@ -35,6 +35,26 @@ export function createSyncControls(host: {
 	let busy = $state(false);
 	let error = $state('');
 	let ticket = $state('');
+	let proof = $state('');
+	function joinPrompt(value: string, replace: boolean) {
+		const code = value.trim();
+		const tag = code.slice('wobble-invite://'.length, 'wobble-invite://'.length + 2);
+		if (!/^wobble-invite:\/\/(?:[0-9a-f]{2}){1,4096}$/.test(code) || !['01', '02'].includes(tag)) {
+			error = m.sync_invalid();
+			return;
+		}
+		// Rust checks the selected mode against the decoded invite before connecting.
+		const consent = tag === '01' ? 'direct_arti' : 'always_available_dropbox';
+		const info =
+			consent === 'direct_arti'
+				? m.sync_direct_body()
+				: m.sync_permission() + ' ' + (account?.accountId ?? '');
+		return {
+			command: { action: 'join', ticket: code, replace, consent } as const,
+			title: replace ? m.sync_replace() : m.sync_submit(),
+			body: info + (replace ? ' ' + m.sync_replace_body() : '')
+		};
+	}
 	let expiry = $state(0);
 	let copied = $state(false);
 	let submitted = $state('');
@@ -60,7 +80,8 @@ export function createSyncControls(host: {
 		error = '';
 		try {
 			const result = await host.action(command);
-			ticket = result.ticket ?? '';
+			if (command.action === 'exportEvidence') proof = result.ticket ?? '';
+			else ticket = result.ticket ?? '';
 			expiry = result.expiresAt ?? 0;
 			copied = false;
 			if (command.action === 'join') submitted = result.pending ? command.ticket : '';
@@ -79,6 +100,10 @@ export function createSyncControls(host: {
 	}
 	return {
 		load,
+		joinPrompt,
+		get proof() {
+			return proof;
+		},
 		run,
 		start() {
 			void load();

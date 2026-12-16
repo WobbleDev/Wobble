@@ -1313,12 +1313,26 @@ pub fn merged_registry(
     let payloads: Vec<&KeyRotationPayload> = branches.iter().map(|b| &b.payload).collect();
     for id in revoked_by_any(&payloads) {
         merged.revoke_peer(&id);
-        if let Some(cutoff) = branches
+        // Only operations covered by every removing branch survive.
+        let mut limit: Option<loro::VersionVector> = None;
+        for branch in branches
             .iter()
-            .filter_map(|b| b.membership.member_registry.cutoffs.get(&id))
-            .min()
+            .filter(|b| b.payload.revoked_device_ids.contains(&id))
         {
-            merged.cutoffs.insert(id, cutoff.clone());
+            let vv = branch
+                .membership
+                .member_registry
+                .cutoffs
+                .get(&id)
+                .map(|bytes| {
+                    loro::VersionVector::decode(bytes).map_err(|_| malformed("Invalid cutoff."))
+                })
+                .transpose()?
+                .unwrap_or_default();
+            limit = Some(limit.map_or_else(|| vv.clone(), |previous| previous.intersection(&vv)));
+        }
+        if let Some(vv) = limit {
+            merged.cutoffs.insert(id, vv.encode());
         }
     }
     Ok(merged)

@@ -57,6 +57,9 @@ impl From<reqwest::Error> for Error {
 pub trait Host: Clone + Send + Sync + 'static {
     fn retrying(&self, _ws: &str, _retry: bool) {}
     fn sync_updated(&self, _ws: &str) {}
+    fn delivery_updated(&self, ws: &str) {
+        self.sync_updated(ws)
+    }
     fn with_db<T>(&self, work: impl FnOnce(&Db) -> wobble_core::Result<T>) -> Result<T>;
 }
 pub type Listener = Pin<Box<dyn Future<Output = Result<()>> + Send>>;

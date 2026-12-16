@@ -32,6 +32,7 @@ use crate::worker_draft_persistence::WorkerDraftInput;
 /// Canonical, validated state of a single Worksite ready for atomic SQLite projection.
 #[derive(Debug, Clone)]
 pub struct CanonicalWorksiteState {
+    vocabulary: Vocabulary,
     pub name: String,
     pub committee_goal: i64,
     pub attributes: Vec<PositionedWorkerAttributeDefinition>,
@@ -346,7 +347,23 @@ const BUILTIN_WORKER_COLUMNS: &[&str] = &[
     "notes",
 ];
 
+#[derive(Debug, Clone)]
+struct Vocabulary {
+    agitations: HashMap<String, String>,
+    languages: HashMap<String, String>,
+}
+fn remap_list(ids: &mut Vec<String>, map: &HashMap<String, String>) {
+    let mut seen = HashSet::new();
+    ids.retain_mut(|id| {
+        if let Some(target) = map.get(id) {
+            id.clone_from(target);
+        }
+        seen.insert(id.clone())
+    });
+}
+
 fn prune_saved_view_snapshot(
+    vocabulary: &Vocabulary,
     snapshot: &mut Snapshot,
     attr_answers: &HashMap<&str, HashSet<&str>>,
     all_answer_ids: &HashSet<&str>,
@@ -366,6 +383,8 @@ fn prune_saved_view_snapshot(
             order,
         } = workers_view;
         prune_population(&mut filters.population, attr_answers, answer_merge_map);
+        remap_list(&mut filters.agitations, &vocabulary.agitations);
+        remap_list(&mut filters.languages, &vocabulary.languages);
         filters
             .agitations
             .retain(|id| valid_agitations.contains(id.as_str()));
@@ -424,6 +443,7 @@ fn prune_saved_view_snapshot(
             }
         }
         visibility.values = cleaned_vals;
+        remap_list(&mut visibility.languages, &vocabulary.languages);
         visibility
             .languages
             .retain(|id| valid_languages.contains(id.as_str()));
@@ -789,6 +809,16 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
         })
         .collect();
     let valid_language_ids: HashSet<&str> = languages.iter().map(|l| l.id.as_str()).collect();
+    let vocabulary = Vocabulary {
+        languages: resolve_merge_chains(
+            &raw.language_merges,
+            &languages.iter().map(|l| l.id.clone()).collect(),
+        ),
+        agitations: resolve_merge_chains(
+            &raw.agitation_merges,
+            &agitations.iter().map(|l| l.id.clone()).collect(),
+        ),
+    };
 
     // 5. Workers, reversible merges, merge cycles, assessment guard, attribute reconciliation, notes.
     let worker_merge_map = resolve_worker_merges(&raw.workers);
@@ -848,14 +878,20 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
         let worker_ags: Vec<String> = w
             .agitations
             .iter()
+            .map(|id| vocabulary.agitations.get(id).unwrap_or(id))
             .filter(|id| valid_agitation_ids.contains(id.as_str()))
             .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect();
         let worker_langs: Vec<String> = w
             .languages
             .iter()
+            .map(|id| vocabulary.languages.get(id).unwrap_or(id))
             .filter(|id| valid_language_ids.contains(id.as_str()))
             .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect();
         let notes = canonicalize_notes(&w.notes);
 
@@ -919,6 +955,7 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
             continue;
         };
         prune_saved_view_snapshot(
+            &vocabulary,
             &mut snapshot,
             &attr_answers,
             &all_answer_ids,
@@ -953,6 +990,7 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
     }
 
     CanonicalWorksiteState {
+        vocabulary,
         name,
         committee_goal,
         attributes,
@@ -989,6 +1027,8 @@ fn reconcile_draft_update(
     }
     update.attributes = Value::Object(reconciled_attrs);
 
+    remap_list(&mut update.agitations, &canonical.vocabulary.agitations);
+    remap_list(&mut update.languages, &canonical.vocabulary.languages);
     update
         .agitations
         .retain(|id| valid_agitations.contains(id.as_str()));

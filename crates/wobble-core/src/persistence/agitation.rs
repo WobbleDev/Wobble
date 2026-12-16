@@ -384,6 +384,7 @@ pub fn replace_agitations_with_merges(
         worksite,
         &previous,
         agitations,
+        merges,
         &workers_before,
     )?;
     tx.commit()?;

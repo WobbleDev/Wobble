@@ -11,6 +11,7 @@
 	import { page } from '$app/state';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import UploadIcon from '@lucide/svelte/icons/upload';
+	import * as Popover from '#lib/components/ui/popover/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
@@ -71,13 +72,24 @@
 		class="pointer-events-auto col-start-3 row-start-1 flex items-center gap-1 lg:order-3 lg:col-auto lg:row-auto lg:ml-auto lg:gap-2"
 	>
 		{#if sync.status && sync.status.mode !== 'off'}
-			<a
-				href={resolve('/settings#sync')}
-				class="rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2"
-				>{sync.label}</a
-			>
+			<Popover.Root>
+				<Popover.Trigger
+					class="rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2"
+					>{sync.label}</Popover.Trigger
+				>
+				<Popover.Content align="end" class="grid gap-2 text-sm">
+					<strong>{m.sync_count(sync.counts)}</strong>
+					<p>{m.sync_queue({ count: sync.status.queued })}</p>
+					<p>{m.sync_confirmed({ time: sync.time(sync.status.confirmedAt) })}</p>
+					{#if sync.status.mode === 'always_available_dropbox'}<p>
+							{m.sync_upload_time({ time: sync.time(sync.status.uploadedAt) })}
+						</p>{/if}
+					{#if sync.notice}<p>{sync.notice}</p>{/if}
+					<a class="underline" href={resolve('/settings#sync')}>{m.sync_title()}</a>
+				</Popover.Content>
+			</Popover.Root>
 		{/if}
-		{#if worksite && isDataView && sync.status?.lifecycleState !== 'peer_conflict_halted'}
+		{#if worksite && isDataView}
 			<IconTip label={m.shell_import_contacts()}>
 				{#snippet child({ props })}
 					<Button

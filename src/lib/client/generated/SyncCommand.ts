@@ -10,8 +10,10 @@ export type SyncCommand =
 	| { action: 'cancel'; inviteId: string }
 	| { action: 'decline'; inviteId: string }
 	| { action: 'approve'; inviteId: string }
-	| { action: 'join'; ticket: string; replace: boolean }
+	| { action: 'join'; ticket: string; replace: boolean; consent: SyncMode }
+	| { action: 'checkEvidence'; proof: string }
+	| { action: 'exportEvidence' }
 	| { action: 'revoke'; deviceId: string }
-	| { action: 'adopt'; branch: string }
+	| { action: 'adopt'; branch: string; review: string }
 	| { action: 'localOnly' }
 	| { action: 'acknowledge' };

@@ -203,11 +203,9 @@ fn persistence_retry_disable_and_halt_guards() {
         [],
     )
     .unwrap();
-    assert_eq!(
-        edit(&a, &ws, "Blocked").unwrap_err().code(),
-        Some("sync_worksite_not_active")
-    );
-    assert_ne!(name(&a, &ws), "Blocked");
+    assert!(edit(&a, &ws, "Private").unwrap().is_some());
+    assert_eq!(name(&a, &ws), "Private");
+    assert!(list_synced_worksites(conn).unwrap().is_empty());
     resolve_peer_conflict_on_db(&a, &ws, ConflictResolution::LocalOnly).unwrap();
     assert!(edit(&a, &ws, "Offline").unwrap().is_none());
     enable_worksite_sync_on_db(&a, &ws, SyncMode::DirectArti, None).unwrap();

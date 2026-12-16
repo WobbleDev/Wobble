@@ -3,6 +3,8 @@
 //!
 //! All database operations execute synchronously on `wobble-core`'s single SQLCipher connection.
 
+mod detach;
+pub use detach::keep_private_copy;
 mod direct;
 pub use direct::*;
 mod transport;
@@ -273,6 +275,7 @@ fn atomically<T>(conn: &Connection, body: impl FnOnce(&Connection) -> Result<T>)
 /// rotation, queued envelope or invite.
 fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> Result<()> {
     for table in [
+        "sync_delivery",
         "sync_worksite_state",
         "sync_key_rotations",
         "sync_outbox",
@@ -315,29 +318,7 @@ pub fn found_from_restore(
         {
             return Ok(None);
         }
-        let id = crate::id::random_id();
-        conn.execute("INSERT INTO worksites(id,name,committee_goal) SELECT ?1,name,committee_goal FROM worksites WHERE id=?2",[id.as_str(),ws])?;
-        for table in [
-            "workers",
-            "worker_attributes",
-            "agitations",
-            "languages",
-            "worker_drafts",
-            "saved_views",
-        ] {
-            conn.execute(
-                &format!("UPDATE {table} SET worksite_id=?1 WHERE worksite_id=?2"),
-                [id.as_str(), ws],
-            )?;
-        }
-        conn.execute(
-            "UPDATE app_settings SET key=?1 WHERE key=?2",
-            [
-                crate::abbreviation_revision::revision_key(&id),
-                crate::abbreviation_revision::revision_key(ws),
-            ],
-        )?;
-        conn.execute("DELETE FROM worksites WHERE id=?1", [ws])?;
+        let id = move_worksite(conn, ws)?;
         enable_in_transaction(conn, &id, mode, folder)?;
         Ok(Some(id))
     })
@@ -1027,11 +1008,15 @@ where
     let Some(mode) = SyncMode::parse(&mode_str) else {
         return Ok(None);
     };
-    guard_edits(LifecycleState::parse(&lifecycle_str))?;
+
     if !mode.is_enabled()
         || !matches!(
             LifecycleState::parse(&lifecycle_str),
-            Some(LifecycleState::Active | LifecycleState::NeedsRelink)
+            Some(
+                LifecycleState::Active
+                    | LifecycleState::NeedsRelink
+                    | LifecycleState::PeerConflictHalted
+            )
         )
     {
         return Ok(None);
@@ -1646,6 +1631,10 @@ impl RotationContext<'_> {
             self.prune_direct_outbox(registry)?;
         }
         self.reseal_pending(opened)?;
+        self.conn.execute(
+            "DELETE FROM sync_delivery WHERE worksite_id=?1",
+            [self.worksite_id],
+        )?;
         if let Some(next) = &opened.membership.dropbox_shared_folder_id {
             if folder(self.conn, self.worksite_id)?.as_ref() != Some(next) {
                 // Deletion candidates belong to the namespace we just left.
@@ -1668,9 +1657,9 @@ impl RotationContext<'_> {
         let encoded_keys = self.store.encode()?;
         let changed = self.conn.execute(
             "UPDATE sync_worksite_state \
-             SET current_epoch = ?1, current_epoch_id = ?2, \
+             SET current_epoch = ?1, current_epoch_id = ?2, peer_ack_frontiers_blob=X'', \
                  epoch_keys_blob = ?3, member_registry_blob = ?4, \
-                 dropbox_cursor = CASE WHEN ?5 IS NOT NULL AND ?5 IS NOT dropbox_shared_folder_id THEN NULL ELSE dropbox_cursor END, \
+                 dropbox_cursor = NULL, \
                  dropbox_shared_folder_id = COALESCE(?5, dropbox_shared_folder_id) \
              WHERE worksite_id = ?6 AND current_epoch < ?1",
             params![
@@ -1896,39 +1885,34 @@ impl RotationContext<'_> {
         }
         let merged =
             KeyRotationEnvelope::verify_and_open(bytes, self.worksite_id, &fork, &self.identity)?;
-        // Additions made by the branches this device can read must survive the merge.
-        for branch in &joined {
-            let readable = branch
-                .verified
-                .payload
-                .sealed_boxes
-                .iter()
-                .any(|b| b.recipient_device_id == self.identity.device_id);
-            if !readable {
-                continue;
-            }
-            let opened = KeyRotationEnvelope::verify_and_open(
-                &branch.bytes,
-                self.worksite_id,
-                &fork,
-                &self.identity,
-            )?;
-            opened.membership.member_registry.validate_successor(
-                &merged.membership.member_registry,
-                &merged
-                    .payload
-                    .revoked_device_ids
-                    .iter()
-                    .filter(|id| {
-                        !opened
-                            .membership
-                            .member_registry
-                            .revoked_device_ids
-                            .contains(*id)
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            )?;
+        // Every surviving fork member can open every parent. Recompute
+        // the same intersection as the elected peer, including overlapping removals.
+        let opened = joined
+            .iter()
+            .map(|branch| {
+                KeyRotationEnvelope::verify_and_open(
+                    &branch.bytes,
+                    self.worksite_id,
+                    &fork,
+                    &self.identity,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let expected = merged_registry(&fork, &opened)?;
+        let actual = &merged.membership.member_registry;
+        if expected.active_peers != actual.active_peers
+            || expected.revoked_device_ids != actual.revoked_device_ids
+            || expected.cutoffs.len() != actual.cutoffs.len()
+            || !expected.cutoffs.iter().all(|(id, v)| {
+                actual.cutoffs.get(id).is_some_and(|other| {
+                    VersionVector::decode(other).ok() == VersionVector::decode(v).ok()
+                })
+            })
+        {
+            return Err(Error::coded(
+                "sync_invalid_registry",
+                "Conflicting merged membership.",
+            ));
         }
         self.store_rotation(&incoming, bytes)?;
         self.advance(&merged)?;
@@ -2120,9 +2104,53 @@ pub fn seal_peer_ack(conn: &Connection, worksite_id: &str) -> Result<Vec<u8>> {
     Ok(serialized)
 }
 
+pub fn confirmed_devices(conn: &Connection, ws: &str) -> Result<Vec<String>> {
+    let blob: Vec<u8> = conn.query_row(
+        "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id=?1",
+        [ws],
+        |r| r.get(0),
+    )?;
+    let local = load_crdt(conn, ws)?.oplog_vv();
+    let me = device(conn)?.device_id;
+    Ok(PeerAckFrontiers::decode(&blob)?
+        .vvs
+        .into_iter()
+        .filter_map(|(peer, b)| {
+            (peer != me && covers_vv(&VersionVector::decode(&b).ok()?, &local)).then_some(peer)
+        })
+        .collect())
+}
+
+/// Verify the signed receipt against this connection's authenticated peer
+/// and the exact version sent before retiring its batch.
+pub fn accept_direct_ack(
+    conn: &Connection,
+    ws: &str,
+    peer: &str,
+    sent: &[u8],
+    ack: &[u8],
+) -> Result<bool> {
+    let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
+    let (_, body, _) = DataEnvelope::open(ack, ws, epoch, &id, &key, &registry)?;
+    let invalid = || Error::coded("sync_invalid_ack", "Invalid delivery acknowledgment.");
+    if body.author_device_id != peer
+        || !covers_vv(
+            &VersionVector::decode(&body.crdt_bytes).map_err(|_| invalid())?,
+            &VersionVector::decode(sent).map_err(|_| invalid())?,
+        )
+    {
+        return Err(invalid());
+    }
+    record_peer_ack(conn, ws, ack)
+}
+
 /// Records a peer's ack. Only an active peer can have signed it, an ack never lowers what
 /// that peer already acknowledged, and it cannot claim more than this device holds.
 pub fn apply_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<()> {
+    record_peer_ack(conn, worksite_id, serialized).map(|_| ())
+}
+
+fn record_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<bool> {
     if serialized.len() > DataEnvelopeKind::Ack.max_serialized_bytes() {
         return Err(Error::coded(
             "sync_payload_too_large",
@@ -2166,6 +2194,38 @@ pub fn apply_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -
             held.insert(*peer, counter);
         }
         let id = blake3::hash(serialized);
+        let me = device(conn)?.device_id;
+        if body.author_device_id != me
+            && covers_vv(&held, &local)
+            && !acks
+                .vvs
+                .get(&body.author_device_id)
+                .and_then(|b| VersionVector::decode(b).ok())
+                .is_some_and(|vv| covers_vv(&vv, &local))
+            && registry
+                .active_peers
+                .keys()
+                .filter(|other| **other != me && **other != body.author_device_id)
+                .all(|other| {
+                    acks.vvs
+                        .get(other)
+                        .and_then(|b| VersionVector::decode(b).ok())
+                        .is_some_and(|vv| covers_vv(&vv, &local))
+                })
+        {
+            conn.execute("INSERT INTO sync_delivery(worksite_id,confirmed_at) VALUES(?1,unixepoch()) ON CONFLICT(worksite_id) DO UPDATE SET confirmed_at=excluded.confirmed_at",[worksite_id])?;
+        }
+        if acks
+            .vvs
+            .get(&body.author_device_id)
+            .and_then(|b| VersionVector::decode(b).ok())
+            .as_ref()
+            == Some(&held)
+            && crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?.0
+                == SyncMode::DirectArti
+        {
+            return Ok(false);
+        }
         record_seen(conn, worksite_id, id.as_bytes())?;
         if covers_vv(&claimed, &held) {
             // Keep the newest useful ack per peer for replicas still catching up.
@@ -2191,7 +2251,7 @@ pub fn apply_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -
             "UPDATE sync_worksite_state SET peer_ack_frontiers_blob = ?1 WHERE worksite_id = ?2",
             params![acks.encode()?, worksite_id],
         )?;
-        Ok(())
+        Ok(true)
     })
 }
 
@@ -2279,8 +2339,14 @@ pub(crate) fn worker_to_update(worker: &crate::assembly::Worker) -> crate::servi
 /// its edit is about to change.
 pub(crate) fn sync_active(conn: &Connection, worksite_id: &str) -> Result<bool> {
     let (mode, state) = crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?;
-    guard_edits(Some(state))?;
-    Ok(mode.is_enabled() && matches!(state, LifecycleState::Active | LifecycleState::NeedsRelink))
+
+    Ok(mode.is_enabled()
+        && matches!(
+            state,
+            LifecycleState::Active
+                | LifecycleState::NeedsRelink
+                | LifecycleState::PeerConflictHalted
+        ))
 }
 
 /// Every Worker of the Worksite if edits are being captured, for diffing a bulk save.
@@ -2370,6 +2436,7 @@ pub(crate) fn capture_agitations_replace(
     worksite: &crate::schema::Worksite,
     previous: &[crate::agitation_persistence::Agitation],
     kept: &[crate::agitation_persistence::Agitation],
+    merges: &[crate::agitation_persistence::AgitationMerge],
     workers_before: &[crate::assembly::Worker],
 ) -> Result<()> {
     if !sync_active(tx, &worksite.id)? {
@@ -2377,6 +2444,9 @@ pub(crate) fn capture_agitations_replace(
     }
     let workers = crate::assembly::read_workers(tx, &Some(worksite.clone()))?;
     capture_worksite_mutation(tx, &worksite.id, |crdt| {
+        for m in merges {
+            crdt.record_fold("agitation_merges", &m.folded_id, &m.survivor_id)?;
+        }
         for ag in kept {
             if !previous
                 .iter()
@@ -2401,6 +2471,7 @@ pub(crate) fn capture_languages_replace(
     worksite: &crate::schema::Worksite,
     previous: &[crate::language_persistence::Language],
     kept: &[crate::language_persistence::Language],
+    merges: &[crate::language_persistence::LanguageMerge],
     workers_before: &[crate::assembly::Worker],
 ) -> Result<()> {
     if !sync_active(tx, &worksite.id)? {
@@ -2408,6 +2479,9 @@ pub(crate) fn capture_languages_replace(
     }
     let workers = crate::assembly::read_workers(tx, &Some(worksite.clone()))?;
     capture_worksite_mutation(tx, &worksite.id, |crdt| {
+        for m in merges {
+            crdt.record_fold("language_merges", &m.folded_id, &m.survivor_id)?;
+        }
         for lang in kept {
             if !previous
                 .iter()
@@ -2424,6 +2498,33 @@ pub(crate) fn capture_languages_replace(
         apply_worker_diffs(crdt, workers_before, &workers)
     })?;
     Ok(())
+}
+
+fn move_worksite(conn: &Connection, ws: &str) -> Result<String> {
+    let id = crate::id::random_id();
+    conn.execute("INSERT INTO worksites(id,name,committee_goal) SELECT ?1,name,committee_goal FROM worksites WHERE id=?2",[id.as_str(),ws])?;
+    for table in [
+        "workers",
+        "worker_attributes",
+        "agitations",
+        "languages",
+        "worker_drafts",
+        "saved_views",
+    ] {
+        conn.execute(
+            &format!("UPDATE {table} SET worksite_id=?1 WHERE worksite_id=?2"),
+            [id.as_str(), ws],
+        )?;
+    }
+    conn.execute(
+        "UPDATE app_settings SET key=?1 WHERE key=?2",
+        [
+            crate::abbreviation_revision::revision_key(&id),
+            crate::abbreviation_revision::revision_key(ws),
+        ],
+    )?;
+    conn.execute("DELETE FROM worksites WHERE id=?1", [ws])?;
+    Ok(id)
 }
 
 #[cfg(test)]

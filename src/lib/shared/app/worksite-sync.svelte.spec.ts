@@ -15,6 +15,13 @@ function setup(lifecycleState: SyncStatus['lifecycleState']) {
 		deviceId: null,
 		invites: [],
 		branches: [],
+		confirmed: [],
+		queued: 0,
+		confirmedAt: null,
+		uploadedAt: null,
+		review: null,
+		needsSetup: false,
+		missingHistory: false,
 		pending: false,
 		retrying: false,
 		lifecycleState
@@ -39,8 +46,8 @@ function setup(lifecycleState: SyncStatus['lifecycleState']) {
 }
 afterEach(() => vi.useRealTimers());
 it.each([
-	['disconnected_after_restore', 'restored'],
-	['peer_conflict_halted', 'Read only'],
+	['disconnected_after_restore', 'restore or sync upgrade'],
+	['peer_conflict_halted', 'Sharing paused'],
 	['revoked', 'removed'],
 	['needs_relink', 'paused']
 ] as const)('shows the %s recovery notice', async (state, copy) => {
@@ -67,4 +74,21 @@ it('coalesces updates and prevents a late read from replacing another Worksiteâ€
 	expect(current()).toBe(false);
 	stop();
 	expect(release).toHaveBeenCalledOnce();
+});
+
+it('requires all current peers to confirm and invalidates success on a new save', async () => {
+	const { sync, status } = setup('active');
+	const base = { ...(await status()), deviceId: 'a', active: ['a', 'b', 'c'], confirmed: ['b'] };
+	status.mockResolvedValue(base);
+	await sync.load();
+	expect(sync.label).toBe('Delivered to 1 of 2 devices');
+	status.mockResolvedValue({ ...base, confirmed: ['b', 'c'] });
+	await sync.load();
+	expect(sync.label).toBe('Synced');
+	status.mockResolvedValue({ ...base, pending: true, queued: 1, confirmed: [] });
+	await sync.load();
+	expect(sync.label).toBe('Saved locally');
+	status.mockResolvedValue({ ...base, active: ['a'], confirmed: [] });
+	await sync.load();
+	expect(sync.label).toBe('Waiting for teammates');
 });

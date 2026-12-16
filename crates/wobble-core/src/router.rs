@@ -35,7 +35,8 @@ pub(crate) fn dispatch_keyed(
     }
     let handled = match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
-            crate::sync::api::dispatch(db, request, false, false)
+            Ok(crate::sync::api::dispatch(db, request, false, false)
+                .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
         }
         ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
         ("GET", "/api/worksite") => worksite::get_worksite(db, request),

@@ -60,7 +60,7 @@ Any implementation must uphold these boundaries:
 ```text
 src-tauri/                  # Wires wobble-core + wobble-sync + QuitGate/TauriHost::exit + Tauri IPC
 crates/
-├── wobble-core/            # Pure synchronous Rust: SQLCipher, schema v29, explicit CRDT mutations,
+├── wobble-core/            # Pure synchronous Rust: SQLCipher, schema v30, explicit CRDT mutations,
 │                           # canonicalization pass, envelope seal/open, projection
 ├── wobble-sync/            # Async Tokio runtime: SyncTransport trait, DropboxApiTransport,
 │                           # ArtiTransport (isolated =0.49.0 adapter), coordinator, bounded queues
@@ -186,7 +186,7 @@ worksite_tag[n] = BLAKE3::derive_key("Wobble worksite tag v2", epoch_key[n])[0..
 - A verified, uncontested rotation removing this device returns `SelfRevoked`, clears pending work, and sets `LifecycleState::Revoked`. Local editing continues without capture. `PeerConflictHalted` blocks local mutations with `sync_worksite_not_active` until the user adopts a verified branch or keeps a local-only copy.
 - Advancing the epoch re-signs and re-encrypts queued data under the new key in the same transaction. Peers discard stale acks and sign a fresh ack after advancing.
 - **Benign Concurrent Rotations:** One device mints the merge: the smallest `device_id` that was a member before the fork and that no branch revokes, so it holds a key in every branch. The merge (`n + 2`) names every branch; everyone else waits for it. A branch that arrives after the merge halts the Worksite if it conflicts, revokes or enrolls someone new, and is otherwise ignored. All branches are scanned before any merge.
-- **Mutual or Cross-Branch Peer Revocation:** If Peer A revokes Peer B while Peer B concurrently revokes Peer A (or either branch revokes the other's signer), halt automatic epoch progression immediately into `lifecycle_state = 'peer_conflict_halted'`, pause outgoing sync for that Worksite, and surface an explicit conflict dialog requiring out-of-band confirmation (verifying a 6-digit Safety Number in Signal and choosing which branch to trust).
+- **Mutual or Cross-Branch Peer Revocation:** If Peer A revokes Peer B while Peer B concurrently revokes Peer A (or either branch revokes the other's signer), halt automatic epoch progression immediately into `lifecycle_state = 'peer_conflict_halted'`, pause outgoing sync for that Worksite, and require review. Direct organizers can exchange signed removal evidence through a trusted channel. Loss of contact alone proves nothing. Continue editing locally while paused. Check the listed devices and pending changes before resuming with the verified local membership. To keep edits private, choose a separate local copy. Starting a new group from that copy shares its contents with anyone subsequently admitted.
 
 ### 4.4 Multi-Epoch Offline Recovery (`5 → 6 → 7 → 8`) & Reconnect Tickets
 
@@ -206,7 +206,7 @@ All active peers persist the signed `KeyRotationEnvelope` chain in `sync_key_rot
 
 ---
 
-## 5. CRDT Model, Canonicalization & Schema v29 (`crates/wobble-core`)
+## 5. CRDT Model, Canonicalization & Schema v30 (`crates/wobble-core`)
 
 A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of truth, projected atomically into Wobble's relational tables so Overview, the Workers table, Mapping, and `saved_views` continue operating unchanged.
 
@@ -219,9 +219,18 @@ A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of tr
 - **Out-of-order delivery:** a delta from a later epoch, or missing a causal parent, is held in `sync_pending_envelopes` (bounded; refused when full), is not marked seen, and is retried after each apply. A delta a rotation overtook is accepted if this device holds that epoch's key, the author was a member then and falls within any later revocation cutoff.
 - **Isolation:** a delta cannot write ids another Worksite owns (they are skipped; joining such a Worksite is refused); blank, untrimmed and `new` ids are reserved; `worker_drafts_cascade_worker` deletes only within the deleted worker's Worksite.
 
-### 5.2 Schema v29 Migration (Current Live Schema Is v28; `Restore…` Supports `12..=29`)
+### 5.2 Schema v30 and experimental groups
 
-Follow Wobble's verified encrypted pre-upgrade backup pattern, migrate `v28 → v29`, and bump `Restore…`'s supported schema ceiling in `open_database.rs` to `12..=29`:
+A verified pre-upgrade backup precedes the v29 upgrade. Retire experimental sync
+tables locally while keeping Worksite records, saved views and drafts. Affected
+Worksites require a fresh group or a local-only choice. No old group is contacted.
+Restore supports versions 12 through 30.
+
+- **`sync_delivery`** stores upload and group confirmation times privately.
+  Direct and Dropbox use signed acknowledgments after application. Each current
+  peer must cover the current document version before the UI can say “Synced”.
+  A solo device waits. Membership changes clear receipts and restart Dropbox
+  scanning so earlier files can be read with the new keys.
 
 - **`sync_device_identity`** _(device-private; stripped on export, wiped on restore)_: Installation-specific `Ed25519` + `X25519` keypair and immutable `device_id`.
 - **`sync_dropbox_account`** _(device-private; stripped on export, wiped on restore)_: App-wide Dropbox `account_id` (`dbid:...`), encrypted OAuth PKCE refresh token, and short-lived access token metadata.

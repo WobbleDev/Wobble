@@ -143,10 +143,17 @@ stored views do not validate.
 The generated SyncCommand union names the actions on POST /api/sync. Link and unlink
 are installation-wide. Enable, disable, invite, cancel, approve, decline, revoke, adopt,
 localOnly and acknowledge operate on the selected Worksite. Join accepts the invitation
-and explicit replacement consent. Submit the same ticket again while pending to collect
-the approval. Only the create-invitation reply exposes a ticket. Neither status route
+and explicit replacement consent. The required consent mode must match the decoded
+invitation. Resubmit the same ticket to collect approval. ExportEvidence returns
+signed Direct membership evidence in the ticket field. CheckEvidence accepts that
+proof while active. Adopt requires the displayed branch and review token, which
+expires when the Worksite document or membership changes. LocalOnly detaches
+a paused copy under a new Worksite ID. Neither status route
 returns credentials, invitation secrets or key material. The desktop emits
-`wobble://sync-updated` with worksiteId and lifecycleState. The browser fixture requires
+`wobble://sync-updated` with worksiteId and lifecycleState. Receipt and local write notifications use
+`wobble://sync-delivery` for a status-only refresh. SyncStatus reports the confirmed
+peer IDs, queue size, history gaps, setup state and optional Unix timestamps for
+upload and group confirmation. The browser fixture requires
 WOBBLE_SYNC_FIXTURE=1 and never opens a network transport.
 
 The Rust-only reads `GET /api/sync/account` and `GET /api/sync/status` report

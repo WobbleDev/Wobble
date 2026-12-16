@@ -298,7 +298,9 @@ impl<H: Host> Worker<H> {
             result=&mut catchup=>{result?;}
         }
         let current = self.site()?;
-        if current.dropbox_shared_folder_id != site.dropbox_shared_folder_id {
+        if current.epoch != site.epoch
+            || current.dropbox_shared_folder_id != site.dropbox_shared_folder_id
+        {
             return Ok(());
         }
         loop {
@@ -396,6 +398,7 @@ impl<H: Host> Worker<H> {
         loop {
             let page = self.transport.fetch_unseen(&cur).await?;
             heal |= page.deleted;
+            let mut delivery_changed = false;
             for bytes in page.envelopes {
                 if bytes.starts_with(&KEY_ROTATION_MAGIC) {
                     match self
@@ -403,6 +406,9 @@ impl<H: Host> Worker<H> {
                         .with_db(|db| verify_rotation_candidate(db.conn(), &self.ws, &bytes))
                     {
                         Ok(r) if r.payload.new_epoch >= site.epoch.saturating_sub(1) => {
+                            if progress.rotations.len() >= 128 {
+                                return Err(Error::TooLarge);
+                            }
                             progress
                                 .rotations
                                 .insert((r.payload.new_epoch, r.epoch_id), bytes);
@@ -426,7 +432,10 @@ impl<H: Host> Worker<H> {
                     }
                 });
                 match result {
-                    Ok(ApplyDataOutcome::Duplicate | ApplyDataOutcome::Deferred { .. }) => {}
+                    Ok(ApplyDataOutcome::Duplicate) => {
+                        delivery_changed |= header.kind == DataEnvelopeKind::Ack
+                    }
+                    Ok(ApplyDataOutcome::Deferred { .. }) => delivery_changed = true,
                     Ok(_) => {
                         self.host.sync_updated(&self.ws);
                         progress.acknowledged = None
@@ -446,6 +455,9 @@ impl<H: Host> Worker<H> {
                     Err(e) => return Err(e),
                 }
             }
+            if delivery_changed {
+                self.host.delivery_updated(&self.ws);
+            }
             cur.dropbox_cursor = page.cursor;
             if !page.more {
                 break;
@@ -458,8 +470,15 @@ impl<H: Host> Worker<H> {
         }
         let current = self.site()?;
         if current.dropbox_shared_folder_id != cur.dropbox_shared_folder_id {
+            progress.discover = true;
             // The rotation transaction queued our full snapshot and cleared
             // the old cursor. Subscribe in the new namespace before flushing.
+            return Ok(());
+        }
+        // The old cursor is the durable retry point for snapshots, acks and
+        // signers unknown until this pass installed their parent registry.
+        if current.epoch != site.epoch {
+            progress.discover = true;
             return Ok(());
         }
         if recover {
@@ -580,7 +599,7 @@ impl<H: Host> Worker<H> {
                 }
                 self.host
                     .with_db(|db| mark_outbox_delivered(db.conn(), &self.ws, &row.envelope_id))?;
-                self.host.sync_updated(&self.ws);
+                self.host.delivery_updated(&self.ws);
             }
             if !force || !full {
                 return Ok(());

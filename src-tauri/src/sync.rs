@@ -35,7 +35,15 @@ impl Host for Core {
             }
         };
         if changed {
-            self.sync_updated(ws)
+            self.delivery_updated(ws)
+        }
+    }
+    fn delivery_updated(&self, ws: &str) {
+        if let Some(app) = self.1.get() {
+            let _ = app.emit(
+                "wobble://sync-delivery",
+                serde_json::json!({"worksiteId":ws}),
+            );
         }
     }
     fn sync_updated(&self, ws: &str) {
@@ -70,6 +78,7 @@ pub struct Desktop {
     core: Core,
     coordinator: SyncCoordinator<Core>,
     exiting: AtomicBool,
+    cancel_actions: tokio::sync::Notify,
 }
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
@@ -86,6 +95,7 @@ impl Desktop {
             core,
             coordinator,
             exiting: AtomicBool::new(false),
+            cancel_actions: Default::default(),
         })
     }
 
@@ -120,6 +130,15 @@ impl Desktop {
                 "/api/restore" | "/api/boot-change-passphrase" | "/api/erase"
             ) | ("DELETE", "/api/worksite")
         );
+        let changed = if !unlock && !destructive && request.method != "GET" {
+            request
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("x-wobble-worksite"))
+                .map(|(_, v)| v.clone())
+        } else {
+            None
+        };
         let barrier = if destructive || unlock {
             Some(self.coordinator.quiesce().await)
         } else {
@@ -143,6 +162,9 @@ impl Desktop {
         .await
         // A JoinError (including a panicking handler) must also pass the barrier below.
         .unwrap_or(Err("The database request could not complete."));
+        if let Some(ws) = changed {
+            self.core.delivery_updated(&ws);
+        }
         // A failed lifecycle request may have left the original database open.
         // Re-read active enrollments in either case. Local deletion has no remote action.
         if let Some(guard) = barrier {
@@ -211,6 +233,7 @@ impl<S: Shell> QuitHost for TauriHost<S> {
         if self.desktop.exiting.swap(true, Ordering::AcqRel) {
             return;
         }
+        self.desktop.cancel_actions.notify_one();
         let desktop = self.desktop.clone();
         let shell = self.shell.clone();
         // Both QuitGate paths can call this, including from the macOS main thread.

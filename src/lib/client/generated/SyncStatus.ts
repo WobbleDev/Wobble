@@ -14,4 +14,11 @@ export type SyncStatus = {
 	branches: Array<string>;
 	pending: boolean;
 	retrying: boolean;
+	confirmed: Array<string>;
+	queued: number;
+	missingHistory: boolean;
+	confirmedAt: number | null;
+	uploadedAt: number | null;
+	review: string | null;
+	needsSetup: boolean;
 };

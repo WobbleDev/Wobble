@@ -936,3 +936,119 @@ fn h10_rejoining_writes_under_a_new_peer_id() {
         "A, B's first stay, B's second"
     );
 }
+
+#[test]
+fn receipt_must_cover_the_latest_edit() {
+    use wobble_core::sync::capture::confirmed_devices;
+    let (a, b) = pair();
+    let ack = seal_peer_ack(b.db.conn(), &b.ws).unwrap();
+    apply_peer_ack(a.db.conn(), &a.ws, &ack).unwrap();
+    assert_eq!(confirmed_devices(a.db.conn(), &a.ws).unwrap(), ["dev-b"]);
+    a.add_worker("Later");
+    apply_peer_ack(a.db.conn(), &a.ws, &ack).unwrap();
+    assert!(confirmed_devices(a.db.conn(), &a.ws).unwrap().is_empty());
+    exchange(&a, &b);
+    apply_peer_ack(
+        a.db.conn(),
+        &a.ws,
+        &seal_peer_ack(b.db.conn(), &b.ws).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(confirmed_devices(a.db.conn(), &a.ws).unwrap(), ["dev-b"]);
+}
+
+#[test]
+fn concurrent_new_holder_follows_vocabulary_merge() {
+    let (a, b) = pair_after(|p| {
+        for label in ["First", "Second"] {
+            p.call("POST", "/api/agitations", Some(json!({"text":label})));
+            p.call("POST", "/api/languages", Some(json!({"name":label})));
+        }
+    });
+    let mut ag = agitations(&a);
+    let mut lang = a.call("GET", "/api/languages", None)["languages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for items in [&mut ag, &mut lang] {
+        items[0]["mergedInto"] = items[1]["id"].clone();
+    }
+    a.call("PUT", "/api/agitations", Some(json!(&ag)));
+    a.call("PUT", "/api/languages", Some(json!(&lang)));
+    let id = b.add_worker("Offline");
+    b.call(
+        "PATCH",
+        &format!("/api/workers/{id}"),
+        Some(json!({
+            "field":"agitations","action":"assign","value":{"id":ag[0]["id"]}
+        })),
+    );
+    b.patch(&id, "languages", json!([lang[0]["id"]]));
+    exchange(&a, &b);
+    for peer in [&a, &b] {
+        assert_eq!(
+            peer.text(
+                "SELECT agitation_id FROM worker_agitations WHERE worker_id=?1",
+                &id
+            )
+            .as_deref(),
+            ag[1]["id"].as_str()
+        );
+        assert_eq!(
+            peer.text(
+                "SELECT language_id FROM worker_languages WHERE worker_id=?1",
+                &id
+            )
+            .as_deref(),
+            lang[1]["id"].as_str()
+        );
+    }
+}
+
+#[test]
+fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
+    let (a, _) = pair();
+    let one = a.add_worker("One");
+    let two = a.add_worker("Two");
+    let conn = a.db.conn();
+    let draft = json!({"update":{"name":"Edited","email":"","phone":"","assessment":"Unassessed","attributes":{},"agitations":[],"languages":[],"relationships":[two],"notes":[]},"pendingNote":{"text":"Private"},"base":null});
+    conn.execute(
+        "INSERT INTO worker_drafts VALUES(?1,?2,?3,CURRENT_TIMESTAMP)",
+        params![a.ws, one, draft.to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE sync_worksite_state SET lifecycle_state='peer_conflict_halted'",
+        [],
+    )
+    .unwrap();
+    let before = a.call("GET", "/api/sync/status", None);
+    a.add_worker("Private");
+    let response = dispatch(
+        &a.db,
+        &request(
+            "POST",
+            "/api/sync",
+            &a.ws,
+            Some(
+                json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
+            ),
+        ),
+        &RandomId,
+    );
+    assert_eq!(response.status, 409);
+    assert!(wobble_core::sync::capture::list_synced_worksites(conn)
+        .unwrap()
+        .is_empty());
+    let copy = a.call("POST", "/api/sync", Some(json!({"action":"localOnly"})));
+    let new_ws = copy["worksiteId"].as_str().unwrap();
+    assert_ne!(new_ws, a.ws);
+    for (name, path) in [
+        ("One", "worker_id"),
+        ("Two", "json_extract(payload,'$.update.relationships[0]')"),
+    ] {
+        let sql=format!("SELECT w.name FROM workers w JOIN worker_drafts d ON w.id={path} WHERE w.worksite_id=?1 AND json_extract(payload,'$.pendingNote.text')='Private'");
+        assert_eq!(a.text(&sql, new_ws).as_deref(), Some(name));
+    }
+    assert!(a.drain().is_empty());
+}

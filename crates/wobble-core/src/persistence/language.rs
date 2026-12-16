@@ -361,6 +361,7 @@ pub fn replace_languages_with_merges(
         worksite,
         &previous,
         languages,
+        merges,
         &workers_before,
     )?;
     tx.commit()?;
