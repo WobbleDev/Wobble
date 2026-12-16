@@ -53,3 +53,18 @@
 		</button>
 	{/if}
 </div>
+
+<style>
+	/* A report rises into its corner and fades in: it is the app's confirmation that an edit
+	   landed. It only moves a fixed element, so nothing in the table shifts. The keyframes
+	   run whenever the line goes from empty to holding a message. */
+	[data-testid='status-line'][data-empty='false'] {
+		animation: status-in var(--motion-base) var(--ease-out);
+	}
+	@keyframes status-in {
+		from {
+			opacity: 0;
+			translate: 0 8px;
+		}
+	}
+</style>

@@ -10,6 +10,9 @@
 	import HighlighterIcon from '@lucide/svelte/icons/highlighter';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { fade } from 'svelte/transition';
+	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -136,6 +139,9 @@
 	}: Props = $props();
 
 	const noneValue = '__none__';
+
+	/** The undo offer confirms a clear or reset: it fades in, and fades out when it lapses. */
+	const offerMotion = $derived(transitionParams(MOTION_MS.base, motionIsReduced()));
 
 	/** The result list shows while the search has text and the organizer has not chosen or dismissed it. */
 	let resultsOpen = $state(true);
@@ -509,6 +515,7 @@
 
 		{#if undo}
 			<div
+				transition:fade={offerMotion}
 				data-material="glass"
 				class="pointer-events-auto flex items-center gap-2 rounded-item px-3 py-1"
 			>
