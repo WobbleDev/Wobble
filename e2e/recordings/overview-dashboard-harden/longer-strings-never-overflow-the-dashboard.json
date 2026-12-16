@@ -1,0 +1,1005 @@
+{
+	"pages": [
+		{
+			"method": "GET",
+			"path": "/api/auto-backup",
+			"status": 200,
+			"body": {
+				"autoBackup": {
+					"available": true,
+					"enabled": false,
+					"failure": null,
+					"frequency": "daily",
+					"lastBackupAt": null
+				}
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/auto-backup",
+			"status": 200,
+			"body": {
+				"autoBackup": {
+					"available": true,
+					"enabled": false,
+					"failure": null,
+					"frequency": "daily",
+					"lastBackupAt": null
+				}
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/boot-status",
+			"status": 200,
+			"body": {
+				"encrypted": true,
+				"firstRun": false,
+				"legacyPlaintext": false,
+				"markerPending": false,
+				"state": "open"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/boot-status",
+			"status": 200,
+			"body": {
+				"encrypted": true,
+				"firstRun": false,
+				"legacyPlaintext": false,
+				"markerPending": false,
+				"state": "open"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/dataset",
+			"status": 200,
+			"body": {
+				"agitations": [
+					{
+						"id": "173b6db1-2d74-427d-bf60-6dbad51e9d1a",
+						"text": "Pay"
+					},
+					{
+						"id": "8266072f-1c13-4f1d-a60e-7044da86808a",
+						"text": "The weekend rota is never posted before the Friday afternoon rush begins"
+					}
+				],
+				"attributes": [
+					{
+						"id": "40de8e97-7525-4426-9dcd-ee690ba716cf",
+						"kind": "category",
+						"name": "Department",
+						"options": [
+							{
+								"abbreviation": "Rotating …",
+								"abbreviationOrigin": "generated",
+								"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota",
+								"value": "Rotating night-shift crew for the riverside depot and the late kiosks rota"
+							},
+							{
+								"abbreviation": "Back",
+								"abbreviationOrigin": "generated",
+								"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back",
+								"value": "Back"
+							}
+						]
+					}
+				],
+				"languages": [],
+				"settings": {
+					"colorBlindAssessments": false,
+					"dateFormat": "system",
+					"density": "standard",
+					"increaseContrast": false,
+					"language": "system",
+					"reduceMotion": "system",
+					"rememberWindow": true,
+					"textSize": "100",
+					"theme": "system",
+					"timeFormat": "system"
+				},
+				"workers": [
+					{
+						"agitations": [
+							"173b6db1-2d74-427d-bf60-6dbad51e9d1a",
+							"8266072f-1c13-4f1d-a60e-7044da86808a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "38080063-0fa8-47f9-9800-22a864a09a34",
+						"languages": [],
+						"name": "Ana",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [
+							"8266072f-1c13-4f1d-a60e-7044da86808a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "7236893d-82a4-4ca4-a7e1-0a03abcd7a53",
+						"languages": [],
+						"name": "Beto",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [
+							"8266072f-1c13-4f1d-a60e-7044da86808a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "2577d007-0d89-4d5c-9fc7-16beff6e38e2",
+						"languages": [],
+						"name": "Carla",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "4c9789a8-fc70-46f5-8dd1-ff5f7d05f8e5",
+						"languages": [],
+						"name": "Diego",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [
+							"173b6db1-2d74-427d-bf60-6dbad51e9d1a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "eca3600f-d965-40b2-a388-efaddad95493",
+						"languages": [],
+						"name": "Elena",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "3203c20f-204d-42bb-be1f-e58f24d74788",
+						"languages": [],
+						"name": "Felipe",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "039402c1-16c2-4c0c-aa55-cfc80b174cda",
+						"languages": [],
+						"name": "Gloria",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "4b418d7f-bd98-4b91-a43b-fe7b05e00789",
+						"languages": [],
+						"name": "Hugo",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					}
+				],
+				"worksite": {
+					"committeeGoal": 5,
+					"id": "1b649004-98e7-4779-8535-fddd8de2c3f6",
+					"name": "My Worksite"
+				},
+				"worksites": [
+					{
+						"committeeGoal": 5,
+						"id": "1b649004-98e7-4779-8535-fddd8de2c3f6",
+						"name": "My Worksite"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/dataset",
+			"status": 200,
+			"body": {
+				"agitations": [
+					{
+						"id": "173b6db1-2d74-427d-bf60-6dbad51e9d1a",
+						"text": "Pay"
+					},
+					{
+						"id": "8266072f-1c13-4f1d-a60e-7044da86808a",
+						"text": "The weekend rota is never posted before the Friday afternoon rush begins"
+					}
+				],
+				"attributes": [
+					{
+						"id": "40de8e97-7525-4426-9dcd-ee690ba716cf",
+						"kind": "category",
+						"name": "Department",
+						"options": [
+							{
+								"abbreviation": "Rotating …",
+								"abbreviationOrigin": "generated",
+								"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota",
+								"value": "Rotating night-shift crew for the riverside depot and the late kiosks rota"
+							},
+							{
+								"abbreviation": "Back",
+								"abbreviationOrigin": "generated",
+								"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back",
+								"value": "Back"
+							}
+						]
+					}
+				],
+				"languages": [],
+				"settings": {
+					"colorBlindAssessments": false,
+					"dateFormat": "system",
+					"density": "standard",
+					"increaseContrast": false,
+					"language": "system",
+					"reduceMotion": "system",
+					"rememberWindow": true,
+					"textSize": "100",
+					"theme": "system",
+					"timeFormat": "system"
+				},
+				"workers": [
+					{
+						"agitations": [
+							"173b6db1-2d74-427d-bf60-6dbad51e9d1a",
+							"8266072f-1c13-4f1d-a60e-7044da86808a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "38080063-0fa8-47f9-9800-22a864a09a34",
+						"languages": [],
+						"name": "Ana",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [
+							"8266072f-1c13-4f1d-a60e-7044da86808a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "7236893d-82a4-4ca4-a7e1-0a03abcd7a53",
+						"languages": [],
+						"name": "Beto",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [
+							"8266072f-1c13-4f1d-a60e-7044da86808a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "2577d007-0d89-4d5c-9fc7-16beff6e38e2",
+						"languages": [],
+						"name": "Carla",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						"email": "",
+						"id": "4c9789a8-fc70-46f5-8dd1-ff5f7d05f8e5",
+						"languages": [],
+						"name": "Diego",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [
+							"173b6db1-2d74-427d-bf60-6dbad51e9d1a"
+						],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "eca3600f-d965-40b2-a388-efaddad95493",
+						"languages": [],
+						"name": "Elena",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "3203c20f-204d-42bb-be1f-e58f24d74788",
+						"languages": [],
+						"name": "Felipe",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "039402c1-16c2-4c0c-aa55-cfc80b174cda",
+						"languages": [],
+						"name": "Gloria",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					},
+					{
+						"agitations": [],
+						"assessment": "Supporter",
+						"attributes": {
+							"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+						},
+						"email": "",
+						"id": "4b418d7f-bd98-4b91-a43b-fe7b05e00789",
+						"languages": [],
+						"name": "Hugo",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					}
+				],
+				"worksite": {
+					"committeeGoal": 5,
+					"id": "1b649004-98e7-4779-8535-fddd8de2c3f6",
+					"name": "My Worksite"
+				},
+				"worksites": [
+					{
+						"committeeGoal": 5,
+						"id": "1b649004-98e7-4779-8535-fddd8de2c3f6",
+						"name": "My Worksite"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/settings",
+			"status": 200,
+			"body": {
+				"settings": {
+					"colorBlindAssessments": false,
+					"dateFormat": "system",
+					"density": "standard",
+					"increaseContrast": false,
+					"language": "system",
+					"reduceMotion": "system",
+					"rememberWindow": true,
+					"textSize": "100",
+					"theme": "system",
+					"timeFormat": "system"
+				}
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": true,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": true,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": true,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": true,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": true,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": true,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/status",
+			"status": 200,
+			"body": {
+				"confirmed": [],
+				"confirmedAt": null,
+				"conflictBranches": [],
+				"deviceId": null,
+				"deviceName": null,
+				"epoch": 0,
+				"invites": [],
+				"lastSyncedAt": null,
+				"lifecycleState": "active",
+				"missingHistory": false,
+				"mode": "off",
+				"needsSetup": false,
+				"peers": [],
+				"pending": false,
+				"queued": 0,
+				"retrying": false,
+				"review": null,
+				"revokedPeers": [],
+				"uploadedAt": null,
+				"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/status",
+			"status": 200,
+			"body": {
+				"confirmed": [],
+				"confirmedAt": null,
+				"conflictBranches": [],
+				"deviceId": null,
+				"deviceName": null,
+				"epoch": 0,
+				"invites": [],
+				"lastSyncedAt": null,
+				"lifecycleState": "active",
+				"missingHistory": false,
+				"mode": "off",
+				"needsSetup": false,
+				"peers": [],
+				"pending": false,
+				"queued": 0,
+				"retrying": false,
+				"review": null,
+				"revokedPeers": [],
+				"uploadedAt": null,
+				"worksiteId": "1b649004-98e7-4779-8535-fddd8de2c3f6"
+			}
+		}
+	],
+	"seed": [
+		{
+			"method": "GET",
+			"path": "/api/worksite",
+			"status": 200,
+			"body": {
+				"worksite": {
+					"committeeGoal": 5,
+					"id": "1b649004-98e7-4779-8535-fddd8de2c3f6",
+					"name": "My Worksite"
+				}
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/attributes",
+			"requestBody": [
+				{
+					"id": "40de8e97-7525-4426-9dcd-ee690ba716cf",
+					"name": "Department",
+					"kind": "category",
+					"options": [
+						{
+							"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota",
+							"value": "Rotating night-shift crew for the riverside depot and the late kiosks rota"
+						},
+						{
+							"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back",
+							"value": "Back"
+						}
+					]
+				}
+			],
+			"status": 200,
+			"body": {
+				"attributes": [
+					{
+						"id": "40de8e97-7525-4426-9dcd-ee690ba716cf",
+						"kind": "category",
+						"name": "Department",
+						"options": [
+							{
+								"abbreviation": "Rotating …",
+								"abbreviationOrigin": "generated",
+								"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota",
+								"value": "Rotating night-shift crew for the riverside depot and the late kiosks rota"
+							},
+							{
+								"abbreviation": "Back",
+								"abbreviationOrigin": "generated",
+								"id": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back",
+								"value": "Back"
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/agitations",
+			"requestBody": {
+				"text": "The weekend rota is never posted before the Friday afternoon rush begins"
+			},
+			"status": 200,
+			"body": {
+				"agitation": {
+					"id": "8266072f-1c13-4f1d-a60e-7044da86808a",
+					"text": "The weekend rota is never posted before the Friday afternoon rush begins"
+				},
+				"created": true
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/agitations",
+			"requestBody": {
+				"text": "Pay"
+			},
+			"status": 200,
+			"body": {
+				"agitation": {
+					"id": "173b6db1-2d74-427d-bf60-6dbad51e9d1a",
+					"text": "Pay"
+				},
+				"created": true
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Ana",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+				},
+				"agitations": [
+					"8266072f-1c13-4f1d-a60e-7044da86808a",
+					"173b6db1-2d74-427d-bf60-6dbad51e9d1a"
+				],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [
+						"173b6db1-2d74-427d-bf60-6dbad51e9d1a",
+						"8266072f-1c13-4f1d-a60e-7044da86808a"
+					],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+					},
+					"email": "",
+					"id": "38080063-0fa8-47f9-9800-22a864a09a34",
+					"languages": [],
+					"name": "Ana",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Beto",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+				},
+				"agitations": [
+					"8266072f-1c13-4f1d-a60e-7044da86808a"
+				],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [
+						"8266072f-1c13-4f1d-a60e-7044da86808a"
+					],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+					},
+					"email": "",
+					"id": "7236893d-82a4-4ca4-a7e1-0a03abcd7a53",
+					"languages": [],
+					"name": "Beto",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Carla",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+				},
+				"agitations": [
+					"8266072f-1c13-4f1d-a60e-7044da86808a"
+				],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [
+						"8266072f-1c13-4f1d-a60e-7044da86808a"
+					],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+					},
+					"email": "",
+					"id": "2577d007-0d89-4d5c-9fc7-16beff6e38e2",
+					"languages": [],
+					"name": "Carla",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Diego",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+				},
+				"agitations": [],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Rotating night-shift crew for the riverside depot and the late kiosks rota"
+					},
+					"email": "",
+					"id": "4c9789a8-fc70-46f5-8dd1-ff5f7d05f8e5",
+					"languages": [],
+					"name": "Diego",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Elena",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+				},
+				"agitations": [
+					"173b6db1-2d74-427d-bf60-6dbad51e9d1a"
+				],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [
+						"173b6db1-2d74-427d-bf60-6dbad51e9d1a"
+					],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+					},
+					"email": "",
+					"id": "eca3600f-d965-40b2-a388-efaddad95493",
+					"languages": [],
+					"name": "Elena",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Felipe",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+				},
+				"agitations": [],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+					},
+					"email": "",
+					"id": "3203c20f-204d-42bb-be1f-e58f24d74788",
+					"languages": [],
+					"name": "Felipe",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Gloria",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+				},
+				"agitations": [],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+					},
+					"email": "",
+					"id": "039402c1-16c2-4c0c-aa55-cfc80b174cda",
+					"languages": [],
+					"name": "Gloria",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Hugo",
+				"email": "",
+				"phone": "",
+				"assessment": "Supporter",
+				"attributes": {
+					"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+				},
+				"agitations": [],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [],
+					"assessment": "Supporter",
+					"attributes": {
+						"40de8e97-7525-4426-9dcd-ee690ba716cf": "40de8e97-7525-4426-9dcd-ee690ba716cf~Back"
+					},
+					"email": "",
+					"id": "4b418d7f-bd98-4b91-a43b-fe7b05e00789",
+					"languages": [],
+					"name": "Hugo",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
+		}
+	],
+	"worksite": {
+		"committeeGoal": 5,
+		"id": "1b649004-98e7-4779-8535-fddd8de2c3f6",
+		"name": "My Worksite"
+	}
+}

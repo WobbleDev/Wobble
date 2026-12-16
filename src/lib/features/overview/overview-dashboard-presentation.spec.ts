@@ -5,6 +5,7 @@ import {
 	pct,
 	segmentFill,
 	segments,
+	supportBand,
 	entranceAnimationCountUp,
 	cellShade,
 	floorPlacement,
@@ -230,5 +231,28 @@ describe('bar helpers', () => {
 		expect(segmentFill('Leader', 'dark')).toBe('var(--assess-leader-bar)');
 		expect(segmentFill('Leader', 'light', 'colorblind')).toBe('var(--assess-leader-bar)');
 		expect(segmentFill('Leader', 'dark', 'colorblind')).toBe('var(--assess-leader-bar)');
+	});
+});
+
+describe('the overall support band', () => {
+	it('lays out only held standings in order, keeping small groups and the unassessed in the total', () => {
+		expect(
+			supportBand({
+				Leader: 1,
+				Activist: 0,
+				Supporter: 47,
+				Disengaged: 0,
+				Hostile: 2,
+				Unassessed: 50
+			})
+		).toEqual({
+			total: 100,
+			parts: [
+				{ option: 'Leader', count: 1, start: 0 },
+				{ option: 'Supporter', count: 47, start: 1 },
+				{ option: 'Hostile', count: 2, start: 48 },
+				{ option: 'Unassessed', count: 50, start: 50 }
+			]
+		});
 	});
 });

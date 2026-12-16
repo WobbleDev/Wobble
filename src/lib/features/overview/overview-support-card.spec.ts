@@ -82,6 +82,8 @@ describe('OverviewSupportCard', () => {
 		const running = card({ entranceAnimationState: 'running', entranceAnimationElapsed: 0 });
 		const settled = card({ entranceAnimationState: 'complete' });
 		expect(running).not.toMatch(/75<span class="pct-sign/);
+		expect(running).toMatch(/data-support-count[^>]*invisible/);
+		expect(settled).not.toMatch(/data-support-count[^>]*invisible/);
 		expect(settled).toMatch(/75<span class="pct-sign/);
 	});
 

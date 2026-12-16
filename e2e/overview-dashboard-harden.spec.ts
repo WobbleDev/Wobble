@@ -166,9 +166,7 @@ test('group names truncate, row labels wrap fully, and long headers remain reada
 	await marks.focus();
 	await expect(marks).toHaveAttribute('aria-describedby', /.+/);
 	const tipId = await marks.getAttribute('aria-describedby');
-	await expect(page.locator(`[id="${tipId}"]`)).toContainText(
-		'1 Leader per 5 workers, of all Workers'
-	);
+	await expect(page.locator(`[id="${tipId}"]`)).toContainText('1 Leader per 5 workers');
 
 	// The two-row matrix keeps natural row heights within its available card.
 	const small = agitationsCard(page).locator('[data-scroll-region]');

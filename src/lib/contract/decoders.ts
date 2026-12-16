@@ -11,6 +11,7 @@ import {
 	decodeWorksiteId,
 	isRecord
 } from '#lib/client/api-decode.ts';
+import { decodeAutoBackupStatus } from '#lib/client/auto-backup-api.ts';
 import { decodeBootStatus } from '#lib/client/boot-api.ts';
 import { decodeWorksiteDataset } from '#lib/client/dataset-api.ts';
 import { decodeDraft } from '#lib/client/worker-drafts-api.ts';
@@ -30,6 +31,9 @@ type Decoder = (body: unknown, requestBody: unknown) => unknown;
  * The draft reply is unwrapped from `{ draft }` here, as the client's callback does.
  */
 const decoders: Record<string, Decoder> = {
+	'GET /api/auto-backup': decodeAutoBackupStatus,
+	'PUT /api/auto-backup': decodeAutoBackupStatus,
+	'POST /api/auto-backup/run': decodeAutoBackupStatus,
 	'GET /api/boot-status': (body) => decodeBootStatus(body),
 	'GET /api/dataset': (body) => decodeWorksiteDataset(body),
 	'GET /api/settings': (body) => decodeSettings(body),

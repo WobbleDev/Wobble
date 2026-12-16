@@ -22,7 +22,7 @@ function isFailure(value: unknown): value is AutoBackupFailure {
 	return isRecord(value) && typeof value.at === 'string' && typeof value.message === 'string';
 }
 
-function decodeStatus(value: unknown): AutoBackupStatus {
+export function decodeAutoBackupStatus(value: unknown): AutoBackupStatus {
 	const status = isRecord(value) ? value.autoBackup : undefined;
 	if (
 		!isRecord(status) ||
@@ -49,7 +49,7 @@ export function getAutoBackup(): Promise<AutoBackupStatus> {
 		'/api/auto-backup',
 		{ cache: 'no-store' },
 		(status) => `Automatic backup poll failed with status ${status}.`,
-		decodeStatus
+		decodeAutoBackupStatus
 	);
 }
 
@@ -59,7 +59,7 @@ export function saveAutoBackup(change: AutoBackupChange): Promise<AutoBackupStat
 		'/api/auto-backup',
 		{ ...jsonInit('PUT', change), cache: 'no-store' },
 		(status) => `Automatic backup save failed with status ${status}.`,
-		decodeStatus
+		decodeAutoBackupStatus
 	);
 }
 
@@ -73,6 +73,6 @@ export function runAutoBackup(force = false): Promise<AutoBackupStatus> {
 		'/api/auto-backup/run',
 		{ ...jsonInit('POST', { force }), cache: 'no-store' },
 		(status) => `Automatic backup failed with status ${status}.`,
-		decodeStatus
+		decodeAutoBackupStatus
 	);
 }
