@@ -372,7 +372,17 @@ test('the coverage card does not fly when motion is reduced, and the column stil
 	await appReady(page);
 	// The Reduce motion setting writes this attribute on the root; set here, after the chart
 	// backdrop is up, so the focus still runs and only the flight's own guard is under test.
-	await page.evaluate(() => (document.documentElement.dataset.motion = 'reduce'));
+	// The shell re-applies the saved settings on every refresh, which puts the saved value back;
+	// under load one lands between the click and the reading, the flight's guard opens, and the
+	// column is left translated instead of at rest. Keep the attribute under test on the root.
+	await page.evaluate(() => {
+		const root = document.documentElement;
+		const pin = () => {
+			if (root.dataset.motion !== 'reduce') root.dataset.motion = 'reduce';
+		};
+		pin();
+		new MutationObserver(pin).observe(root, { attributes: true, attributeFilter: ['data-motion'] });
+	});
 
 	await page.locator('[data-focus-toggle]').click();
 	await expect(column(page)).not.toHaveAttribute('inert', '');
