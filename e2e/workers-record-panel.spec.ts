@@ -5,6 +5,7 @@ import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts'
 import { workerUpdateFrom } from './api.ts';
 import { answerId } from './answer-wire.ts';
 import { openWorkers } from './pages.ts';
+import { settledBox } from './settled-box.ts';
 import { waitForMapReady } from './map.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
 
@@ -140,7 +141,8 @@ test('opening the card does not move the header cells or the bulk bar', async ({
 	await page.getByRole('checkbox', { name: /Select Grace Hopper/ }).check();
 	const bulk = page.getByTestId('bulk-bar');
 	await expect(bulk).toBeVisible();
-	const bulkBefore = await bulk.boundingBox();
+	// The bar rises into place over 200 ms; measure it once it has stopped.
+	const bulkBefore = await settledBox(bulk);
 	const before = await boxes();
 	await selectWorker(page, 'Ada Lovelace');
 	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();

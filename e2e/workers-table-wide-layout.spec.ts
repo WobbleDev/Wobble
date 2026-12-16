@@ -1,3 +1,4 @@
+import { settledBox } from './settled-box.ts';
 import { expect, test } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import {
@@ -74,7 +75,8 @@ test.describe('readable Workers table', () => {
 		expect(height).toBeGreaterThanOrEqual(240);
 		// Both bars stay put while the grid scrolls underneath them.
 		const bar = page.getByTestId('bulk-bar');
-		const barBefore = await bar.boundingBox();
+		// The bar rises into place when it appears; measure it once it has stopped.
+		const barBefore = await settledBox(bar);
 		await viewportOf(page).evaluate((element) => element.scrollTo({ left: 400, top: 200 }));
 		const barAfter = await bar.boundingBox();
 		expect(barAfter?.y).toBe(barBefore?.y);
