@@ -38,11 +38,20 @@ test('the Worksite menu counts agree with each Worksite, and an empty one offers
 	await expect(row(empty.name).locator('[data-worksite-count]')).toHaveText('0');
 	await page.keyboard.press('Escape');
 
+	await page.setViewportSize({ width: 1024, height: 640 });
 	await page.getByRole('link', { name: 'Add first worker' }).click();
 	await expect(page).toHaveURL('/workers');
 	await expect(page.getByTestId('new-worker-row')).toBeVisible();
 	const name = page.getByPlaceholder('Add name');
 	await expect(name).toBeFocused();
+	const placeholder = page
+		.getByTestId('new-worker-row')
+		.getByText('Unnamed worker', { exact: true });
+	await expect(placeholder).toBeVisible();
+	await page.evaluate(() => document.fonts.ready);
+	expect(
+		await placeholder.evaluate((label) => label.scrollWidth - label.clientWidth)
+	).toBeLessThanOrEqual(1);
 	await name.press('Escape');
 	await expect(page.getByTestId('new-worker-row')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'New Worker', exact: true })).toBeFocused();
