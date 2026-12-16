@@ -521,7 +521,6 @@
 			{chartConfig}
 			{panZoom}
 			{stripHeight}
-			barHeight={0}
 			keySize={{ width: keyWidth, height: keyHeight }}
 			dotKeySize={{ width: dotKeyWidth, height: dotKeyHeight }}
 			cardOpen={selectedWorker !== undefined}

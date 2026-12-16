@@ -103,8 +103,6 @@
 		panZoom: PanZoom;
 		/** The floating strip's measured height, from the toolbar. */
 		stripHeight: number;
-		/** The floating bottom bar's measured height, from the toolbar. */
-		barHeight: number;
 		/** The floating key's measured box (bottom-left corner), kept clear of region labels. */
 		keySize?: { width: number; height: number };
 		/** The dot-size key, floating over the bottom-right corner. */
@@ -145,7 +143,6 @@
 		chartConfig,
 		panZoom,
 		stripHeight,
-		barHeight,
 		cardOpen,
 		keySize,
 		dotKeySize,
@@ -369,6 +366,12 @@
 	// chrome is in-flow and covers nothing.
 	const floatingChrome = new MediaQuery('min-width: 1024px');
 	const surface = $derived({ width, height });
+	// Grouped compositions already reserve the two key rectangles. On a Free
+	// map even an unlabelled dot needs to clear the taller key. The camera's
+	// 28px fit padding covers the 12px gutter just as it does above the strip.
+	const barHeight = $derived(
+		groupingAttribute ? 0 : Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0)
+	);
 	const chrome = $derived(
 		readFreeCanvasInsets({ floating: floatingChrome.current, stripHeight, barHeight, cardOpen })
 	);
@@ -634,7 +637,7 @@
 			const ready = gate.step({
 				appearanceApplied: appearanceApplied(),
 				size: surfaceElement
-					? `${surfaceElement.clientWidth}x${surfaceElement.clientHeight}|${stripHeight}|${barHeight}|${keySize?.width}x${keySize?.height}|${dotKeySize?.width}x${dotKeySize?.height}`
+					? `${surfaceElement.clientWidth}x${surfaceElement.clientHeight}|${stripHeight}|${keySize?.width}x${keySize?.height}|${dotKeySize?.width}x${dotKeySize?.height}`
 					: ''
 			});
 			if (!ready) {
@@ -708,7 +711,9 @@
 			readFreeCanvasInsets({
 				floating: floatingChrome.current,
 				stripHeight,
-				barHeight,
+				// Only the camera moves to clear the keys. Reuse the same layout
+				// coordinates when a key wraps or a Worker card opens.
+				barHeight: 0,
 				cardOpen: false
 			})
 		);
