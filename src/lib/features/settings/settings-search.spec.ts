@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchSections } from './settings-search.ts';
+import { matchSections, matchesSyncSignpost } from './settings-search.ts';
 
 const sections = [
 	{ id: 'data', label: 'Data', text: 'Database file Copy path' },
@@ -20,5 +20,19 @@ describe('matchSections', () => {
 	it('needs every word and ignores accents', () => {
 		expect(matchSections('region date', sections).map((s) => s.id)).toEqual(['region']);
 		expect(matchSections('copy dark', sections)).toEqual([]);
+	});
+});
+
+describe('matchesSyncSignpost', () => {
+	it('matches localized sync, Tor, invite, and device terms', () => {
+		for (const query of ['sync', 'tor', 'invite', 'sincronizar', 'invitar', 'dispositivo']) {
+			expect(matchesSyncSignpost(query)).toBe(true);
+		}
+	});
+
+	it('does not trigger false positives on restore, escritorio, theme, or backup', () => {
+		for (const query of ['', 'restore', 'escritorio', 'theme', 'backup']) {
+			expect(matchesSyncSignpost(query)).toBe(false);
+		}
 	});
 });

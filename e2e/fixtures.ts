@@ -250,11 +250,21 @@ export const test = base.extend<{
 								worksiteId: request.headers()[activeWorksiteHeaderName] ?? '',
 								mode: 'off',
 								lifecycleState: 'active',
+								epoch: 0,
+								lastSyncedAt: null,
 								deviceId: null,
-								active: [],
-								revoked: [],
+								deviceName: null,
+								peers: [],
+								revokedPeers: [],
 								invites: [],
-								branches: [],
+								confirmed: [],
+								queued: 0,
+								missingHistory: false,
+								confirmedAt: null,
+								uploadedAt: null,
+								review: null,
+								needsSetup: false,
+								conflictBranches: [],
 								pending: false,
 								retrying: false
 							}
@@ -262,7 +272,15 @@ export const test = base.extend<{
 						return;
 					}
 					if (request.method() === 'GET' && url.pathname === '/api/sync/account') {
-						await route.fulfill({ json: { configured: false, accountId: null } });
+						await route.fulfill({
+							json: {
+								configured: false,
+								accountId: null,
+								email: null,
+								deviceName: null,
+								worksites: []
+							}
+						});
 						return;
 					}
 					// The shell reads the automatic backup status on every page load, and no

@@ -8,23 +8,25 @@ use crate::sync::{
 pub struct DropboxAccount {
     pub account_id: String,
     pub refresh_token: Zeroizing<String>,
+    pub email: Option<String>,
 }
 pub fn save_dropbox_account(conn: &Connection, account: &DropboxAccount) -> Result<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO sync_dropbox_account(id,account_id,refresh_token) VALUES(1,?1,?2)",
-        params![account.account_id, account.refresh_token.as_str()],
+        "INSERT OR REPLACE INTO sync_dropbox_account(id,account_id,refresh_token,email) VALUES(1,?1,?2,?3)",
+        params![account.account_id, account.refresh_token.as_str(), account.email],
     )?;
     Ok(())
 }
 pub fn load_dropbox_account(conn: &Connection) -> Result<Option<DropboxAccount>> {
     Ok(conn
         .query_row(
-            "SELECT account_id,refresh_token FROM sync_dropbox_account WHERE id=1",
+            "SELECT account_id,refresh_token,email FROM sync_dropbox_account WHERE id=1",
             [],
             |r| {
                 Ok(DropboxAccount {
                     account_id: r.get(0)?,
                     refresh_token: Zeroizing::new(r.get(1)?),
+                    email: r.get(2)?,
                 })
             },
         )
@@ -53,6 +55,15 @@ pub fn update_dropbox_sync_metadata(
     }
     Ok(())
 }
+/// Marks the moment this device completed a successful sync round for a Worksite.
+pub fn record_last_synced(conn: &Connection, ws: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_worksite_state SET last_synced_at = unixepoch() WHERE worksite_id = ?1",
+        [ws],
+    )?;
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct SyncedWorksite {
     pub worksite_id: String,
@@ -479,6 +490,7 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
         }
         let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
         let (header, body, _) = DataEnvelope::open(bytes, ws, epoch, &id, &key, &registry)?;
+        let author = body.author_device_id.clone();
         let incoming = snapshot(&body, header.kind)?;
         let local = load_crdt(conn, ws)?;
         let ours = local.oplog_vv();
@@ -500,6 +512,7 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
         }
         record_seen(conn, ws, &hash)?;
         note_snapshot(conn, ws, &hash)?;
+        record_peer_activity(conn, ws, &author)?;
         drain_pending(conn, ws)?;
         Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
     })?;
@@ -748,6 +761,12 @@ pub struct PendingAccess {
 }
 /// Persist the ACL intent before granting temporary access, so cleanup survives restart.
 pub fn create_dropbox_invite(conn: &Connection, ws: &str, target: &str) -> Result<Invite> {
+    if target.trim().is_empty() || target.len() > 320 {
+        return Err(Error::coded(
+            "sync_invalid",
+            "Enter a Dropbox email or Dropbox ID.",
+        ));
+    }
     atomically(conn, |conn| {
         let invite = create_join_invite(conn, ws)?;
         if invite.mode != SyncMode::AlwaysAvailableDropbox || invite.endpoint.is_none() {
@@ -788,7 +807,7 @@ pub fn record_join_submission(
     let (_, _, key, _) = load_current_epoch_material(conn, ws)?;
     request.verify(&key.worksite_tag(), &BootstrapSecret::from_bytes(*secret))?;
     if conn.execute(
-        "UPDATE sync_pending_invites SET submitted=1,request_bytes=?3 WHERE worksite_id=?1 AND invite_id=?2 AND (request_bytes IS NULL OR request_bytes=?3)",
+        "UPDATE sync_pending_invites SET submitted=1,request_bytes=?3,ticket_text=NULL WHERE worksite_id=?1 AND invite_id=?2 AND (request_bytes IS NULL OR request_bytes=?3)",
         params![ws, id,request.encode()?],
     )?!=1{return Err(bad_ticket())}
     Ok(())

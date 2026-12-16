@@ -148,8 +148,14 @@ invitation. Resubmit the same ticket to collect approval. ExportEvidence returns
 signed Direct membership evidence in the ticket field. CheckEvidence accepts that
 proof while active. Adopt requires the displayed branch and review token, which
 expires when the Worksite document or membership changes. LocalOnly detaches
-a paused copy under a new Worksite ID. Neither status route
-returns credentials, invitation secrets or key material. The desktop emits
+a paused copy under a new Worksite ID. Inspect decodes an invitation locally.
+RenameDevice updates this computer’s display name. Configuration owns the
+selected Worksite’s sync controls. Settings manages the Dropbox account.
+
+SyncStatus includes named peers, reachability, safety numbers, and the open
+invitation ticket until a request arrives. Treat these tickets as secrets and
+keep status responses out of logs. Only a branch marked canAdopt can be confirmed.
+Neither read returns Dropbox tokens or device private keys. The desktop emits
 `wobble://sync-updated` with worksiteId and lifecycleState. Receipt and local write notifications use
 `wobble://sync-delivery` for a status-only refresh. SyncStatus reports the confirmed
 peer IDs, queue size, history gaps, setup state and optional Unix timestamps for

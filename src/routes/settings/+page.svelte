@@ -9,6 +9,7 @@
 	 * database through the desktop shell.
 	 */
 	import { getContext, onMount } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import type { RuntimeInfo } from '#lib/client/api-decode.ts';
@@ -17,7 +18,9 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { RuntimeReading } from '#lib/features/settings/runtime-details.ts';
-	import { matchSections } from '#lib/features/settings/settings-search.ts';
+	import { matchSections, matchesSyncSignpost } from '#lib/features/settings/settings-search.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { scrollToSection } from '#lib/shared/sync/scroll-to-section.ts';
 	import AboutWell from '#lib/features/settings/wells/about-well.svelte';
 	import AccessibilityWell from '#lib/features/settings/wells/accessibility-well.svelte';
 	import BackupsWell from '#lib/features/settings/wells/backups-well.svelte';
@@ -88,14 +91,10 @@
 	   counts, so the jump slid the header, the title and the rail's frame up out of view and
 	   left them there, on Configuration too, until the app was reloaded. */
 	function scrollWellToTop(id: string) {
-		const well = document.getElementById(id);
-		const viewport = document.querySelector<HTMLElement>('[data-scroll-viewport]');
-		if (!well || !viewport) return;
-
-		const margin = parseFloat(getComputedStyle(well).scrollMarginTop) || 0;
-		const offset = well.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-		viewport.scrollTo({ top: viewport.scrollTop + offset - margin });
+		scrollToSection(id, { reducedMotion: reducedMotion() });
 	}
+
+	const showSyncSignpost = $derived(searching && matchesSyncSignpost(query));
 
 	function onSearchKeydown(event: KeyboardEvent) {
 		if (event.key === 'Enter' && matches[0]) {
@@ -166,6 +165,15 @@
 
 		followReader();
 		void loadRuntime();
+		if (window.location.hash) {
+			const id = decodeURIComponent(window.location.hash.slice(1));
+			if (sections.some((section) => section.id === id)) selectSection(id);
+			requestAnimationFrame(() =>
+				scrollToSection(id, {
+					reducedMotion: reducedMotion()
+				})
+			);
+		}
 		window.addEventListener('scroll', scheduleFollowReader, { capture: true, passive: true });
 
 		/* Density changes the scroller's own height and the wells' heights change as their
@@ -243,7 +251,7 @@
 		</ul>
 	</nav>
 
-	<div class="grid max-w-3xl min-w-0 gap-6" aria-busy={settings.saving}>
+	<div class="grid min-w-0 gap-6" aria-busy={settings.saving}>
 		<div class="grid gap-2">
 			<p class="text-sm text-ink-3">{m.settings_scope_note()}</p>
 			<Input
@@ -283,14 +291,30 @@
 			{/if}
 		</div>
 
+		{#if showSyncSignpost}
+			<section
+				class="grid gap-2 rounded-surface bg-panel p-5 shadow-surface"
+				aria-labelledby="settings-sync-signpost-title"
+				data-testid="settings-sync-signpost"
+			>
+				<h2 id="settings-sync-signpost-title" class="section-title">
+					{m.settings_sync_signpost_title()}
+				</h2>
+				<p class="text-sm text-ink-3">{m.settings_sync_signpost_body()}</p>
+				<div>
+					<a
+						href={resolve('/configuration#sync')}
+						class="inline-flex min-h-tap items-center rounded-control bg-action px-3 py-2 text-sm font-medium text-on-action hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:min-h-0"
+						>{m.settings_sync_signpost_action()}</a
+					>
+				</div>
+			</section>
+		{/if}
+
 		<!-- ── Data and recovery ── -->
 		<DataWell />
 		<BackupsWell />
-		<PrivacyWell
-			encrypted={page.data.boot.state === 'open' && page.data.boot.encrypted}
-			name={page.data.worksite?.name ?? ''}
-			worksiteId={page.data.worksite?.id}
-		/>
+		<PrivacyWell encrypted={page.data.boot.state === 'open' && page.data.boot.encrypted} />
 
 		<!-- ── Appearance and accessibility ── -->
 		<ThemeWell />

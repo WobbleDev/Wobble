@@ -3,6 +3,7 @@
 	 * The Worksite switcher and the view navigation. It warns before switching away from
 	 * unsaved Configuration changes.
 	 */
+	import { getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -18,6 +19,16 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { getUnsavedChanges } from '#lib/shared/app/unsaved-changes.svelte.ts';
+	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { scrollToSection } from '#lib/shared/sync/scroll-to-section.ts';
+	import {
+		navSyncLabel,
+		switcherSyncSubtitle,
+		syncDotClass,
+		syncDotTone
+	} from '#lib/shared/sync/status-summary.ts';
+	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { appliedLocale } from '#lib/i18n/locale.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
@@ -30,9 +41,13 @@
 	let { worksite, worksites }: { worksite: Worksite | null; worksites: readonly Worksite[] } =
 		$props();
 	const unsavedChanges = getUnsavedChanges();
+	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const rail = Sidebar.useSidebar();
 	let isPending = $state(false);
 	let errorMessage = $state('');
+	let joinOpen = $state(false);
+	const syncLabel = $derived(navSyncLabel(sync.status));
+	const syncToneClass = $derived(syncDotClass(syncDotTone(sync.status)));
 	/** Worker counts by Worksite id, read from one grouped query each time the menu opens. */
 	const countsId = $props.id();
 	let counts = $state<Record<string, number>>({});
@@ -123,6 +138,29 @@
 		});
 	}
 
+	function requestJoin() {
+		void unsavedChanges.request({
+			title: m.unsaved_title(),
+			description: m.unsaved_join_worksite(),
+			confirmLabel: m.unsaved_discard_and_join(),
+			run: () => {
+				joinOpen = true;
+			}
+		});
+	}
+
+	function syncHref() {
+		return resolve('/configuration#sync');
+	}
+
+	function followSyncLink(event: MouseEvent) {
+		if (page.url.pathname === '/configuration') {
+			event.preventDefault();
+			scrollToSection('sync', { reducedMotion: reducedMotion(), highlight: true });
+		}
+		rail.setOpenMobile(false);
+	}
+
 	function requestWorksiteCreation() {
 		void unsavedChanges.request({
 			title: m.unsaved_title(),
@@ -186,13 +224,32 @@
 					<DropdownMenu.Content align="start">
 						<DropdownMenu.Label>{m.nav_worksites()}</DropdownMenu.Label>
 						{#each worksites as item (item.id)}
+							{@const summary = sync.account?.worksites.find(
+								(entry) => entry.worksiteId === item.id
+							)}
+							{@const subtitleId = `${countsId}-${item.id}-sync`}
 							<DropdownMenu.Item
 								onSelect={() => requestWorksiteSwitch(item)}
 								disabled={isPending}
-								aria-describedby={item.id in counts ? `${countsId}-${item.id}` : undefined}
+								aria-label={item.name}
+								aria-describedby={[
+									summary ? subtitleId : '',
+									item.id in counts ? `${countsId}-${item.id}` : ''
+								]
+									.filter(Boolean)
+									.join(' ') || undefined}
 								class={item.id === worksite?.id ? 'bg-inset font-semibold' : undefined}
 							>
-								<span class="min-w-0 truncate" title={item.name}>{item.name}</span>
+								<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+									<span class="min-w-0 truncate" title={item.name}>{item.name}</span>
+									{#if summary}
+										<span
+											id={subtitleId}
+											class="truncate text-xs font-normal text-ink-3"
+											data-worksite-sync-subtitle>{switcherSyncSubtitle(summary)}</span
+										>
+									{/if}
+								</span>
 								{#if item.id in counts}
 									<span
 										id="{countsId}-{item.id}"
@@ -209,6 +266,9 @@
 						<DropdownMenu.Separator />
 						<DropdownMenu.Item onSelect={requestWorksiteCreation} disabled={isPending}>
 							{m.nav_new_worksite()}
+						</DropdownMenu.Item>
+						<DropdownMenu.Item onSelect={requestJoin} disabled={isPending}>
+							{m.sync_join_action()}
 						</DropdownMenu.Item>
 					</DropdownMenu.Content>
 				</DropdownMenu.Root>
@@ -275,6 +335,20 @@
 									{/snippet}
 								</Sidebar.MenuButton>
 							</Sidebar.MenuItem>
+							{#if item.id === 'configuration' && worksite}
+								<Sidebar.MenuItem>
+									<a
+										href={syncHref()}
+										onclick={followSyncLink}
+										class="flex min-h-tap w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid lg:min-h-9"
+										data-rail-sync-status
+									>
+										<span class="size-2 shrink-0 rounded-full {syncToneClass}" aria-hidden="true"
+										></span>
+										<span class="min-w-0 truncate">{syncLabel}</span>
+									</a>
+								</Sidebar.MenuItem>
+							{/if}
 						{/each}
 					</Sidebar.Menu>
 				</Sidebar.GroupContent>
@@ -282,3 +356,5 @@
 		{/each}
 	</Sidebar.Footer>
 </Sidebar.Root>
+
+<JoinWorksiteDialog bind:open={joinOpen} />

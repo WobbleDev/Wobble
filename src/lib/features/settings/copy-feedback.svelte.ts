@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import { copyText } from './copy-text.ts';
+import { copyText } from '#lib/shared/text/clipboard.ts';
 
 /* Copy reports success only after the clipboard write resolved; a refused copy says so. */
 export class CopyFeedback {

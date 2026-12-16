@@ -69,6 +69,7 @@ pub struct State {
     pub failures: Vec<tokio::time::Instant>,
     pub uploads: Vec<(String, String, String)>,
     pub deleted: Vec<String>,
+    pub fail_account: bool,
 }
 pub struct Server {
     pub port: u16,
@@ -258,6 +259,12 @@ impl State {
         }
         if self.unverified {
             return err(409, "email_unverified");
+        }
+        if method == "users/get_current_account" {
+            if std::mem::take(&mut self.fail_account) {
+                return err(500, "injected");
+            }
+            return ok(json!({"account_id":actor,"email":"organizer@example.test"}));
         }
         match method.as_str() {
             "sharing/share_folder" => {

@@ -102,10 +102,11 @@ impl Peer {
     async fn sync(&self, ws: &str, peer: &Peer) -> Result<()> {
         let (mut x, mut y) = duplex(512);
         let remote = peer.state(ws).local;
-        tokio::try_join!(
+        let (accepted, _) = tokio::try_join!(
             protocol::accept(peer, ws, &mut x),
             protocol::sync(self, ws, &mut y, &remote)
         )?;
+        assert_eq!(accepted.as_deref(), Some(self.state(ws).local.as_str()));
         Ok(())
     }
 }

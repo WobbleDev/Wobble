@@ -16,4 +16,6 @@ export type SyncCommand =
 	| { action: 'revoke'; deviceId: string }
 	| { action: 'adopt'; branch: string; review: string }
 	| { action: 'localOnly' }
-	| { action: 'acknowledge' };
+	| { action: 'acknowledge' }
+	| { action: 'inspect'; ticket: string }
+	| { action: 'renameDevice'; name: string };

@@ -956,13 +956,38 @@ mod tests {
             "notes": [{ "text": "Zed asked about the night shift" }],
             "worksite": "Zed Worksite",
         });
+        let _ = app.with_sync_db(|db| {
+            crate::sync::capture::save_dropbox_account(
+                db.conn(),
+                &crate::sync::capture::DropboxAccount {
+                    account_id: "dbid:zed".to_owned(),
+                    email: Some("zed.testname@example.test".to_owned()),
+                    refresh_token: zeroize::Zeroizing::new("passphrase for zed".to_owned()),
+                },
+            )
+        });
         let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
         let requests = vec![
+            post("/api/worksite", json!({ "name": "Zed Worksite" })),
             post("/api/workers", person.clone()),
             req("PUT", "/api/workers/Zed%20Testname"),
             req("DELETE", "/api/workers/zed.testname@example.test"),
             post("/api/zed.testname@example.test", person.clone()),
             post("/api/settings", person.clone()),
+            post(
+                "/api/sync",
+                json!({ "action": "enable", "mode": "direct_arti" }),
+            ),
+            post(
+                "/api/sync",
+                json!({ "action": "renameDevice", "name": "Zed Testname" }),
+            ),
+            post(
+                "/api/sync",
+                json!({ "action": "invite", "target": "zed.testname@example.test" }),
+            ),
+            req("GET", "/api/sync/account"),
+            req("GET", "/api/sync/status"),
             post(
                 "/api/restore",
                 json!({ "path": backup_path, "sourcePassphrase": "passphrase for zed" }),
@@ -976,7 +1001,18 @@ mod tests {
             post("/api/erase", json!({ "confirm": "Zed Testname" })),
         ];
         for request in &requests {
-            app.handle(request, &ids);
+            let reply = app.handle(request, &ids);
+            if request.path == "/api/sync" {
+                if let Some(ticket) = reply.body["ticket"].as_str() {
+                    app.handle(
+                        &post(
+                            "/api/sync",
+                            json!({ "action": "inspect", "ticket": ticket }),
+                        ),
+                        &ids,
+                    );
+                }
+            }
         }
 
         // Something was logged (the log works), and the reader sees it through the route.

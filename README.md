@@ -180,8 +180,8 @@ allows it. Remembering the window does not remember the passphrase.
 
 ### Experimental Worksite sync
 
-Open **Settings → Privacy → Sync** after unlocking. The schema v30 upgrade retires
-experimental v29 groups. Your local records and drafts stay on this device. Choose
+Open **Configuration → Sync** for the current Worksite. Manage the Dropbox account
+in **Settings → Privacy**. The schema v31 upgrade retires experimental v29 and v30 groups. Your local records and drafts stay on this device. Choose
 a local copy or start a fresh group and invite teammates again. Check for
 unshared changes on each device before replacing a copy.
 

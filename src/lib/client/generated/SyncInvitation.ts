@@ -4,5 +4,8 @@ export type SyncInvitation = {
 	inviteId: string;
 	target: string | null;
 	requester: string | null;
+	requesterName: string | null;
+	safetyNumber: string | null;
+	ticket: string | null;
 	expiresAt: number;
 };

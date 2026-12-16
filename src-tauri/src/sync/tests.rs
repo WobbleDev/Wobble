@@ -87,6 +87,7 @@ impl Mock {
                     // Leave all uploads and subscriptions stalled until the client drops them.
                     let body = match path.as_str() {
                         "/oauth2/token" => r#"{"access_token":"fixture"}"#,
+                        "/2/users/get_current_account" => r#"{"email":"fixture@example.test"}"#,
                         "/2/files/list_folder/get_latest_cursor" => r#"{"cursor":"0"}"#,
                         "/2/files/list_folder" | "/2/files/list_folder/continue" => {
                             r#"{"entries":[],"cursor":"0","has_more":false}"#
@@ -127,6 +128,7 @@ fn enroll(db: &Db) -> wobble_core::Result<String> {
         &DropboxAccount {
             account_id: "dbid:a".into(),
             refresh_token: Zeroizing::new("fixture".into()),
+            email: None,
         },
     )?;
     enable_worksite_sync_on_db(db, &ws, SyncMode::AlwaysAvailableDropbox, Some("1".into()))?;
@@ -149,11 +151,12 @@ async fn fixture(temp: &Temp, enabled: bool) -> (Arc<Desktop>, Mock, String) {
 async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
     let mock = Mock::default();
     let port = mock.start().await;
-    let core = Core(
-        Arc::new(Mutex::new(Some(App::locked(file.to_str().unwrap())))),
-        Arc::default(),
-        Arc::default(),
-    );
+    let core = Core {
+        app: Arc::new(Mutex::new(Some(App::locked(file.to_str().unwrap())))),
+        handle: Arc::default(),
+        retrying: Arc::default(),
+        reachable: Arc::default(),
+    };
     let coordinator = SyncCoordinator::new(core.clone(), move |host, _| {
         Ok(Some(Arc::new(DropboxApiTransport::fixture(
             host.clone(),
@@ -259,7 +262,7 @@ async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Request; 2]
                 std::thread::yield_now();
             }
         });
-        let root = PathBuf::from(desktop.core.0.lock().unwrap().as_ref().unwrap().db_path())
+        let root = PathBuf::from(desktop.core.app.lock().unwrap().as_ref().unwrap().db_path())
             .with_file_name("arti-state");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("marker"), b"cache").unwrap();
@@ -321,7 +324,7 @@ async fn tauri_exit_is_bounded_and_idempotent_on_stalled_dropbox() {
         assert_eq!(mock.count(&path), 2);
         assert_eq!(shell.0.load(Ordering::SeqCst), 1);
         assert_eq!(desktop.coordinator.worker_count().await, 0);
-        assert!(desktop.core.0.lock().unwrap().is_none());
+        assert!(desktop.core.app.lock().unwrap().is_none());
     })
     .await
     .expect("test timed out");
@@ -341,7 +344,7 @@ async fn hung_page_timeout_also_closes_the_database() {
         let gate = crate::quit::QuitGate::new(host, Duration::from_millis(20));
         gate.request();
         wait_for(|| shell.0.load(Ordering::SeqCst) > 0).await;
-        assert!(desktop.core.0.lock().unwrap().is_none());
+        assert!(desktop.core.app.lock().unwrap().is_none());
     })
     .await
     .expect("test timed out");
@@ -367,7 +370,7 @@ async fn boot_create_starts_first_enrollment_and_quit_flush() {
         assert_eq!(desktop.coordinator.worker_count().await, 1);
         desktop.drain_and_scrub().await;
         assert_eq!(mock.count("/2/files/upload"), 2);
-        assert!(desktop.core.0.lock().unwrap().is_none());
+        assert!(desktop.core.app.lock().unwrap().is_none());
     })
     .await
     .expect("test timed out");
@@ -480,6 +483,8 @@ async fn pending_direct_join_keeps_arti_state_until_cleared() {
                 id[0] = 7;
                 let ticket = Invite {
                     mode: SyncMode::DirectArti,
+                    worksite_name: "Fixture Worksite".into(),
+                    inviter_name: "This computer".into(),
                     invite_id: id,
                     worksite_tag: [1u8; 16],
                     epoch: 1,

@@ -29,9 +29,13 @@ async fn read<S: Rendezvous + ?Sized>(stream: &mut S, cap: usize) -> Result<Zero
     Ok(bytes)
 }
 
-pub async fn accept<H: Host, S: Rendezvous + ?Sized>(host: &H, ws: &str, s: &mut S) -> Result<()> {
+pub async fn accept<H: Host, S: Rendezvous + ?Sized>(
+    host: &H,
+    ws: &str,
+    s: &mut S,
+) -> Result<Option<String>> {
     match s.read_u8().await.map_err(|_| Error::Network)? {
-        SYNC => exchange(host, ws, s, None).await,
+        SYNC => Ok(Some(exchange(host, ws, s, None).await?)),
         SUBMIT => {
             let id: [u8; 16] = read(s, 16)
                 .await?
@@ -48,7 +52,7 @@ pub async fn accept<H: Host, S: Rendezvous + ?Sized>(host: &H, ws: &str, s: &mut
                 }
                 host.with_db(|db| mark_approval_delivered(db.conn(), ws, &id))?;
             }
-            Ok(())
+            Ok(None)
         }
         _ => Err(Error::Protocol),
     }
@@ -90,7 +94,8 @@ pub async fn sync<H: Host, S: Rendezvous + ?Sized>(
     peer: &str,
 ) -> Result<()> {
     s.write_u8(SYNC).await.map_err(|_| Error::Network)?;
-    exchange(host, ws, s, Some(peer)).await
+    exchange(host, ws, s, Some(peer)).await?;
+    Ok(())
 }
 
 async fn exchange<H: Host, S: Rendezvous + ?Sized>(
@@ -98,7 +103,7 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
     ws: &str,
     s: &mut S,
     expected: Option<&str>,
-) -> Result<()> {
+) -> Result<String> {
     let mut nonce = [0; 32];
     getrandom::fill(&mut nonce).map_err(|_| Error::Protocol)?;
     let (me, epoch, head) = host.with_db(|db| {
@@ -132,6 +137,7 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
     let proof = read(s, 64).await?;
     let signature = proof.as_slice().try_into().map_err(|_| Error::Protocol)?;
     host.with_db(|db| verify_direct_peer(db.conn(), ws, peer, &nonce, signature))?;
+    host.peer_reachable(ws, peer, true);
     if peer_head.as_slice() != head {
         // Alternate directions to bound buffering even for full snapshots.
         for outbound in [expected.is_some(), expected.is_none()] {
@@ -196,5 +202,7 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
             send(s, &host.with_db(|db| seal_peer_ack(db.conn(), ws))?).await?;
         }
     }
-    Ok(())
+    let peer_id = peer.to_owned();
+    host.with_db(|db| record_last_synced(db.conn(), ws))?;
+    Ok(peer_id)
 }

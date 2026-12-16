@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS sync_delivery (
 CREATE TABLE IF NOT EXISTS sync_device_identity (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   device_id TEXT NOT NULL,
+  device_name TEXT NOT NULL DEFAULT '',
   ed25519_secret_key BLOB NOT NULL,
   x25519_secret_key BLOB NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS sync_dropbox_account (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   account_id TEXT NOT NULL,
   refresh_token TEXT NOT NULL,
+  email TEXT,
   access_token TEXT,
   access_token_expires_at TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -44,7 +46,8 @@ CREATE TABLE IF NOT EXISTS sync_worksite_state (
   arti_client_auth_secret_key BLOB,
   peer_ack_frontiers_blob BLOB NOT NULL DEFAULT X'',
   last_compacted_frontier BLOB NOT NULL DEFAULT X'',
-  enrollment_id BLOB NOT NULL DEFAULT X''
+  enrollment_id BLOB NOT NULL DEFAULT X'',
+  last_synced_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS sync_key_rotations (
   worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
@@ -90,6 +93,7 @@ CREATE TABLE IF NOT EXISTS sync_pending_invites (
   request_bytes BLOB,
   submitted INTEGER NOT NULL DEFAULT 0,
   delegation BLOB NOT NULL DEFAULT X'',
+  ticket_text TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (worksite_id, invite_id)
 );
@@ -111,6 +115,12 @@ CREATE TABLE IF NOT EXISTS sync_pending_envelopes (
   envelope_bytes BLOB NOT NULL,
   PRIMARY KEY (worksite_id, envelope_id)
 );
+CREATE TABLE IF NOT EXISTS sync_peer_activity (
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  PRIMARY KEY (worksite_id, device_id)
+);
 DROP TRIGGER IF EXISTS worker_drafts_cascade_worker;
 CREATE TRIGGER worker_drafts_cascade_worker
 AFTER DELETE ON workers
@@ -121,7 +131,7 @@ END;
 
 /// Tables holding keys, credentials or transport state. They are emptied in every exported copy
 /// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 10] = [
+pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 11] = [
     "sync_delivery",
     "sync_device_identity",
     "sync_dropbox_account",
@@ -132,11 +142,12 @@ pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 10] = [
     "sync_pending_invites",
     "sync_join_attempts",
     "sync_pending_envelopes",
+    "sync_peer_activity",
 ];
 
 /// `sync_worksite_state` columns reset in an exported or restored copy, with the SQL value
 /// each is reset to. Only `worksite_id`, `sync_mode` and `lifecycle_state` travel.
-pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 13] = [
+pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 14] = [
     ("crdt_doc_blob", "X''"),
     ("current_epoch", "0"),
     ("current_epoch_id", "X''"),
@@ -150,6 +161,7 @@ pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 13] = [
     ("peer_ack_frontiers_blob", "X''"),
     ("last_compacted_frontier", "X''"),
     ("enrollment_id", "X''"),
+    ("last_synced_at", "NULL"),
 ];
 
 /// A synced Worksite in a copy is disconnected; an unsynced one is simply active.
@@ -165,7 +177,7 @@ fn has_table(conn: &Connection, name: &str) -> bool {
     .is_ok()
 }
 
-/// v29 was experimental. Retain the relational projection and local drafts.
+/// v29 and the two incompatible v30 layouts were experimental. Retain the relational projection and local drafts.
 pub(crate) fn retire_experimental_groups(conn: &Connection) -> Result<()> {
     conn.execute_batch("CREATE TEMP TABLE retired_groups AS SELECT worksite_id,sync_mode FROM sync_worksite_state WHERE sync_mode!='off'")?;
     for table in DEVICE_PRIVATE_SYNC_TABLES
@@ -310,6 +322,7 @@ pub(crate) fn wipe_all_sync_tables(conn: &Connection) -> Result<()> {
 /// Validates sync tables inside `store_validation::validate`.
 pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
     for table in [
+        "sync_delivery",
         "sync_device_identity",
         "sync_dropbox_account",
         "sync_worksite_state",
@@ -320,6 +333,7 @@ pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
         "sync_pending_invites",
         "sync_join_attempts",
         "sync_pending_envelopes",
+        "sync_peer_activity",
     ] {
         if !has_table(conn, table) {
             return Err(Error::Message(format!(

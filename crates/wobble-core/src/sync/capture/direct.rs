@@ -131,7 +131,7 @@ pub fn direct_submission(
     if request.arti_client_auth_public_key.is_none() || request.arti_onion_address.is_none() {
         return Err(invalid());
     }
-    conn.execute("UPDATE sync_pending_invites SET submitted=1,request_bytes=?3 WHERE worksite_id=?1 AND invite_id=?2",params![ws,id,bytes])?;
+    conn.execute("UPDATE sync_pending_invites SET submitted=1,request_bytes=?3,ticket_text=NULL WHERE worksite_id=?1 AND invite_id=?2",params![ws,id,bytes])?;
     Ok(None)
 }
 pub fn direct_version(conn: &Connection, ws: &str) -> Result<Vec<u8>> {

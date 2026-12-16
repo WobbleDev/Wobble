@@ -516,6 +516,8 @@ impl<H: Host> Worker<H> {
                     .with_db(|db| finish_gc(db.conn(), &self.ws, &ids))?;
             }
         }
+        self.host
+            .with_db(|db| record_last_synced(db.conn(), &self.ws))?;
         Ok(())
     }
     async fn recover_snapshot(&self, site: &SyncedWorksite) -> Result<()> {

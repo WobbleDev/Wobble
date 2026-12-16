@@ -16,6 +16,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { syncDotClass, syncDotTone } from '#lib/shared/sync/status-summary.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import AppBreadcrumbs from './app-breadcrumbs.svelte';
 	import ContactCsvImportDialog from '../../features/workers/contact-import/contact-csv-import-dialog.svelte';
@@ -74,8 +75,13 @@
 		{#if sync.status && sync.status.mode !== 'off'}
 			<Popover.Root>
 				<Popover.Trigger
+					data-mobile-sync-pill
 					class="rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2"
-					>{sync.label}</Popover.Trigger
+					><span
+						class="inline-block size-2 rounded-full {syncDotClass(syncDotTone(sync.status))}"
+						aria-hidden="true"
+					></span>
+					{sync.label}</Popover.Trigger
 				>
 				<Popover.Content align="end" class="grid gap-2 text-sm">
 					<strong>{m.sync_count(sync.counts)}</strong>
@@ -85,7 +91,7 @@
 							{m.sync_upload_time({ time: sync.time(sync.status.uploadedAt) })}
 						</p>{/if}
 					{#if sync.notice}<p>{sync.notice}</p>{/if}
-					<a class="underline" href={resolve('/settings#sync')}>{m.sync_title()}</a>
+					<a class="underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
 				</Popover.Content>
 			</Popover.Root>
 		{/if}

@@ -244,6 +244,13 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
         let response=app.with_sync_db(|db|{
             let Some(site)=resolve_request_worksite(db.conn(),&forwarded)? else{return Ok(api::failure("sync_invalid"))};
             let Some(state)=LifecycleState::parse(&forwarded.query) else{return Ok(api::failure("sync_invalid"))};
+            if state == LifecycleState::PeerConflictHalted {
+                let current = wobble_core::sync::lifecycle::worksite_sync_status(db.conn(), &site.id)?;
+                if current.0.is_enabled() && current.1 == LifecycleState::Active {
+                    api::seed_fixture_conflict(db, &site.id)?;
+                    return Ok(api::SyncReply::default().response());
+                }
+            }
             let n=db.conn().execute("UPDATE sync_worksite_state SET lifecycle_state=?1 WHERE worksite_id=?2 AND lifecycle_state='active'",[state.as_str(),&site.id])?;
             if n==0{return Ok(api::failure("sync_invalid"))}
             Ok(api::SyncReply::default().response())

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const copyText = vi.fn(async () => {});
-vi.mock('./copy-text.ts', () => ({ copyText }));
+vi.mock('#lib/shared/text/clipboard.ts', () => ({ copyText }));
 
 const { CopyFeedback } = await import('./copy-feedback.svelte.ts');
 

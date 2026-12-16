@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::id::{random_id, IdSource};
 use crate::phone::normalize_phone;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 30;
+pub const CURRENT_SCHEMA_VERSION: i64 = 31;
 /// The versions this app upgrades from. v12 to v13 adds drafts, v13 to v14 assigns answer ids,
 /// v14 to v15 adds lookup indexes, v15 to v16 reformats stored clean phone numbers, v16
 /// to v17 replaces the single settings row with the typed key/value registry, v17 to v18
@@ -24,9 +24,9 @@ pub const CURRENT_SCHEMA_VERSION: i64 = 30;
 /// Worksite's saved views, v24 to v25 adds the committee goal column beside the committee target,
 /// v25 to v26 adds the abbreviation keys beside the short form keys, v26 to v27 drops the
 /// old committee target column, v27 to v28 removes the short form keys, and v28 to v29 adds
-/// the encrypted-at-rest worksite sync tables.
-const UPGRADABLE_SCHEMA_VERSIONS: [i64; 18] = [
-    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+/// the encrypted-at-rest worksite sync tables. v31 unifies both experimental v30 layouts.
+const UPGRADABLE_SCHEMA_VERSIONS: [i64; 19] = [
+    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
 ];
 
 /// Whether an existing database at this version is upgraded in place. The upgrade entry point
@@ -826,14 +826,17 @@ pub fn apply_migrations(conn: &Connection) -> Result<()> {
             drop_short_forms(&tx)?;
             record_migration(&tx, 28, "abbreviation-contract")?;
         }
-        // v29 adds the encrypted-at-rest worksite sync tables.
+        // v29 adds the encrypted-at-rest worksite sync tables. v31 unifies both experimental v30 layouts.
         if version <= 28 {
             tx.execute_batch(crate::sync::lifecycle::SYNC_DDL)?;
             record_migration(&tx, 29, "worksite-sync-tables")?;
         } else {
             crate::sync::lifecycle::retire_experimental_groups(&tx)?;
         }
-        record_migration(&tx, 30, "sync-receipts")?;
+        if version <= 29 {
+            record_migration(&tx, 30, "worksite-sync-metadata")?;
+        }
+        record_migration(&tx, 31, "sync-reconciliation")?;
         tx.commit()?;
         return Ok(());
     }
@@ -846,7 +849,7 @@ pub fn apply_migrations(conn: &Connection) -> Result<()> {
             .map(|v| v.to_string())
             .unwrap_or_else(|| "unknown".to_owned());
         return Err(Error::UnsupportedSchema(format!(
-            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 12, version 13, version 14, version 15, version 16, version 17, version 18, version 19, version 20, version 21, version 22, version 23, version 24, version 25, version 26, version 27, version 28 and version 29 databases; migrate older versions before starting the app."
+            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 12, version 13, version 14, version 15, version 16, version 17, version 18, version 19, version 20, version 21, version 22, version 23, version 24, version 25, version 26, version 27, version 28, version 29 and version 30 databases; migrate older versions before starting the app."
         )));
     }
 
@@ -1075,7 +1078,7 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_a_populated_v12_database_through_every_retained_step_to_v30() {
+    fn upgrades_a_populated_v12_database_through_every_retained_step_to_v31() {
         let conn = Connection::open_in_memory().unwrap();
         seed_populated(&conn, 12, "\"Back of House\"");
 
@@ -1099,7 +1102,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             migrations,
-            [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+            [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
             "a v12 source runs every step once"
         );
     }
@@ -1207,7 +1210,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             migrations,
-            [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+            [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
         );
         let settings: Vec<(String, String)> = conn
             .prepare("SELECT key, value FROM app_settings ORDER BY rowid")
@@ -1419,7 +1422,7 @@ mod tests {
 
         apply_migrations(&conn).unwrap();
 
-        assert_eq!(read_schema_version(&conn).unwrap(), Some(30));
+        assert_eq!(read_schema_version(&conn).unwrap(), Some(31));
         let migrations: Vec<(i64, String)> = conn
             .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
             .unwrap()
@@ -1445,7 +1448,8 @@ mod tests {
                 (27, "committee-goal-contract".to_owned()),
                 (28, "abbreviation-contract".to_owned()),
                 (29, "worksite-sync-tables".to_owned()),
-                (30, "sync-receipts".to_owned()),
+                (30, "worksite-sync-metadata".to_owned()),
+                (31, "sync-reconciliation".to_owned()),
             ]
         );
 
@@ -1508,7 +1512,7 @@ mod tests {
 
         apply_migrations(&conn).unwrap();
 
-        assert_eq!(read_schema_version(&conn).unwrap(), Some(30));
+        assert_eq!(read_schema_version(&conn).unwrap(), Some(31));
         let migrations: Vec<(i64, String)> = conn
             .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
             .unwrap()
@@ -1533,7 +1537,8 @@ mod tests {
                 (27, "committee-goal-contract".to_owned()),
                 (28, "abbreviation-contract".to_owned()),
                 (29, "worksite-sync-tables".to_owned()),
-                (30, "sync-receipts".to_owned()),
+                (30, "worksite-sync-metadata".to_owned()),
+                (31, "sync-reconciliation".to_owned()),
             ]
         );
         let rows: Vec<(String, String)> = conn
@@ -1553,6 +1558,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn both_experimental_v30_schemas_upgrade_without_rejoining() {
+        for partial in [
+            "DROP TABLE sync_peer_activity; ALTER TABLE sync_worksite_state DROP COLUMN last_synced_at; ALTER TABLE sync_device_identity DROP COLUMN device_name; ALTER TABLE sync_dropbox_account DROP COLUMN email; ALTER TABLE sync_pending_invites DROP COLUMN ticket_text;",
+            "DROP TABLE sync_delivery; ALTER TABLE sync_join_attempts DROP COLUMN consent_hash;",
+        ] {
+            let c=Connection::open_in_memory().unwrap();
+            apply_migrations(&c).unwrap();
+            c.execute_batch("UPDATE schema_migrations SET version=30;
+                INSERT INTO worksites(id,name,committee_goal) VALUES('experimental','Local',5);
+                INSERT INTO sync_worksite_state(worksite_id,sync_mode,epoch_keys_blob) VALUES('experimental','direct_arti',X'01');").unwrap();
+            c.execute_batch(partial).unwrap();
+            apply_migrations(&c).unwrap();
+            apply_migrations(&c).unwrap();
+            assert_eq!(read_schema_version(&c).unwrap(),Some(31));
+            crate::sync::lifecycle::validate_sync_tables(&c).unwrap();
+            assert_eq!(c.query_row("SELECT name FROM worksites JOIN sync_worksite_state ON id=worksite_id WHERE lifecycle_state='disconnected_after_restore' AND length(epoch_keys_blob)=0 AND last_synced_at IS NULL",[],|r|r.get::<_,String>(0)).unwrap(),"Local");
+            c.prepare("SELECT consent_hash FROM sync_join_attempts").unwrap();
+        }
+    }
     #[test]
     fn experimental_upgrade_disconnects_without_losing_local_records() {
         let conn = Connection::open_in_memory().unwrap();
@@ -1580,10 +1605,10 @@ mod tests {
             message.contains("schema version 11 is unsupported"),
             "{message}"
         );
-        assert!(message.contains("schema version 30"), "{message}");
+        assert!(message.contains("schema version 31"), "{message}");
         assert!(
             message.contains(
-                "version 12, version 13, version 14, version 15, version 16, version 17, version 18, version 19, version 20, version 21, version 22, version 23, version 24, version 25, version 26, version 27, version 28 and version 29"
+                "version 12, version 13, version 14, version 15, version 16, version 17, version 18, version 19, version 20, version 21, version 22, version 23, version 24, version 25, version 26, version 27, version 28, version 29 and version 30"
             ),
             "{message}"
         );
@@ -1611,7 +1636,7 @@ mod tests {
 
         apply_migrations(&conn).unwrap();
 
-        assert_eq!(read_schema_version(&conn).unwrap(), Some(30));
+        assert_eq!(read_schema_version(&conn).unwrap(), Some(31));
         assert_no_assignment_schema(&conn);
         let migrations: Vec<(i64, String)> = conn
             .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -1635,7 +1660,8 @@ mod tests {
                 (27, "committee-goal-contract".to_owned()),
                 (28, "abbreviation-contract".to_owned()),
                 (29, "worksite-sync-tables".to_owned()),
-                (30, "sync-receipts".to_owned()),
+                (30, "worksite-sync-metadata".to_owned()),
+                (31, "sync-reconciliation".to_owned()),
             ]
         );
         let worker: String = conn
@@ -1698,7 +1724,7 @@ mod tests {
 
         apply_migrations(&conn).unwrap();
 
-        assert_eq!(read_schema_version(&conn).unwrap(), Some(30));
+        assert_eq!(read_schema_version(&conn).unwrap(), Some(31));
         assert_no_assignment_schema(&conn);
         let migrations: Vec<(i64, String)> = conn
             .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -1721,7 +1747,8 @@ mod tests {
                 (27, "committee-goal-contract".to_owned()),
                 (28, "abbreviation-contract".to_owned()),
                 (29, "worksite-sync-tables".to_owned()),
-                (30, "sync-receipts".to_owned()),
+                (30, "worksite-sync-metadata".to_owned()),
+                (31, "sync-reconciliation".to_owned()),
             ]
         );
         let workers = read_workers(&conn, &worksite()).unwrap();
@@ -1734,14 +1761,14 @@ mod tests {
 
         apply_migrations(&conn).unwrap();
 
-        assert_eq!(read_schema_version(&conn).unwrap(), Some(30));
+        assert_eq!(read_schema_version(&conn).unwrap(), Some(31));
         assert_no_assignment_schema(&conn);
         let bootstrap: (i64, String) = conn
             .query_row("SELECT version, name FROM schema_migrations", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
             .unwrap();
-        assert_eq!(bootstrap, (30, "current-schema-bootstrap".to_owned()));
+        assert_eq!(bootstrap, (31, "current-schema-bootstrap".to_owned()));
     }
 
     /// A fresh bootstrap and an upgraded source end with the same schema: the same objects,

@@ -60,7 +60,7 @@ Any implementation must uphold these boundaries:
 ```text
 src-tauri/                  # Wires wobble-core + wobble-sync + QuitGate/TauriHost::exit + Tauri IPC
 crates/
-├── wobble-core/            # Pure synchronous Rust: SQLCipher, schema v30, explicit CRDT mutations,
+├── wobble-core/            # Pure synchronous Rust: SQLCipher, schema v31, explicit CRDT mutations,
 │                           # canonicalization pass, envelope seal/open, projection
 ├── wobble-sync/            # Async Tokio runtime: SyncTransport trait, DropboxApiTransport,
 │                           # ArtiTransport (isolated =0.49.0 adapter), coordinator, bounded queues
@@ -206,7 +206,7 @@ All active peers persist the signed `KeyRotationEnvelope` chain in `sync_key_rot
 
 ---
 
-## 5. CRDT Model, Canonicalization & Schema v30 (`crates/wobble-core`)
+## 5. CRDT Model, Canonicalization & Schema v31 (`crates/wobble-core`)
 
 A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of truth, projected atomically into Wobble's relational tables so Overview, the Workers table, Mapping, and `saved_views` continue operating unchanged.
 
@@ -219,12 +219,12 @@ A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of tr
 - **Out-of-order delivery:** a delta from a later epoch, or missing a causal parent, is held in `sync_pending_envelopes` (bounded; refused when full), is not marked seen, and is retried after each apply. A delta a rotation overtook is accepted if this device holds that epoch's key, the author was a member then and falls within any later revocation cutoff.
 - **Isolation:** a delta cannot write ids another Worksite owns (they are skipped; joining such a Worksite is refused); blank, untrimmed and `new` ids are reserved; `worker_drafts_cascade_worker` deletes only within the deleted worker's Worksite.
 
-### 5.2 Schema v30 and experimental groups
+### 5.2 Schema v31 and experimental groups
 
-A verified pre-upgrade backup precedes the v29 upgrade. Retire experimental sync
-tables locally while keeping Worksite records, saved views and drafts. Affected
+A verified pre-upgrade backup precedes the v31 upgrade. Retire v29 and both experimental v30 sync
+layouts locally while keeping Worksite records, saved views and drafts. Affected
 Worksites require a fresh group or a local-only choice. No old group is contacted.
-Restore supports versions 12 through 30.
+Restore supports versions 12 through 31.
 
 - **`sync_delivery`** stores upload and group confirmation times privately.
   Direct and Dropbox use signed acknowledgments after application. Each current
@@ -232,13 +232,14 @@ Restore supports versions 12 through 30.
   A solo device waits. Membership changes clear receipts and restart Dropbox
   scanning so earlier files can be read with the new keys.
 
-- **`sync_device_identity`** _(device-private; stripped on export, wiped on restore)_: Installation-specific `Ed25519` + `X25519` keypair and immutable `device_id`.
-- **`sync_dropbox_account`** _(device-private; stripped on export, wiped on restore)_: App-wide Dropbox `account_id` (`dbid:...`), encrypted OAuth PKCE refresh token, and short-lived access token metadata.
-- **`sync_worksite_state`:** Per-Worksite `sync_mode`, `lifecycle_state` (`active | disconnected_after_restore | needs_relink | peer_conflict_halted | revoked`), `crdt_doc_blob`, `current_epoch`, `current_epoch_id`, `epoch_keys_blob`, `member_registry_blob`, `dropbox_shared_folder_id`, `dropbox_cursor`, `arti_hs_nickname`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `peer_ack_frontiers_blob`, `last_compacted_frontier`, `enrollment_id`.
+- **`sync_device_identity`** _(device-private; stripped on export, wiped on restore)_: Installation-specific `Ed25519` + `X25519` keypair, immutable `device_id` and sanitized `device_name`.
+- **`sync_dropbox_account`** _(device-private; stripped on export, wiped on restore)_: App-wide Dropbox `account_id` (`dbid:...`), `email`, encrypted OAuth PKCE refresh token, and short-lived access token metadata.
+- **`sync_worksite_state`:** Per-Worksite `sync_mode`, `lifecycle_state` (`active | disconnected_after_restore | needs_relink | peer_conflict_halted | revoked`), `crdt_doc_blob`, `current_epoch`, `current_epoch_id`, `epoch_keys_blob`, `member_registry_blob`, `dropbox_shared_folder_id`, `dropbox_cursor`, `arti_hs_nickname`, `arti_onion_secret_key`, `arti_client_auth_secret_key`, `peer_ack_frontiers_blob`, `last_compacted_frontier`, `enrollment_id`, `last_synced_at`.
 - **`sync_key_rotations`:** `(worksite_id, epoch, epoch_id, prev_epoch_id, previous_folder, envelope_bytes)` persisting the signed `KeyRotationEnvelope` chain.
 - **`sync_envelopes_seen`:** `(worksite_id, envelope_id, received_at, delta_for_gc, auxiliary_for_gc, latest_ack_author)` recorded in the capture or verified apply transaction.
 - **`sync_outbox`** _(device-private; stripped on export, wiped on restore)_: `(envelope_id, worksite_id, envelope_bytes, pending_transports, retry_count, next_retry_at)`.
-- **`sync_pending_invites`:** `(worksite_id, invite_id, bootstrap_secret, delegation, created_at, dropbox_target, invite_folder, submitted, request_bytes)`.
+- **`sync_pending_invites`:** `(worksite_id, invite_id, bootstrap_secret, delegation, created_at, dropbox_target, invite_folder, submitted, request_bytes, ticket_text)`; `ticket_text` is cleared once a join request arrives.
+- **`sync_peer_activity`** _(device-private; stripped on export, wiped on restore)_: `(worksite_id, device_id, last_seen_at)`.
 - **`sync_pending_approvals`** _(device-private)_: `(worksite_id, invite_id, invite_folder, dropbox_target, direct_request_hash, direct_auth_public, approval_bytes, created_at)`.
 - **`sync_pending_envelopes`:** `(worksite_id, envelope_id, epoch, envelope_bytes)`.
 - The migration also replaces `worker_drafts_cascade_worker` with the Worksite-scoped form.
@@ -261,7 +262,7 @@ Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-cor
 
 ## 6. Backup, Restore, Passphrase Rotation, Delete & Erase State Machines
 
-- **Export backup, `.pre-auto-*`, and `.pre-erase-*`:** After `sqlcipher_export` writes `stage`, empty `sync_device_identity`, `sync_dropbox_account`, `sync_outbox`, `sync_key_rotations`, `sync_envelopes_seen`, `sync_pending_invites`, `sync_pending_approvals`, `sync_join_attempts` and `sync_pending_envelopes`, and clear every `sync_worksite_state` column except `worksite_id` and `sync_mode` (including `epoch_keys_blob`, `member_registry_blob` and `crdt_doc_blob`); synced Worksites become `disconnected_after_restore`. Run with `secure_delete` and `VACUUM`, and assert the copy is clean before it is kept. Sync is re-seeded from SQLite if enabled again.
+- **Export backup, `.pre-auto-*`, and `.pre-erase-*`:** After `sqlcipher_export` writes `stage`, empty `sync_device_identity`, `sync_dropbox_account`, `sync_outbox`, `sync_key_rotations`, `sync_envelopes_seen`, `sync_pending_invites`, `sync_pending_approvals`, `sync_join_attempts`, `sync_pending_envelopes`, `sync_delivery` and `sync_peer_activity`, and clear every `sync_worksite_state` column except `worksite_id` and `sync_mode` (including `epoch_keys_blob`, `member_registry_blob` and `crdt_doc_blob`); synced Worksites become `disconnected_after_restore`. Run with `secure_delete` and `VACUUM`, and assert the copy is clean before it is kept. Sync is re-seeded from SQLite if enabled again.
 - **Passphrase Rotation (`.pre-rotation-*.sqlite`)** keeps all sync tables so an interrupted rotation rolls back with live sync intact.
 - **Crash-Safe `Restore…`:** Execute sync sanitization inside `replacement::prepare()` on `stage` before `dst_hash` is computed, delete `arti-state/`, and mark formerly synced Worksites `lifecycle_state = 'disconnected_after_restore'`. Offer three explicit UI options: _Keep local only_, _Re-connect via a new coworker invite_ (atomically replacing local `worksites.id`), or _Start a new synced Worksite from this backup_ (mints a new `worksites.id`).
 - **Local `DELETE /api/worksite`:** Quiesce that Worksite's sync engine before locking `Mutex<App>`, delete only local SQLite rows (never deleting or unsharing the Dropbox folder for coworkers), and delete `arti-state/` if no Direct Sync Worksites remain.
@@ -271,11 +272,11 @@ Before committing projected CRDT state into `workers.sqlite`, `crates/wobble-cor
 
 ## 7. User Workflow, Privacy UX & Frontend Architecture
 
-Settings → Privacy → Sync and account holds the installation-wide Dropbox link and separate Worksite mode controls. The device list exposes equal-peer removal with confirmation. Send the expiring invitation privately. The issuer can cancel, approve or decline. The joiner pastes the ticket and checks approval. Dropbox account mismatch, email verification, revocation and expiry have separate recovery guidance.
+Configuration owns all per-Worksite Sync controls in its `#sync` section below the Worksite bar: Local only, Always-Available Sync via Dropbox and Direct Sync via Tor mode cards with explicit privacy consent, Invite coworker, Invitations & requests, Authorized devices, and all lifecycle recovery states. Settings → Privacy owns only the installation-wide Dropbox account link/unlink and lists the Worksites that depend on it. The Navigation rail, mobile header, Worksite switcher and top alert banner surface ambient sync status and route to Configuration → Sync.
 
-`GET /api/sync/account` and `GET /api/sync/status` expose capabilities and a credential-free summary. `POST /api/sync` accepts the generated SyncCommand union. The desktop drains workers before mutations, uses the existing unlocked App, and reconciles workers on completion. The shim simulates enrollment only under WOBBLE_SYNC_FIXTURE=1.
+`GET /api/sync/account` and `GET /api/sync/status` expose capabilities and the local status, including device names, sync timestamps, peer activity and reachability, revoked peers, deterministic six-digit Join and Conflict Branch Safety Numbers, open invite tickets and conflict branch signer/revokee names. `POST /api/sync` accepts the generated SyncCommand union, including local ticket `Inspect` and `RenameDevice`. The desktop drains workers before mutations, uses the existing unlocked App, and reconciles workers on completion; `Inspect` is answered locally without quiescing workers. The shim simulates enrollment and conflict fixtures only under WOBBLE_SYNC_FIXTURE=1.
 
-The header links to Settings. A restored copy can stay local, be replaced with an approved snapshot, or found a fresh group. Reauthorization resumes Dropbox. Conflicting revocations pause edits until a branch is adopted or the group is left. Removed devices can edit offline. The erase receipt lists any older copies still containing private state.
+Schema v31 adds device names, Dropbox account email, `last_synced_at`, persisted open invite tickets and the device-local `sync_peer_activity` table; Wire Format v2 binds `joiner_device_name` into the JoinRequest MAC and preserves encrypted peer and revoked-peer names. A restored copy can stay local, be replaced with an approved snapshot, find a new synced Worksite, or reconnect via invite. Reauthorization resumes Dropbox. Conflicting revocations compare branches by Safety Number and human-readable signer/revokee names, keeping edits local until the verified membership and pending changes are reviewed or the copy is detached. Removed devices can edit offline. The erase receipt lists any older copies still containing private state.
 
 `wobble://sync-updated` carries only worksiteId and lifecycleState. A 100 ms debounce coalesces events for the active Worksite. The shell primes the dataset and invalidates the layout without navigating or closing the record panel. The client discards stale reads after a switch. English and Latin American Spanish use Paraglide catalogs.
 

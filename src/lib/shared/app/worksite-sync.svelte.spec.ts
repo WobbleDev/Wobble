@@ -1,6 +1,7 @@
-import { afterEach, it, expect, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createWorksiteSync } from './worksite-sync.svelte.ts';
 import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
+import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
 
 function setup(lifecycleState: SyncStatus['lifecycleState']) {
 	let active = 'one';
@@ -10,11 +11,14 @@ function setup(lifecycleState: SyncStatus['lifecycleState']) {
 	const status = vi.fn(async (): Promise<SyncStatus> => ({
 		worksiteId: 'one',
 		mode: 'direct_arti',
-		active: [],
-		revoked: [],
+		lifecycleState,
+		epoch: 1,
+		lastSyncedAt: null,
 		deviceId: null,
+		deviceName: null,
+		peers: [],
+		revokedPeers: [],
 		invites: [],
-		branches: [],
 		confirmed: [],
 		queued: 0,
 		confirmedAt: null,
@@ -22,13 +26,21 @@ function setup(lifecycleState: SyncStatus['lifecycleState']) {
 		review: null,
 		needsSetup: false,
 		missingHistory: false,
+		conflictBranches: [],
 		pending: false,
-		retrying: false,
-		lifecycleState
+		retrying: false
+	}));
+	const account = vi.fn(async (): Promise<SyncAccount> => ({
+		configured: true,
+		accountId: null,
+		email: null,
+		deviceName: null,
+		worksites: []
 	}));
 	const sync = createWorksiteSync({
 		active: () => active,
 		status,
+		account,
 		refresh,
 		listen: async (f) => {
 			emit = f;
@@ -40,21 +52,29 @@ function setup(lifecycleState: SyncStatus['lifecycleState']) {
 		refresh,
 		release,
 		status,
+		account,
 		send: (id: string) => emit(id),
 		change: () => (active = 'two')
 	};
 }
 afterEach(() => vi.useRealTimers());
 it.each([
-	['disconnected_after_restore', 'restore or sync upgrade'],
-	['peer_conflict_halted', 'Sharing paused'],
-	['revoked', 'removed'],
-	['needs_relink', 'paused']
-] as const)('shows the %s recovery notice', async (state, copy) => {
+	['disconnected_after_restore', 'restore or sync upgrade', 'Needs attention'],
+	['peer_conflict_halted', 'paused', 'Sync paused — conflict'],
+	['revoked', 'removed', 'Device removed'],
+	['needs_relink', 'paused', 'Needs attention']
+] as const)('shows the %s recovery notice', async (state, copy, label) => {
 	const { sync } = setup(state);
 	await sync.load();
 	expect(sync.notice).toContain(copy);
-	expect(sync.label).toBe('Action needed');
+	expect(sync.label).toBe(label);
+});
+it('loads the Active Worksite status and installation-wide account together', async () => {
+	const { sync, status, account } = setup('active');
+	await sync.load();
+	expect(status).toHaveBeenCalledTimes(1);
+	expect(account).toHaveBeenCalledTimes(1);
+	expect(sync.account?.configured).toBe(true);
 });
 it('coalesces updates and prevents a late read from replacing another Worksite’s drafts', async () => {
 	vi.useFakeTimers();
@@ -78,7 +98,18 @@ it('coalesces updates and prevents a late read from replacing another Worksite�
 
 it('requires all current peers to confirm and invalidates success on a new save', async () => {
 	const { sync, status } = setup('active');
-	const base = { ...(await status()), deviceId: 'a', active: ['a', 'b', 'c'], confirmed: ['b'] };
+	const base = {
+		...(await status()),
+		deviceId: 'a',
+		peers: ['a', 'b', 'c'].map((deviceId) => ({
+			deviceId,
+			deviceName: deviceId,
+			thisComputer: deviceId === 'a',
+			reachable: false,
+			lastSeenAt: null
+		})),
+		confirmed: ['b']
+	};
 	status.mockResolvedValue(base);
 	await sync.load();
 	expect(sync.label).toBe('Delivered to 1 of 2 devices');
@@ -88,7 +119,7 @@ it('requires all current peers to confirm and invalidates success on a new save'
 	status.mockResolvedValue({ ...base, pending: true, queued: 1, confirmed: [] });
 	await sync.load();
 	expect(sync.label).toBe('Saved locally');
-	status.mockResolvedValue({ ...base, active: ['a'], confirmed: [] });
+	status.mockResolvedValue({ ...base, peers: [], confirmed: [] });
 	await sync.load();
 	expect(sync.label).toBe('Waiting for teammates');
 });
