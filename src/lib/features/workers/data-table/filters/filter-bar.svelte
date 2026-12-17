@@ -238,12 +238,12 @@
 	}
 </script>
 
-<div class="filter-bar border-b border-rule lg:pe-(--workers-card-space)">
+<div class="border-b border-rule">
 	<div
 		data-testid="workers-toolbar"
-		class="toolbar flex flex-wrap items-center justify-between gap-2 px-3 py-4 lg:px-4"
+		class="flex flex-wrap items-center justify-between gap-2 px-3 py-4 lg:px-4"
 	>
-		<div class="worker-search flex min-w-0 flex-1 items-center gap-2 max-lg:contents lg:basis-36">
+		<div class="flex min-w-0 flex-1 items-center gap-2 max-lg:contents lg:flex-wrap">
 			<Input
 				type="search"
 				data-worker-search
@@ -251,7 +251,7 @@
 				placeholder={m.workers_search_name()}
 				value={nameSearch}
 				oninput={(event) => updateNameSearch(event.currentTarget.value)}
-				class="order-last min-h-tap w-full min-w-0 basis-full lg:order-none lg:h-8 lg:min-h-8 lg:max-w-40 lg:flex-1"
+				class="order-last min-h-tap w-full min-w-0 basis-full lg:order-none lg:h-8 lg:min-h-8 lg:w-40 lg:basis-auto"
 			/>
 			<span
 				data-testid="worker-count"
@@ -327,35 +327,3 @@
 		</div>
 	{/if}
 </div>
-
-<style>
-	/* The record card can leave a desktop toolbar with less space than a
-       tablet. Keep Search and the count together, then group the actions. */
-	@media (width >= 64rem) {
-		.filter-bar {
-			container: worker-toolbar / inline-size;
-		}
-		@container worker-toolbar (width < 34rem) {
-			.toolbar {
-				padding-block: 0.75rem;
-				justify-content: flex-start;
-			}
-			.worker-search {
-				flex-basis: 100%;
-				grid-column: 1/-1;
-			}
-			.worker-search :global(input) {
-				max-width: none;
-			}
-		}
-		@container worker-toolbar (width < 24.5rem) {
-			.toolbar {
-				display: grid;
-				grid-template-columns: repeat(2, minmax(0, 1fr));
-			}
-			.toolbar > div:not(.worker-search) :global(button) {
-				width: 100%;
-			}
-		}
-	}
-</style>

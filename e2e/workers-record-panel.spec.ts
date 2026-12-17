@@ -150,7 +150,27 @@ test('opening the card does not move the header cells or the bulk bar', async ({
 	expect(await bulk.boundingBox()).toEqual(bulkBefore);
 });
 
-test('the open card leaves the toolbar, last column filter and bulk actions reachable', async ({
+test('the open card overlays the toolbar without moving its controls', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	const toolbar = page.getByTestId('workers-toolbar');
+	const controls = toolbar.locator('input, button');
+	const boxes = async () =>
+		Promise.all((await controls.all()).map((control) => control.boundingBox()));
+	for (const width of [1440, 1280, 1024]) {
+		await page.setViewportSize({ width, height: 720 });
+		const before = await boxes();
+		await selectWorker(page, 'Ada Lovelace');
+		const card = inspector(page, 'Ada Lovelace');
+		await expect(card).toBeVisible();
+		expect(await boxes()).toEqual(before);
+		await card.getByRole('button', { name: 'Close', exact: true }).click();
+	}
+});
+
+test('the open card leaves the last column filter and bulk actions reachable', async ({
 	page,
 	request
 }) => {
@@ -161,8 +181,6 @@ test('the open card leaves the toolbar, last column filter and bulk actions reac
 	await expect(card).toBeVisible();
 	for (const width of [1440, 1280, 1024]) {
 		await page.setViewportSize({ width, height: 720 });
-		await page.getByRole('button', { name: 'New Worker', exact: true }).click({ trial: true });
-		await page.getByRole('button', { name: 'Columns', exact: true }).click({ trial: true });
 		await page
 			.getByTestId('bulk-bar')
 			.getByRole('button', { name: /Delete/ })
