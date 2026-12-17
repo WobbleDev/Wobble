@@ -149,82 +149,9 @@ test('bar segments open the Workers of that standing, for a group and for the wh
 	// The Overall bar spans the Worksite: all three Supporters.
 	await page
 		.getByRole('region', { name: 'Overall support' })
-		.getByRole('link', { name: /^3 Supporters\. Open in Workers$/ })
+		.getByRole('link', { name: /^3 Supporters, of all Workers\. Open in Workers$/ })
 		.click();
 	await page.waitForURL(/\/workers/);
 	await appReady(page);
 	await expect(workerRows(page)).toHaveCount(3);
-});
-
-test('small Assessment groups have a labelled target, a single Tab stop and the right Workers', async ({
-	page,
-	request,
-	browserName
-}) => {
-	const configured = await request.put('/api/attributes', { data: [] });
-	expect(configured.ok()).toBeTruthy();
-	await createWorkerWithIds(request, { name: 'Ari', assessment: 'Leader' });
-	await createWorkerWithIds(request, { name: 'Bea', assessment: 'Supporter' });
-	for (let n = 0; n < 25; n++) {
-		await createWorkerWithIds(request, { name: 'Worker ' + n, assessment: 'Unassessed' });
-	}
-	await page.setViewportSize({ width: 1024, height: 640 });
-	await page.goto('/overview');
-	await appReady(page);
-	const card = page.getByRole('region', { name: 'Overall support' });
-	await expect(card.locator('[data-support-count]')).toHaveText('2 of 27 workers');
-	await expect(card.getByRole('link')).toHaveCount(3);
-	const leader = card.getByRole('link', { name: '1 Leader. Open in Workers' });
-	await expect(leader.locator('.seg-count')).toHaveCount(0);
-	await expect(leader.locator('[data-assessment-label]')).toHaveText('Leader');
-	await expect(leader).toHaveText(/1\s*Leader/);
-	// WebKit follows the macOS setting that includes links with Option-Tab.
-	const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
-	await card.getByRole('button', { name: /2 of 27 workers/ }).focus();
-	await page.keyboard.press(tab);
-	await expect(leader).toBeFocused();
-	await page.keyboard.press(tab);
-	await expect(card.getByRole('link', { name: /1 Supporter/ })).toBeFocused();
-
-	await page.setViewportSize({ width: 390, height: 844 });
-	await expect.poll(async () => (await leader.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-	await leader.locator('[data-assessment-label]').click();
-	await page.waitForURL(/\/workers/);
-	await appReady(page);
-	await expect(workerRows(page)).toHaveCount(1);
-	await expect(workerRows(page)).toContainText('Ari');
-
-	await page.goBack();
-	await appReady(page);
-	await card
-		.getByRole('link', { name: /1 Supporter/ })
-		.locator('.seg')
-		.click();
-	await page.waitForURL(/\/workers/);
-	await appReady(page);
-	await expect(workerRows(page)).toHaveCount(1);
-	await expect(workerRows(page)).toContainText('Bea');
-});
-
-test('resizing across the desktop breakpoint keeps the open branch and refits its rows without errors', async ({
-	page,
-	request
-}) => {
-	const errors: string[] = [];
-	page.on('pageerror', (error) => errors.push(error.message));
-	await seed(request);
-	await openOverview(page);
-	const groups = byCard(page);
-	await groups.getByRole('button', { name: 'Expand Kitchen' }).click();
-	const visible = groups.locator('[data-group-row]:not([inert])');
-	await expect(visible).toHaveCount(4);
-	await page.setViewportSize({ width: 1024, height: 640 });
-	await expect.poll(() => visible.count()).toBeLessThan(4);
-	await page.setViewportSize({ width: 900, height: 740 });
-	const key = page.getByRole('region', { name: 'Overall support' }).getByRole('link').first();
-	await expect.poll(async () => (await key.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-	await page.setViewportSize({ width: 1440, height: 1000 });
-	await expect(visible).toHaveCount(4);
-	await expect(groups.getByRole('button', { name: 'Collapse Kitchen' })).toBeVisible();
-	expect(errors).toEqual([]);
 });

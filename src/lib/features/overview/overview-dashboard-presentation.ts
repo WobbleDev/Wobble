@@ -121,18 +121,6 @@ export function segments(
 		.map((option) => ({ option, count: counts[option] }));
 }
 
-/** The filled band and its link describe the same standing, including narrow slices.
- * Keep offsets in Workers so only the browser converts the shares into pixels. */
-export function supportBand(counts: Record<AssessmentOption, number>) {
-	let total = 0;
-	const parts = segments(counts).map(({ option, count }) => {
-		const start = total;
-		total += count;
-		return { option, count, start };
-	});
-	return { parts, total };
-}
-
 /**
  * A segment's fill: the Assessment colour, or Unassessed's neutral mix into the panel. The
  * dark theme's default palette and the colour-blind palette draw their bars on `--assess-*-bar`

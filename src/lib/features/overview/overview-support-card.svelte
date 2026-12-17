@@ -13,8 +13,9 @@
 	} from './overview-dashboard-presentation.ts';
 	import CoverageMarks from './coverage-marks.svelte';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
-	import OverallAssessments from './overall-assessments.svelte';
+	import OverviewSegmentBar from './overview-segment-bar.svelte';
 	import { overviewFocus } from './overview-focus.svelte.ts';
+	import { segmentHref } from './summary-links.ts';
 
 	let {
 		overall,
@@ -46,11 +47,6 @@
 	/* The Overall support figure counts up along the support band's timing curve
 	   while the entrance animation runs, then reads the exact value. */
 	const supportFinal = $derived(Math.round(overall.rate * 100));
-	const supportCount = $derived(
-		overall.total === 1
-			? m.overview_support_count_one({ support: overall.support })
-			: m.overview_support_count({ support: overall.support, total: overall.total })
-	);
 	const supportPercent = $derived(
 		entranceAnimationState === 'running'
 			? entranceAnimationCountUp(supportFinal, entranceAnimationElapsed)
@@ -110,7 +106,7 @@
 
 <!-- Support and coverage -->
 <section
-	class="panel col-span-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 max-md:grid-cols-1 max-md:gap-y-3"
+	class="panel col-span-2 grid grid-cols-[auto_1fr] items-center gap-x-8"
 	aria-label={m.overview_support_title()}
 >
 	<div>
@@ -129,28 +125,37 @@
 		{:else}
 			<Tooltip.Root>
 				<Tooltip.Trigger
-					class="mt-1 block cursor-default rounded-sm text-start tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:flex max-md:items-center max-md:gap-3"
-					aria-label="{supportFinal}% — {supportCount}"
+					class="mt-1 block cursor-default rounded-sm text-start text-[clamp(2rem,28cqw,3.75rem)] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					aria-label="{supportFinal}% — {m.overview_support_count({
+						support: overall.support,
+						total: overall.total
+					})}"
 					data-support-figure
 				>
-					<span
-						class="block text-[clamp(2rem,18cqw,3rem)] leading-none font-semibold tracking-headline"
-					>
-						{supportPercent}<span class="pct-sign">%</span>
-					</span>
-					<!-- Keep the figure's height stable while the percentage counts up. -->
-					<span
-						data-support-count
-						class:invisible={supportPercent !== supportFinal}
-						class="mt-1 block text-[0.8125rem] leading-4 text-ink-2">{supportCount}</span
-					>
+					{supportPercent}<span class="pct-sign">%</span>
 				</Tooltip.Trigger>
-				<Tooltip.Content class="max-w-xs">{m.overview_summary_help_support()}</Tooltip.Content>
+				<Tooltip.Content>
+					{m.overview_support_count({ support: overall.support, total: overall.total })}
+				</Tooltip.Content>
 			</Tooltip.Root>
 		{/if}
 	</div>
 	{#if overall.total > 0}
-		<OverallAssessments {counts} {theme} {palette} />
+		<div class="self-center">
+			<OverviewSegmentBar
+				{counts}
+				height="h-9 text-xl"
+				labelled
+				hrefFor={(option) => segmentHref(undefined, option)}
+				linkLabel={(option, count) =>
+					m.overview_segment_link_all({
+						count,
+						standing: count === 1 ? assessmentLabel(option) : assessmentGroupLabel(option)
+					})}
+				{theme}
+				{palette}
+			/>
+		</div>
 	{/if}
 </section>
 

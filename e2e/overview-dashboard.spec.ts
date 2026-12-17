@@ -128,20 +128,11 @@ test('shows Overall support and Committee coverage figures', async ({ page, requ
 
 	const overall = overallCard(page);
 	await expect(overall).toContainText('63');
-	await expect(overall.locator('[data-support-count]')).toHaveText('5 of 8 workers');
-	await expect(overall.getByRole('link')).toHaveCount(6);
-	await expect(overall.locator('[data-assessment-label]')).toHaveText([
-		'Leader',
-		'Activist',
-		'Supporters',
-		'Disengaged',
-		'Hostile',
-		'Unassessed'
-	]);
-	await expect(overall.getByRole('button', { name: /5 of 8 workers/ })).toBeVisible();
+	await expect(overall).not.toContainText('of all Workers');
+	await expect(overall.getByRole('button', { name: /5 of 8, of all Workers/ })).toBeVisible();
 	// One segment per held standing, each naming its count at 5% of the bar and above.
 	await expect(overall.locator('.seg')).toHaveCount(6);
-	await expect(overall.getByRole('link', { name: /^3 Supporters/ })).toBeVisible();
+	await expect(overall.getByRole('link', { name: /^3 Supporters, of all Workers/ })).toBeVisible();
 
 	const coverage = coverageCard(page);
 	await expect(coverage.getByRole('heading', { name: 'Committee', exact: true })).toBeVisible();
@@ -155,7 +146,9 @@ test('shows Overall support and Committee coverage figures', async ({ page, requ
 	await expect(marks).toHaveAttribute('aria-describedby', /.+/);
 	const tipId = await marks.getAttribute('aria-describedby');
 	await expect(page.locator(`[id="${tipId}"]`)).toContainText('Leaders: 1 of 2');
-	await expect(page.locator(`[id="${tipId}"]`)).toContainText('1 Leader per 5 workers');
+	await expect(page.locator(`[id="${tipId}"]`)).toContainText(
+		'1 Leader per 5 workers, of all Workers'
+	);
 });
 
 test('bands each Department group with its support bar and coverage', async ({ page, request }) => {
@@ -472,7 +465,7 @@ test.describe('in Spanish', () => {
 		await expect(
 			page
 				.getByRole('region', { name: 'Apoyo general' })
-				.getByRole('button', { name: /1 de 1 trabajador/ })
+				.getByRole('button', { name: /1 de 1, de todos los trabajadores/ })
 		).toBeVisible();
 		await expect(page.getByRole('region', { name: 'Apoyo general' })).toBeVisible();
 		await expect(page.getByRole('heading', { name: 'Por', exact: true })).toBeVisible();
