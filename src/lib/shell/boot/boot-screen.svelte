@@ -124,62 +124,75 @@
 		{#if form.status.state === 'open' && form.busy}
 			<p role="status" class="text-sm">{copy.action}</p>
 		{:else if form.status.state === 'open' && form.status.conversion && !form.failure}
-			<h1 class="flex items-center gap-2 text-2xl font-semibold tracking-headline">
-				<CheckIcon class="size-6 shrink-0 text-state-success" />{copy.conversionDone}
+			<h1
+				class="flex min-h-[2.6em] items-start gap-2 text-2xl leading-[1.3] font-semibold tracking-headline"
+			>
+				<CheckIcon class="mt-0.5 size-6 shrink-0 text-state-success" />{copy.conversionDone}
 			</h1>
-			<p class="text-sm text-ink-2">{copy.legacy}</p>
-			<div class="grid gap-2">
-				<h2 class="text-sm font-semibold">{copy.database}</h2>
-				<FileReceipt path={form.status.conversion.databasePath} />
+			<div class="boot-fields grid gap-5">
+				<p class="text-sm text-ink-2">{copy.legacy}</p>
+				<div class="grid gap-2">
+					<h2 class="text-sm font-semibold">{copy.database}</h2>
+					<FileReceipt path={form.status.conversion.databasePath} />
+				</div>
+				<div class="grid gap-2">
+					<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
+					<FileReceipt path={form.status.conversion.recoveryPath} />
+				</div>
+				<Button type="button" class="min-h-tap md:min-h-9" onclick={() => void form.continueOpen()}
+					>{copy.continue}</Button
+				>
 			</div>
-			<div class="grid gap-2">
-				<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
-				<FileReceipt path={form.status.conversion.recoveryPath} />
-			</div>
-			<Button type="button" class="min-h-tap md:min-h-9" onclick={() => void form.continueOpen()}
-				>{copy.continue}</Button
-			>
 		{:else if form.status.state !== 'locked'}
-			<h1 class="text-2xl font-semibold tracking-headline">{copy.recovery}</h1>
-			{#if form.status.state === 'open'}<p role="alert" class="text-sm text-ink-2">
-					{copy.loadBody}
-				</p>{/if}
-			<Button
-				type="button"
-				class="min-h-tap justify-self-start md:min-h-9"
-				onclick={() => recovery.retry()}>{copy.retry}</Button
-			>
-			<details class="min-w-0 rounded-control bg-inset px-3 pb-2">
-				<summary class="min-h-tap cursor-pointer py-3 text-sm text-ink-2">{copy.details}</summary>
-				<pre
-					data-selectable
-					class="prose-value max-h-[30dvh] overflow-y-auto py-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-ink-2">{copy.diagnostic}</pre>
+			<h1 class="min-h-[2.6em] text-2xl leading-[1.3] font-semibold tracking-headline">
+				{copy.recovery}
+			</h1>
+			<div class="boot-fields grid min-w-0 gap-5">
+				{#if form.status.state === 'open'}<p role="alert" class="text-sm text-ink-2">
+						{copy.loadBody}
+					</p>{/if}
 				<Button
 					type="button"
-					class="min-h-tap md:min-h-9"
-					variant="outline"
-					onclick={() => void recovery.copy(copy.diagnostic)}>{copy.copy}</Button
+					class="min-h-tap justify-self-start md:min-h-9"
+					onclick={() => recovery.retry()}>{copy.retry}</Button
 				>
-				{#if recovery.copyState === 'copied'}<p role="status" class="mt-3 text-sm">
-						{copy.copied}
-					</p>{/if}
-				{#if recovery.copyState === 'failed'}<p role="alert" class="mt-3 text-sm text-state-error">
-						{copy.copyFailed}
-					</p>{/if}
-			</details>
-			{#if form.status.state === 'failed' && form.status.recoveryPath}<div class="grid gap-2">
-					<h2 class="text-sm font-semibold">{copy.recoveryArtifact}</h2>
-					<FileReceipt path={form.status.recoveryPath} />
-				</div>{/if}
-			{#if form.recoveryPath}<div class="grid gap-2">
-					<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
-					<FileReceipt path={form.recoveryPath} />
-				</div>{/if}
+				<details class="min-w-0 rounded-control bg-inset px-3 pb-2">
+					<summary class="min-h-tap cursor-pointer py-3 text-sm text-ink-2">{copy.details}</summary>
+					<pre
+						data-selectable
+						class="prose-value max-h-[30dvh] overflow-y-auto py-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-ink-2">{copy.diagnostic}</pre>
+					<Button
+						type="button"
+						class="min-h-tap md:min-h-9"
+						variant="outline"
+						onclick={() => void recovery.copy(copy.diagnostic)}>{copy.copy}</Button
+					>
+					{#if recovery.copyState === 'copied'}<p role="status" class="mt-3 text-sm">
+							{copy.copied}
+						</p>{/if}
+					{#if recovery.copyState === 'failed'}<p
+							role="alert"
+							class="mt-3 text-sm text-state-error"
+						>
+							{copy.copyFailed}
+						</p>{/if}
+				</details>
+				{#if form.status.state === 'failed' && form.status.recoveryPath}<div class="grid gap-2">
+						<h2 class="text-sm font-semibold">{copy.recoveryArtifact}</h2>
+						<FileReceipt path={form.status.recoveryPath} />
+					</div>{/if}
+				{#if form.recoveryPath}<div class="grid gap-2">
+						<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
+						<FileReceipt path={form.recoveryPath} />
+					</div>{/if}
+			</div>
 		{:else}
-			<h1 class="text-2xl font-semibold tracking-headline">{copy.title}</h1>
+			<h1 class="min-h-[2.6em] text-2xl leading-[1.3] font-semibold tracking-headline">
+				{copy.title}
+			</h1>
 			<form
 				autocomplete="off"
-				class="grid min-w-0 gap-4"
+				class="boot-fields grid min-w-0 gap-4"
 				onsubmit={async (event) => {
 					event.preventDefault();
 					await form.submit();
@@ -266,14 +279,13 @@
 	.boot {
 		padding-top: clamp(1.5rem, calc(50dvh - 18rem), 12rem);
 	}
-	.boot form,
-	.boot h1 {
-		animation: credential-enter var(--motion-base) var(--ease-out);
+	.boot-fields {
+		animation: credential-enter var(--motion-fast) var(--ease-out);
 	}
 	@keyframes credential-enter {
 		from {
-			opacity: 0.5;
-			translate: 0 3px;
+			opacity: 0;
+			translate: 0 4px;
 		}
 	}
 </style>
