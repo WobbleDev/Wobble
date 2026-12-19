@@ -55,6 +55,7 @@
 			{#snippet child({ props })}
 				<Button
 					{...props}
+					data-nav-menu-trigger
 					variant="ghost"
 					size="icon"
 					class="size-tap shrink-0 p-0 lg:hidden"

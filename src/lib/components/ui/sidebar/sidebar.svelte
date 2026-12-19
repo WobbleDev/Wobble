@@ -1,5 +1,7 @@
 <script lang="ts">
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { createRailHandoff } from '#lib/shell/rail-handoff.svelte.ts';
 	import { cn, type WithElementRef } from '#lib/utils.ts';
 	import { SIDEBAR_WIDTH_MOBILE } from './constants.js';
 	import { useSidebar } from './context.svelte.js';
@@ -20,6 +22,17 @@
 	} = $props();
 
 	const sidebar = useSidebar();
+	const handoff = createRailHandoff(() => ({
+		isMobile: sidebar.isMobile,
+		openMobile: sidebar.openMobile,
+		closeDrawer: () => sidebar.setOpenMobile(false),
+		reducedMotion: reducedMotion()
+	}));
+	$effect(() => {
+		void sidebar.isMobile;
+		handoff.sync();
+	});
+	$effect(() => () => handoff.dispose());
 </script>
 
 {#if collapsible === 'none'}
@@ -67,6 +80,7 @@
 		data-variant={variant}
 		data-side={side}
 		data-slot="sidebar"
+		data-rail-enter={handoff.railReveal ? 'rail' : undefined}
 	>
 		<!-- This is what handles the sidebar gap on desktop -->
 		<div

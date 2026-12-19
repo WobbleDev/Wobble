@@ -238,6 +238,7 @@
 						{#snippet child({ props })}
 							<Button
 								{...props}
+								data-worksite-trigger
 								variant="outline"
 								class="min-h-tap w-full justify-between bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
 								aria-label={worksite

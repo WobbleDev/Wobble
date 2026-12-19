@@ -84,6 +84,26 @@ html[data-motion='reduce'] [data-slot='sidebar-menu-button'] {
 html[data-motion='reduce'] [data-nav-marker] {
 	transition: none !important;
 }
+
+/* Breakpoint handoff reveals only the incoming navigation control or rail. */
+[data-rail-enter='menu'] {
+	animation: nav-handoff-menu var(--motion-fast) var(--ease-out);
+}
+[data-rail-enter='rail'] {
+	animation: nav-handoff-rail var(--motion-fast) var(--ease-out);
+}
+@keyframes nav-handoff-menu {
+	from {
+		opacity: 0;
+		translate: -4px 0;
+	}
+}
+@keyframes nav-handoff-rail {
+	from {
+		opacity: 0;
+		translate: -4px 0;
+	}
+}
 [data-rail-sync-status][data-tone='error'] {
 	color: var(--state-error);
 }
