@@ -5,7 +5,7 @@
 	 */
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
@@ -24,6 +24,9 @@
 	let worksiteName = $state(untrack(() => worksite.name));
 	let saving = $state(false);
 	let errorMessage = $state('');
+
+	let nameInput = $state<HTMLInputElement | null>(null);
+	onMount(() => nameInput?.focus());
 
 	function dismissSetup() {
 		replaceCurrentUrl((params) => params.delete('setup'), page.state);
@@ -99,6 +102,7 @@
 					>
 					<Input
 						id="setup-worksite-name"
+						bind:ref={nameInput}
 						bind:value={worksiteName}
 						class="min-h-tap lg:min-h-(--control-h)"
 						onfocus={(event) => event.currentTarget.select()}

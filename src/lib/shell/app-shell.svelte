@@ -519,17 +519,24 @@
 									class="pointer-events-auto m-auto flex max-w-md flex-col items-center justify-center gap-4 rounded-surface bg-panel p-8 text-center shadow-surface"
 								>
 									<h2 class="text-2xl font-semibold tracking-headline">
-										{m.empty_create_worksite_title()}
+										{m.onboarding_create_title()}
 									</h2>
 									<p class="max-w-md text-sm text-muted-foreground">
 										{m.empty_create_worksite_body()}
 									</p>
 									<Button
 										class="mt-1 min-h-tap min-w-44"
-										onclick={() => void firstWorksite.create()}
-										disabled={firstWorksite.creating}
+										onclick={() =>
+											void (firstWorksite.created
+												? firstWorksite.continueSetup()
+												: firstWorksite.create())}
+										disabled={firstWorksite.creating || firstWorksite.navigating}
 									>
-										{m.empty_new_worksite()}
+										{firstWorksite.creating
+											? m.onboarding_creating()
+											: firstWorksite.created
+												? m.onboarding_continue_setup()
+												: m.empty_new_worksite()}
 									</Button>
 									{#if firstWorksite.error}
 										<p role="alert" class="text-sm text-state-error">{firstWorksite.error}</p>
