@@ -28,7 +28,9 @@
 		if (!next) query = '';
 	}}
 >
-	<Dialog.Content class="max-h-[85vh] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-2xl">
+	<Dialog.Content
+		class="max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-2xl"
+	>
 		<Dialog.Header>
 			<Dialog.Title>{m.settings_licences()}</Dialog.Title>
 			<Dialog.Description>

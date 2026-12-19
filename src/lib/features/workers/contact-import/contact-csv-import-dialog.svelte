@@ -122,7 +122,7 @@
 	<!-- Cancel and Done already dismiss; only the preview stage has no other way out but Escape. -->
 	<Dialog.Content
 		class={[
-			'flex max-h-[90dvh] w-[calc(100%-2rem)] min-w-0 flex-col gap-0 overflow-hidden p-0',
+			'grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
 			model.stage === 'review' ? 'sm:max-w-4xl' : 'sm:max-w-xl'
 		].join(' ')}
 		showCloseButton={model.stage === 'review'}
@@ -146,7 +146,7 @@
 		</Dialog.Header>
 
 		{#if model.stage === 'complete'}
-			<div class="grid min-h-0 gap-4 overflow-auto p-(--overlay-inset)">
+			<div class="grid min-h-0 gap-4 overflow-y-auto overscroll-contain p-(--overlay-inset)">
 				<div class="flex items-start gap-3">
 					<CircleCheckIcon class="size-6 shrink-0 text-ink" />
 					<p role="status" class="leading-relaxed">
@@ -165,37 +165,39 @@
 				{#if model.refreshFailed}
 					<p class="text-sm text-destructive" role="alert">{m.workers_import_refresh_failed()}</p>
 				{/if}
-				<Dialog.Footer class="flex-wrap">
+			</div>
+			<Dialog.Footer
+				class="shrink-0 flex-wrap gap-2 border-t border-rule px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))] sm:items-center"
+			>
+				<Button
+					type="button"
+					variant="outline"
+					class="min-h-tap md:min-h-8"
+					onclick={() => model.reset()}
+				>
+					{m.workers_import_another()}
+				</Button>
+				{#if model.committedDuplicateCount > 0 && !model.refreshFailed}
 					<Button
 						type="button"
 						variant="outline"
 						class="min-h-tap md:min-h-8"
-						onclick={() => model.reset()}
+						onclick={() => void model.continueToDuplicates()}
 					>
-						{m.workers_import_another()}
+						{m.workers_import_view_duplicates()}
 					</Button>
-					{#if model.committedDuplicateCount > 0 && !model.refreshFailed}
-						<Button
-							type="button"
-							variant="outline"
-							class="min-h-tap md:min-h-8"
-							onclick={() => void model.continueToDuplicates()}
-						>
-							{m.workers_import_view_duplicates()}
-						</Button>
-					{/if}
-					{#if (model.result?.created.length ?? 0) > 0 && !model.refreshFailed}
-						<Button
-							type="button"
-							class="min-h-tap md:min-h-8"
-							onclick={() => void model.continueToWorkers()}
-						>
-							{m.workers_import_view_workers()}
-						</Button>
-					{/if}
-					<Dialog.Close>{m.common_done()}</Dialog.Close>
-				</Dialog.Footer>
-			</div>
+				{/if}
+				{#if (model.result?.created.length ?? 0) > 0 && !model.refreshFailed}
+					<Button
+						type="button"
+						class="min-h-tap md:min-h-8"
+						onclick={() => void model.continueToWorkers()}
+					>
+						{m.workers_import_view_workers()}
+					</Button>
+				{/if}
+				<Dialog.Close>{m.common_done()}</Dialog.Close>
+			</Dialog.Footer>
 		{:else}
 			<div class="min-h-0 overflow-y-auto overscroll-contain p-(--overlay-inset)">
 				{#if model.stage === 'upload'}
@@ -282,15 +284,13 @@
 						onDecideAllDuplicates={model.decideAllDuplicates}
 					/>
 				{/if}
+				{#if model.error}
+					<p class="mt-3 text-sm text-destructive" role="alert">{errorText(model.error)}</p>
+				{/if}
 			</div>
-			{#if model.error}
-				<p class="px-(--overlay-inset) pb-3 text-sm text-destructive" role="alert">
-					{errorText(model.error)}
-				</p>
-			{/if}
 
 			<Dialog.Footer
-				class="shrink-0 flex-wrap gap-2 border-t border-rule p-(--overlay-inset) sm:items-center"
+				class="shrink-0 flex-wrap gap-2 border-t border-rule px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))] sm:items-center"
 			>
 				{#if model.stage === 'review'}
 					{#if model.undecidedCount > 0}

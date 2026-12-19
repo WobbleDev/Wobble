@@ -60,12 +60,17 @@
 			</Button>
 		{/snippet}
 	</Sheet.Trigger>
-	<Sheet.Content side="bottom" class="max-h-[85vh] overflow-y-auto">
-		<Sheet.Header>
+	<Sheet.Content
+		side="bottom"
+		class="grid max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)] overflow-hidden"
+	>
+		<Sheet.Header class="shrink-0">
 			<Sheet.Title>{m.workers_filters()}</Sheet.Title>
 			<Sheet.Description>{m.workers_filters_description()}</Sheet.Description>
 		</Sheet.Header>
-		<div class="grid gap-4 px-4 pb-4">
+		<div
+			class="grid min-h-0 gap-4 overflow-y-auto overscroll-contain px-(--overlay-inset) pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))]"
+		>
 			<SavedViewsMenu views={savedViews} class="min-h-tap justify-self-start md:hidden" />
 			<DataTableFiltersContent
 				{table}

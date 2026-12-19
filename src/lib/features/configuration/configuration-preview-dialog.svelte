@@ -162,7 +162,7 @@
 	<AlertDialog.Content
 		data-testid="configuration-preview-dialog"
 		onCloseAutoFocus={returnFocus}
-		class="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+		class="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-xl"
 	>
 		<AlertDialog.Header class="shrink-0 px-(--overlay-inset) pt-(--overlay-inset) pb-3">
 			<AlertDialog.Title>{title}</AlertDialog.Title>
@@ -318,7 +318,9 @@
 				</div>
 			{/if}
 		</div>
-		<div class="grid shrink-0 gap-3 border-t border-rule bg-panel px-(--overlay-inset) py-4">
+		<div
+			class="grid shrink-0 gap-3 border-t border-rule bg-panel px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))]"
+		>
 			{#if requiresConfirmation}
 				<p class="text-sm text-state-error">{m.configuration_preview_irreversible()}</p>
 			{/if}

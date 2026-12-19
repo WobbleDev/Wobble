@@ -21,18 +21,92 @@
 	padding-inline-end: calc(var(--overlay-inset) + 2.5rem);
 }
 
-/* Full-height wizards scroll their own bodies. Compact prompts normally fit
-   without scrolling, but a shorter window or larger text must keep the last
-   action in reach while the contents scroll under it. */
+/* Full-height wizards scroll their own bodies. Surfaces with actions split into
+   header / scrolling body / pinned opaque footer so the last action stays in
+   reach without double vertical scrollbars. */
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid:has(
+		> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'])
+	) {
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	overflow: hidden;
+}
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid:has(
+		> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'])
+	)
+	> :not(
+		[data-slot='dialog-header'],
+		[data-slot='dialog-footer'],
+		[data-slot='dialog-close'],
+		[data-slot='alert-dialog-header'],
+		[data-slot='alert-dialog-footer']
+	) {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+/* Forms that directly hold a body and footer inside a dialog share the same
+   scrolling middle row without introducing a second scrollbar. */
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid:has(
+		> form > :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'])
+	) {
+	grid-template-rows: auto minmax(0, 1fr);
+	overflow: hidden;
+}
 :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid
-	> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
+	> form:has(> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'])) {
+	display: grid;
+	grid-template-rows: minmax(0, 1fr) auto;
+	min-height: 0;
+	overflow: hidden;
+}
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid
+	> form:has(> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']))
+	> :not([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+/* On very short viewports where header + footer squeeze the body below ~80px,
+   let the whole surface scroll so title and actions never trap content. */
+@media (max-height: 22rem) {
+	:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid:has(
+			> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'])
+		),
+	:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid:has(
+			> form > :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'])
+		) {
+		grid-template-rows: auto;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid
+		> :not(
+			[data-slot='dialog-header'],
+			[data-slot='dialog-footer'],
+			[data-slot='dialog-close'],
+			[data-slot='alert-dialog-header'],
+			[data-slot='alert-dialog-footer']
+		),
+	:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid
+		> form:has(> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']))
+		> :not([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
+		overflow-y: visible;
+	}
+}
+:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'], [data-slot='sheet-footer']) {
 	position: sticky;
 	bottom: 0;
 	z-index: 1;
 	background: var(--panel);
+	padding-top: 0.75rem;
 	box-shadow:
 		0 1.5rem var(--panel),
 		0 -0.5rem var(--panel);
+}
+:is([data-slot='dialog-content'].p-0, [data-slot='alert-dialog-content'].p-0)
+	:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']),
+[data-slot='sheet-footer'] {
+	padding-bottom: max(var(--overlay-inset), env(safe-area-inset-bottom, 0px));
 }
 
 /* On return the ring settles into the regular, persistent keyboard outline. */
