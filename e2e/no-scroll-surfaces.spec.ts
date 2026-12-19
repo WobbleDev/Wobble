@@ -126,6 +126,7 @@ test('the import dialog caps height to the viewport and keeps its footer reachab
 
 		const dialog = page.getByRole('dialog', { name: 'Import contacts from CSV' });
 		await expect(dialog).toBeVisible();
+		await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 		const box = (await dialog.boundingBox())!;
 		expect(box.height).toBeLessThanOrEqual(size.height - 32 + 1);
 

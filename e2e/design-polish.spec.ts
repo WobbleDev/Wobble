@@ -271,5 +271,7 @@ test('the import dialog keeps one title, consistent inset, and compact stacking 
 	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCount(1);
 	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS('font-size', '18px');
 	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS('font-weight', '600');
-	await expect(dialog.locator('[data-slot="dialog-close"]')).toHaveCount(0);
+	// Cancel renders as the single close control on upload; no corner X button is duplicated.
+	await expect(dialog.locator(':scope > [data-slot="dialog-close"]')).toHaveCount(0);
+	await expect(dialog.locator('[data-slot="dialog-close"]')).toHaveCount(1);
 });

@@ -207,7 +207,7 @@ test('a bulk Delete reports completion with no Undo', async ({ page, request }) 
 	await expect(undoButton(page)).toHaveCount(0);
 });
 
-test('a submenu closed with Escape and reopened keeps the parent in place and takes input', async ({
+test('a submenu closed and reopened keeps the parent in place and takes input', async ({
 	page,
 	request
 }) => {
@@ -218,6 +218,7 @@ test('a submenu closed with Escape and reopened keeps the parent in place and ta
 
 	const parent = page.locator('[data-slot="dropdown-menu-content"]');
 	await expect(parent).toBeVisible();
+	await parent.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 	const parentBefore = (await parent.boundingBox())!;
 
 	const trigger = page.getByRole('menuitem', { name: 'Set Department' });
@@ -226,7 +227,8 @@ test('a submenu closed with Escape and reopened keeps the parent in place and ta
 	const submenu = page.locator('[data-slot="dropdown-menu-sub-content"]');
 	await expect(submenu).toBeVisible();
 
-	await page.keyboard.press('Escape');
+	// Bits UI closes only the submenu on ArrowLeft (Escape dismisses the whole menu tree).
+	await page.keyboard.press('ArrowLeft');
 	await expect(submenu).toHaveCount(0);
 	await expect(parent).toBeVisible();
 
