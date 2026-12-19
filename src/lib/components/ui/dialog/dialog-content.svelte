@@ -30,7 +30,7 @@
 		{@attach dialogOrigin}
 		data-slot="dialog-content"
 		class={cn(
-			'fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-surface bg-panel p-6 text-sm text-ink shadow-xl duration-(--motion-base) ease-out outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-98',
+			'fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-surface bg-panel p-(--overlay-inset) text-sm text-ink shadow-xl duration-(--motion-base) ease-out outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-98',
 			className
 		)}
 		{...restProps}
@@ -41,11 +41,11 @@
 				{#snippet child({ props })}
 					<Button
 						variant="ghost"
-						class="absolute top-4 right-4 min-h-tap min-w-tap lg:min-h-7 lg:min-w-7"
+						class="absolute top-[calc(var(--overlay-inset)-0.25rem)] right-(--overlay-inset) size-8"
 						size="icon-sm"
 						{...props}
 					>
-						<XIcon />
+						<XIcon class="size-4" />
 						<span class="sr-only">Close</span>
 					</Button>
 				{/snippet}

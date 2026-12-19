@@ -1,6 +1,24 @@
-/* Reserve the close control's column even when a translated heading wraps. */
+/* One shared overlay inset: 24px by default, 16px on compact surfaces. */
+[data-slot='dialog-content'],
+[data-slot='alert-dialog-content'],
+[data-slot='sheet-content'] {
+	--overlay-inset: 1.5rem;
+}
+@media (max-width: 479.98px) {
+	[data-slot='dialog-content'],
+	[data-slot='alert-dialog-content'],
+	[data-slot='sheet-content'] {
+		--overlay-inset: 1rem;
+	}
+}
+
+/* Reserve 40px (32px close target + 8px gap) only when a close control is rendered. */
 [data-slot='dialog-content']:has(> [data-slot='dialog-close']) > [data-slot='dialog-header'] {
-	padding-inline-end: max(3rem, var(--tap-target));
+	padding-inline-end: 2.5rem;
+}
+[data-slot='dialog-content'].p-0:has(> [data-slot='dialog-close']) > [data-slot='dialog-header'],
+[data-slot='sheet-content']:has(> [data-slot='sheet-close']) > [data-slot='sheet-header'] {
+	padding-inline-end: calc(var(--overlay-inset) + 2.5rem);
 }
 
 /* Full-height wizards scroll their own bodies. Compact prompts normally fit

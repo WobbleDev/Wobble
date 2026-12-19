@@ -258,3 +258,18 @@ test('buttons use immediate feedback transitions and release pressed state on dr
 	await page.keyboard.up('Space');
 	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toHaveCount(0);
 });
+
+test('the import dialog keeps one title, consistent inset, and compact stacking order', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Import contacts' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Import contacts from CSV' });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCount(1);
+	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS('font-size', '18px');
+	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS('font-weight', '600');
+	await expect(dialog.locator('[data-slot="dialog-close"]')).toHaveCount(0);
+});

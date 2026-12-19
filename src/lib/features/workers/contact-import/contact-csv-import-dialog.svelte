@@ -127,7 +127,7 @@
 		].join(' ')}
 		showCloseButton={model.stage === 'review'}
 	>
-		<Dialog.Header class="shrink-0 gap-2 px-5 pt-5 text-start sm:px-6">
+		<Dialog.Header class="shrink-0 gap-1.5 px-(--overlay-inset) pt-(--overlay-inset) text-start">
 			<Dialog.Title>{m.workers_import_title()}</Dialog.Title>
 			<Dialog.Description class="sr-only">{m.workers_import_description()}</Dialog.Description>
 			<ol class="mt-2 grid grid-cols-3 gap-1.5 text-xs font-medium text-ink-3">
@@ -146,7 +146,7 @@
 		</Dialog.Header>
 
 		{#if model.stage === 'complete'}
-			<div class="grid min-h-0 gap-4 overflow-auto p-5 sm:p-6">
+			<div class="grid min-h-0 gap-4 overflow-auto p-(--overlay-inset)">
 				<div class="flex items-start gap-3">
 					<CircleCheckIcon class="size-6 shrink-0 text-ink" />
 					<p role="status" class="leading-relaxed">
@@ -197,7 +197,7 @@
 				</Dialog.Footer>
 			</div>
 		{:else}
-			<div class="min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6">
+			<div class="min-h-0 overflow-y-auto overscroll-contain p-(--overlay-inset)">
 				{#if model.stage === 'upload'}
 					<p class="mb-4 text-sm text-muted-foreground">{m.workers_import_description()}</p>
 					<div class="grid gap-3">
@@ -284,11 +284,13 @@
 				{/if}
 			</div>
 			{#if model.error}
-				<p class="px-6 pb-3 text-sm text-destructive" role="alert">{errorText(model.error)}</p>
+				<p class="px-(--overlay-inset) pb-3 text-sm text-destructive" role="alert">
+					{errorText(model.error)}
+				</p>
 			{/if}
 
 			<Dialog.Footer
-				class="shrink-0 flex-wrap gap-2 border-t border-rule p-4 sm:items-center sm:px-6"
+				class="shrink-0 flex-wrap gap-2 border-t border-rule p-(--overlay-inset) sm:items-center"
 			>
 				{#if model.stage === 'review'}
 					{#if model.undecidedCount > 0}

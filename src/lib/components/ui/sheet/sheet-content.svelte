@@ -46,11 +46,11 @@
 				{#snippet child({ props })}
 					<Button
 						variant="ghost"
-						class="absolute top-4 right-4 min-h-tap min-w-tap lg:min-h-7 lg:min-w-7"
+						class="absolute top-[calc(var(--overlay-inset)-0.25rem)] right-(--overlay-inset) size-8"
 						size="icon-sm"
 						{...props}
 					>
-						<XIcon />
+						<XIcon class="size-4" />
 						<span class="sr-only">Close</span>
 					</Button>
 				{/snippet}

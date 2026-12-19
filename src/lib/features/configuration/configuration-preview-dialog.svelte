@@ -164,11 +164,13 @@
 		onCloseAutoFocus={returnFocus}
 		class="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
 	>
-		<AlertDialog.Header class="shrink-0 px-6 pt-5 pb-3">
+		<AlertDialog.Header class="shrink-0 px-(--overlay-inset) pt-(--overlay-inset) pb-3">
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{summary}</AlertDialog.Description>
 		</AlertDialog.Header>
-		<div class="grid min-h-0 min-w-0 gap-5 overflow-y-auto overscroll-contain px-6 py-2">
+		<div
+			class="grid min-h-0 min-w-0 gap-4 overflow-y-auto overscroll-contain px-(--overlay-inset) py-2"
+		>
 			<ul class="grid gap-2" aria-label={m.configuration_preview_changes_aria()}>
 				{#each rows as row (row.key)}
 					<li
@@ -316,7 +318,7 @@
 				</div>
 			{/if}
 		</div>
-		<div class="grid shrink-0 gap-3 border-t border-rule bg-panel px-6 py-4">
+		<div class="grid shrink-0 gap-3 border-t border-rule bg-panel px-(--overlay-inset) py-4">
 			{#if requiresConfirmation}
 				<p class="text-sm text-state-error">{m.configuration_preview_irreversible()}</p>
 			{/if}
