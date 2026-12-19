@@ -93,7 +93,9 @@
 									aria-label={m.workers_copy_email()}
 									onclick={() => void copy(emailCopy, m.workers_field_email(), worker.email)}
 								>
-									{#if emailCopy.copied}<CheckIcon />{:else}<CopyIcon class="size-3.5" />{/if}
+									{#if emailCopy.copied}<CheckIcon
+											class="size-4 text-state-success"
+										/>{:else}<CopyIcon class="size-4" />{/if}
 								</Button>
 							{/if}
 						{/snippet}
@@ -133,7 +135,9 @@
 									aria-label={m.workers_copy_phone()}
 									onclick={() => void copy(phoneCopy, m.workers_field_phone(), worker.phone)}
 								>
-									{#if phoneCopy.copied}<CheckIcon />{:else}<CopyIcon class="size-3.5" />{/if}
+									{#if phoneCopy.copied}<CheckIcon
+											class="size-4 text-state-success"
+										/>{:else}<CopyIcon class="size-4" />{/if}
 								</Button>
 							{/if}
 						{/snippet}

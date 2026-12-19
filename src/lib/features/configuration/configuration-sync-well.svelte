@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SafetyNumber from '#lib/shared/sync/safety-number.svelte';
 	import Check from '@lucide/svelte/icons/check';
+	import Copy from '@lucide/svelte/icons/copy';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { page } from '$app/state';
 	import { getContext, onMount } from 'svelte';
@@ -523,7 +524,20 @@
 												variant="outline"
 												onclick={() => void ui.copyInvite(invite.inviteId, invite.ticket)}
 											>
-												{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : m.sync_copy()}
+												<span
+													class="inline-grid size-4 shrink-0 place-items-center"
+													aria-hidden="true"
+												>
+													{#if ui.copiedInviteId === invite.inviteId}
+														<Check class="size-4 text-state-success" />
+													{:else}
+														<Copy class="size-4" />
+													{/if}
+												</span>
+												<span>{m.sync_copy()}</span>
+												<span class="sr-only" role="status" aria-live="polite"
+													>{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : ''}</span
+												>
 											</Button>
 										{/if}
 										<Button
@@ -627,11 +641,19 @@
 						aria-label={m.sync_code()}
 						onclick={(event) => event.currentTarget.select()}
 					/>
-					<Button class="min-w-24" variant="outline" onclick={() => void form.copy()}
-						>{#if form.copied}<Check class="size-4" />{/if}{form.copied
-							? m.sync_copied()
-							: m.sync_copy()}</Button
-					>
+					<Button class="min-w-24" variant="outline" onclick={() => void form.copy()}>
+						<span class="inline-grid size-4 shrink-0 place-items-center" aria-hidden="true">
+							{#if form.copied}
+								<Check class="size-4 text-state-success" />
+							{:else}
+								<Copy class="size-4" />
+							{/if}
+						</span>
+						<span>{m.sync_copy()}</span>
+						<span class="sr-only" role="status" aria-live="polite"
+							>{form.copied ? m.sync_copied() : ''}</span
+						>
+					</Button>
 				</div>
 				{#if status?.mode === 'direct_arti'}
 					<p class="text-sm text-ink-3">{m.sync_direct_both_open()}</p>
