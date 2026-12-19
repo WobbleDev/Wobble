@@ -52,6 +52,7 @@
 	"overview_dashboard_by": "By",
 	"overview_dashboard_all": "All",
 	"overview_group_coverage": "{group}: Leaders {leaders} of {needed}",
+	"overview_group_coverage_inline": "{group} · {leaders} of {needed}",
 	"overview_focus_bullseye": "Focus bullseye",
 	"overview_show_dashboard": "Show Overview",
 	"overview_focus_tooltip": "My Committee",

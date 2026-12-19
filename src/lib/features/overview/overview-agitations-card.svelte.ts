@@ -3,7 +3,14 @@ import { answerPath } from '#lib/shared/workers/answer-path.ts';
 import { clampPageIndex, groupPageRange, paginateGroups } from './paging/page-math.ts';
 import { createAgitationsHeaders } from './agitations-headers.svelte.ts';
 import { createAgitationsPaging } from './paging/agitations-card.svelte.ts';
-import type { AgitationMatrixRow } from './support-summary.ts';
+import { groupRowKey, type AgitationMatrixRow } from './support-summary.ts';
+
+/** Stable matrix group identity across regrouping and expansion: attributeId + groupRowKey. */
+export function agitationGroupIdentityKey(
+	row: Pick<AgitationMatrixRow, 'attributeId' | 'answerId' | 'remainder'>
+): string {
+	return `${row.attributeId}::${groupRowKey(row)}`;
+}
 
 /**
  * The Agitations card's page behaviour: the headers and paging factories composed, and
@@ -49,14 +56,14 @@ export function createOverviewAgitationsCard(host: OverviewAgitationsCardHost) {
 	});
 
 	// The grouping identity the pages slice: the grouping choice plus the row
-	// answer ids. A data change that keeps the same groups leaves the page
-	// where the reader left it.
+	// identity keys (including remainder suffix). A data change that keeps the
+	// same groups leaves the page where the reader left it.
 	const groupingKey = $derived(
 		(host.attribute()?.id ?? '') +
 			'|' +
 			host
 				.matrix()
-				.rows.map((row) => row.answerId)
+				.rows.map((row) => groupRowKey(row))
 				.join(',')
 	);
 	const paging = createAgitationsPaging({

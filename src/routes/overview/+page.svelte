@@ -49,7 +49,7 @@
 			? target.closest<HTMLElement>('[data-reading-id]')?.dataset.readingId
 			: undefined;
 	}
-	const activeGroup = $derived(pointerGroup ?? focusGroup);
+	const activeGroup = $derived(focusGroup ?? pointerGroup);
 
 	// The entrance guard stays with the page, as before: the shell-owned chart backdrop
 	// animates from it, and the dashboard's own entrance runs from the same claim.
@@ -95,6 +95,29 @@
 		groupIds: () => rootGroups.map((group) => group.answerId),
 		rowKeys: () => groups.map(groupRowKey)
 	});
+	const activeGroupReading = $derived(
+		activeGroup !== undefined
+			? groups.find((group) => group.answerId === activeGroup && group.needed > 0)
+			: undefined
+	);
+	const activeGroupCoverage = $derived(
+		activeGroupReading
+			? {
+					group: activeGroupReading.value,
+					leaders: activeGroupReading.leaders,
+					needed: activeGroupReading.needed
+				}
+			: undefined
+	);
+
+	// Clear linked group state on Attribute change or mode exit (3.12).
+	$effect(() => {
+		void attribute?.id;
+		void focus.focused;
+		pointerGroup = undefined;
+		focusGroup = undefined;
+	});
+
 	const agitations = createOverviewAgitationsCard({
 		attribute: () => attribute,
 		matrix: () => matrix,
@@ -141,7 +164,7 @@
 		onpointerover={(event) => (pointerGroup = groupAt(event.target))}
 		onpointerleave={() => (pointerGroup = undefined)}
 		onfocusin={(event) => (focusGroup = groupAt(event.target))}
-		onfocusout={() => (focusGroup = undefined)}
+		onfocusout={(event) => (focusGroup = groupAt(event.relatedTarget))}
 		class:empty={!workers.length}
 		style:--reading-height={workers.length
 			? Math.max(18, 8.75 + Math.max(groups.length * 5.5, matrix.columns.length * 2.4)) + 'rem'
@@ -157,6 +180,7 @@
 			{counts}
 			{coverage}
 			{target}
+			{activeGroupCoverage}
 			entranceAnimationState={claim.entranceAnimationState}
 			entranceAnimationElapsed={claim.entranceAnimationElapsed}
 			theme={rootState.theme}
@@ -170,6 +194,8 @@
 				{groups}
 				card={breakdown}
 				{activeGroup}
+				reducedMotion={panCapability.reducedMotion}
+				focused={focus.focused}
 				theme={rootState.theme}
 				palette={rootState.palette}
 			/>
@@ -236,6 +262,17 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
+	}
+	.dashboard {
+		--overview-figure-size: clamp(1.75rem, 3.2vw, 3rem);
+	}
+	.dashboard :global(.dashboard-card-header) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		min-height: 2rem;
+		gap: 0.5rem;
+		align-items: center;
+		margin-bottom: 0.5rem;
 	}
 	.dashboard :global(.panel) {
 		container-type: inline-size;

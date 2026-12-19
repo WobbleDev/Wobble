@@ -46,6 +46,7 @@
 	"overview_dashboard_by": "Por",
 	"overview_dashboard_all": "Todos",
 	"overview_group_coverage": "{group}: líderes {leaders} de {needed}",
+	"overview_group_coverage_inline": "{group} · {leaders} de {needed}",
 	"overview_focus_bullseye": "Enfocar la diana",
 	"overview_show_dashboard": "Mostrar Resumen",
 	"overview_focus_tooltip": "Mi comité",

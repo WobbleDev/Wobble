@@ -25,6 +25,7 @@
 		counts,
 		coverage,
 		target,
+		activeGroupCoverage,
 		entranceAnimationState,
 		entranceAnimationElapsed,
 		theme,
@@ -35,6 +36,7 @@
 		counts: Record<AssessmentOption, number>;
 		coverage: { leaders: number; needed: number; gap: number };
 		target: number;
+		activeGroupCoverage?: { group: string; leaders: number; needed: number };
 		entranceAnimationState: string;
 		entranceAnimationElapsed: number;
 		theme: DashboardTheme;
@@ -81,6 +83,38 @@
 			.join(' · ')
 	);
 
+	const coverageCaptionRest = $derived(
+		coverage.gap < 0
+			? m.overview_coverage_short({
+					leaders:
+						coverage.leaders === 1 ? assessmentLabel('Leader') : assessmentGroupLabel('Leader'),
+					count: -coverage.gap
+				})
+			: coverage.needed > 0
+				? m.overview_target_met()
+				: ''
+	);
+	const coverageCaptionText = $derived(
+		activeGroupCoverage
+			? m.overview_group_coverage_inline({
+					group: activeGroupCoverage.group,
+					leaders: activeGroupCoverage.leaders,
+					needed: activeGroupCoverage.needed
+				})
+			: coverageCaptionRest
+	);
+	const coverageUnitParts = $derived.by(() => {
+		const full = m.overview_coverage_units({
+			leaders: coverage.leaders,
+			needed: coverage.needed
+		});
+		const slashIndex = full.indexOf('/');
+		if (slashIndex === -1) return { lead: full, rest: '' };
+		return {
+			lead: full.slice(0, slashIndex).trimEnd(),
+			rest: full.slice(slashIndex)
+		};
+	});
 	/* The figure reads the card's width, so a four-digit reading each side steps the type
 	   down until the whole line, and its check, fit. The row keeps its height, so neither
 	   header line moves. */
@@ -129,10 +163,12 @@
 		aria-label={m.overview_support_title()}
 	>
 		<div>
-			<h2 class="section-title">{m.overview_support_title()}</h2>
+			<div class="dashboard-card-header">
+				<h2 class="section-title min-w-0 truncate">{m.overview_support_title()}</h2>
+			</div>
 			<Tooltip.Root>
 				<Tooltip.Trigger
-					class="mt-1 block cursor-default rounded-sm text-start text-[clamp(2rem,28cqw,3.75rem)] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					class="block cursor-default rounded-sm text-start text-[length:var(--overview-figure-size,clamp(2rem,28cqw,3.75rem))] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					aria-label="{supportFinal}% — {m.overview_support_count({
 						support: overall.support,
 						total: overall.total
@@ -169,7 +205,7 @@
 		data-coverage-card
 	>
 		<div class="flex min-h-0 flex-1 flex-col">
-			<div class="flex h-7 shrink-0 items-start justify-between gap-2">
+			<div class="dashboard-card-header shrink-0">
 				<h2 class="section-title min-w-0 truncate whitespace-nowrap">
 					{m.domain_committee_coverage()}
 				</h2>
@@ -178,7 +214,7 @@
 						<Tooltip.Trigger
 							type="button"
 							data-focus-toggle
-							class="-mt-1.5 -mr-2 grid size-8 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+							class="-mr-1.5 grid size-7 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none [@media(pointer:coarse)]:size-tap"
 							aria-label={m.overview_focus_bullseye()}
 							onclick={() => focus.toggle()}
 						>
@@ -188,28 +224,25 @@
 					</Tooltip.Root>
 				{/if}
 			</div>
-			<div
-				class="mt-1 flex h-7 min-w-0 shrink-0 items-center gap-2.5 leading-7"
-				data-coverage-figure
-			>
+			<div class="flex min-w-0 shrink-0 items-baseline gap-2.5" data-coverage-figure>
 				<span
 					bind:this={units}
-					class="-my-1 block min-w-0 truncate py-1 text-[clamp(1rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline whitespace-nowrap tabular-nums"
+					class="block min-w-0 text-[length:var(--overview-figure-size,clamp(1.75rem,3.2vw,3rem))] leading-none font-semibold tracking-headline tabular-nums"
 					data-coverage-units
-					>{m.overview_coverage_units({
-						leaders: coverage.leaders,
-						needed: coverage.needed
-					})}</span
 				>
+					<span class="whitespace-nowrap">{coverageUnitParts.lead}</span
+					>{#if coverageUnitParts.rest}
+						<span class="[overflow-wrap:anywhere] text-ink-2">{coverageUnitParts.rest}</span>{/if}
+				</span>
 				{#if coverage.needed > 0 && coverage.gap >= 0}
 					<CheckIcon
-						class="size-5 shrink-0 text-state-success"
+						class="size-5 shrink-0 self-center text-state-success"
 						role="img"
 						aria-label={m.overview_target_met()}
 					/>
 				{/if}
 			</div>
-			<div class="relative mt-2 min-h-0 flex-1">
+			<div class="relative mt-1.5 min-h-0 flex-1">
 				<CoverageMarks
 					fit
 					leaders={coverage.leaders}
@@ -219,6 +252,13 @@
 					detail={coverageBasis}
 				/>
 			</div>
+			<p
+				class="mt-1 h-5 shrink-0 truncate text-xs leading-5 text-ink-3"
+				title={activeGroupCoverage ? coverageCaptionText : undefined}
+				data-coverage-caption
+			>
+				{coverageCaptionText}
+			</p>
 		</div>
 	</section>
 {/if}
@@ -233,7 +273,7 @@
 	/* The card is locked: a large Committee adapts inside the dot zone, never by
 	   growing Row 1 and squeezing the panels below. */
 	section[data-coverage-card] {
-		--coverage-card-h: 7.75rem;
+		--coverage-card-h: 9.5rem;
 		height: var(--coverage-card-h);
 		align-self: start;
 	}

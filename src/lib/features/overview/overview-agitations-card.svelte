@@ -5,7 +5,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import GroupPager from './group-pager.svelte';
 	import { cellShade, heatRatio } from './overview-dashboard-presentation.ts';
-	import type { createOverviewAgitationsCard } from './overview-agitations-card.svelte.ts';
+	import {
+		agitationGroupIdentityKey,
+		type createOverviewAgitationsCard
+	} from './overview-agitations-card.svelte.ts';
 	import { scrollHint } from './overview-scroll-hint.ts';
 	import { matrixAllHref, matrixCellHref } from './summary-links.ts';
 
@@ -49,14 +52,14 @@
 	data-agitations-ready={card.paging.ready}
 >
 	<div
-		class="flex min-h-tap shrink-0 items-center justify-between gap-3 lg:min-h-8"
+		class="dashboard-card-header shrink-0"
 		class:agitations-inline-title={matrix.columns.length > 0}
 	>
-		<div class="flex shrink-0 items-center gap-1">
-			<h2 class="section-title">{m.overview_tab_agitations()}</h2>
+		<div class="flex min-w-0 items-center gap-1">
+			<h2 class="section-title min-w-0 truncate">{m.overview_tab_agitations()}</h2>
 			<Tooltip.Root
 				><Tooltip.Trigger
-					class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-6"
+					class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-7 [@media(pointer:coarse)]:size-tap"
 					aria-label={m.overview_agitations_help_label()}
 					><CircleHelpIcon class="size-4" aria-hidden="true" /></Tooltip.Trigger
 				><Tooltip.Content side="bottom" align="start" class="max-w-xs flex-col items-start gap-2"
@@ -78,7 +81,8 @@
 			<colgroup
 				><col class="agitation-name-column" /><col
 					class="w-18"
-				/>{#each card.visibleRows as row (row.answerId)}<col />{/each}{#if card.shortPage}<col
+				/>{#each card.visibleRows as row (agitationGroupIdentityKey(row))}<col
+					/>{/each}{#if card.shortPage}<col
 						span={card.paging.groupsPerPage - card.visibleRows.length}
 					/>{/if}</colgroup
 			>
@@ -93,10 +97,11 @@
 							>{m.overview_dashboard_all()} ({workerCount})</span
 						></th
 					>
-					{#each card.visibleRows as row (row.answerId)}
+					{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 						{@const label = card.headers.pageLabels.get(row.answerId) ?? row.value}
 						<th
 							data-reading-id={row.answerId}
+							data-group-identity={agitationGroupIdentityKey(row)}
 							class:reading-active={activeGroup === row.answerId}
 							class="agitation-group-header label px-1 text-center align-bottom leading-tight"
 							title={row.value}
@@ -182,11 +187,12 @@
 											>{column.count}</a
 										></td
 									>
-									{#each card.visibleRows as row (row.answerId)}
+									{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 										{@const n = row.counts[i]}
 										<td
 											class="rounded-[3px] text-center font-mono tabular-nums"
 											data-reading-id={row.answerId}
+											data-group-identity={agitationGroupIdentityKey(row)}
 											class:reading-active={activeGroup === row.answerId}
 											class:text-ink-3={n === 0}
 											style="background: {cellShade(heat(n))}"

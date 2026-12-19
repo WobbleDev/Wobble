@@ -33,12 +33,12 @@ describe('toneClass', () => {
 });
 
 describe('cellShade', () => {
-	it('mixes the cool-slate heat into the panel from 6% to 58% of the ratio', () => {
+	it('mixes the cool-slate heat into the inset at 12 + 36 * sqrt(ratio) percent', () => {
 		expect(cellShade(0)).toBe('var(--inset)');
-		expect(cellShade(0.25)).toBe('color-mix(in srgb, var(--heat) 19%, var(--panel))');
-		expect(cellShade(0.5)).toBe('color-mix(in srgb, var(--heat) 32%, var(--panel))');
-		expect(cellShade(0.75)).toBe('color-mix(in srgb, var(--heat) 45%, var(--panel))');
-		expect(cellShade(1)).toBe('color-mix(in srgb, var(--heat) 58%, var(--panel))');
+		expect(cellShade(-0.25)).toBe('var(--inset)');
+		expect(cellShade(0.25)).toBe('color-mix(in srgb, var(--heat) 30%, var(--inset))');
+		expect(cellShade(1)).toBe('color-mix(in srgb, var(--heat) 48%, var(--inset))');
+		expect(cellShade(1.5)).toBe('color-mix(in srgb, var(--heat) 48%, var(--inset))');
 	});
 });
 
@@ -78,7 +78,7 @@ describe('heat ramp', () => {
 	for (const theme of ['light', 'dark'] as const) {
 		it(`keeps ink at 4.5:1 on the hottest ${theme} cell`, () => {
 			const body = theme === 'light' ? ':root' : '.dark';
-			const fill = mix(token(body, '--heat'), token(body, '--panel'), 0.58);
+			const fill = mix(token(body, '--heat'), token(body, '--inset'), 0.48);
 			expect(contrastRatio(fill, channels(token(body, '--ink')))).toBeGreaterThanOrEqual(4.5);
 		});
 	}
@@ -152,13 +152,18 @@ describe('entranceAnimationCountUp', () => {
 });
 
 describe('heatRatio', () => {
-	it('divides the count by the table maximum', () => {
+	it('divides the count by the table maximum and clamps to 0–1', () => {
+		expect(heatRatio(0, 12)).toBe(0);
 		expect(heatRatio(3, 12)).toBe(0.25);
+		expect(heatRatio(12, 12)).toBe(1);
+		expect(heatRatio(20, 12)).toBe(1);
+		expect(heatRatio(-2, 12)).toBe(0);
 	});
 
-	it('is zero when the table maximum is zero', () => {
+	it('is zero when the table maximum is zero or nonpositive', () => {
 		expect(heatRatio(5, 0)).toBe(0);
 		expect(heatRatio(0, 0)).toBe(0);
+		expect(heatRatio(3, -4)).toBe(0);
 	});
 });
 
