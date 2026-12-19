@@ -347,7 +347,7 @@
 											aria-current={page.url.pathname === item.url ? 'page' : undefined}
 											onclick={() => rail.setOpenMobile(false)}
 										>
-											<item.icon />
+											<item.icon class="size-4 shrink-0" strokeWidth={1.75} />
 											<span>{item.title}</span>
 										</a>
 									{/snippet}
@@ -383,7 +383,7 @@
 											aria-current={page.url.pathname === item.url ? 'page' : undefined}
 											onclick={() => rail.setOpenMobile(false)}
 										>
-											<item.icon />
+											<item.icon class="size-4 shrink-0" strokeWidth={1.75} />
 											<span>{item.title}</span>
 										</a>
 									{/snippet}

@@ -56,14 +56,15 @@
 				<Button
 					{...props}
 					data-nav-menu-trigger
+					data-shell-icon-button
 					variant="ghost"
 					size="icon"
-					class="size-tap shrink-0 p-0 lg:hidden"
+					class="inline-grid size-9 shrink-0 place-items-center p-0 lg:hidden coarse:size-11"
 					aria-label={m.shell_open_navigation()}
 					aria-expanded={rail.openMobile}
 					onclick={() => rail.toggle()}
 				>
-					<MenuIcon />
+					<MenuIcon class="size-[1.125rem]" strokeWidth={1.75} />
 				</Button>
 			{/snippet}
 		</IconTip>
@@ -103,13 +104,18 @@
 				{#snippet child({ props })}
 					<Button
 						{...props}
+						data-shell-icon-button
 						variant="outline"
 						size="sm"
-						class="min-h-tap min-w-tap shrink-0 p-0 whitespace-nowrap lg:h-8 lg:min-h-9 lg:w-auto lg:min-w-0 lg:px-3"
+						class="inline-grid size-9 shrink-0 place-items-center p-0 whitespace-nowrap lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:size-11"
 						aria-label={m.shell_import_contacts()}
 						onclick={() => (importOpen = true)}
 					>
-						<UploadIcon data-icon="inline-start" />
+						<UploadIcon
+							data-icon="inline-start"
+							class="size-[1.125rem] lg:size-4"
+							strokeWidth={1.75}
+						/>
 						<span class="hidden lg:inline">{m.shell_import_contacts()}</span>
 					</Button>
 				{/snippet}
