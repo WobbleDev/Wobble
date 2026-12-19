@@ -15,6 +15,11 @@
 	border-radius: var(--radius-control);
 	background-color: var(--panel);
 }
+:is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content']):has(
+	[data-slot='menu-search']
+) {
+	scroll-padding-top: 3.25rem;
+}
 
 [data-slot='select-group'],
 [data-slot='dropdown-menu-group'] {

@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import MenuSearch from '#lib/shared/ui/menu-search.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { filterPackages, loadLicences, type LicenceData } from './licences.ts';
 
@@ -37,13 +37,7 @@
 				{data ? m.settings_licences_count({ count: data.count }) : m.settings_licences_intro()}
 			</Dialog.Description>
 		</Dialog.Header>
-		<Input
-			type="search"
-			bind:value={query}
-			disabled={!data}
-			aria-label={m.settings_licences_search()}
-			placeholder={m.settings_licences_search()}
-		/>
+		<MenuSearch label={m.settings_licences_search()} bind:value={query} disabled={!data} />
 		<div class="min-h-0 overflow-y-auto" data-licence-list>
 			{#if failed}
 				<p role="alert" class="text-sm text-state-error">{m.settings_licences_error()}</p>
