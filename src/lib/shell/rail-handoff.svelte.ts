@@ -18,6 +18,7 @@ export type RailHandoffHost = {
 /**
  * Owns focus handoff and incoming reveal across the desktop-rail <-> mobile-menu
  * breakpoint. Cancels any pending focus transfer if another crossing occurs.
+ * @public Used by excluded vendored primitive under `src/lib/components/ui/sidebar/`.
  */
 export function createRailHandoff(host: () => RailHandoffHost) {
 	let initialized = false;
