@@ -28,6 +28,8 @@
 	let erasing = $state(false);
 	let eraseError = $state<DataErrorCopy | null>(null);
 	let unstripped = $state<string[]>([]);
+	let resetCancel = $state<HTMLButtonElement | null>(null);
+	let eraseCancel = $state<HTMLButtonElement | null>(null);
 	let eraseSafetyCopy = $state('');
 
 	/* Erase is live in the browser too: it needs no file picker. The core keeps the schema
@@ -51,46 +53,60 @@
 	title={m.settings_reset_title()}
 	description={m.settings_reset_description()}
 >
-	<SettingsRow
-		id="rst-settings"
-		title={m.settings_reset_settings_title()}
-		description={m.settings_reset_settings_description()}
-	>
-		<Button
-			type="button"
-			variant="outline"
-			class="min-h-tap md:min-h-9"
-			onclick={() => (resetOpen = true)}
-		>
-			<RotateCcw aria-hidden="true" class="size-4" />
-			{m.settings_reset_settings_button()}
-		</Button>
-	</SettingsRow>
-	<SettingsRow
-		id="rst-erase"
-		title={m.settings_erase_title()}
-		description={m.settings_erase_description()}
-	>
-		<Button
-			type="button"
-			variant="destructive"
-			class="min-h-tap md:min-h-9"
-			onclick={() => (eraseOpen = true)}
-		>
-			<Trash2 aria-hidden="true" class="size-4" />
-			{m.settings_erase_button()}
-		</Button>
-	</SettingsRow>
+	<div class="grid gap-6">
+		<div>
+			<SettingsRow
+				id="rst-settings"
+				title={m.settings_reset_settings_title()}
+				description={m.settings_reset_settings_description()}
+			>
+				<Button
+					type="button"
+					variant="outline"
+					class="min-h-tap md:min-h-9"
+					onclick={() => (resetOpen = true)}
+				>
+					<RotateCcw aria-hidden="true" class="size-4" />
+					{m.settings_reset_settings_button()}
+				</Button>
+			</SettingsRow>
+			{#if settings.saveError}
+				<p role="alert" class="px-6 pb-2 text-sm text-state-error">{settings.saveError}</p>
+			{/if}
+		</div>
+		<div class="border-t border-rule pt-4">
+			<SettingsRow
+				id="rst-erase"
+				title={m.settings_erase_title()}
+				description={m.settings_erase_description()}
+			>
+				<Button
+					type="button"
+					variant="destructive"
+					class="min-h-tap md:min-h-9"
+					onclick={() => (eraseOpen = true)}
+				>
+					<Trash2 aria-hidden="true" class="size-4" />
+					{m.settings_erase_button()}
+				</Button>
+			</SettingsRow>
+		</div>
+	</div>
 </SettingsWell>
 
 <AlertDialog.Root bind:open={resetOpen}>
-	<AlertDialog.Content>
+	<AlertDialog.Content
+		onOpenAutoFocus={(event) => {
+			event.preventDefault();
+			resetCancel?.focus();
+		}}
+	>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{m.settings_reset_dialog_title()}</AlertDialog.Title>
 			<AlertDialog.Description>{m.settings_reset_dialog_description()}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Cancel bind:ref={resetCancel}>{m.common_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action disabled={settings.saving} onclick={() => void settings.reset()}>
 				{m.settings_reset_dialog_action()}
 			</AlertDialog.Action>
@@ -109,7 +125,12 @@
 		}
 	}}
 >
-	<AlertDialog.Content>
+	<AlertDialog.Content
+		onOpenAutoFocus={(event) => {
+			event.preventDefault();
+			eraseCancel?.focus();
+		}}
+	>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{m.settings_erase_dialog_title()}</AlertDialog.Title>
 			<AlertDialog.Description
@@ -145,7 +166,7 @@
 				<DataErrorNotice error={eraseError} />
 			{/if}
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+				<AlertDialog.Cancel bind:ref={eraseCancel}>{m.common_cancel()}</AlertDialog.Cancel>
 				<Button
 					type="button"
 					variant="destructive"
