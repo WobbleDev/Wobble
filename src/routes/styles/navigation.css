@@ -54,35 +54,35 @@ html[data-motion='reduce'] [data-slot='sidebar-menu-button'] {
 	color: var(--ink);
 }
 
-/* The backdrop travels within Views. The links stay fixed under the pointer. */
-[data-views-menu] {
+/* One measured active-destination fill inside each contiguous navigation group.
+   Links stay fixed under the pointer; hover and focus remain independent. */
+[data-nav-group-list] {
 	position: relative;
 	isolation: isolate;
 	--nav-gap: 0.125rem;
 	gap: var(--nav-gap);
 }
-[data-views-menu]::before {
-	content: '';
+[data-nav-marker] {
 	position: absolute;
 	inset-inline: 0;
 	top: 0;
 	z-index: -1;
 	border-radius: var(--radius-md);
-	height: calc((100% + var(--nav-gap)) / var(--destinations) - var(--nav-gap));
-	transform: translateY(calc(var(--active-index) * (100% + var(--nav-gap))));
 	background: color-mix(in srgb, var(--ink) 11%, transparent);
 	opacity: 0;
 	pointer-events: none;
-	transition: opacity var(--motion-immediate) var(--ease-out);
 }
-[data-views-menu][data-current='true']::before {
-	opacity: 1;
-	transition-property: opacity, transform;
-	transition-duration: var(--motion-immediate), var(--motion-base);
-}
-[data-views-menu] [data-slot='sidebar-menu-button'][data-active='true'],
-[data-views-menu] [data-slot='sidebar-menu-button'][data-active='true']:hover {
+[data-nav-group-list] [data-slot='sidebar-menu-button'][data-active='true'],
+[data-nav-group-list] [data-slot='sidebar-menu-button'][data-active='true']:hover {
 	background-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+	html:not([data-motion='full']) [data-nav-marker] {
+		transition: none !important;
+	}
+}
+html[data-motion='reduce'] [data-nav-marker] {
+	transition: none !important;
 }
 [data-rail-sync-status][data-tone='error'] {
 	color: var(--state-error);

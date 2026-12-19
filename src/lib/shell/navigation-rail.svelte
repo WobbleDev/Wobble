@@ -21,6 +21,7 @@
 	import { getUnsavedChanges } from '#lib/shared/app/unsaved-changes.svelte.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { createNavigationMarker } from '#lib/shell/navigation-marker.svelte.ts';
 	import { scrollToSection } from '#lib/shared/sync/scroll-to-section.ts';
 	import {
 		switcherSyncSubtitle,
@@ -161,6 +162,35 @@
 		rail.setOpenMobile(false);
 	}
 
+	const activePath = $derived(page.url.pathname);
+	const viewsMarker = createNavigationMarker(() => ({
+		activeId: groups[0]?.items.find((item) => item.url === activePath)?.id ?? null,
+		reducedMotion: reducedMotion()
+	}));
+	const worksiteMarker = createNavigationMarker(() => ({
+		activeId: footerGroups[0]?.items.find((item) => item.url === activePath)?.id ?? null,
+		reducedMotion: reducedMotion()
+	}));
+	const computerMarker = createNavigationMarker(() => ({
+		activeId: footerGroups[1]?.items.find((item) => item.url === activePath)?.id ?? null,
+		reducedMotion: reducedMotion()
+	}));
+	const footerMarkers = [worksiteMarker, computerMarker];
+
+	$effect(() => {
+		void activePath;
+		viewsMarker.sync();
+		worksiteMarker.sync();
+		computerMarker.sync();
+	});
+
+	$effect(() => {
+		void rail.openMobile;
+		viewsMarker.placeImmediately();
+		worksiteMarker.placeImmediately();
+		computerMarker.placeImmediately();
+	});
+
 	function requestWorksiteCreation() {
 		void unsavedChanges.request({
 			title: m.unsaved_title(),
@@ -298,14 +328,13 @@
 				<Sidebar.GroupContent>
 					<Sidebar.Menu
 						data-views-menu
+						data-nav-group-list
 						data-current={group.items.some((item) => page.url.pathname === item.url)}
-						style={`--destinations:${group.items.length};--active-index:${Math.max(
-							0,
-							group.items.findIndex((item) => page.url.pathname === item.url)
-						)}`}
+						{@attach viewsMarker.attachList}
 					>
+						<span aria-hidden="true" data-nav-marker {@attach viewsMarker.attachMarker}></span>
 						{#each group.items as item (item.id)}
-							<Sidebar.MenuItem>
+							<Sidebar.MenuItem data-nav-item-id={item.id}>
 								<Sidebar.MenuButton
 									isActive={page.url.pathname === item.url}
 									class="min-h-tap lg:min-h-9"
@@ -333,13 +362,15 @@
 	     The groups add none of their own, so the rule, labels and links line up with the
 	     Views group and keep the footer's bottom padding. -->
 	<Sidebar.Footer>
-		{#each footerGroups as group (group.id)}
+		{#each footerGroups as group, groupIndex (group.id)}
+			{@const marker = footerMarkers[groupIndex]}
 			<Sidebar.Group class="p-0">
 				<Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
-					<Sidebar.Menu>
+					<Sidebar.Menu data-nav-group-list {@attach marker.attachList}>
+						<span aria-hidden="true" data-nav-marker {@attach marker.attachMarker}></span>
 						{#each group.items as item (item.id)}
-							<Sidebar.MenuItem>
+							<Sidebar.MenuItem data-nav-item-id={item.id}>
 								<Sidebar.MenuButton
 									isActive={page.url.pathname === item.url}
 									class="min-h-tap lg:min-h-9"
