@@ -30,6 +30,9 @@
 	import OutlineCount from './outline-count.svelte';
 	import { fold } from '#lib/shell/fold-motion.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { findAbbreviationCollision } from './abbreviation-draft.ts';
+	import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
+	import { scrollOutlineRowIntoView, washOutlineRow } from './outline-motion.ts';
 
 	/**
 	 * One Attribute as a treeitem: its own row (name, kind, counts) and, when unfolded,
@@ -151,6 +154,59 @@
 
 	/** The parent answer whose removal is waiting on a choice for its children. */
 	let pendingRemovalId = $state('');
+	/** Newly created answer waiting to enter its name editor, with superseding token and composer origin. */
+	let createdEntry = $state<{
+		id: string;
+		token: number;
+		origin: { kind: 'root' } | { kind: 'child'; parentId: string };
+	} | null>(null);
+	let reopenChildComposer = $state<{ parentId: string; token: number } | null>(null);
+	let createdFocusToken = 0;
+
+	async function enterCreatedAnswer(
+		id: string,
+		origin: { kind: 'root' } | { kind: 'child'; parentId: string }
+	) {
+		const token = ++createdFocusToken;
+		createdEntry = { id, token, origin };
+		await tick();
+		if (token !== createdFocusToken) return;
+		const row = document.querySelector<HTMLElement>(`[role="treeitem"][data-row-id="${id}"]`);
+		if (!row) return;
+		scrollOutlineRowIntoView(row, reducedMotion());
+		const face = row.firstElementChild instanceof HTMLElement ? row.firstElementChild : row;
+		washOutlineRow(face, reducedMotion());
+	}
+
+	function returnToOriginComposer(id: string) {
+		const entry = createdEntry;
+		if (!entry || entry.id !== id) return false;
+		const origin = entry.origin;
+		createdEntry = null;
+		createdFocusToken++;
+		if (origin.kind === 'root') {
+			void tick().then(() => document.getElementById(`${attribute.id}-new-option`)?.focus());
+			return true;
+		}
+		reopenChildComposer = { parentId: origin.parentId, token: ++createdFocusToken };
+		return true;
+	}
+
+	function clearCreatedEntry(id: string) {
+		if (createdEntry?.id === id) {
+			createdEntry = null;
+			createdFocusToken++;
+		}
+	}
+
+	// Scope or expansion switch supersedes any pending auto-edit focus.
+	$effect(() => {
+		void attribute.id;
+		void expanded;
+		createdFocusToken++;
+		createdEntry = null;
+	});
+
 	let editingName = $state(false);
 	let nameDraft = $state('');
 	let nameError = $state('');
@@ -205,6 +261,10 @@
 		onRename: (answerId, text) => onRenameOption(attribute.id, answerId, text),
 		abbreviationShown: (answer) => abbreviationShown(answer),
 		onAbbreviation: (answerId, text) => onEditAbbreviation(attribute.id, answerId, text),
+		collisionName(answer) {
+			const match = findAbbreviationCollision(answer, answers, abbreviationShown);
+			return match ? answerDisplayLabel(answers, match.id) : '';
+		},
 		onDuplicate: (answerId, text, survivorId) =>
 			onDuplicateOption(attribute.id, answerId, text, survivorId),
 		onRequestRemove: requestRemove,
@@ -214,6 +274,15 @@
 			// A child refusal belongs to its own composer, not the Attribute's foot field.
 			attribute.newOptionError = '';
 			return { id, error };
+		},
+		onChildCreated: (id, parentId) => void enterCreatedAnswer(id, { kind: 'child', parentId }),
+		createdEditToken: (answerId) => (createdEntry?.id === answerId ? createdEntry.token : 0),
+		reopenComposerToken: (parentId) =>
+			reopenChildComposer?.parentId === parentId ? reopenChildComposer.token : 0,
+		onCommitCreatedEnter: (answerId) => returnToOriginComposer(answerId),
+		onCancelCreatedEdit: (answerId) => {
+			clearCreatedEntry(answerId);
+			return false;
 		},
 		get reorder() {
 			return answerReorder;
@@ -394,7 +463,7 @@
 			'group/row relative grid min-h-10 items-center coarse:min-h-tap',
 			detail
 				? 'min-h-9 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] gap-1.5 rounded-item px-2.5'
-				: `${rowColumns} gap-1 px-1`,
+				: `${rowColumns} gap-2 px-1`,
 			// List and detail: no dropdown arrow; the whole row selects and a soft fill marks the pick.
 			detail && (expanded ? 'bg-inset font-semibold' : 'hover:bg-hover'),
 			placement.isDestination(attribute.id, '') &&
@@ -452,16 +521,17 @@
 		{:else}
 			<button
 				type="button"
-				class="group flex size-8 items-center justify-center rounded-item p-0 max-md:size-tap coarse:size-tap"
+				class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
 				aria-label={m.configuration_attribute_toggle({ name: displayName })}
 				aria-expanded={expanded}
 				aria-controls={`${attribute.id}-answers`}
 				disabled={saving}
+				onpointerdown={(event) => event.stopPropagation()}
 				onclick={() => onToggleExpanded(attribute.id)}
 			>
-				<span class="flex size-6 items-center justify-center rounded-sm group-hover:bg-hover">
-					<ChevronDownIcon class={`size-4 transition-transform ${expanded ? '' : '-rotate-90'}`} />
-				</span>
+				<ChevronDownIcon
+					class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
+				/>
 			</button>
 
 			<div class="flex min-w-0 flex-wrap items-center gap-1">
@@ -569,7 +639,9 @@
 				id={`${attribute.id}-answers`}
 				role="group"
 				data-testid="attribute-answers"
-				class={cn(!detail && 'ml-4 border-l border-rule pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1')}
+				class={cn(
+					!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
+				)}
 			>
 				{#each roots as answer (answer.id)}
 					<AnswerOutline
@@ -618,7 +690,14 @@
 					<Field.Error>{attribute.removalError}</Field.Error>
 				</div>
 			{/if}
-			<AttributeTools {attribute} {saving} {onAddOption} {placement} {detail} />
+			<AttributeTools
+				{attribute}
+				{saving}
+				{onAddOption}
+				onCreated={(id) => void enterCreatedAnswer(id, { kind: 'root' })}
+				{placement}
+				{detail}
+			/>
 		</div>
 	{/if}
 	{#if !expanded && placement.destination?.attributeId === attribute.id}

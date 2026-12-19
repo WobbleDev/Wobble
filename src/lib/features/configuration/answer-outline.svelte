@@ -11,10 +11,17 @@
 		/** The text the answer's Abbreviation field shows. */
 		abbreviationShown: (answer: AttributeAnswerDraft) => string;
 		onAbbreviation: (answerId: string, text: string) => void;
+		/** First colliding sibling's display name for advisory feedback, or empty. */
+		collisionName: (answer: AttributeAnswerDraft) => string;
 		onDuplicate: (answerId: string, text: string, survivorId: string) => void;
 		onRequestRemove: (answerId: string) => void;
 		/** Adds a value under this answer from its inline composer. */
 		onAddChild: (answerId: string, value: string) => { id: string | null; error: string };
+		onChildCreated: (id: string, parentId: string) => void;
+		createdEditToken: (answerId: string) => number;
+		reopenComposerToken: (parentId: string) => number;
+		onCommitCreatedEnter: (answerId: string) => boolean;
+		onCancelCreatedEdit: (answerId: string) => boolean;
 		reorder: AnswerReorder;
 		/** Renders the parent-removal choice directly under the row whose removal is pending. */
 		removalChoice: Snippet<[AttributeAnswerDraft]>;
@@ -137,6 +144,8 @@
 	let childValue = $state('');
 	let childError = $state('');
 	let childInput = $state<HTMLInputElement | null>(null);
+	let submittingChild = false;
+	let lastReopenToken = 0;
 
 	async function startChildComposer() {
 		if (disabled) return;
@@ -147,26 +156,39 @@
 		childInput?.focus();
 	}
 
+	$effect(() => {
+		const token = actions.reopenComposerToken(answer.id);
+		if (token > lastReopenToken) {
+			lastReopenToken = token;
+			void startChildComposer();
+		}
+	});
+
 	function closeChildComposer() {
 		addingChild = false;
 		childValue = '';
 		childError = '';
 	}
 
-	async function submitChildComposer() {
-		const value = childValue.trim();
-		if (!value) {
-			childError = m.configuration_enter_option();
-			return;
+	function submitChildComposer() {
+		if (submittingChild || disabled) return;
+		submittingChild = true;
+		try {
+			const value = childValue.trim();
+			if (!value) {
+				childError = m.configuration_enter_option();
+				return;
+			}
+			const result = actions.onAddChild(answer.id, value);
+			if (!result.id) {
+				childError = result.error;
+				return;
+			}
+			closeChildComposer();
+			actions.onChildCreated(result.id, answer.id);
+		} finally {
+			submittingChild = false;
 		}
-		const result = actions.onAddChild(answer.id, value);
-		if (!result.id) {
-			childError = result.error;
-			return;
-		}
-		closeChildComposer();
-		await tick();
-		document.querySelector<HTMLElement>(`[role="treeitem"][data-row-id="${result.id}"]`)?.focus();
 	}
 
 	function cancelChildComposer(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
@@ -228,6 +250,9 @@
 		onRemove={() => actions.onRequestRemove(answer.id)}
 		onRename={(text) => actions.onRename(answer.id, text)}
 		onDuplicate={(text, survivorId) => actions.onDuplicate(answer.id, text, survivorId)}
+		autoEditToken={actions.createdEditToken(answer.id)}
+		onCommitEnter={() => actions.onCommitCreatedEnter(answer.id)}
+		onCancelEdit={() => actions.onCancelCreatedEdit(answer.id)}
 	/>
 {/snippet}
 
@@ -246,6 +271,7 @@
 		name={chipLabel}
 		shown={actions.abbreviationShown(answer)}
 		edited={answer.abbreviationOrigin === 'edited'}
+		collisionName={actions.collisionName(answer)}
 		chip={detail}
 		{disabled}
 		onInput={(text) => actions.onAbbreviation(answer.id, text)}
@@ -305,6 +331,7 @@
 					childError = '';
 				}}
 				onkeydown={(event) => {
+					if (event.isComposing) return;
 					if (event.key === 'Enter') {
 						event.preventDefault();
 						event.stopPropagation();
@@ -352,7 +379,7 @@
 		data-reorder-row={answer.id}
 		data-reorder-attribute={attributeId}
 		class={cn(
-			'group/row relative grid min-h-9 items-center gap-1 coarse:min-h-tap',
+			'group/row relative grid min-h-9 items-center gap-2 coarse:min-h-tap',
 			placement.isDestination(attributeId, answer.id) &&
 				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong',
 			detail
@@ -411,14 +438,17 @@
 			{#if expandable}
 				<button
 					type="button"
-					class="flex size-8 items-center justify-center rounded-item p-0 hover:bg-hover max-md:size-tap coarse:size-tap"
+					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
 					aria-label={m.configuration_answer_toggle({ name: label })}
 					aria-expanded={expanded}
 					aria-controls={`${answer.id}-answers`}
 					{disabled}
+					onpointerdown={(event) => event.stopPropagation()}
 					onclick={() => onToggleExpanded(answer.id)}
 				>
-					<ChevronDownIcon class={`size-4 transition-transform ${expanded ? '' : '-rotate-90'}`} />
+					<ChevronDownIcon
+						class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
+					/>
 				</button>
 			{:else}
 				<span></span>
@@ -477,7 +507,9 @@
 			in:fold={{ floating: detail, reduced: reducedMotion() }}
 			id={`${answer.id}-answers`}
 			role="group"
-			class={cn(!detail && 'ml-4 border-l border-rule pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1')}
+			class={cn(
+				!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
+			)}
 		>
 			{#each children as child (child.id)}
 				<Self

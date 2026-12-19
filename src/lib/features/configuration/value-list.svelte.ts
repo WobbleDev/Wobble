@@ -5,13 +5,14 @@
  * draft state only delegates.
  */
 import { newId } from '#lib/shared/text/new-id.ts';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import {
 	checkValueText,
 	findDuplicateValue,
 	mergeValue,
 	removeValue,
 	renameValue,
-	visibleValues,
+	sortVisibleValues,
 	type ValueEntry,
 	type ValueTextCheck
 } from './configuration-draft.ts';
@@ -41,7 +42,7 @@ export function createValueList<K extends 'text' | 'name'>(options: {
 	let draft = $state<ValueEntry<K>[]>([]);
 	let input = $state('');
 	let error = $state('');
-	const visible = $derived(visibleValues(draft));
+	const visible = $derived(sortVisibleValues(draft, options.field, getLocale()));
 
 	function add() {
 		const text = input.trim();

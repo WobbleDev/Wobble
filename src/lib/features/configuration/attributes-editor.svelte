@@ -310,7 +310,7 @@
 			class="sticky top-[var(--outline-head,0px)] z-[8] -mx-6 border-b border-rule bg-panel px-7 pb-1"
 			aria-hidden="true"
 		>
-			<div class={`grid ${rowColumns} items-center gap-1`}>
+			<div class={`grid ${rowColumns} items-center gap-2`}>
 				<span></span>
 				<span class="flex min-w-0 items-center justify-between gap-2">
 					<span class="key min-w-0 truncate">{m.configuration_attribute_name()}</span>

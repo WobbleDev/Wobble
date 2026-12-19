@@ -38,6 +38,14 @@
 		onRename: (text: string) => ValueTextCheck;
 		/** The edited text matches another value in the list; the caller asks before merging. */
 		onDuplicate: (text: string, survivorId: string) => void;
+		/** Optional callback fired when a revision is committed by Enter (instead of returning to the text button). */
+		onCommitEnter?: () => boolean | void;
+		/** Optional callback fired when editing is cancelled by Escape (retaining the current value). */
+		onCancelEdit?: () => boolean | void;
+		/** Increment to open this chip's editor programmatically with caret at end. */
+		autoEditToken?: number;
+		/** Optional callback fired after a valid rename is committed (by Enter or blur). */
+		onRenamed?: () => void;
 	};
 
 	let {
@@ -53,7 +61,11 @@
 		destination = false,
 		onRemove,
 		onRename,
-		onDuplicate
+		onDuplicate,
+		onCommitEnter,
+		onCancelEdit,
+		autoEditToken = 0,
+		onRenamed
 	}: Props = $props();
 
 	const messageId = $props.id();
@@ -62,16 +74,30 @@
 	let message = $state('');
 	let inputRef: HTMLInputElement | null = $state(null);
 	let textButton = $state<HTMLButtonElement | null>(null);
+	let lastAutoEditToken = 0;
 
-	async function startEdit() {
+	async function startEdit(caret: 'select' | 'end' = 'select') {
 		if (disabled) return;
 		draft = text;
 		message = '';
 		editing = true;
 		await tick();
-		inputRef?.focus();
-		inputRef?.select();
+		if (!inputRef) return;
+		inputRef.focus();
+		if (caret === 'end') {
+			const end = inputRef.value.length;
+			inputRef.setSelectionRange(end, end);
+		} else {
+			inputRef.select();
+		}
 	}
+
+	$effect(() => {
+		if (autoEditToken > lastAutoEditToken) {
+			lastAutoEditToken = autoEditToken;
+			void startEdit('end');
+		}
+	});
 
 	/** Hands focus back to the text button that replaces the field, which the input unmounts. */
 	function restoreEditFocus() {
@@ -81,13 +107,14 @@
 	function cancelEdit(restoreFocus = false) {
 		editing = false;
 		message = '';
-		if (restoreFocus) restoreEditFocus();
+		if (restoreFocus && !onCancelEdit?.()) restoreEditFocus();
 	}
 
 	/** Runs on Enter and on blur. Guarded so a blur after Escape or a commit does nothing. */
-	function commitEdit(restoreFocus = false) {
+	function commitEdit(restoreFocus = false, viaEnter = false) {
 		if (!editing) return;
-		const check = onRename(draft.trim());
+		const trimmed = draft.trim();
+		const check = onRename(trimmed);
 		if (check.status === 'blank') {
 			message = m.configuration_enter_value();
 			return;
@@ -95,17 +122,20 @@
 		editing = false;
 		message = '';
 		if (check.status === 'duplicate') {
-			onDuplicate(draft.trim(), check.survivorId);
+			onDuplicate(trimmed, check.survivorId);
 			return;
 		}
+		if (trimmed !== text.trim()) onRenamed?.();
+		if (viaEnter && onCommitEnter?.()) return;
 		if (restoreFocus) restoreEditFocus();
 	}
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (event.isComposing) return;
 		if (event.key === 'Enter') {
 			// Inside the add form, Enter would otherwise submit the form and add a value.
 			event.preventDefault();
-			commitEdit(true);
+			commitEdit(true, true);
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
@@ -157,7 +187,7 @@
 			data-action="edit"
 			tabindex={variant === 'row' ? -1 : undefined}
 			{disabled}
-			onclick={startEdit}
+			onclick={() => startEdit('select')}
 		>
 			{#if variant === 'row'}
 				<!-- The full text stays on the title and in the DOM while the row shows what fits. -->

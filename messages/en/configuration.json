@@ -68,6 +68,7 @@
 	"configuration_rename_value_aria": "Rename {text}",
 	"configuration_abbreviation_aria": "Short form of {name}",
 	"configuration_abbreviation_count": "{count} of {max}",
+	"configuration_abbreviation_collision": "Also used by {name}",
 	"configuration_untitled_option": "Untitled value",
 	"configuration_option_fallback": "value",
 	"configuration_enter_value": "Enter a value.",

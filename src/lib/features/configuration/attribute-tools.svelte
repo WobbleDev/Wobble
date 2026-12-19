@@ -14,23 +14,32 @@
 		attribute: AttributeDraft;
 		saving: boolean;
 		onAddOption: (attribute: AttributeDraft, parentId?: string, value?: string) => string | null;
+		onCreated?: (id: string) => void;
 		placement: AttributePlacement;
 		/** List and detail: the composer sits under the ruled value table. */
 		detail?: boolean;
 	};
 
-	let { attribute, saving, onAddOption, placement, detail = false }: Props = $props();
+	let { attribute, saving, onAddOption, onCreated, placement, detail = false }: Props = $props();
 
 	/** The foot composer's own error, so a child composer's refusal never lands under it. */
 	let composerError = $state('');
+	let submitting = false;
 	const shownError = $derived(
 		composerError || (attribute.newOption.trim() ? attribute.newOptionError : '')
 	);
 	const displayName = $derived(attribute.name || m.configuration_attribute_fallback());
 
 	function submit() {
-		const id = onAddOption(attribute, '');
-		composerError = id ? '' : attribute.newOptionError;
+		if (submitting || saving) return;
+		submitting = true;
+		try {
+			const id = onAddOption(attribute, '');
+			composerError = id ? '' : attribute.newOptionError;
+			if (id) onCreated?.(id);
+		} finally {
+			submitting = false;
+		}
 	}
 
 	function clear() {
@@ -87,6 +96,7 @@
 					composerError = '';
 				}}
 				onkeydown={(event) => {
+					if (event.isComposing) return;
 					if (event.key === 'Enter') {
 						event.preventDefault();
 						submit();

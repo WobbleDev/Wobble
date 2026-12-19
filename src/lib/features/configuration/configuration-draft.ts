@@ -76,6 +76,23 @@ export function visibleValues<T extends { id: string } & MergeMark>(list: readon
 }
 
 /**
+ * Returns a sorted copy of the visible values using Intl.Collator with sort usage
+ * and accent sensitivity on trimmed NFC text, breaking ties by stable id.
+ * Original order, text, ids, and merge records are never mutated.
+ */
+export function sortVisibleValues<K extends ValueLabelKey, T extends ValueEntry<K>>(
+	list: readonly T[],
+	key: K,
+	locale: string
+): T[] {
+	const collator = new Intl.Collator(locale, { usage: 'sort', sensitivity: 'accent' });
+	return visibleValues(list).sort((a, b) => {
+		const cmp = collator.compare(a[key].normalize('NFC').trim(), b[key].normalize('NFC').trim());
+		return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
+	});
+}
+
+/**
  * The visible entry, other than `id` itself, whose label matches `text` case-insensitively
  * after trimming. Folded entries never match: their text no longer names anything.
  */

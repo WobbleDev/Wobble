@@ -184,7 +184,7 @@
 	class="min-w-0 scroll-mt-6 {status && status.mode !== 'off' ? '' : 'py-3'}"
 >
 	{#if !status}
-		<h2 class="flex min-h-9 items-center gap-3" aria-busy={!sync.failed}>
+		<h2 class="flex min-h-8 items-center gap-2" aria-busy={!sync.failed}>
 			{@render syncHeading()}
 		</h2>
 	{:else if status.mode === 'off'}
@@ -192,15 +192,16 @@
 			<summary
 				class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
 			>
-				<h2 class="flex min-h-9 items-center gap-3 max-md:min-h-tap coarse:min-h-tap">
-					<ChevronDown
-						aria-hidden="true"
-						class="size-4 shrink-0 -rotate-90 text-ink-3 transition-transform group-open/sync:rotate-0 motion-reduce:transition-none"
-					/>
+				<h2 class="flex min-h-8 items-center gap-2 max-md:min-h-tap coarse:min-h-tap">
+					<span class="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
+						<ChevronDown
+							class="size-4 -rotate-90 text-ink-3 transition-transform duration-(--motion-base) ease-out group-open/sync:rotate-0 motion-reduce:transition-none"
+						/>
+					</span>
 					{@render syncHeading()}
 				</h2>
 			</summary>
-			<div class="sync-options grid gap-4 pt-3 pb-1">
+			<div class="sync-options grid gap-4 pt-2 pb-1">
 				<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
 				{@render modeSelector()}
 				{#if form.mode !== 'off'}{@render consent()}{/if}
