@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EditModel } from './edit-model.svelte.ts';
+import { EditModel, INFO_STATUS_MS } from './edit-model.svelte.ts';
 import { EDIT_STATUS_MS } from './edit-status.ts';
 
 describe('EditModel status line', () => {
@@ -15,15 +15,25 @@ describe('EditModel status line', () => {
 		expect(model.status?.undo).toBeNull();
 	});
 
-	it('clears itself after about eight seconds, and a new status restarts the timer', () => {
+	it('clears undoable status after about eight seconds, and a new status restarts the timer', () => {
 		const model = new EditModel();
-		model.setStatus('First');
+		model.setStatus('First', async () => {});
 		vi.advanceTimersByTime(EDIT_STATUS_MS - 1000);
-		model.setStatus('Second');
+		model.setStatus('Second', async () => {});
 		vi.advanceTimersByTime(EDIT_STATUS_MS - 1000);
 		expect(model.status?.message).toBe('Second');
 
 		vi.advanceTimersByTime(1000);
+		expect(model.status).toBeNull();
+	});
+
+	it('clears informational completions without Undo after 4 seconds', () => {
+		const model = new EditModel();
+		model.setStatus('1 worker deleted');
+		vi.advanceTimersByTime(INFO_STATUS_MS - 1);
+		expect(model.status?.message).toBe('1 worker deleted');
+
+		vi.advanceTimersByTime(1);
 		expect(model.status).toBeNull();
 	});
 
@@ -133,6 +143,32 @@ describe('EditModel status line', () => {
 		expect(model.status?.state).toBe('saved');
 		expect(model.status?.retryRefresh).toBeNull();
 		expect(model.error).toBe('');
+	});
+
+	it('keeps a failed error alive past 8 s and across an unrelated success', () => {
+		const model = new EditModel();
+		model.report({ message: 'Saved Ada', refreshError: 'network' });
+		expect(model.error).toBe('Saved, but the list could not be refreshed.');
+
+		vi.advanceTimersByTime(EDIT_STATUS_MS + 2000);
+		expect(model.error).toBe('Saved, but the list could not be refreshed.');
+
+		model.setStatus('Saved Grace', async () => {});
+		expect(model.error).toBe('Saved, but the list could not be refreshed.');
+
+		model.dismissError();
+		expect(model.error).toBe('');
+	});
+
+	it('clears a persistent failed write only when replaced or disposed', () => {
+		const model = new EditModel();
+		model.fail('Could not save assessment.');
+
+		vi.advanceTimersByTime(EDIT_STATUS_MS + 2000);
+		expect(model.status?.message).toBe('Could not save assessment.');
+
+		model.dispose();
+		expect(model.status).toBeNull();
 	});
 });
 

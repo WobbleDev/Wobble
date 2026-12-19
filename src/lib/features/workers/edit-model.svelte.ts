@@ -13,6 +13,9 @@ import type { DataTableEditReport } from '#lib/features/workers/data-table/featu
 import { m } from '#lib/paraglide/messages.js';
 import { EDIT_STATUS_MS } from './edit-status.ts';
 
+export const SAVED_STATUS_MS = 1600;
+export const INFO_STATUS_MS = 4000;
+
 export type SaveFeedbackState = 'unsaved' | 'saving' | 'saved' | 'failed';
 
 export type Status = {
@@ -64,6 +67,8 @@ export class EditModel {
 	}
 
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	/** Monotonic operation identity so an old timer can never clear a newer message. */
+	#statusId = 0;
 	/** The open editors, by the commit that saves what they hold. */
 	#drafts = new SvelteSet<DraftCommit>();
 
@@ -97,27 +102,43 @@ export class EditModel {
 		return flushed;
 	}
 
-	/** Shows a message; it replaces any earlier one and restarts the clock. */
+	/** Shows a message; it replaces any earlier transient status and restarts the clock.
+	 *  An existing inline error survives unrelated successes until its own resolution
+	 *  or explicit dismissal. */
 	setStatus(
 		message: string,
 		undo?: () => Promise<void>,
 		options: {
 			state?: SaveFeedbackState;
 			retryRefresh?: (() => Promise<void>) | null;
+			lifetimeMs?: number;
 		} = {}
 	) {
-		this.error = '';
+		const nextState = options.state ?? 'saved';
+		this.#statusId += 1;
 		this.status = {
 			message,
-			state: options.state ?? 'saved',
+			state: nextState,
 			undo: undo ?? null,
 			retryRefresh: options.retryRefresh ?? null
 		};
-		this.#restartTimer();
+		clearTimeout(this.#timer);
+		if (nextState === 'failed') return;
+		const lifetimeMs = options.lifetimeMs ?? (undo ? EDIT_STATUS_MS : INFO_STATUS_MS);
+		this.#restartTimer(this.#statusId, lifetimeMs);
 	}
 
-	/** Shows a failed write: no Undo, because nothing landed. */
+	/** Explicitly dismisses an inline error without clearing any draft or pending decision. */
+	dismissError() {
+		this.error = '';
+		if (this.status?.state === 'failed' && !this.status.undo && !this.status.retryRefresh) {
+			this.status = null;
+		}
+	}
+
+	/** Shows a failed write: no Undo, stays inline until resolved or replaced. */
 	fail(message: string) {
+		this.error = '';
 		this.setStatus(message, undefined, { state: 'failed' });
 	}
 
@@ -129,6 +150,11 @@ export class EditModel {
 	report(report: DataTableEditReport) {
 		const { undo } = report;
 		const failed = Boolean(report.error || report.refreshError);
+		this.error = report.error
+			? m.workers_status_partial_save()
+			: report.refreshError
+				? m.workers_status_refresh_failed()
+				: '';
 		this.setStatus(
 			report.message,
 			undo &&
@@ -143,8 +169,6 @@ export class EditModel {
 				retryRefresh: !report.error && report.refreshError ? (report.retryRefresh ?? null) : null
 			}
 		);
-		if (report.error) this.error = m.workers_status_partial_save();
-		else if (report.refreshError) this.error = m.workers_status_refresh_failed();
 	}
 
 	/** Retries only the failed refresh after a completed write. */
@@ -154,18 +178,18 @@ export class EditModel {
 		if (!shown || !refresh || this.refreshPending || this.undoPending) return;
 
 		this.refreshPending = true;
-		this.error = '';
 		clearTimeout(this.#timer);
 		try {
 			await refresh();
 			if (this.status === shown) {
+				this.error = '';
+				this.#statusId += 1;
 				this.status = { ...shown, state: 'saved', retryRefresh: null };
-				this.#restartTimer();
+				this.#restartTimer(this.#statusId, SAVED_STATUS_MS);
 			}
 		} catch {
 			if (this.status === shown) {
 				this.error = m.workers_status_refresh_failed();
-				this.#restartTimer();
 			}
 		} finally {
 			this.refreshPending = false;
@@ -179,16 +203,17 @@ export class EditModel {
 		if (!shown || !inverse || this.undoPending) return;
 
 		this.undoPending = true;
-		this.error = '';
 		clearTimeout(this.#timer);
 		try {
 			await inverse();
 			// A newer message replaced this one while Undo ran; leave it alone.
-			if (this.status === shown) this.setStatus(m.workers_status_undone());
+			if (this.status === shown) {
+				this.error = '';
+				this.setStatus(m.workers_status_undone());
+			}
 		} catch {
 			if (this.status === shown) {
 				this.error = m.workers_status_undo_failed();
-				this.#restartTimer();
 			}
 		} finally {
 			this.undoPending = false;
@@ -196,16 +221,19 @@ export class EditModel {
 	}
 
 	dispose() {
+		this.#statusId += 1;
 		clearTimeout(this.#timer);
+		this.status = null;
+		this.error = '';
 	}
 
-	#restartTimer() {
+	#restartTimer(id: number, durationMs: number) {
 		clearTimeout(this.#timer);
 		this.#timer = setTimeout(() => {
-			// Nothing disappears under a running Undo or refresh retry; the timer restarts when it ends.
-			if (this.undoPending || this.refreshPending) return;
+			if (id !== this.#statusId) return;
+			// Nothing disappears under a running Undo, refresh retry, or active error.
+			if (this.undoPending || this.refreshPending || this.error) return;
 			this.status = null;
-			this.error = '';
-		}, EDIT_STATUS_MS);
+		}, durationMs);
 	}
 }

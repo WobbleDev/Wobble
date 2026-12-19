@@ -84,10 +84,10 @@ describe('EditModel draft registry', () => {
 });
 
 describe('EditModel status', () => {
-	it('shows a message and clears it after the status time', () => {
+	it('shows an undoable message and clears it after the undo window', () => {
 		const model = new EditModel();
 
-		model.setStatus('Saved 3 workers');
+		model.setStatus('Saved 3 workers', async () => {});
 		expect(model.status?.message).toBe('Saved 3 workers');
 
 		vi.advanceTimersByTime(EDIT_STATUS_MS - 1);
@@ -98,10 +98,10 @@ describe('EditModel status', () => {
 
 	it('lets a newer message replace the older one and restart the clock', () => {
 		const model = new EditModel();
-		model.setStatus('First');
+		model.setStatus('First', async () => {});
 		vi.advanceTimersByTime(EDIT_STATUS_MS - 1);
 
-		model.setStatus('Second');
+		model.setStatus('Second', async () => {});
 		vi.advanceTimersByTime(EDIT_STATUS_MS - 1);
 
 		expect(model.status?.message).toBe('Second');
