@@ -10,15 +10,13 @@ import { describe, expect, it } from 'vitest';
  */
 const choreographed: Record<string, string> = {
 	'src/lib/features/overview/bullseye/bullseye-base.svelte':
-		'delays the chart 150 ms behind the dashboard slide',
+		'delays the chart 60 ms behind the dashboard slide',
 	'src/lib/features/overview/bullseye/bullseye-chart.svelte':
 		'the entrance flicker and tie draw, timed against ENTRANCE_ANIMATION_DURATION_MS',
-	'src/lib/features/overview/committee-column.svelte':
-		'the My Committee beat, timed against the card flight',
-	'src/routes/overview/+page.svelte': 'the dashboard returns after the column folds away',
+	'src/lib/features/overview/committee-column.svelte': 'stagger members as the column opens',
+	'src/routes/overview/+page.svelte': 'hand off the coverage figure as the dashboard slides',
 	'src/lib/shell/page-header.svelte': 'the Overview title waits for the card to leave',
 	'src/lib/features/mapping/canvas/map-pan-zoom.svelte.ts': 'camera travel in map space',
-	'src/lib/features/overview/committee-flight.ts': 'the card flight, same clock as the column',
 	'src/lib/shell/motion-tokens.ts': 'the scale itself',
 	'src/routes/styles/fonts-and-theme.css': 'the scale itself',
 	'src/routes/styles/reduced-motion.css': 'the freeze, which sets durations to ~0',

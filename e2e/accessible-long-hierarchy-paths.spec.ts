@@ -627,12 +627,19 @@ test('Mapping names long groups in its controls, detail and table without breaki
 			.toBe(true);
 	}
 	await applyLargerText(page);
-	// The record card is a data-driven card with its own scroll; the map surface
-	// itself still neither scrolls nor clips.
-	await expect(record).toHaveAttribute('data-scroll-region', '');
-	expect(await record.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
-		await record.evaluate((element) => element.clientHeight)
-	);
+	// Only the body scrolls. Even the final field is reachable at larger text,
+	// and the name and actions stay available while reading the long path.
+	const body = record.locator('[data-scroll-region]');
+	const heading = record.getByRole('heading');
+	const action = record.getByRole('link', { name: 'Open in Workers' });
+	await expect(body).toBeVisible();
+	await body.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+	await expect(body.locator('dd').last()).toBeInViewport();
+	await expect(heading).toBeInViewport({ ratio: 1 });
+	await expect(action).toBeInViewport();
 	expect(await scrollableOverflow(page)).toBe(0);
 	expect(await clippedContent(page)).toEqual([]);
 	await expectNoPageOverflow(page);

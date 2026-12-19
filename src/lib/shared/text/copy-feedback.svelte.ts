@@ -5,23 +5,31 @@ import { copyText } from '#lib/shared/text/clipboard.ts';
 export class CopyFeedback {
 	copied = $state(false);
 	error = $state('');
+	private generation = 0;
+	constructor(private readonly failure: () => string = m.settings_copy_failed) {}
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Clears the pending "Copied" reset; call it when the owning component unmounts. */
 	dispose(): void {
+		this.generation++;
+		this.copied = false;
+		this.error = '';
 		clearTimeout(this.timer);
 	}
 
 	async copy(text: string): Promise<void> {
+		const generation = ++this.generation;
 		this.error = '';
+		clearTimeout(this.timer);
+		this.copied = false;
 		try {
 			await copyText(text);
+			if (generation !== this.generation) return;
 			this.copied = true;
 			// A second click restarts the 1.6 s window instead of ending it early.
-			clearTimeout(this.timer);
 			this.timer = setTimeout(() => (this.copied = false), 1600);
 		} catch {
-			this.error = m.settings_copy_failed();
+			if (generation === this.generation) this.error = this.failure();
 		}
 	}
 }

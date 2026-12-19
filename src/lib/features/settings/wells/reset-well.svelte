@@ -112,7 +112,10 @@
 	<AlertDialog.Content>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{m.settings_erase_dialog_title()}</AlertDialog.Title>
-			<AlertDialog.Description>{m.settings_erase_dialog_description()}</AlertDialog.Description>
+			<AlertDialog.Description
+				class="rounded-control border-s-2 border-state-error bg-inset px-3 py-2 font-medium text-ink"
+				>{m.settings_erase_dialog_description()}</AlertDialog.Description
+			>
 		</AlertDialog.Header>
 		{#if eraseSafetyCopy}
 			<div class="grid gap-2">

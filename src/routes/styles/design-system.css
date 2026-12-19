@@ -7,6 +7,7 @@
    Components never read Tier 1. Move a stop and every role moves with it.
    ===================================================================== */
 
+[data-preview-theme='light'],
 :root {
 	/* --- Tier 1 · the eleven-step ramp ------------------------------- */
 	/* One achromatic ramp from the darkest stop (z0) to white (z10). Every
@@ -201,6 +202,7 @@
 /* Dark overrides the semantic layer only, at the reference's dark material
    table. The ramp keeps its order and stays declared once in :root, so a stop
    number is the same tone in either theme and only the roles move. */
+[data-preview-theme='dark'],
 .dark {
 	/* The ladder separates by tone rather than by outline: the page sits at the
 	   bottom, the inset steps up a little, and the panel and navigation share the

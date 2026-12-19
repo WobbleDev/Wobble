@@ -1,4 +1,12 @@
 {
+	"settings_window_placed": "Overview opens in the last window size and position.",
+	"settings_window_default": "Overview opens in the default window.",
+	"settings_search_match_one": "1 matching section",
+	"settings_search_match_many": "{count} matching sections",
+	"settings_auto_backup_due": "Next due {when} while Wobble is open",
+	"settings_auto_backup_off": "Automatic backups off",
+	"settings_auto_backup_ready": "Due at the next check",
+	"settings_motion_demo": "Preview motion",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"settings_sections_nav": "Settings sections",
 	"settings_scope_note": "Applies to every worksite on this computer.",

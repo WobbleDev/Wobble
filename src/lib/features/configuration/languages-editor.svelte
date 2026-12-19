@@ -10,6 +10,7 @@
 	import EditableChip from './editable-chip.svelte';
 	import MergeConfirmDialog from './merge-confirm-dialog.svelte';
 	import type { ValueTextCheck } from './configuration-draft.ts';
+	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
 	import { fold } from '#lib/shell/fold-motion.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 
@@ -75,11 +76,15 @@
 		<div transition:fold={{ reduced: reducedMotion() }} id={bodyId} class="grid gap-2">
 			<Field.Description>{m.configuration_languages_description()}</Field.Description>
 			<form
-				class="mt-2 flex flex-wrap items-center gap-2 rounded-surface bg-inset p-2"
+				class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-inset p-2"
 				onsubmit={onSubmit}
 			>
 				{#each languages as language (language.id)}
-					<span class="inline-flex items-center gap-1">
+					<span
+						class="inline-flex max-w-full min-w-0 items-center gap-1.5"
+						transition:chip={{ reduced: reducedMotion() }}
+						animate:chipFlip={{ reduced: reducedMotion() }}
+					>
 						<EditableChip
 							text={language.name}
 							editLabel={m.configuration_edit_value({ name: language.name })}
@@ -91,7 +96,11 @@
 							onDuplicate={(name, survivorId) =>
 								(pendingMerge = { foldedId: language.id, foldingText: name, survivorId })}
 						/>
-						<OutlineCount testId="list-worker-count" count={holders.byId.get(language.id) ?? 0} />
+						<OutlineCount
+							class="min-w-[1.5ch] text-xs"
+							testId="list-worker-count"
+							count={holders.byId.get(language.id) ?? 0}
+						/>
 					</span>
 				{/each}
 				<!-- The well is the boundary, so the field keeps its own focus ring and
@@ -101,7 +110,7 @@
 					placeholder={languages.length
 						? m.configuration_add_another()
 						: m.configuration_add_language()}
-					class="min-h-tap min-w-0 grow basis-64 border-0 bg-transparent px-2 shadow-none md:min-h-(--control-h)"
+					class="min-h-tap min-w-0 flex-[1_1_9rem] border-0 bg-transparent px-2 shadow-none md:min-h-(--control-h)"
 					aria-label={m.configuration_add_language()}
 					aria-invalid={Boolean(error)}
 					aria-describedby={error ? 'language-error' : undefined}

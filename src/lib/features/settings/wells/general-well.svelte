@@ -43,7 +43,9 @@
 		<SettingsRow
 			id="gen-window"
 			title={m.settings_remember_window_title()}
-			description={m.settings_remember_window_description()}
+			description={settings.rememberWindow
+				? m.settings_window_placed()
+				: m.settings_window_default()}
 		>
 			<Button
 				type="button"

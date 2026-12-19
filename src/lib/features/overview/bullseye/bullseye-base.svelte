@@ -7,6 +7,7 @@
 	 * The name callout is lifted out of the clip so the layering cannot hide it.
 	 */
 	import { untrack } from 'svelte';
+
 	import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { cn } from '#lib/utils.ts';
 	import BullseyeChart from './bullseye-chart.svelte';
@@ -132,13 +133,6 @@
 		return { destroy: () => observer.disconnect() };
 	}
 
-	/**
-	 * The frame's own measure: the slid dashboard's remaining strip and its right
-	 * edge, which the drag's bound reads. At rest that edge is the dashboard's
-	 * own right side; focused it is the edge of the strip left under the chart
-	 * and the rail. Reading it from the page rather than from the stylesheet
-	 * keeps density out of the arithmetic.
-	 */
 	function measure(scale: number = zoom) {
 		const bounds = chartBackdrop;
 		if (!bounds) return;
@@ -146,9 +140,11 @@
 		frameWidth = bounds.clientWidth;
 		frameHeight = bounds.clientHeight;
 
-		const dashboard = document.querySelector('[data-dashboard]');
-		columnRight = dashboard
-			? Math.max(0, dashboard.getBoundingClientRect().right - bounds.getBoundingClientRect().left)
+		const boundary = document.querySelector(
+			focus.focused ? '[data-committee-column]' : '[data-dashboard]'
+		);
+		columnRight = boundary
+			? Math.max(0, boundary.getBoundingClientRect().right - bounds.getBoundingClientRect().left)
 			: 0;
 
 		/* The travel's centre is the placement's own, read arithmetically: the
@@ -274,16 +270,14 @@
 		if (pan.dragging) tooltip.hide();
 	});
 
-	/* The dashboard's sliding edge is the drag's bound: re-read it on every focus
-	   flip, and once the 650ms slide lands, so a drag mid-slide still has a bound
-	   and the settled bound is exact. */
 	$effect(() => {
-		const flipped = focus.focused;
+		void focus.focused;
 		untrack(() => measure());
-		const landed = window.setTimeout(() => {
-			if (focus.focused === flipped) measure();
-		}, 700);
-		return () => window.clearTimeout(landed);
+		const column = document.querySelector('[data-committee-column]');
+		if (!column) return;
+		const observer = new ResizeObserver(() => measure());
+		observer.observe(column);
+		return () => observer.disconnect();
 	});
 </script>
 
@@ -410,9 +404,8 @@
 <TooltipCallout active={tooltip.active} {attributes} />
 
 <style>
-	/* The focus growth and the drawing's fade share the dashboard's 650ms curve, and follow
-	   the dashboard by 150ms going in so the chart answers it rather than moving with it.
-	   The blur switches without animating: animating it was measured as too slow. */
+	/* Let the dashboard lead on entry and return together. Blur is switched
+	   immediately because interpolating the whole drawing is expensive. */
 	.focus-scale {
 		transition: scale var(--motion-travel) var(--ease-out);
 	}
@@ -421,7 +414,7 @@
 	}
 	.focus-scale.is-focusing,
 	.focus-scale.is-focusing :global(.chart-drawing) {
-		transition-delay: 150ms;
+		transition-delay: 60ms;
 	}
 	/* The focus change is instant under reduced motion. */
 	@media (prefers-reduced-motion: reduce) {

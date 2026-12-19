@@ -31,7 +31,7 @@
 	}
 </script>
 
-<div class="grid gap-2">
+<div class="grid min-w-0 content-start gap-2">
 	<Label for={id}>{label}</Label>
 	<Select.Root type="single" {items} {value} onValueChange={handleChange}>
 		<Select.Trigger {id} class="min-h-tap w-full sm:min-h-9">
@@ -51,7 +51,10 @@
 		</Select.Content>
 	</Select.Root>
 	{#if samples.length > 0}
-		<p class="min-w-0 truncate text-xs text-muted-foreground">
+		<p
+			class="line-clamp-2 min-w-0 text-xs leading-relaxed wrap-anywhere text-muted-foreground"
+			title={samples.join(' · ')}
+		>
 			{m.workers_import_sample({ samples: samples.join(' · ') })}
 		</p>
 	{/if}

@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { cn } from '#lib/utils.ts';
 	import type { Column } from '@tanstack/svelte-table';
 	import type { DataTableFeatures } from '../features.ts';
 	import type { Worker } from '#lib/domain-vocabulary.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
 	import FunnelIcon from '@lucide/svelte/icons/funnel';
 	import DataTableChoiceFilterDropdown from '../filters/choice-filter-dropdown.svelte';
@@ -114,13 +114,19 @@
 			class="-mx-1.5 h-7 min-h-tap min-w-tap shrink gap-1 px-1.5 font-mono text-xs font-medium tracking-key uppercase lg:min-h-7 lg:min-w-0"
 			onclick={column.getToggleSortingHandler()}
 		>
-			<span class="column-title min-w-0 truncate" {title}>{title}</span>
-			{#if column.getIsSorted() === 'asc'}
-				<ArrowUpIcon class="size-3" data-icon="inline-end" />
-			{:else if column.getIsSorted() === 'desc'}
-				<ArrowDownIcon class="size-3" data-icon="inline-end" />
+			<span class="column-title min-w-0 truncate" class:text-ink={!!column.getIsSorted()} {title}
+				>{title}</span
+			>
+			{#if column.getIsSorted()}
+				<ArrowUpIcon
+					class={cn(
+						'size-3 text-ink transition-transform',
+						column.getIsSorted() === 'desc' && 'rotate-180'
+					)}
+					data-icon="inline-end"
+				/>
 			{:else}
-				<ArrowUpDownIcon class="size-3" data-icon="inline-end" />
+				<ArrowUpDownIcon class="size-3 text-ink-3" data-icon="inline-end" />
 			{/if}
 		</Button>
 		{#if filter}

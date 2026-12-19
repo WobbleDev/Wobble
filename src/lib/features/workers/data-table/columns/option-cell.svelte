@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
@@ -12,6 +14,7 @@
 
 	type BaseProps = {
 		workerName: string;
+		showChevron?: boolean;
 		label: string;
 		/** The lower-case action name: "assessment", "languages", or an Attribute's own label. */
 		actionLabel?: string;
@@ -106,6 +109,7 @@
 			report = result;
 		}, fallbackMessage);
 		if (saved && report) {
+			if (!(report as DataTableEditReport).refreshError) confirmChange(triggerNode);
 			props.onSaved?.(report);
 			// The write landed: hand the page back. A failed write keeps the menu
 			// open so the choice can be tried again.
@@ -214,6 +218,7 @@
 							title={labelOf(props.selected)}
 							data-cell-text>{labelOf(props.selected)}</span
 						>
+						{#if props.showChevron}<ChevronDownIcon class="mt-0.5 size-3.5 text-ink-3" />{/if}
 					</span>
 				{:else if props.showBadge}
 					<span

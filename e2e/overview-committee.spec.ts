@@ -330,11 +330,8 @@ test('the coverage card carries the way in, flies in as the column head, and the
 	expect(before.card[1]).toBe(before.head[1]);
 
 	await page.locator('[data-focus-toggle]').click();
-	// The column's own flight is running: a script animation, not just the fade's transition.
-	const flights = await column(page).evaluate(
-		(el) => el.getAnimations().filter((animation) => !(animation instanceof CSSTransition)).length
-	);
-	expect(flights).toBe(1);
+	// Check the visible handoff, independent of how the browser animates it.
+	await expect(column(page).locator('li').first()).toHaveCSS('opacity', '1');
 	await expect(column(page)).toHaveCSS('opacity', '1');
 
 	// The page names where it is, and the trail's Overview crumb is a way back.

@@ -12,6 +12,6 @@
 
 <span
 	aria-hidden="true"
-	class={cn('size-2 shrink-0 rounded-full', className)}
+	class={cn('size-2 shrink-0 rounded-full transition-colors duration-(--motion-base)', className)}
 	style={`background-color: ${color}`}
 ></span>

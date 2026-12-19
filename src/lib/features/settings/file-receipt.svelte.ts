@@ -1,6 +1,6 @@
 import { dataErrorCopy, revealDataFile, type DataErrorCopy } from '#lib/client/data-api.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { CopyFeedback } from './copy-feedback.svelte.ts';
+import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
 
 export function createFileReceipt(path: () => string) {
 	const copy = new CopyFeedback();

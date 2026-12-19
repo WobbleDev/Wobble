@@ -1,4 +1,6 @@
 <script lang="ts">
+	import FileSpreadsheetIcon from '@lucide/svelte/icons/file-spreadsheet';
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -108,37 +110,62 @@
 			])
 		);
 	}
+	const stages = $derived([
+		{ id: 'upload', label: m.workers_import_label() },
+		{ id: 'review', label: m.workers_import_review_step() },
+		{ id: 'complete', label: m.workers_import_finish_step() }
+	]);
+	const currentStep = $derived(stages.findIndex(({ id }) => id === model.stage));
 </script>
 
 <Dialog.Root bind:open onOpenChange={(nextOpen) => !nextOpen && onClose?.()}>
 	<!-- Cancel and Done already dismiss; only the preview stage has no other way out but Escape. -->
 	<Dialog.Content
-		class="max-h-[90vh] overflow-y-auto sm:max-w-4xl"
+		class={[
+			'flex max-h-[90dvh] w-[calc(100%-2rem)] min-w-0 flex-col gap-0 overflow-hidden p-0',
+			model.stage === 'review' ? 'sm:max-w-4xl' : 'sm:max-w-xl'
+		].join(' ')}
 		showCloseButton={model.stage === 'review'}
 	>
-		<Dialog.Header>
+		<Dialog.Header class="shrink-0 gap-2 px-5 pt-5 text-start sm:px-6">
 			<Dialog.Title>{m.workers_import_title()}</Dialog.Title>
-			<Dialog.Description>{m.workers_import_description()}</Dialog.Description>
+			<Dialog.Description class="sr-only">{m.workers_import_description()}</Dialog.Description>
+			<ol class="mt-2 grid grid-cols-3 gap-1.5 text-xs font-medium text-ink-3">
+				{#each stages as step, index (step.id)}
+					<li
+						aria-current={model.stage === step.id ? 'step' : undefined}
+						class={[
+							'border-b-2 pb-2',
+							index <= currentStep ? 'border-ink text-ink' : 'border-rule'
+						].join(' ')}
+					>
+						<span class="me-1 tabular-nums">{index + 1}</span>{step.label}
+					</li>
+				{/each}
+			</ol>
 		</Dialog.Header>
 
 		{#if model.stage === 'complete'}
-			<div class="grid gap-4">
-				<p role="status">
-					{contactImportComplete(model.result?.imported ?? 0)}
-					{#if model.committedBlankPhones > 0}
-						{blankPhoneSummary(model.committedBlankPhones)}
-					{/if}
-					{#if model.committedSkipped > 0}
-						{skippedRowSummary(model.committedSkipped)}
-					{/if}
-					{#if model.committedDuplicateCount > 0}
-						{duplicateRowSummary(model.committedDuplicateCount)}
-					{/if}
-				</p>
+			<div class="grid min-h-0 gap-4 overflow-auto p-5 sm:p-6">
+				<div class="flex items-start gap-3">
+					<CircleCheckIcon class="size-6 shrink-0 text-ink" />
+					<p role="status" class="leading-relaxed">
+						{contactImportComplete(model.result?.imported ?? 0)}
+						{#if model.committedBlankPhones > 0}
+							{blankPhoneSummary(model.committedBlankPhones)}
+						{/if}
+						{#if model.committedSkipped > 0}
+							{skippedRowSummary(model.committedSkipped)}
+						{/if}
+						{#if model.committedDuplicateCount > 0}
+							{duplicateRowSummary(model.committedDuplicateCount)}
+						{/if}
+					</p>
+				</div>
 				{#if model.refreshFailed}
 					<p class="text-sm text-destructive" role="alert">{m.workers_import_refresh_failed()}</p>
 				{/if}
-				<Dialog.Footer>
+				<Dialog.Footer class="flex-wrap">
 					<Button
 						type="button"
 						variant="outline"
@@ -170,91 +197,107 @@
 				</Dialog.Footer>
 			</div>
 		{:else}
-			{#if model.stage === 'upload'}
-				<div class="grid gap-3">
-					<!-- The visible Button is the control; this label names and describes it, not the hidden input. -->
-					<p id="contact-csv-file-label" class="label leading-none">
-						{m.workers_import_label()}
-					</p>
-					<!-- The native input is hidden; the outline Button is its visible face. -->
-					<div class="flex items-center gap-3">
-						<!-- Kept raw: a visually hidden file input; the Button beside it is its visible trigger. -->
-						<input
-							bind:this={fileInput}
-							id="contact-csv-file"
-							type="file"
-							accept=".csv,text/csv"
-							class="sr-only"
-							tabindex="-1"
-							aria-labelledby="contact-csv-file-label"
-							onchange={handleFileChange}
-							disabled={model.reading}
-						/>
-						<Button
-							type="button"
-							variant="outline"
-							class="min-h-tap md:min-h-8"
-							aria-describedby="contact-csv-file-label"
-							disabled={model.reading}
-							onclick={() => fileInput?.click()}
+			<div class="min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6">
+				{#if model.stage === 'upload'}
+					<p class="mb-4 text-sm text-muted-foreground">{m.workers_import_description()}</p>
+					<div class="grid gap-3">
+						<!-- The visible Button is the control; this label names and describes it, not the hidden input. -->
+						<p id="contact-csv-file-label" class="label leading-none">
+							{m.workers_import_label()}
+						</p>
+						<!-- The native input is hidden; the outline Button is its visible face. -->
+						<div
+							class="flex min-w-0 items-center gap-3 rounded-surface border border-dashed border-rule bg-inset p-4"
 						>
-							{m.workers_import_choose()}
-						</Button>
-						<span class="min-w-0 truncate text-sm"
-							>{model.fileName || m.workers_import_no_file()}</span
-						>
+							<FileSpreadsheetIcon class="size-5 shrink-0 text-ink-3" />
+							<!-- Kept raw: a visually hidden file input; the Button beside it is its visible trigger. -->
+							<input
+								bind:this={fileInput}
+								id="contact-csv-file"
+								type="file"
+								accept=".csv,text/csv"
+								class="sr-only"
+								tabindex="-1"
+								aria-labelledby="contact-csv-file-label"
+								onchange={handleFileChange}
+								disabled={model.reading}
+							/>
+							<Button
+								type="button"
+								variant="outline"
+								class="min-h-tap md:min-h-8"
+								aria-describedby="contact-csv-file-label"
+								disabled={model.reading}
+								onclick={() => fileInput?.click()}
+							>
+								{m.workers_import_choose()}
+							</Button>
+							<span class="min-w-0 truncate text-sm"
+								>{model.fileName || m.workers_import_no_file()}</span
+							>
+						</div>
+						<p class="text-sm text-muted-foreground">{m.workers_import_headers_hint()}</p>
+						<div>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								class="min-h-tap md:min-h-8"
+								onclick={downloadTemplate}
+							>
+								{m.workers_import_template()}
+							</Button>
+						</div>
+						{#if model.fileName && !model.error && model.reading}
+							<p class="text-sm text-muted-foreground" role="status">
+								{m.workers_import_reading()}
+							</p>
+						{/if}
 					</div>
-					<p class="text-sm text-muted-foreground">{m.workers_import_headers_hint()}</p>
-					<div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							class="min-h-tap md:min-h-8"
-							onclick={downloadTemplate}
-						>
-							{m.workers_import_template()}
-						</Button>
-					</div>
-					{#if model.fileName && !model.error && model.reading}
-						<p class="text-sm text-muted-foreground" role="status">{m.workers_import_reading()}</p>
-					{/if}
-				</div>
-			{:else}
-				<ContactCsvReview
-					fileName={model.fileName}
-					worksiteName={model.worksiteName}
-					headers={model.headers}
-					columns={model.columns}
-					samples={model.samples}
-					onColumn={model.setColumn}
-					rows={model.rows}
-					view={model.view}
-					filter={model.filter}
-					onFilter={model.setFilter}
-					onPage={model.setPage}
-					skippedCount={model.skippedCount}
-					validContactCount={model.acceptedCount}
-					problemRowCount={model.problemRowCount}
-					onDownloadProblems={downloadProblems}
-					attributes={model.attributes}
-					attributeColumns={model.attributeColumns}
-					attributeSamples={model.attributeSamples}
-					onAttributeColumn={model.setAttributeColumn}
-					undecidedCount={model.undecidedCount}
-					onDecideAttribute={model.decideAttribute}
-					onDecideDuplicate={model.decideDuplicate}
-					onDecideAllAttributes={model.decideAllAttributes}
-					onDecideAllDuplicates={model.decideAllDuplicates}
-				/>
-			{/if}
-
+				{:else}
+					<ContactCsvReview
+						fileName={model.fileName}
+						worksiteName={model.worksiteName}
+						headers={model.headers}
+						columns={model.columns}
+						samples={model.samples}
+						onColumn={model.setColumn}
+						rows={model.rows}
+						view={model.view}
+						filter={model.filter}
+						onFilter={model.setFilter}
+						onPage={model.setPage}
+						skippedCount={model.skippedCount}
+						validContactCount={model.acceptedCount}
+						problemRowCount={model.problemRowCount}
+						undecidedCount={model.undecidedCount}
+						onDownloadProblems={downloadProblems}
+						attributes={model.attributes}
+						attributeColumns={model.attributeColumns}
+						attributeSamples={model.attributeSamples}
+						onAttributeColumn={model.setAttributeColumn}
+						onDecideAttribute={model.decideAttribute}
+						onDecideDuplicate={model.decideDuplicate}
+						onDecideAllAttributes={model.decideAllAttributes}
+						onDecideAllDuplicates={model.decideAllDuplicates}
+					/>
+				{/if}
+			</div>
 			{#if model.error}
-				<p class="text-sm text-destructive" role="alert">{errorText(model.error)}</p>
+				<p class="px-6 pb-3 text-sm text-destructive" role="alert">{errorText(model.error)}</p>
 			{/if}
 
-			<Dialog.Footer>
+			<Dialog.Footer
+				class="shrink-0 flex-wrap gap-2 border-t border-rule p-4 sm:items-center sm:px-6"
+			>
 				{#if model.stage === 'review'}
+					{#if model.undecidedCount > 0}
+						<p class="me-auto text-sm font-medium text-destructive tabular-nums" role="status">
+							{model.undecidedCount === 1
+								? m.workers_import_undecided_one()
+								: m.workers_import_undecided_many({ count: model.undecidedCount })}
+						</p>
+					{/if}
 					<Button
 						type="button"
 						variant="outline"

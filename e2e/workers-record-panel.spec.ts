@@ -325,7 +325,7 @@ test('the panel keeps its Worker identity through a sort', async ({ page, reques
 	await selectWorker(page, 'Ada Lovelace');
 
 	const nameHeader = page.getByRole('columnheader', { name: 'Name' });
-	await nameHeader.getByRole('button').click();
+	await nameHeader.getByRole('button', { name: 'Name', exact: true }).click();
 	await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
 	await expect(inspector(page, 'Ada Lovelace')).toContainText('ada@example.test');
 });

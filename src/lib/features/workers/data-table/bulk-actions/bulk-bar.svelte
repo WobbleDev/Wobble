@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * The Workers table's bulk toolbar: the one surface that acts on a whole selection.
 	 *
@@ -188,6 +189,7 @@
 		const built = report as DataTableEditReport | null;
 		if (saved && built) {
 			reportEdit(built);
+			if (!built.error && !built.refreshError) confirmChange(barRef);
 			// The batch landed: hand the page back. A refused batch keeps the menu
 			// open so the choice can be tried again.
 			editMenuOpen = false;
@@ -295,6 +297,20 @@
 	{/each}
 {/snippet}
 
+{#snippet membership(state: ReturnType<typeof bulkValueState>)}
+	<span class="ml-auto flex items-center gap-1 text-xs">
+		{#if state === 'some'}
+			<span class="rounded-item bg-inset px-1.5 text-ink-2">{m.workers_bulk_some()}</span>
+		{/if}
+		<span
+			aria-hidden="true"
+			class="opacity-0 transition-opacity duration-(--motion-fast) group-data-highlighted:opacity-100"
+		>
+			{state === 'all' ? m.common_remove() : m.common_add()}
+		</span>
+	</span>
+{/snippet}
+
 {#snippet languageItems()}
 	{#if languages.length === 0}
 		<div class="grid gap-0.5 px-2 py-1.5">
@@ -308,14 +324,16 @@
 		{#each matchingLanguages as language (language.id)}
 			{@const state = languageState(language)}
 			<DropdownMenu.CheckboxItem
+				class="group"
 				checked={state === 'all'}
+				indeterminate={state === 'some'}
+				title={state === 'all' ? m.common_remove() : m.common_add()}
 				closeOnSelect={false}
 				disabled={actionState.pending}
 				onCheckedChange={() => toggleLanguage(language, state !== 'all')}
 			>
-				{language.name}{#if state === 'some'}<span class="text-ink-3">
-						{m.workers_bulk_some()}</span
-					>{/if}
+				{language.name}
+				{@render membership(state)}
 			</DropdownMenu.CheckboxItem>
 		{:else}
 			<div class="grid gap-0.5 px-2 py-1.5">
@@ -368,14 +386,16 @@
 		{#each answerChoices(attribute) as option (option.value)}
 			{@const state = tagState(attribute, option.value)}
 			<DropdownMenu.CheckboxItem
+				class="group"
 				checked={state === 'all'}
+				indeterminate={state === 'some'}
+				title={state === 'all' ? m.common_remove() : m.common_add()}
 				closeOnSelect={false}
 				disabled={actionState.pending}
 				onCheckedChange={() => toggleTag(attribute, option.value, state !== 'all')}
 			>
-				{option.label}{#if state === 'some'}<span class="text-ink-3">
-						{m.workers_bulk_some()}</span
-					>{/if}
+				{option.label}
+				{@render membership(state)}
 			</DropdownMenu.CheckboxItem>
 		{/each}
 		{#if selected.some((worker) => heldTagAnswerIds(worker, attribute).length > 0)}
@@ -441,8 +461,9 @@
 	<div
 		bind:this={barRef}
 		data-testid="bulk-bar"
+		aria-busy={actionState.pending}
 		in:fly={barMotion}
-		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:relative lg:-mt-px lg:flex-wrap lg:px-4 lg:pe-[calc(1rem+var(--workers-card-space))]"
+		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-s-2 border-t border-rule border-s-ink bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:relative lg:-mt-px lg:flex-wrap lg:px-4 lg:pe-[calc(1rem+var(--workers-card-space))]"
 	>
 		<div class="flex min-w-0 items-center gap-2 lg:flex-wrap">
 			<p

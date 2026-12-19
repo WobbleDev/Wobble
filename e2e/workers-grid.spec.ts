@@ -619,3 +619,42 @@ test.describe('E6 folds product-gap-08 Name search', () => {
 		await expect(count(page)).toHaveText('4 workers');
 	});
 });
+
+test('a column can be resized without sorting and returned to automatic fit', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { rows: 8, viewport: { width: 1440, height: 900 } });
+	const name = page.locator('th[data-column-id="name"]');
+	const handle = name.getByRole('button', { name: 'Resize Name' });
+	const initial = await name.evaluate((node) => node.getBoundingClientRect().width);
+	const order = await name.getAttribute('aria-sort');
+	await name.getByRole('button', { name: 'Name', exact: true }).focus();
+	await page.keyboard.press('Tab');
+	await expect(handle).toBeFocused();
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(page.getByRole('button', { name: 'Resize Assessment', exact: true })).toBeFocused();
+	await page.keyboard.press('Shift+ArrowLeft');
+	await expect(handle).toBeFocused();
+	await handle.hover();
+	await page.mouse.down();
+	const start = (await handle.boundingBox())!;
+	await page.mouse.move(start.x + 64, start.y + start.height / 2);
+	await page.mouse.up();
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeGreaterThan(initial + 40);
+	await expect(name).toHaveAttribute('aria-sort', order!);
+	await handle.press('Enter');
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeCloseTo(initial, 0);
+	await handle.press('ArrowRight');
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeGreaterThan(initial);
+	await handle.press('Home');
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeCloseTo(initial, 0);
+});

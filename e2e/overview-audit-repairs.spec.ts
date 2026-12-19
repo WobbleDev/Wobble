@@ -44,6 +44,7 @@ async function openOverview(page: Page, width: number) {
 
 test('omits the grouping selector when no attributes exist', async ({ page, request }) => {
 	await seedEmpty(request);
+	await createWorker(request, { name: 'Ana' });
 	await openOverview(page, 1024);
 	const by = byCard(page);
 	await expect(by).toContainText('Nothing available to group by');

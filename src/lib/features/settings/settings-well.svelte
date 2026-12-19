@@ -17,10 +17,12 @@
 <section
 	{id}
 	data-well
+	class:danger={id === 'reset'}
+	class:unavailable={id === 'unavailable'}
 	aria-labelledby="{id}-heading"
-	class="grid scroll-mt-6 rounded-surface bg-panel shadow-surface"
+	class="grid min-w-0 scroll-mt-16 rounded-surface bg-panel shadow-surface lg:scroll-mt-6"
 >
-	<header class="grid gap-1 p-6 pb-4">
+	<header class="grid gap-1 rounded-t-surface px-6 pt-5 pb-4">
 		<h2 id="{id}-heading" class="section-title">{title}</h2>
 		{#if description}
 			<p class="max-w-prose text-sm text-ink-3">{description}</p>
@@ -28,3 +30,19 @@
 	</header>
 	{@render children()}
 </section>
+
+<style>
+	.unavailable {
+		background: transparent;
+		box-shadow: none;
+		border: 1px solid var(--rule-strong);
+	}
+	.unavailable h2 {
+		color: var(--ink-3);
+		font-size: var(--text-sm);
+	}
+	.danger {
+		margin-top: 0.75rem;
+		border: 1px solid color-mix(in oklab, var(--state-error) 38%, var(--rule));
+	}
+</style>

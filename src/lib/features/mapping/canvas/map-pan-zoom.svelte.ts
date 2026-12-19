@@ -38,7 +38,7 @@ export function fitCamera(
 ) {
 	const { insets } = view;
 	const fit = Math.min(
-		(view.width - padding * 2) / box.width,
+		(view.width - padding * 2 - insets.left - insets.right) / box.width,
 		(view.height - padding * 2 - insets.top - insets.bottom) / box.height
 	);
 	const next = forceZoom ?? Math.max(fitFloor, Math.min(cap, fit));
@@ -499,6 +499,11 @@ export function createPanZoom() {
 		movePan,
 		endPan,
 		endCapture,
+		zoomToPercent(percent: number) {
+			if (!Number.isFinite(percent)) return;
+			applyZoom((framedZoom * percent) / 100);
+			announceZoomLevel();
+		},
 		zoomIn,
 		zoomOut,
 		panBy,

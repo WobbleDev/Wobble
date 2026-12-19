@@ -49,7 +49,7 @@
 	}
 </script>
 
-<header class="shrink-0 border-b border-rule px-4 pt-4 pb-3">
+<header class="shrink-0 border-b border-rule px-4 pt-3 pb-2">
 	<div class="flex items-start justify-between gap-2">
 		<div class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1">
 			<!-- One editor per Worker: a selection change closes whoever's was open. -->
@@ -74,6 +74,7 @@
 				<div class="px-2 text-sm">
 					<DataTableOptionCell
 						type="single"
+						showChevron
 						workerName={worker.name}
 						label={m.workers_field_assessment()}
 						actionLabel={m.workers_assessment_action()}

@@ -67,7 +67,7 @@ export type ReviewContext = {
 	decisions: ReadonlyMap<number, RowDecisions>;
 };
 
-export type ReviewFilter = 'all' | 'problems';
+export type ReviewFilter = 'all' | 'problems' | 'pending';
 
 export const reviewPageSize = 25;
 
@@ -161,7 +161,12 @@ export function reviewPage(
 	page: number,
 	size = reviewPageSize
 ): ReviewPage {
-	const shown = filter === 'problems' ? rows.filter((row) => row.problems.length > 0) : rows;
+	const shown =
+		filter === 'all'
+			? rows
+			: rows.filter((row) =>
+					filter === 'pending' ? row.disposition === 'undecided' : row.problems.length > 0
+				);
 	const pageCount = Math.max(1, Math.ceil(shown.length / size));
 	const at = Math.min(Math.max(1, Math.trunc(page) || 1), pageCount);
 	return {

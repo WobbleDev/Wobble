@@ -128,8 +128,15 @@ test('a possible duplicate lists its reasons and waits for Skip or Create separa
 	await expect(importer.getByText('2 rows need a decision.')).toBeVisible();
 	await expect(importer.getByRole('button', { name: /^Import \d/ })).toBeDisabled();
 
+	await importer.getByRole('button', { name: 'Needs a decision (2)' }).click();
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(2);
 	await importer.getByRole('button', { name: 'Create separate, CSV row 2' }).click();
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(1);
+	await expect(importer.getByText('1 row needs a decision.')).toBeVisible();
 	await importer.getByRole('button', { name: 'Skip row, CSV row 3' }).click();
+	await expect(importer.getByText('All decisions made')).toBeVisible();
+	await importer.getByRole('button', { name: 'Problems only (2)' }).click();
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(2);
 	await importer.getByRole('button', { name: 'Import 2 contacts' }).click();
 
 	const completed = importer.getByRole('status').filter({ hasText: 'Imported' });

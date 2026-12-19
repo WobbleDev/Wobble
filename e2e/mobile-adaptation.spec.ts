@@ -562,16 +562,14 @@ test('at 390x844 Overview fits the viewport and keeps its switcher and coverage 
 	);
 });
 
-test('at 390x844 the empty Overview coverage control meets the tap floor too', async ({ page }) => {
+test('at 390x844 both empty Overview actions meet the tap floor', async ({ page }) => {
 	await page.setViewportSize(PHONE);
 	await page.goto('/overview');
 	await appReady(page);
 
 	await expectNoHorizontalOverflow(page);
-	await expectTapTarget(
-		page.locator('[data-coverage-card] [data-coverage-marks]'),
-		'Empty coverage control'
-	);
+	await expectTapTarget(page.getByRole('link', { name: 'Add first worker' }), 'Add first worker');
+	await expectTapTarget(page.getByRole('button', { name: 'Import contacts' }), 'Import contacts');
 });
 
 test('at 390x844 Workers filters, select all and the empty state stay inside the viewport', async ({

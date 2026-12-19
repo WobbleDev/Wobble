@@ -71,6 +71,36 @@ function input(overrides: Partial<ArrangeInput> & Pick<ArrangeInput, 'mode' | 'n
 }
 
 describe('arrange', () => {
+	it.each([
+		{ width: 800, height: 600 },
+		{ width: 480, height: 740 }
+	])('gives a small fan room for distinct targets and names at $width × $height', (canvas) => {
+		const leaves = Array.from({ length: 7 }, (_, i) => node(String(i), ''));
+		const request = input({
+			mode: 'free',
+			canvas,
+			nodes: [node('hub', '', leaves.length), ...leaves],
+			links: leaves.map((leaf) => link(leaf.id, 'hub', leaf.id))
+		});
+		const { min, max, positions } = arrange(request);
+		// Use at least half of the limiting dimension, and leave a margin for labels.
+		const fill = Math.max((max.x - min.x) / canvas.width, (max.y - min.y) / canvas.height);
+		expect(fill).toBeGreaterThanOrEqual(0.5);
+		expect(fill).toBeLessThan(1);
+		for (const [i, a] of request.nodes.entries()) {
+			const p = positions.get(a.id)!;
+			for (const b of request.nodes.slice(i + 1)) {
+				const q = positions.get(b.id)!;
+				const gap =
+					Math.hypot(p.x - q.x, p.y - q.y) -
+					nodeRadius(a.relationshipCount) -
+					nodeRadius(b.relationshipCount);
+				// A complete pointer target fits in the gap between the two marks.
+				expect(gap, a.id + ' to ' + b.id).toBeGreaterThanOrEqual(24);
+			}
+		}
+	});
+
 	it('lays every ungrouped Worker out and draws no cross-group tie', () => {
 		const nodes = [node('a', '', 0), node('b', '', 2), node('c', '', 1)];
 		const links = [link('l1', 'a', 'b'), link('l2', 'b', 'c')];

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import Copy from '@lucide/svelte/icons/copy';
+	import CopyLabel from './copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -25,8 +24,7 @@
 		class="min-h-tap md:min-h-9"
 		onclick={() => void receipt.copy.copy(path)}
 	>
-		{#if receipt.copy.copied}<Check aria-hidden="true" class="size-4" />{m.settings_copied()}
-		{:else}<Copy aria-hidden="true" class="size-4" />{m.settings_copy_path()}{/if}
+		<CopyLabel copied={receipt.copy.copied} label={m.settings_copy_path()} />
 	</Button>
 	{#if isTauriTransport()}
 		<Button

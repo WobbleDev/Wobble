@@ -1,4 +1,6 @@
 {
+	"boot_matches": "Passphrases match",
+	"boot_not_matching": "Passphrases differ",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"app_name": "Wobble",
 	"nav_views": "Views",

@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import Copy from '@lucide/svelte/icons/copy';
+	import CopyLabel from '../copy-label.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { CopyFeedback } from '../copy-feedback.svelte.ts';
+	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
 	import DataErrorNotice from '../data-error-notice.svelte';
 	import LicencesDialog from '../licences-dialog.svelte';
 	import {
@@ -36,14 +35,20 @@
 		<dl class="grid grid-cols-2 border-t border-rule md:grid-cols-4">
 			{#each aboutRows as row, index (row.key)}
 				<div
-					class="grid content-start gap-1 px-6 py-4 {index >= 2
+					class="grid min-w-0 content-start gap-1 px-5 py-4 {index >= 2
 						? 'border-t border-rule md:border-t-0'
 						: ''} {index % 2 === 1 ? 'border-l border-rule' : ''} {index === 2
 						? 'md:border-l md:border-rule'
 						: ''}"
 				>
 					<dt class="key">{row.key}</dt>
-					<dd class="num min-w-0 text-sm break-words text-ink" data-selectable>{row.value}</dd>
+					<dd
+						class="min-w-0 font-mono text-sm wrap-anywhere text-ink tabular-nums"
+						class:font-semibold={index === 0}
+						data-selectable
+					>
+						{row.value}
+					</dd>
 				</div>
 			{/each}
 		</dl>
@@ -78,13 +83,7 @@
 				onclick={() =>
 					void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
 			>
-				{#if copy.copied}
-					<Check aria-hidden="true" class="size-4" />
-					{m.settings_copied()}
-				{:else}
-					<Copy aria-hidden="true" class="size-4" />
-					{m.settings_copy_details()}
-				{/if}
+				<CopyLabel copied={copy.copied} label={m.settings_copy_details()} />
 			</Button>
 		</div>
 	</div>

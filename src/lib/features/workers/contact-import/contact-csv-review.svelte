@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { fade } from 'svelte/transition';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
@@ -33,12 +36,12 @@
 		skippedCount: number;
 		validContactCount: number;
 		problemRowCount: number;
+		undecidedCount: number;
 		onDownloadProblems: () => void;
 		attributes: readonly WorkerAttributeDefinition[];
 		attributeColumns: Readonly<Record<string, number>>;
 		attributeSamples: (attributeId: string) => string[];
 		onAttributeColumn: (attributeId: string, index: number) => void;
-		undecidedCount: number;
 		onDecideAttribute: (row: number, decision: AttributeDecision) => void;
 		onDecideDuplicate: (row: number, decision: DuplicateDecision) => void;
 		onDecideAllAttributes: (decision: AttributeDecision) => void;
@@ -60,12 +63,12 @@
 		skippedCount,
 		validContactCount,
 		problemRowCount,
+		undecidedCount,
 		onDownloadProblems,
 		attributes,
 		attributeColumns,
 		attributeSamples,
 		onAttributeColumn,
-		undecidedCount,
 		onDecideAttribute,
 		onDecideDuplicate,
 		onDecideAllAttributes,
@@ -147,61 +150,81 @@
 		formatList(firstPhoneProblemRows.map(String)) +
 			(phoneProblemCount > firstPhoneProblemRows.length ? m.workers_import_more_rows() : '')
 	);
+	const matched = $derived(
+		[
+			columns.name,
+			columns.phone,
+			columns.email,
+			...attributes.map(({ id }) => attributeColumns[id] ?? -1)
+		].filter((column) => column >= 0).length
+	);
 </script>
 
-<div class="grid gap-5">
+<div class="grid min-w-0 gap-4">
 	<div class="grid gap-1">
-		<p class="font-medium">{fileName}</p>
+		<p class="truncate font-medium" title={fileName}>{fileName}</p>
 		<p class="text-sm text-muted-foreground">
 			{m.workers_import_worksite({ worksite: worksiteName })}
 		</p>
-		<p class="text-sm text-muted-foreground">{m.workers_import_columns_hint()}</p>
 	</div>
-
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-		<CsvColumnSelect
-			label={m.workers_import_name_required()}
-			{headers}
-			placeholder={m.workers_import_select_column()}
-			samples={samples('name')}
-			bind:selected={nameColumn}
-		/>
-		<CsvColumnSelect
-			label={m.workers_import_phone_optional()}
-			{headers}
-			placeholder={m.workers_import_do_not_import()}
-			samples={samples('phone')}
-			bind:selected={phoneColumn}
-		/>
-		<CsvColumnSelect
-			label={m.workers_import_email_optional()}
-			{headers}
-			placeholder={m.workers_import_do_not_import()}
-			samples={samples('email')}
-			bind:selected={emailColumn}
-		/>
-	</div>
-
-	{#if attributes.length > 0}
-		<div
-			role="group"
-			aria-label={m.workers_import_attributes_group()}
-			class="grid grid-cols-1 gap-4 sm:grid-cols-3"
+	<details open class="min-w-0 rounded-surface border border-rule">
+		<summary
+			class="cursor-pointer rounded-surface px-4 py-3 font-medium hover:bg-inset focus-visible:outline-ring"
 		>
-			{#each attributes as attribute (attribute.id)}
+			{m.workers_import_match()}
+			<span class="ms-2 text-sm font-normal text-muted-foreground tabular-nums"
+				>{m.workers_import_matched({ count: matched, total: attributes.length + 3 })}</span
+			>
+		</summary>
+		<div class="grid min-w-0 gap-4 px-4 pb-4">
+			<p class="text-sm text-muted-foreground">{m.workers_import_columns_hint()}</p>
+
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
 				<CsvColumnSelect
-					label={attribute.name}
+					label={m.workers_import_name_required()}
+					{headers}
+					placeholder={m.workers_import_select_column()}
+					samples={samples('name')}
+					bind:selected={nameColumn}
+				/>
+				<CsvColumnSelect
+					label={m.workers_import_phone_optional()}
 					{headers}
 					placeholder={m.workers_import_do_not_import()}
-					samples={attributeSamples(attribute.id)}
-					bind:selected={
-						() => attributeColumns[attribute.id] ?? -1,
-						(index) => onAttributeColumn(attribute.id, index)
-					}
+					samples={samples('phone')}
+					bind:selected={phoneColumn}
 				/>
-			{/each}
+				<CsvColumnSelect
+					label={m.workers_import_email_optional()}
+					{headers}
+					placeholder={m.workers_import_do_not_import()}
+					samples={samples('email')}
+					bind:selected={emailColumn}
+				/>
+			</div>
+
+			{#if attributes.length > 0}
+				<div
+					role="group"
+					aria-label={m.workers_import_attributes_group()}
+					class="grid grid-cols-1 gap-4 sm:grid-cols-3"
+				>
+					{#each attributes as attribute (attribute.id)}
+						<CsvColumnSelect
+							label={attribute.name}
+							{headers}
+							placeholder={m.workers_import_do_not_import()}
+							samples={attributeSamples(attribute.id)}
+							bind:selected={
+								() => attributeColumns[attribute.id] ?? -1,
+								(index) => onAttributeColumn(attribute.id, index)
+							}
+						/>
+					{/each}
+				</div>
+			{/if}
 		</div>
-	{/if}
+	</details>
 
 	{#if columns.name >= 0 && skippedCount > 0}
 		<p class="text-sm text-muted-foreground" role="status">
@@ -228,13 +251,6 @@
 		</p>
 	{/if}
 
-	{#if undecidedCount > 0}
-		<p class="text-sm text-destructive" role="status">
-			{undecidedCount === 1
-				? m.workers_import_undecided_one()
-				: m.workers_import_undecided_many({ count: undecidedCount })}
-		</p>
-	{/if}
 	{#if attributeProblemRows > 0}
 		<div class="flex flex-wrap items-center gap-2">
 			<p class="text-sm">{m.workers_import_bulk_attributes({ count: attributeProblemRows })}</p>
@@ -305,6 +321,18 @@
 				>
 					{m.workers_import_filter_problems({ count: problemRowCount })}
 				</Button>
+				{#if undecidedCount > 0 || filter === 'pending'}
+					<Button
+						type="button"
+						size="sm"
+						class="min-h-tap tabular-nums md:min-h-8"
+						variant={filter === 'pending' ? 'secondary' : 'outline'}
+						aria-pressed={filter === 'pending'}
+						onclick={() => onFilter('pending')}
+					>
+						{m.workers_import_filter_pending({ count: undecidedCount })}
+					</Button>
+				{/if}
 			</div>
 			<Button
 				type="button"
@@ -335,7 +363,17 @@
 			</Table.Header>
 			<Table.Body>
 				{#each view.rows as row (row.rowNumber)}
-					<Table.Row data-csv-row={row.rowNumber} data-disposition={row.disposition}>
+					<!-- Kept raw: Svelte needs a tr for the keyed exit transition. -->
+					<tr
+						data-slot="table-row"
+						class="h-(--row-h) border-b border-rule transition-colors hover:bg-hover"
+						data-csv-row={row.rowNumber}
+						data-disposition={row.disposition}
+						out:fade={transitionParams(
+							MOTION_MS.fast,
+							reducedMotion() || filter !== 'pending' || row.disposition !== 'undecided'
+						)}
+					>
 						<Table.Cell class="num">{row.rowNumber}</Table.Cell>
 						<Table.Cell>{row.name || '—'}</Table.Cell>
 						<Table.Cell class="num">
@@ -449,11 +487,15 @@
 								{/if}
 							{/if}
 						</Table.Cell>
-					</Table.Row>
+					</tr>
 				{:else}
 					<Table.Row>
 						<Table.Cell colspan={showAttributes ? 6 : 5} class="text-center">
-							{columns.name < 0 ? m.workers_import_empty_preview() : m.workers_import_no_problems()}
+							{columns.name < 0
+								? m.workers_import_empty_preview()
+								: filter === 'pending'
+									? m.workers_import_decided()
+									: m.workers_import_no_problems()}
 						</Table.Cell>
 					</Table.Row>
 				{/each}

@@ -1,4 +1,6 @@
 {
+	"overview_view_dashboard": "Dashboard",
+	"overview_view_bullseye": "Bullseye",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"overview_support_title": "Overall support",
 	"overview_support_empty": "No workers in this worksite yet.",

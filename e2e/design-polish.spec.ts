@@ -114,6 +114,7 @@ test('essential field labels read as 12px sentence sans; Overview card titles re
 	await expect(groupLabel).toHaveCSS('font-size', '12px');
 	await expect(groupLabel).toHaveCSS('text-transform', 'none');
 
+	await createWorker(request, { name: 'Ana', attributes: { [departmentId]: 'Front of House' } });
 	await page.goto('/overview');
 	await appReady(page);
 	const cardTitle = page.getByRole('heading', { name: 'Overall support' });

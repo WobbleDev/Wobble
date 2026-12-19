@@ -1,0 +1,32 @@
+/* Reserve the close control's column even when a translated heading wraps. */
+[data-slot='dialog-content']:has(> [data-slot='dialog-close']) > [data-slot='dialog-header'] {
+	padding-inline-end: max(3rem, var(--tap-target));
+}
+
+/* Full-height wizards scroll their own bodies. Compact prompts normally fit
+   without scrolling, but a shorter window or larger text must keep the last
+   action in reach while the contents scroll under it. */
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']).grid
+	> :is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	background: var(--panel);
+	box-shadow:
+		0 1.5rem var(--panel),
+		0 -0.5rem var(--panel);
+}
+
+/* On return the ring settles into the regular, persistent keyboard outline. */
+:is(
+	[aria-haspopup][aria-expanded='false'],
+	[data-dialog-trigger][data-state='closed']
+):focus-visible {
+	animation: focus-landing var(--motion-slow) var(--ease-out);
+}
+@keyframes focus-landing {
+	from {
+		outline: 2px solid var(--focus);
+		outline-offset: 5px;
+	}
+}

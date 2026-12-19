@@ -17,8 +17,9 @@
 @import './styles/glass.css';
 @import './styles/reading-sheet.css';
 @import './styles/ruled-sheet-menus.css';
+@import './styles/overlays.css';
 
-/* Brief outline highlight after a "Sync ↓" or alert-banner jump lands on the Sync card. */
+/* Brief outline highlight after a Sync shortcut or alert-banner jump lands on the Sync card. */
 .sync-anchor-highlight {
 	outline: 2px solid var(--action);
 	outline-offset: 2px;

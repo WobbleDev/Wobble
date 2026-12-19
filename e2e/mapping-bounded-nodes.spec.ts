@@ -276,10 +276,7 @@ async function seedCategories(request: APIRequestContext) {
 	return { ids, options, workerId: worker.id };
 }
 
-const stripOf = (page: Page) =>
-	page
-		.getByRole('searchbox', { name: 'Find a worker' })
-		.locator('xpath=ancestor::div[contains(@class,"flex-wrap")][1]');
+const stripOf = (page: Page) => page.getByTestId('mapping-control-strip');
 
 test('the worker card docks below the control strip, which never reflows', async ({
 	page,

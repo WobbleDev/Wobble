@@ -4,7 +4,8 @@ import { cacheAppearance } from '#lib/client/appearance-cache.ts';
 import { cacheLanguage } from '#lib/i18n/language-cache.ts';
 import { appliedLocale } from '#lib/i18n/locale.ts';
 import { applyAppearanceAttributes } from '#lib/shell/appearance-attributes.ts';
-import { setMotionPreference } from '#lib/shell/motion.svelte.ts';
+import { MOTION_MS } from './motion-tokens.ts';
+import { reducedMotion, setMotionPreference } from '#lib/shell/motion.svelte.ts';
 import type {
 	AppSettings,
 	AppSettingsContext,
@@ -199,11 +200,23 @@ export function createSettingsSync(initial: AppSettings) {
 		// them (and the next first paint's cache) reconciled with the saved settings.
 		// Reset rewrites this cache through the same effect, so the next paint is right.
 		cacheAppearance(appSettings);
-		document.documentElement.classList.toggle('dark', isDark);
+		const root = document.documentElement;
 		setMotionPreference(appSettings.reduceMotion);
+		const changesTheme = root.classList.contains('dark') !== isDark && !reducedMotion();
+		if (changesTheme) root.dataset.themeSwitch = '';
+		root.classList.toggle('dark', isDark);
 		// One helper owns all six appearance attributes, so the live page and the
 		// first-paint cache cannot drift apart.
-		applyAppearanceAttributes(appSettings, document.documentElement);
+		applyAppearanceAttributes(appSettings, root);
+		if (changesTheme) {
+			const timer = setTimeout(() => {
+				delete root.dataset.themeSwitch;
+			}, MOTION_MS.fast);
+			return () => {
+				clearTimeout(timer);
+				delete root.dataset.themeSwitch;
+			};
+		}
 	});
 
 	/** Begin following the system colour scheme and refreshing; returns the cleanup. */

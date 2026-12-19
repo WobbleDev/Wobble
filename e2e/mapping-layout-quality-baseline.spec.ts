@@ -185,19 +185,20 @@ test('saves rendered Free, Grouped and nested synthetic baseline views', async (
 										.join('')
 										.trim()
 								: undefined;
-							const labelRect = label?.getBBox();
+							// Convert the painted name back into map coordinates. Its own
+							// local box excludes the transform that keeps type screen-sized.
 							const labelScreenRect = label?.getBoundingClientRect();
 							const dotScreenRect = dot?.getBoundingClientRect();
 							return {
 								id,
 								labelShown: Boolean(label),
 								label: visibleLabel,
-								labelBox: labelRect
+								labelBox: labelScreenRect
 									? {
-											x: labelRect.x,
-											y: labelRect.y,
-											width: labelRect.width,
-											height: labelRect.height
+											x: (labelScreenRect.x - screenMatrix.e) / screenMatrix.a,
+											y: (labelScreenRect.y - screenMatrix.f) / screenMatrix.d,
+											width: labelScreenRect.width / screenMatrix.a,
+											height: labelScreenRect.height / screenMatrix.d
 										}
 									: undefined,
 								labelScreenBox: labelScreenRect

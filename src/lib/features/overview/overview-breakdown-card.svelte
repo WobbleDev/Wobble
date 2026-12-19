@@ -15,12 +15,14 @@
 
 	let {
 		grouping,
+		activeGroup,
 		categories,
 		groups,
 		card,
 		theme,
 		palette
 	}: {
+		activeGroup?: string;
 		grouping: ReturnType<typeof createOverviewGrouping<WorkerAttributeDefinition>>;
 		categories: readonly WorkerAttributeDefinition[];
 		groups: GroupReading[];
@@ -89,6 +91,8 @@
 					class:off-page={offPage}
 					inert={offPage}
 					aria-hidden={offPage ? 'true' : undefined}
+					data-reading-id={group.answerId}
+					class:reading-active={activeGroup === group.answerId}
 					data-group-row
 				>
 					<div class="flex items-baseline gap-2">
@@ -173,6 +177,19 @@
 </section>
 
 <style>
+	.breakdown-row {
+		transition: background-color var(--motion-fast) var(--ease-out);
+		animation: reading-in var(--motion-base) var(--ease-out);
+	}
+	.breakdown-row.reading-active {
+		background-color: color-mix(in oklab, var(--hover) 55%, transparent);
+	}
+	@keyframes reading-in {
+		from {
+			opacity: 0.5;
+			translate: 0 3px;
+		}
+	}
 	.empty-breakdown {
 		min-height: min-content;
 		flex: none;
@@ -186,7 +203,9 @@
 	/* Below the fixed dashboard floor, keep the reading's page budget bounded. */
 	@media (width < 64rem), (height < 40rem) {
 		.breakdown-pages {
-			height: 24rem;
+			/* Reserve a footer and as many rows as this reading needs, up to
+			   the normal page limit. Keep the adjacent matrix in the same row. */
+			height: min(24rem, calc(var(--reading-height) - 4rem));
 			flex: none;
 		}
 	}

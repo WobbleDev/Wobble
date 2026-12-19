@@ -1,4 +1,6 @@
 {
+	"boot_matches": "Las frases de contraseña coinciden",
+	"boot_not_matching": "Las frases de contraseña no coinciden",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"app_name": "Wobble",
 	"nav_views": "Vistas",

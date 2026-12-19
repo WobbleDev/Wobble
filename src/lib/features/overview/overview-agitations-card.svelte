@@ -14,13 +14,15 @@
 		matrix,
 		attribute,
 		attributes,
-		workerCount
+		workerCount,
+		activeGroup
 	}: {
 		card: ReturnType<typeof createOverviewAgitationsCard>;
 		matrix: { columns: { id: string; text: string; count: number }[]; max: number };
 		attribute: { name: string } | undefined;
 		attributes: readonly WorkerAttributeDefinition[];
 		workerCount: number;
+		activeGroup?: string;
 	} = $props();
 
 	const agitationsDescriptionId = $props.id();
@@ -94,6 +96,8 @@
 					{#each card.visibleRows as row (row.answerId)}
 						{@const label = card.headers.pageLabels.get(row.answerId) ?? row.value}
 						<th
+							data-reading-id={row.answerId}
+							class:reading-active={activeGroup === row.answerId}
 							class="agitation-group-header label px-1 text-center align-bottom leading-tight"
 							title={row.value}
 						>
@@ -182,6 +186,9 @@
 										{@const n = row.counts[i]}
 										<td
 											class="rounded-[3px] text-center font-mono tabular-nums"
+											data-reading-id={row.answerId}
+											class:reading-active={activeGroup === row.answerId}
+											class:text-ink-3={n === 0}
 											style="background: {cellShade(heat(n))}"
 											>{#if n > 0}<a
 													href={matrixCellHref(row, column.id, attributes)}
@@ -232,6 +239,19 @@
 			inset-inline-start: 1.125rem;
 			z-index: 1;
 		}
+	}
+	.agitation-group-header,
+	td[data-reading-id] {
+		transition:
+			background-color var(--motion-fast) var(--ease-out),
+			box-shadow var(--motion-fast) var(--ease-out);
+	}
+	.agitation-group-header.reading-active {
+		background: var(--hover);
+		border-radius: var(--radius-item);
+	}
+	td.reading-active {
+		box-shadow: inset 0 0 0 1px var(--ink-3);
 	}
 	.agitations-matrix td {
 		position: relative;

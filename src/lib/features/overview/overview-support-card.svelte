@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { firstWorkerHref } from '#lib/shared/workers/first-worker-link.svelte.ts';
+	import ContactCsvImportDialog from '#lib/features/workers/contact-import/contact-csv-import-dialog.svelte';
+	import UserPlusIcon from '@lucide/svelte/icons/user-plus';
+	import UploadIcon from '@lucide/svelte/icons/upload';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -43,6 +46,7 @@
 	/* The way into My Committee stands on the coverage card, which then flies to the
 	   column's head; the column's own head holds the way back. */
 	const focus = overviewFocus();
+	let importOpen = $state(false);
 
 	/* The Overall support figure counts up along the support band's timing curve
 	   while the entrance animation runs, then reads the exact value. */
@@ -104,25 +108,28 @@
 	});
 </script>
 
-<!-- Support and coverage -->
-<section
-	class="panel col-span-2 grid grid-cols-[auto_1fr] items-center gap-x-8"
-	aria-label={m.overview_support_title()}
->
-	<div>
-		<h2 class="section-title">{m.overview_support_title()}</h2>
-		{#if overall.total === 0}
-			<p class="mt-2 max-w-[40ch] text-sm text-ink-2">{m.overview_support_empty()}</p>
-			<Button
-				variant="outline"
-				size="sm"
-				class="mt-2 min-h-tap lg:min-h-8"
-				href={firstWorkerHref()}
-				data-add-first-worker
-			>
-				{m.workers_add_first_worker()}
+{#if overall.total === 0}
+	<section
+		class="panel empty-support flex w-full max-w-lg flex-col items-center gap-5 text-center"
+		aria-label={m.overview_support_title()}
+	>
+		<h2 class="text-xl font-semibold tracking-headline">{m.overview_support_empty()}</h2>
+		<div class="flex flex-wrap items-center justify-center gap-2">
+			<Button class="min-h-tap lg:min-h-9" href={firstWorkerHref()} data-add-first-worker>
+				<UserPlusIcon />{m.workers_add_first_worker()}
 			</Button>
-		{:else}
+			<Button variant="outline" class="min-h-tap lg:min-h-9" onclick={() => (importOpen = true)}>
+				<UploadIcon />{m.shell_import_contacts()}
+			</Button>
+		</div>
+	</section>
+{:else}
+	<section
+		class="panel col-span-2 grid grid-cols-[auto_1fr] items-center gap-x-8"
+		aria-label={m.overview_support_title()}
+	>
+		<div>
+			<h2 class="section-title">{m.overview_support_title()}</h2>
 			<Tooltip.Root>
 				<Tooltip.Trigger
 					class="mt-1 block cursor-default rounded-sm text-start text-[clamp(2rem,28cqw,3.75rem)] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -138,9 +145,7 @@
 					{m.overview_support_count({ support: overall.support, total: overall.total })}
 				</Tooltip.Content>
 			</Tooltip.Root>
-		{/if}
-	</div>
-	{#if overall.total > 0}
+		</div>
 		<div class="self-center">
 			<OverviewSegmentBar
 				{counts}
@@ -156,66 +161,75 @@
 				{palette}
 			/>
 		</div>
-	{/if}
-</section>
+	</section>
 
-<section
-	class="panel flex flex-col overflow-hidden"
-	aria-label={m.domain_committee_coverage()}
-	data-coverage-card
->
-	<div class="flex min-h-0 flex-1 flex-col">
-		<div class="flex h-7 shrink-0 items-start justify-between gap-2">
-			<h2 class="section-title min-w-0 truncate whitespace-nowrap">
-				{m.domain_committee_coverage()}
-			</h2>
-			{#if canFocus}
-				<Tooltip.Root>
-					<Tooltip.Trigger
-						type="button"
-						data-focus-toggle
-						class="-mt-1.5 -mr-2 grid size-8 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-						aria-label={m.overview_focus_bullseye()}
-						onclick={() => focus.toggle()}
-					>
-						<TargetIcon class="size-4" />
-					</Tooltip.Trigger>
-					<Tooltip.Content side="top">{m.overview_focus_tooltip()}</Tooltip.Content>
-				</Tooltip.Root>
-			{/if}
-		</div>
-		<div class="mt-1 flex h-7 min-w-0 shrink-0 items-center gap-2.5 leading-7" data-coverage-figure>
-			<span
-				bind:this={units}
-				class="-my-1 block min-w-0 truncate py-1 text-[clamp(1rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline whitespace-nowrap tabular-nums"
-				data-coverage-units
-				>{m.overview_coverage_units({
-					leaders: coverage.leaders,
-					needed: coverage.needed
-				})}</span
+	<section
+		class="panel flex flex-col overflow-hidden"
+		aria-label={m.domain_committee_coverage()}
+		data-coverage-card
+	>
+		<div class="flex min-h-0 flex-1 flex-col">
+			<div class="flex h-7 shrink-0 items-start justify-between gap-2">
+				<h2 class="section-title min-w-0 truncate whitespace-nowrap">
+					{m.domain_committee_coverage()}
+				</h2>
+				{#if canFocus}
+					<Tooltip.Root>
+						<Tooltip.Trigger
+							type="button"
+							data-focus-toggle
+							class="-mt-1.5 -mr-2 grid size-8 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+							aria-label={m.overview_focus_bullseye()}
+							onclick={() => focus.toggle()}
+						>
+							<TargetIcon class="size-4" />
+						</Tooltip.Trigger>
+						<Tooltip.Content side="top">{m.overview_focus_tooltip()}</Tooltip.Content>
+					</Tooltip.Root>
+				{/if}
+			</div>
+			<div
+				class="mt-1 flex h-7 min-w-0 shrink-0 items-center gap-2.5 leading-7"
+				data-coverage-figure
 			>
-			{#if coverage.needed > 0 && coverage.gap >= 0}
-				<CheckIcon
-					class="size-5 shrink-0 text-state-success"
-					role="img"
-					aria-label={m.overview_target_met()}
+				<span
+					bind:this={units}
+					class="-my-1 block min-w-0 truncate py-1 text-[clamp(1rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline whitespace-nowrap tabular-nums"
+					data-coverage-units
+					>{m.overview_coverage_units({
+						leaders: coverage.leaders,
+						needed: coverage.needed
+					})}</span
+				>
+				{#if coverage.needed > 0 && coverage.gap >= 0}
+					<CheckIcon
+						class="size-5 shrink-0 text-state-success"
+						role="img"
+						aria-label={m.overview_target_met()}
+					/>
+				{/if}
+			</div>
+			<div class="relative mt-2 min-h-0 flex-1">
+				<CoverageMarks
+					fit
+					leaders={coverage.leaders}
+					needed={coverage.needed}
+					label={coverageLabel}
+					tooltip={coverageTooltip}
+					detail={coverageBasis}
 				/>
-			{/if}
+			</div>
 		</div>
-		<div class="relative mt-2 min-h-0 flex-1">
-			<CoverageMarks
-				fit
-				leaders={coverage.leaders}
-				needed={coverage.needed}
-				label={coverageLabel}
-				tooltip={coverageTooltip}
-				detail={coverageBasis}
-			/>
-		</div>
-	</div>
-</section>
+	</section>
+{/if}
+{#if importOpen}
+	<ContactCsvImportDialog bind:open={importOpen} />
+{/if}
 
 <style>
+	section.empty-support.panel {
+		padding-block: clamp(2rem, 8vh, 4rem);
+	}
 	/* The card is locked: a large Committee adapts inside the dot zone, never by
 	   growing Row 1 and squeezing the panels below. */
 	section[data-coverage-card] {

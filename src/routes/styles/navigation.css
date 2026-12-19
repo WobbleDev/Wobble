@@ -53,3 +53,59 @@ html[data-motion='reduce'] [data-slot='sidebar-menu-button'] {
 	background-color: var(--panel);
 	color: var(--ink);
 }
+
+/* The backdrop travels within Views. The links stay fixed under the pointer. */
+[data-views-menu] {
+	position: relative;
+	isolation: isolate;
+	--nav-gap: 0.125rem;
+	gap: var(--nav-gap);
+}
+[data-views-menu]::before {
+	content: '';
+	position: absolute;
+	inset-inline: 0;
+	top: 0;
+	z-index: -1;
+	border-radius: var(--radius-md);
+	height: calc((100% + var(--nav-gap)) / var(--destinations) - var(--nav-gap));
+	transform: translateY(calc(var(--active-index) * (100% + var(--nav-gap))));
+	background: color-mix(in srgb, var(--ink) 11%, transparent);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--motion-fast) var(--ease-out);
+}
+[data-views-menu][data-current='true']::before {
+	opacity: 1;
+	transition-property: opacity, transform;
+	transition-duration: var(--motion-fast), var(--motion-base);
+}
+[data-views-menu] [data-slot='sidebar-menu-button'][data-active='true'],
+[data-views-menu] [data-slot='sidebar-menu-button'][data-active='true']:hover {
+	background-color: transparent;
+}
+[data-rail-sync-status][data-tone='error'] {
+	color: var(--state-error);
+}
+
+html[data-theme-switch]
+	:is(
+		body,
+		main,
+		header,
+		nav,
+		section,
+		button,
+		input,
+		td,
+		th,
+		[data-slot='sidebar-inner'],
+		[data-slot='card'],
+		[data-material],
+		[data-row]
+	) {
+	transition:
+		background-color var(--motion-fast) var(--ease-out),
+		color var(--motion-fast) var(--ease-out),
+		border-color var(--motion-fast) var(--ease-out);
+}

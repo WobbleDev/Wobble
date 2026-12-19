@@ -31,6 +31,7 @@
 		checked: boolean;
 		/** The Worker open in the record panel: current, never selected. */
 		open: boolean;
+		lastOpened: boolean;
 		/**
 		 * Shell tier and above: the row is part of the keyboard grid and its
 		 * cells, not the row, take focus. Below it the row keeps its own Tab stop.
@@ -53,6 +54,7 @@
 		onToggle,
 		checked,
 		open,
+		lastOpened,
 		grid,
 		activeColumnId,
 		onActivate,
@@ -194,6 +196,7 @@
 	aria-current={open ? 'true' : undefined}
 	aria-expanded={grid ? (open ? 'true' : 'false') : undefined}
 	aria-controls={grid && open ? `worker-${row.original.id}-details` : undefined}
+	data-last-opened={lastOpened || undefined}
 	data-state={checked ? 'selected' : undefined}
 	data-worker-id={row.original.id}
 	tabindex={grid ? undefined : 0}

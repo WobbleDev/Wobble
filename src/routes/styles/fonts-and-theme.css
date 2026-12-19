@@ -34,7 +34,7 @@
 	--motion-fast: 150ms;
 	--motion-base: 200ms;
 	--motion-slow: 320ms;
-	--motion-travel: 650ms;
+	--motion-travel: 480ms;
 	/* One easing family: quint out for things that arrive, quint in-out for things
 	   that move a distance. */
 	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);

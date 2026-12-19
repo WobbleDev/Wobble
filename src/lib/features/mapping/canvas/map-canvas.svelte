@@ -22,7 +22,7 @@
 		freeCanvasInMap,
 		freeCanvasInsets as readFreeCanvasInsets
 	} from '../layout/graph-free-canvas.ts';
-	import { cameraForSize, referenceFromCamera } from '../map-view-model.ts';
+	import { cameraForSize, referenceFromCamera, smallNetworkLimit } from '../map-view-model.ts';
 	import { createArranger, type ArrangeInput } from '../layout/graph-arrangement.ts';
 	import {
 		applyManual,
@@ -39,12 +39,14 @@
 		fontsLoadedFor,
 		loadFonts,
 		measureTextSnapshot,
+		nameFontPx,
 		textFontRequests,
 		type TextSnapshot
 	} from '../labels/graph-text-metrics.ts';
 	import { boundsOf, frameWithNames, type Rect } from '../labels/map-name-framing.ts';
 	import { regionCounts } from '../map-reading.ts';
-	import { nodeEase, easeStopThreshold } from '../layout/graph-group-physics.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
+	import { cubicInOut } from 'svelte/easing';
 	import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
 	import type { MapViewModel } from '../map-view-model.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
@@ -103,6 +105,7 @@
 		panZoom: PanZoom;
 		/** The floating strip's measured height, from the toolbar. */
 		stripHeight: number;
+		previewId: string;
 		/** The floating key's measured box (bottom-left corner), kept clear of region labels. */
 		keySize?: { width: number; height: number };
 		/** The dot-size key, floating over the bottom-right corner. */
@@ -122,7 +125,7 @@
 		 * The toolbar and the rest of the canvas frame. The reset control asks the
 		 * canvas to recover the view, because the drawn geometry lives here.
 		 */
-		children?: Snippet<[{ resetFrame: () => void }]>;
+		children?: Snippet<[{ resetFrame: () => void; reveal: (id: string) => void }]>;
 		/** The filter groups currently hiding workers, for the empty state. */
 		activeFilterLabels: readonly string[];
 		onClearFilters: () => void;
@@ -143,6 +146,7 @@
 		chartConfig,
 		panZoom,
 		stripHeight,
+		previewId,
 		cardOpen,
 		keySize,
 		dotKeySize,
@@ -238,7 +242,6 @@
 			}
 			nameFitFrame = undefined;
 			fittingNames = false;
-			settleLabelShape();
 			// The camera is final only now, so this is where Free's names take their anchor.
 			if (groupingAttribute === undefined) {
 				anchorFreeNames();
@@ -252,6 +255,27 @@
 			signalReady();
 		};
 		nameFitFrame = requestAnimationFrame(check);
+	}
+
+	/** An explicit search centres the match in the space beside its dossier.
+	 * Selection alone leaves a hand-positioned camera alone. */
+	function reveal(id: string) {
+		const point = drawn.get(id);
+		if (!point || viewModel.isolated || !sceneReady) return;
+		const camera = panZoom.targetFor({ ...point, width: 0, height: 0 }, 0, undefined, panZoom.zoom);
+		if (!camera) return;
+		if (reducedMotion) {
+			panZoom.setView(camera);
+			return;
+		}
+		panZoom.glideTo(camera, { start: performance.now(), duration: MOTION_MS.slow });
+		const ring = surfaceElement?.querySelector(
+			`[data-node-id="${CSS.escape(id)}"] [data-focus-ring]`
+		);
+		ring?.animate(
+			[{ strokeWidth: '2.5px' }, { strokeWidth: '5px', offset: 0.68 }, { strokeWidth: '2.5px' }],
+			{ duration: MOTION_MS.travel, easing: 'ease-in-out' }
+		);
 	}
 
 	/**
@@ -277,12 +301,11 @@
 			// On the canvas the map was framed for, Reset goes back to that framing itself. A
 			// resized canvas is framed afresh below, to the frame that holds its names.
 			const saved = savedFreeFrame();
-			if (saved) {
+			if (saved && !chrome.right) {
 				panZoom.setView(saved);
 				panZoom.framedZoom = saved.zoom;
 				wholeMapFramedZoom = saved.zoom;
 				anchorFreeNames();
-				settleLabelShape();
 				return;
 			}
 			const zoomFor = (frame: Rect) => {
@@ -299,12 +322,11 @@
 		// A composed drawing resets to its initial frame: its packet's own fit, with no name-fit
 		// pass, so the screen-fixed labels keep the map space the packet evaluated.
 		if (hasPacket && !viewModel.isolated && settledFrame) {
-			const camera = panZoom.fitTo(settledFrame, 28);
+			const camera = panZoom.fitTo(settledFrame, 28, groupedFitCap);
 			if (camera) {
 				panZoom.framedZoom = camera.zoom;
 				wholeMapFramedZoom = camera.zoom;
 			}
-			settleLabelShape();
 			return;
 		}
 		panZoom.centreOn(bounds);
@@ -506,7 +528,6 @@
 					panZoom.framedZoom = 1;
 					panZoom.resetView();
 				}
-				settleLabelShape();
 				signalReady();
 			};
 			const cancel = afterMeasuredSurface(frameIsolate);
@@ -515,7 +536,7 @@
 
 		// Grouped is exactly when the map draws regions.
 		const framed = groupingAttribute !== undefined;
-		const fitCap = isInitial && !framed ? 1.2 : undefined;
+		const fitCap = framed ? groupedFitCap : 1.2;
 
 		const target = settledFrame;
 		const staticFrame = reducedMotion;
@@ -583,7 +604,7 @@
 						if (leavingIsolate) {
 							isolateTargetCamera = camera;
 							panZoom.glideTo(camera, { start: performance.now(), duration: glideDuration });
-						} else panZoom.easeTo(camera);
+						} else panZoom.glideTo(camera, { start: performance.now(), duration: MOTION_MS.slow });
 					}
 				}
 			}
@@ -596,7 +617,6 @@
 			// name-fitting pass.
 			if (target && !hasPacket) finishNameFit(target);
 			else {
-				settleLabelShape();
 				signalReady();
 			}
 		};
@@ -1053,18 +1073,18 @@
 	 * between the dots draw instead.
 	 */
 	const published = $derived(landed && !viewModel.isolated ? settled : undefined);
-	/** A composition that chose to move something, as opposed to keeping the shipped drawing. */
-	const composed = $derived(
-		composes && settled.composition !== undefined && settled.composition.chosen !== 'original'
-	);
-	/**
-	 * Whether the settled arrangement came with a composition packet at all. The
-	 * packet's conflict report is evaluated over the packet's own names, so names
-	 * must be drawn from it whenever it exists — including when it kept the shipped
-	 * drawing (chosen 'original'). Drawing legacy names there makes the rendered
-	 * geometry disagree with the report the drawing publishes.
-	 */
+	/** Even if routing kept the original positions, use the measured headings
+	 * and the matching frame. Only an exhausted solve lacks that geometry. */
 	const hasPacket = $derived(composes && settled.composition !== undefined);
+	const composed = $derived(hasPacket && Boolean(settled.composition?.headings.size));
+	// A heading can move inwards on the last placement pass. Fitting its
+	// smaller box a second time would zoom past the measured drawing and
+	// discard the very placements that let it fit. A resize has its own fit.
+	const groupedFitCap = $derived(
+		composed && width === layoutCanvas.width && height === layoutCanvas.height
+			? settled.composition?.scale
+			: undefined
+	);
 	const routes = $derived(published?.routes);
 	const packet = $derived(published?.composition);
 	/** At the packet's own fit its reference names and headings are the drawing. */
@@ -1347,53 +1367,12 @@
 	/** The frame loop's tick id, so a change into static mode stops the loop. */
 	let rafId: number | undefined;
 
-	/**
-	 * Counts settled cameras. Chromium caches an SVG text element's shaped run under its
-	 * font-size value and can keep drawing a name at the zoom from before the last camera
-	 * change, while the attribute already reads the final zoom — its drawn box then misses
-	 * the measured box by more than the one-pixel agreement. Each settle adds a novel,
-	 * persistent epsilon to the label font size: the value never returns to an earlier
-	 * one, so the cache key is new and the name is shaped at the current scale. One
-	 * ten-thousandth of a user unit per settle is invisible.
-	 */
-	let labelShapeEpoch = $state(0);
-	function settleLabelShape(): void {
-		untrack(() => {
-			labelShapeEpoch += 1;
-		});
-	}
-
 	const reducedMotion = $derived(motionIsReduced());
-
-	/**
-	 * Eases every drawn dot one step from where it was last drawn toward `target`,
-	 * and answers how far the furthest dot moved this frame — the measure that
-	 * decides when the glide has arrived and the frame loop can stop.
-	 *
-	 * The previous positions are read untracked: this runs inside the effect that
-	 * owns `drawn`, so a tracked read would make the effect depend on its output.
-	 */
-	function easeToward(target: Map<string, Point>): number {
-		const previous = untrack(() => drawn);
-		const next = new SvelteMap<string, Point>();
-		let furthest = 0;
-		for (const [id, point] of target) {
-			const current = previous.get(id) ?? point;
-			const x = current.x + (point.x - current.x) * nodeEase;
-			const y = current.y + (point.y - current.y) * nodeEase;
-			furthest = Math.max(furthest, Math.hypot(x - current.x, y - current.y));
-			next.set(id, { x, y });
-		}
-		// Publish one fresh, complete frame rather than scheduling reactive work
-		// once for each Worker position.
-		drawn = next;
-		landed = false;
-		return furthest;
-	}
 
 	/** Lands the drawn dots exactly where they are drawn toward, with no further travel. */
 	function landOn(target: Map<string, Point>) {
 		drawn = new SvelteMap(target);
+		departures = [];
 		landed = true;
 		if (readyPending && !fittingNames) {
 			readyPending = false;
@@ -1407,6 +1386,9 @@
 	let linksBefore: readonly MapLink[] = [];
 	let viewModelBefore: typeof viewModel | undefined;
 	let isolateBefore = '';
+	// Only paint the outgoing marks, never stale buttons or a second set of
+	// layout inputs. The same landing that ends the move releases this snapshot.
+	let departures = $state.raw<(Point & { id: string; radius: number; fill: string })[]>([]);
 	/**
 	 * The Workers and ties Isolate has just taken off the map. They stay mounted
 	 * for the camera glide at their map coordinates and fade in lockstep with it.
@@ -1491,6 +1473,17 @@
 		const links = vm.visibleLinks;
 		const isolate = vm.isolated ? vm.selectedId : '';
 		untrack(() => {
+			if (!reducedMotion && !isolateBefore && !isolate && nodes.length < nodesBefore.length) {
+				const kept = new Set(nodes.map((node) => node.id));
+				departures = nodesBefore.flatMap((node) => {
+					if (kept.has(node.id)) return [];
+					const point = drawn.get(node.id);
+					return point
+						? [{ ...point, id: node.id, radius: radiusFor(node), fill: colorFor(node) }]
+						: [];
+				});
+			}
+			if (departures.length && (isolate || nodes.length > nodesBefore.length)) departures = [];
 			if (isolate !== isolateBefore && !reducedMotion && nodesBefore.length > 0) {
 				const now = new Set(nodes.map((node) => node.id));
 				const nowLinks = new Set(links.map((link) => link.id));
@@ -1506,7 +1499,7 @@
 				);
 				const prevVm = viewModelBefore;
 				fadingNodeOpacities = new Map(
-					nodesBefore.map((node) => [node.id, prevVm ? nodeOpacity(node, prevVm) : 0.94])
+					nodesBefore.map((node) => [node.id, prevVm ? nodeOpacity(node, prevVm) : 1])
 				);
 				fadingLinkOpacities = new Map(
 					fadingLinks.map((link) => [link.id, prevVm ? linkOpacity(link, prevVm) : 0.5])
@@ -1544,22 +1537,36 @@
 			return;
 		}
 
-		// A first drawing, with nowhere to glide from, lands where it is drawn.
-		if (untrack(() => drawn).size === 0) {
-			landOn(targetPositions);
-		} else easeToward(targetPositions);
-
-		const step = () => {
-			if (easeToward(targetPositions) < easeStopThreshold) {
-				// Arrived: land exactly on the target, so the drawn geometry equals
-				// the static path's, and stop burning frames on the glide.
-				landOn(targetPositions);
+		// Arrive at the same time on a fast display or after a missed frame.
+		// A replacement scene starts from the last drawn frame, never from a stale target.
+		const start = performance.now();
+		const from = untrack(() => drawn);
+		const target = targetPositions;
+		if (!from.size || !target.size) {
+			landOn(target);
+			return;
+		}
+		landed = false;
+		const step = (now: number) => {
+			const fraction = Math.max(0, (now - start) / MOTION_MS.slow);
+			if (fraction >= 1) {
+				landOn(target);
 				rafId = undefined;
 				return;
 			}
+			const t = cubicInOut(fraction);
+			const next = new SvelteMap<string, Point>();
+			for (const [id, point] of target) {
+				const origin = from.get(id) ?? point;
+				next.set(id, {
+					x: origin.x + (point.x - origin.x) * t,
+					y: origin.y + (point.y - origin.y) * t
+				});
+			}
+			drawn = next;
 			rafId = requestAnimationFrame(step);
 		};
-		if (rafId === undefined) rafId = requestAnimationFrame(step);
+		rafId = requestAnimationFrame(step);
 
 		return () => {
 			if (rafId !== undefined) {
@@ -1702,7 +1709,7 @@
 			return fadingIds.has(node.id) ? 0 : nodeOpacity(node, viewModel);
 		}
 		if (fadingIds.has(node.id)) {
-			return (fadingNodeOpacities.get(node.id) ?? 0.94) * (1 - panZoom.glideProgress);
+			return (fadingNodeOpacities.get(node.id) ?? 1) * (1 - panZoom.glideProgress);
 		}
 		if (arrivingIds.has(node.id)) {
 			return nodeOpacity(node, viewModel) * panZoom.glideProgress;
@@ -1728,7 +1735,7 @@
 			return nodeOpacity(node, viewModel);
 		}
 		if (fadingIds.has(node.id)) {
-			return (fadingNodeOpacities.get(node.id) ?? 0.94) * (1 - panZoom.glideProgress);
+			return (fadingNodeOpacities.get(node.id) ?? 1) * (1 - panZoom.glideProgress);
 		}
 		if (arrivingIds.has(node.id)) {
 			return nodeOpacity(node, viewModel) * panZoom.glideProgress;
@@ -1737,7 +1744,7 @@
 		const hadBefore = fadingLabelIds.has(node.id);
 		if (wantsNow && hadBefore) return nodeOpacity(node, viewModel);
 		if (wantsNow) return nodeOpacity(node, viewModel) * panZoom.glideProgress;
-		return (fadingNodeOpacities.get(node.id) ?? 0.94) * (1 - panZoom.glideProgress);
+		return (fadingNodeOpacities.get(node.id) ?? 1) * (1 - panZoom.glideProgress);
 	}
 
 	/**
@@ -1851,12 +1858,12 @@
 />
 
 <div
-	class="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden"
+	class="@container relative flex min-h-0 w-full flex-1 flex-col overflow-hidden"
 	onfocusin={(event) => {
 		focusOnNode = event.target !== surfaceElement;
 	}}
 >
-	{@render children?.({ resetFrame })}
+	{@render children?.({ resetFrame, reveal })}
 
 	<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- the compiler's a11y warnings below are suppressed for a deliberate keyboard target; the accessible name is the aria-label. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -1942,6 +1949,7 @@
 					<Layer center>
 						<g
 							bind:this={panZoom.layer}
+							class:instant={reducedMotion}
 							data-testid="relationship-map-layer"
 							transform={`translate(${panZoom.panX} ${panZoom.panY}) scale(${panZoom.zoom})`}
 							style:visibility={fittedMirror === '' ? 'hidden' : undefined}
@@ -1956,9 +1964,25 @@
 								onGroupPress={drag.startGroup}
 							/>
 
+							{#if departures.length}
+								{#key departures}
+									<g aria-hidden="true" pointer-events="none" class="departing">
+										{#each departures as dot (dot.id)}
+											<circle cx={dot.x} cy={dot.y} r={dot.radius} fill={dot.fill} />
+										{/each}
+									</g>
+								{/key}
+							{/if}
+
 							{#each shownLinks as link (link.id)}
 								{@const sourceId = link.source}
 								{@const targetId = link.target}
+								{@const dragging =
+									drag.draggedWorker?.id === sourceId || drag.draggedWorker?.id === targetId}
+								{@const previewing =
+									previewId &&
+									(sourceId === previewId || targetId === previewId) &&
+									isEgoLink(link, viewModel)}
 								{@const sourcePoint = drawn.get(sourceId) ?? { x: 0, y: 0 }}
 								{@const targetPoint = drawn.get(targetId) ?? { x: 0, y: 0 }}
 								{@const isCross = !viewModel.isolated && settled.crossLinkIds.has(link.id)}
@@ -1969,13 +1993,19 @@
 								     bridges between groups stand out from the ties inside them. -->
 								<path
 									d={path}
-									class={isEgoLink(link, viewModel) ? 'stroke-ink' : 'stroke-ink-3'}
+									class={dragging || isEgoLink(link, viewModel) ? 'stroke-ink' : 'stroke-ink-3'}
 									fill="none"
-									stroke-width={isCross ? 2 : 1}
-									style:stroke-opacity={shownLinkOpacity(link)}
+									stroke-width={previewing || dragging
+										? 2.5
+										: isCross
+											? 2
+											: !groupingAttribute && viewModel.layoutNodes.length <= smallNetworkLimit
+												? 1.5
+												: 1}
+									style:stroke-opacity={dragging ? 0.9 : shownLinkOpacity(link)}
 									style:transition={reducedMotion || isolateTransitionActive
 										? 'none'
-										: 'stroke-opacity var(--motion-base) var(--ease-out)'}
+										: 'stroke-opacity var(--motion-base) var(--ease-out), stroke-width var(--motion-fast) var(--ease-out), opacity var(--motion-slow) var(--ease-out)'}
 									vector-effect="non-scaling-stroke"
 									data-tie={isCross ? 'cross' : 'within'}
 									data-tie-id={link.id}
@@ -1998,7 +2028,10 @@
 								{@const radius = radiusFor(node)}
 								{@const labelPlacement = labelPlacements.get(node.id)}
 								{@const isActive =
-									viewModel.selectedId === node.id || viewModel.hoveredId === node.id}
+									viewModel.selectedId === node.id ||
+									viewModel.hoveredId === node.id ||
+									drag.draggedWorker?.id === node.id ||
+									previewId === node.id}
 								<g>
 									<g
 										class={[
@@ -2010,7 +2043,7 @@
 										pointer-events={fadingIds.has(node.id) ? 'none' : undefined}
 										aria-hidden={fadingIds.has(node.id) ? 'true' : undefined}
 										role="button"
-										tabindex="0"
+										tabindex={fadingIds.has(node.id) ? -1 : 0}
 										data-node-id={node.id}
 										data-faded={isHighlightFaded(node.id, viewModel) ? 'true' : undefined}
 										aria-pressed={viewModel.selectedId === node.id}
@@ -2042,7 +2075,7 @@
 											cy={point.y}
 											r={hitRadius(radius, panZoom.zoom)}
 											fill="transparent"
-											pointer-events="all"
+											pointer-events={fadingIds.has(node.id) ? 'none' : 'all'}
 											data-hit-for={node.id}
 											clip-path={`url(#${haloClipId})`}
 										/>
@@ -2056,7 +2089,7 @@
 											class:stroke-ring={isActive}
 											data-focus-ring
 											pointer-events="none"
-											stroke-width="2.5"
+											stroke-width={drag.draggedWorker?.id === node.id ? 3.5 : 2.5}
 											vector-effect="non-scaling-stroke"
 										/>
 										<Circle
@@ -2101,9 +2134,10 @@
 										/>
 									{/if}
 									{#if labelPlacement}
+										<!-- Keep the glyphs in screen pixels. Scaling the text around its anchor
+										     avoids reshaping it (and stale browser metrics) on every zoom. -->
 										<text
-											x={labelPlacement.x}
-											y={labelPlacement.y}
+											transform={`translate(${labelPlacement.x} ${labelPlacement.y}) scale(${1 / panZoom.zoom})`}
 											text-anchor={labelPlacement.textAnchor}
 											dominant-baseline="central"
 											aria-hidden="true"
@@ -2117,10 +2151,10 @@
 													'transition-opacity duration-(--motion-fast) ease-(--ease-out)'
 											]}
 											style:opacity={shownLabelOpacity(node)}
-											font-size={screenFixed(12, panZoom.zoom) + labelShapeEpoch * 0.0001}
+											font-size={nameFontPx}
 											paint-order="stroke"
 											stroke="var(--panel)"
-											stroke-width={screenFixed(3, panZoom.zoom)}
+											stroke-width="3"
 										>
 											<title>{node.name}</title>
 											{mapLabelText(node.name)}
@@ -2148,3 +2182,26 @@
 		/>
 	{/if}
 </div>
+
+<style>
+	/* Even the global 0.01ms reduced-motion duration starts a transition on
+	   otherwise static SVG transforms. Apply the camera and its marks together. */
+	.instant,
+	.instant :global(*) {
+		transition-property: none;
+	}
+
+	.departing {
+		animation: withdraw var(--motion-fast) var(--ease-out) both;
+	}
+	@keyframes withdraw {
+		to {
+			opacity: 0;
+		}
+	}
+	@starting-style {
+		path[data-tie-id] {
+			opacity: 0;
+		}
+	}
+</style>

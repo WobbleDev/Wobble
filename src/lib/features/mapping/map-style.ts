@@ -21,7 +21,8 @@ export function nodeOpacity(node: WorkerGraphNode, viewModel: MapViewModel): num
 	if (viewModel.spotlightIds.size > 0 && !viewModel.spotlightIds.has(node.id)) return 0.28;
 	if (isHighlightFaded(node.id, viewModel)) return 0.28;
 
-	return 0.94;
+	// Keep the spokes of a hub from showing through its Assessment color.
+	return 1;
 }
 
 /**

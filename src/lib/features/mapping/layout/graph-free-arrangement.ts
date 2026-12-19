@@ -25,7 +25,7 @@ export function arrangeFree(
 	radiusFor: (id: string) => number
 ): { positions: Map<string, Point>; crossLinkIds: Set<string> } {
 	const { nodes, links } = input;
-	const positions = new Map<string, Point>();
+
 	const crossLinkIds = new Set<string>();
 	// Ungrouped: free physics over the whole graph, from a fresh gathered start.
 	const clusters = detectClusters(
@@ -65,9 +65,7 @@ export function arrangeFree(
 		links,
 		radiusFor
 	);
-	for (const [id, point] of placed) positions.set(id, point);
-
-	return { positions, crossLinkIds };
+	return { positions: spreadSparseNetwork(placed, input.canvas), crossLinkIds };
 }
 
 /** Each Worker's cluster circle, with the same give sub-group members get. */
@@ -98,4 +96,43 @@ function clusterBounds(
 		for (const id of ids) bounds.set(id, { centre, radius: radius + subGroupTidySlack });
 	}
 	return bounds;
+}
+
+/**
+ * A small fan can settle within a few dot diameters. Spend the spare canvas
+ * on distance, not larger dots. One uniform scale preserves the solver's
+ * angles and relative distances. Never contract a drawing or stretch a pair
+ * across an entire monitor. Only the frozen layout size enters this pass.
+ */
+function spreadSparseNetwork(
+	placed: Map<string, Point>,
+	canvas: ArrangeInput['canvas']
+): Map<string, Point> {
+	if (placed.size < 2) return placed;
+	let left = Infinity,
+		right = -Infinity,
+		top = Infinity,
+		bottom = -Infinity;
+	for (const { x, y } of placed.values()) {
+		left = Math.min(left, x);
+		right = Math.max(right, x);
+		top = Math.min(top, y);
+		bottom = Math.max(bottom, y);
+	}
+	const width = right - left;
+	const height = bottom - top;
+	const span = Math.max(width, height);
+	if (span === 0) return placed;
+	const scale = Math.min(
+		(0.56 * canvas.width) / width,
+		(0.56 * canvas.height) / height,
+		(140 * Math.sqrt(placed.size)) / span
+	);
+	if (!(scale > 1)) return placed;
+	const cx = (left + right) / 2;
+	const cy = (top + bottom) / 2;
+	for (const [id, point] of placed) {
+		placed.set(id, { x: cx + (point.x - cx) * scale, y: cy + (point.y - cy) * scale });
+	}
+	return placed;
 }

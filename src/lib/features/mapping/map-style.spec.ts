@@ -110,12 +110,12 @@ describe('nodeOpacity with a highlight', () => {
 		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: new Set(['b']) }))).toBe(0.28);
 	});
 
-	it('leaves a Worker the highlight selects at 0.94', () => {
-		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: new Set(['a']) }))).toBe(0.94);
+	it('keeps a matching Worker’s Assessment color opaque', () => {
+		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: new Set(['a']) }))).toBe(1);
 	});
 
 	it('leaves everyone at full strength when there is no complete query', () => {
-		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: undefined }))).toBe(0.94);
+		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: undefined }))).toBe(1);
 	});
 
 	it('fades everyone under an empty highlight set, but not the selected Worker', () => {
@@ -152,7 +152,7 @@ describe('highlight combined with the spotlight', () => {
 			spotlightIds: new Set(['a']),
 			highlightIds: new Set(['a'])
 		});
-		expect(nodeOpacity(nodeOf('a'), viewModel)).toBe(0.94);
+		expect(nodeOpacity(nodeOf('a'), viewModel)).toBe(1);
 	});
 });
 

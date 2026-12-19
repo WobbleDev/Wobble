@@ -1,4 +1,12 @@
 {
+	"workers_resize_column": "Cambiar el ancho de {column}",
+	"workers_resize_hint": "Arrastra o usa ← y → para cambiar el ancho. Usa Mayús y las flechas para cambiar de columna. Haz doble clic o pulsa Entrar para ajustar todas las columnas.",
+	"workers_import_filter_pending": "Por decidir ({count})",
+	"workers_import_decided": "Todas las decisiones tomadas",
+	"workers_import_match": "Asignar columnas",
+	"workers_import_review_step": "Revisar",
+	"workers_import_finish_step": "Resultados",
+	"workers_import_matched": "{count} de {total} campos asignados",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"workers_active_filters": "Filtros activos",
 	"workers_add_email": "Agregar correo electrónico",

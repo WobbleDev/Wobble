@@ -1,10 +1,13 @@
 <script lang="ts">
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	/**
 	 * The permanent record panel: a glass rail beside the Workers table. It owns
 	 * no record state — the selected Worker is chosen by the table, so a deleted,
 	 * filtered-out or re-scoped Worker simply stops being passed in and the panel
 	 * goes back to its empty line.
 	 */
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { untrack } from 'svelte';
 	import { mergeProps } from 'bits-ui';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -325,6 +328,23 @@
 	): (...args: A) => R {
 		return (...args) => write(workerId, ...args);
 	}
+	// Only the keyed content travels. The frame and cohort controls stay put.
+	let lastPosition: number | null = null;
+	function recordEntrance(el: HTMLElement) {
+		const position = untrack(() => cohort?.position ?? null);
+		const prior = lastPosition;
+		lastPosition = position;
+		if (prior === null || position === null || prior === position || reducedMotion()) return;
+		const dx = position > prior ? 12 : -12;
+		const animation = el.animate(
+			[
+				{ opacity: 0.55, transform: 'translateX(' + dx + 'px)' },
+				{ opacity: 1, transform: 'none' }
+			],
+			{ duration: MOTION_MS.base, easing: 'ease-out' }
+		);
+		return () => animation.cancel();
+	}
 </script>
 
 {#snippet record(actions?: import('svelte').Snippet)}
@@ -432,7 +452,9 @@
 			{#if panelDraft.restoredAt}
 				<div
 					data-testid="restored-draft"
-					class="mx-4 mt-3 rounded-control border border-rule bg-inset p-2 text-sm"
+					class="mx-4 mt-2 max-h-[25%] shrink-0 overflow-y-auto rounded-control border border-rule bg-inset p-2 text-sm"
+					class:border-s-2={panelDraft.baseChanged}
+					class:border-s-ink={panelDraft.baseChanged}
 					role="status"
 				>
 					<p>
@@ -448,7 +470,7 @@
 						</Button>
 					</p>
 					{#if panelDraft.baseChanged}
-						<p class="text-ink-2">{m.workers_draft_base_changed()}</p>
+						<p class="mt-1 font-medium text-ink">{m.workers_draft_base_changed()}</p>
 						{#if panelDraft.differences.length}
 							<ul class="mt-1 grid gap-0.5 text-ink-2" data-testid="draft-comparison">
 								{#each panelDraft.differences as difference (difference.field)}
@@ -465,18 +487,23 @@
 					{/if}
 				</div>
 			{/if}
-			{#if panelDraft.status !== 'idle'}
-				<p data-testid="draft-status" role="status" class="mx-4 mt-2 text-xs text-ink-3">
-					{panelDraft.status === 'unsaved'
-						? m.workers_draft_state_unsaved()
-						: panelDraft.status === 'failed'
-							? m.workers_draft_state_failed()
-							: m.workers_draft_state_stored()}
-				</p>
-			{/if}
+			<div class="mx-4 min-h-4 shrink-0">
+				{#if panelDraft.status !== 'idle'}
+					<p data-testid="draft-status" role="status" class="text-xs text-ink-3">
+						<SaveStatus state={panelDraft.status === 'stored' ? 'saved' : panelDraft.status}>
+							{panelDraft.status === 'unsaved'
+								? m.workers_draft_state_unsaved()
+								: panelDraft.status === 'failed'
+									? m.workers_draft_state_failed()
+									: m.workers_draft_state_stored()}</SaveStatus
+						>
+					</p>
+				{/if}
+			</div>
 			<div
+				{@attach recordEntrance}
 				data-scrollbar-stable
-				class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto mask-[linear-gradient(to_bottom,transparent,black_0.75rem)] px-4 py-6 [&>section]:border-t [&>section]:border-rule [&>section]:pt-4 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0"
+				class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto px-4 pb-4 [&>section]:border-t [&>section]:border-rule [&>section]:pt-3 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0"
 			>
 				<RecordPanelAttributes
 					{worker}

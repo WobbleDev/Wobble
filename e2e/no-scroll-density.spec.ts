@@ -173,7 +173,9 @@ test('the Workers table keeps its allocation, its row floor and its header type 
 
 			// A sortable header and a fixed one stay the same type at this density.
 			const sortable = await typography(
-				page.getByRole('columnheader', { name: 'Name' }).getByRole('button')
+				page
+					.getByRole('columnheader', { name: 'Name' })
+					.getByRole('button', { name: 'Name', exact: true })
 			);
 			const fixed = await typography(page.getByRole('columnheader', { name: 'Assessment' }));
 			expect(sortable, `header type in ${density.name} at ${width}px`).toEqual(fixed);

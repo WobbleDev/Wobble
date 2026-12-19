@@ -223,7 +223,7 @@ test('announces the page position politely', async ({ page, request }) => {
 	await expect(position(page)).toHaveText(/^2 of \d+$/);
 });
 
-test('keeps a disabled footer when every group fits', async ({ page, request }) => {
+test('keeps the range without navigation when every group fits', async ({ page, request }) => {
 	await seedNarrow(request);
 	await openOverview(page);
 	await awaitAgitationsReady(page);
@@ -233,8 +233,8 @@ test('keeps a disabled footer when every group fits', async ({ page, request }) 
 	await expect(card.getByRole('columnheader', { name: 'South' })).toBeVisible();
 	await expect(pageControls(page)).toBeVisible();
 	await expect(pageControls(page).locator('[data-group-range]')).toHaveText('Groups 1–2 of 2');
-	await expect(prevButton(page)).toBeDisabled();
-	await expect(nextButton(page)).toBeDisabled();
+	await expect(prevButton(page)).toHaveCount(0);
+	await expect(nextButton(page)).toHaveCount(0);
 	await expect(position(page)).toHaveText('1 of 1');
 });
 
@@ -242,12 +242,14 @@ test('keeps the empty message with no page controls when nothing is held', async
 	page,
 	request
 }) => {
+	const departmentId = testId();
 	const configured = await request.put('/api/attributes', {
 		data: wireDefinitions([
-			{ id: testId(), name: 'Department', kind: 'category', options: ['North', 'South'] }
+			{ id: departmentId, name: 'Department', kind: 'category', options: ['North', 'South'] }
 		])
 	});
 	expect(configured.ok()).toBeTruthy();
+	await createWorker(request, { name: 'Ana', attributes: { [departmentId]: 'North' } });
 	await openOverview(page);
 
 	const card = agitationsCard(page);
@@ -500,10 +502,10 @@ test('support paging keeps keyboard focus reachable, refits on resize, and reset
 	await expect(rolePager.locator('[data-group-range]')).toHaveText('Groups 1–2 of 2');
 	await expect(
 		rolePager.getByRole('button', { name: 'Previous support breakdown page' })
-	).toBeDisabled();
-	await expect(
-		rolePager.getByRole('button', { name: 'Next support breakdown page' })
-	).toBeDisabled();
+	).toHaveCount(0);
+	await expect(rolePager.getByRole('button', { name: 'Next support breakdown page' })).toHaveCount(
+		0
+	);
 	await byCard(page, 'Role').getByRole('button', { name: 'Role' }).click();
 	await page.getByRole('option', { name: 'Department' }).click();
 	await appReady(page);
@@ -511,7 +513,10 @@ test('support paging keeps keyboard focus reachable, refits on resize, and reset
 	expect(errors).toEqual([]);
 });
 
-test('both footers stay disabled when the group readings fit', async ({ page, request }) => {
+test('both footers keep their range without navigation when the group readings fit', async ({
+	page,
+	request
+}) => {
 	await seedNarrow(request);
 	await openOverview(page);
 	await expect(breakdownCard(page)).toHaveAttribute('data-breakdown-ready', 'true');
@@ -519,15 +524,15 @@ test('both footers stay disabled when the group readings fit', async ({ page, re
 	await expect(breakdownPager(page).locator('[data-group-range]')).toHaveText('Groups 1–2 of 2');
 	await expect(
 		breakdownPager(page).getByRole('button', { name: 'Previous support breakdown page' })
-	).toBeDisabled();
+	).toHaveCount(0);
 	await expect(
 		breakdownPager(page).getByRole('button', { name: 'Next support breakdown page' })
-	).toBeDisabled();
+	).toHaveCount(0);
 	await expect(visibleBreakdownLinks(page)).toHaveCount(2);
 	await expect(pageControls(page)).toBeVisible();
 	await expect(pageControls(page).locator('[data-group-range]')).toHaveText('Groups 1–2 of 2');
-	await expect(prevButton(page)).toBeDisabled();
-	await expect(nextButton(page)).toBeDisabled();
+	await expect(prevButton(page)).toHaveCount(0);
+	await expect(nextButton(page)).toHaveCount(0);
 });
 test.describe('E6 folds product-gap-05 agitations matrix', () => {
 	const agitationsCard = (page: Page) => page.getByRole('region', { name: 'Agitations' });

@@ -25,9 +25,11 @@
 
 	let {
 		worksite,
+		importInPage = false,
 		class: className
 	}: {
 		worksite: Worksite | null;
+		importInPage?: boolean;
 		class?: string;
 	} = $props();
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
@@ -95,7 +97,7 @@
 				</Popover.Content>
 			</Popover.Root>
 		{/if}
-		{#if worksite && isDataView}
+		{#if worksite && isDataView && !importInPage}
 			<IconTip label={m.shell_import_contacts()}>
 				{#snippet child({ props })}
 					<Button

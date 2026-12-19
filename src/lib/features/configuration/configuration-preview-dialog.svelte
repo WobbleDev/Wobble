@@ -162,152 +162,175 @@
 	<AlertDialog.Content
 		data-testid="configuration-preview-dialog"
 		onCloseAutoFocus={returnFocus}
-		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+		class="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
 	>
-		<AlertDialog.Header>
+		<AlertDialog.Header class="shrink-0 px-6 pt-5 pb-3">
 			<AlertDialog.Title>{title}</AlertDialog.Title>
 			<AlertDialog.Description>{summary}</AlertDialog.Description>
 		</AlertDialog.Header>
-
-		<ul class="grid gap-2" aria-label={m.configuration_preview_changes_aria()}>
-			{#each rows as row (row.key)}
-				<li class="grid gap-0.5 rounded-item bg-inset p-2" data-preview-change={row.key}>
-					<span class="text-sm font-medium">{row.title}</span>
-					<span class="text-sm text-ink-2">{row.detail}</span>
-				</li>
-			{/each}
-		</ul>
-
-		{#if impact.length > 0}
-			<ul class="grid gap-2" aria-label={m.configuration_impact_aria()} data-testid="worker-impact">
-				{#each impact as worker (worker.workerId)}
-					<li class="grid gap-0.5 rounded-item bg-inset p-2" data-impact-worker={worker.workerId}>
-						<span class="text-sm font-medium">{worker.workerName}</span>
-						{#each worker.rows as row (row.key)}
-							<span class="text-sm text-ink-2" data-impact-state={row.state}>
-								{impactStateLabel(row.state)}:
-								{row.state === 'unresolved'
-									? m.configuration_impact_unresolved({ before: row.before })
-									: m.configuration_impact_before_after({ before: row.before, after: row.after })}
-							</span>
-						{/each}
+		<div class="grid min-h-0 min-w-0 gap-5 overflow-y-auto overscroll-contain px-6 py-2">
+			<ul class="grid gap-2" aria-label={m.configuration_preview_changes_aria()}>
+				{#each rows as row (row.key)}
+					<li
+						class="grid gap-1 border-s-2 border-rule-strong ps-3 wrap-anywhere"
+						data-preview-change={row.key}
+					>
+						<span class="text-sm font-medium">{row.title}</span>
+						<span class="text-sm text-ink-2">{row.detail}</span>
 					</li>
 				{/each}
 			</ul>
-		{/if}
 
-		{#if resolutionGroups.length > 0}
-			<div class="grid gap-3" data-testid="configuration-resolutions">
-				<p class="text-sm font-medium">{m.configuration_preview_resolve_heading()}</p>
-				{#each resolutionGroups as group (group.key)}
-					<section class="grid gap-2" aria-label={group.title}>
-						<h3 class="text-sm font-medium">{group.title}</h3>
-						<p class="text-sm text-ink-2">{group.detail}</p>
-						{#if canApplyToAll(group)}
-							{#key appliedCount[group.key] ?? 0}
-								<ChoiceSelect
-									aria-label={m.configuration_preview_apply_all_aria({ count: group.rows.length })}
-									data-testid="configuration-apply-to-all"
-									placeholder={m.configuration_preview_apply_all({ count: group.rows.length })}
-									items={[
-										...group.rows[0].replacements.map((replacement) => ({
-											value: replacement.answerId,
-											label: m.configuration_preview_replace_with({ answer: replacement.label })
-										})),
-										{ value: '__none__', label: m.configuration_cardinality_no_answer() }
-									]}
-									onChange={(next) => applyToAll(group, next)}
-								/>
-							{/key}
-						{/if}
-						<ul class="grid gap-2">
-							{#each group.rows as holder (holder.key)}
-								<li
-									class="grid gap-1 rounded-item border border-rule p-2"
-									data-resolution-holder={holder.key}
-									data-holder-kind={holder.kind}
-								>
-									<span class="text-sm font-medium">
-										{m.configuration_preview_holder_name({
-											worker: holder.workerName,
-											kind: holderKindLabel(holder)
-										})}
+			{#if impact.length > 0}
+				<section class="grid min-w-0 gap-2">
+					<h3 class="section-title">{m.configuration_impact_aria()}</h3>
+					<ul
+						class="grid min-w-0 gap-2"
+						aria-label={m.configuration_impact_aria()}
+						data-testid="worker-impact"
+					>
+						{#each impact as worker (worker.workerId)}
+							<li
+								class="grid gap-1 rounded-control bg-inset p-3 wrap-anywhere"
+								data-impact-worker={worker.workerId}
+							>
+								<span class="text-sm font-medium">{worker.workerName}</span>
+								{#each worker.rows as row (row.key)}
+									<span
+										class="text-sm text-ink-2 data-[impact-state=removed]:text-state-error data-[impact-state=unresolved]:font-semibold data-[impact-state=unresolved]:text-ink"
+										data-impact-state={row.state}
+									>
+										{impactStateLabel(row.state)}:
+										{row.state === 'unresolved'
+											? m.configuration_impact_unresolved({ before: row.before })
+											: m.configuration_impact_before_after({
+													before: row.before,
+													after: row.after
+												})}
 									</span>
-									<span class="text-sm text-ink-2">{holder.summary}</span>
-									{#if holder.keeps}
-										<span class="text-sm text-ink-2">{holder.keeps}</span>
-									{/if}
-									{#if holder.attributeRemoval}
-										<p class="text-sm text-ink-2">
-											{m.configuration_preview_attribute_removal({
-												name: holder.attributeName ?? ''
-											})}
-										</p>
-									{:else if holder.cardinalitySurface}
-										<ChoiceSelect
-											aria-label={m.configuration_cardinality_retained_aria({
+								{/each}
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			{#if resolutionGroups.length > 0}
+				<div class="grid gap-3" data-testid="configuration-resolutions">
+					<h3 class="section-title">{m.configuration_preview_resolve_heading()}</h3>
+					{#each resolutionGroups as group (group.key)}
+						<section class="grid gap-2" aria-label={group.title}>
+							<h3 class="text-sm font-medium">{group.title}</h3>
+							<p class="text-sm text-ink-2">{group.detail}</p>
+							{#if canApplyToAll(group)}
+								{#key appliedCount[group.key] ?? 0}
+									<ChoiceSelect
+										aria-label={m.configuration_preview_apply_all_aria({
+											count: group.rows.length
+										})}
+										data-testid="configuration-apply-to-all"
+										placeholder={m.configuration_preview_apply_all({ count: group.rows.length })}
+										items={[
+											...group.rows[0].replacements.map((replacement) => ({
+												value: replacement.answerId,
+												label: m.configuration_preview_replace_with({ answer: replacement.label })
+											})),
+											{ value: '__none__', label: m.configuration_cardinality_no_answer() }
+										]}
+										onChange={(next) => applyToAll(group, next)}
+									/>
+								{/key}
+							{/if}
+							<ul class="grid gap-2">
+								{#each group.rows as holder (holder.key)}
+									<li
+										class="grid min-w-0 gap-1.5 rounded-control border border-rule p-3 wrap-anywhere focus-within:border-rule-strong"
+										data-resolution-holder={holder.key}
+										data-holder-kind={holder.kind}
+									>
+										<span class="text-sm font-medium">
+											{m.configuration_preview_holder_name({
 												worker: holder.workerName,
-												surface: cardinalitySurfaceLabel(holder.cardinalitySurface)
+												kind: holderKindLabel(holder)
 											})}
-											placeholder={m.configuration_cardinality_choose_answer()}
-											items={[
-												...(holder.heldAnswers ?? []).map((answer) => ({
-													value: answer.answerId,
-													label: m.configuration_cardinality_keep_answer({ answer: answer.label })
-												})),
-												{ value: '__none__', label: m.configuration_cardinality_no_answer() }
-											]}
-											value={selectedRetained(holder)}
-											onChange={(next) => chooseRetained(holder, next)}
-										/>
-									{:else if !holder.acknowledgement}
-										<ChoiceSelect
-											aria-label={holderResolutionLabel(holder)}
-											placeholder={m.configuration_preview_choose_resolution()}
-											items={group.mergeInto
-												? holder.replacements.map((replacement) => ({
-														value: replacement.answerId,
-														label: m.configuration_preview_follow_merge({
-															answer: replacement.label
-														})
-													}))
-												: [
-														...holder.replacements.map((replacement) => ({
+										</span>
+										<span class="text-sm text-ink-2">{holder.summary}</span>
+										{#if holder.keeps}
+											<span class="text-sm text-ink-2">{holder.keeps}</span>
+										{/if}
+										{#if holder.attributeRemoval}
+											<p class="text-sm text-ink-2">
+												{m.configuration_preview_attribute_removal({
+													name: holder.attributeName ?? ''
+												})}
+											</p>
+										{:else if holder.cardinalitySurface}
+											<ChoiceSelect
+												aria-label={m.configuration_cardinality_retained_aria({
+													worker: holder.workerName,
+													surface: cardinalitySurfaceLabel(holder.cardinalitySurface)
+												})}
+												placeholder={m.configuration_cardinality_choose_answer()}
+												items={[
+													...(holder.heldAnswers ?? []).map((answer) => ({
+														value: answer.answerId,
+														label: m.configuration_cardinality_keep_answer({ answer: answer.label })
+													})),
+													{ value: '__none__', label: m.configuration_cardinality_no_answer() }
+												]}
+												value={selectedRetained(holder)}
+												onChange={(next) => chooseRetained(holder, next)}
+											/>
+										{:else if !holder.acknowledgement}
+											<ChoiceSelect
+												aria-label={holderResolutionLabel(holder)}
+												placeholder={m.configuration_preview_choose_resolution()}
+												items={group.mergeInto
+													? holder.replacements.map((replacement) => ({
 															value: replacement.answerId,
-															label: m.configuration_preview_replace_with({
+															label: m.configuration_preview_follow_merge({
 																answer: replacement.label
 															})
-														})),
-														{
-															value: '__none__',
-															label: m.configuration_cardinality_no_answer()
-														}
-													]}
-											value={selectedValue(holder)}
-											onChange={(next) => chooseReplacement(holder, next)}
-										/>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					</section>
-				{/each}
-			</div>
-		{/if}
+														}))
+													: [
+															...holder.replacements.map((replacement) => ({
+																value: replacement.answerId,
+																label: m.configuration_preview_replace_with({
+																	answer: replacement.label
+																})
+															})),
+															{
+																value: '__none__',
+																label: m.configuration_cardinality_no_answer()
+															}
+														]}
+												value={selectedValue(holder)}
+												onChange={(next) => chooseReplacement(holder, next)}
+											/>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						</section>
+					{/each}
+				</div>
+			{/if}
+		</div>
+		<div class="grid shrink-0 gap-3 border-t border-rule bg-panel px-6 py-4">
+			{#if requiresConfirmation}
+				<p class="text-sm text-state-error">{m.configuration_preview_irreversible()}</p>
+			{/if}
 
-		{#if requiresConfirmation}
-			<p class="text-sm text-state-error">{m.configuration_preview_irreversible()}</p>
-		{/if}
-
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				variant={requiresConfirmation ? 'destructive' : 'default'}
-				disabled={!resolutionsComplete}
-				onclick={onConfirm}
-			>
-				{requiresConfirmation ? destructiveLabel : m.configuration_preview_action_save()}
-			</AlertDialog.Action>
-		</AlertDialog.Footer>
+			<AlertDialog.Footer>
+				<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+				<AlertDialog.Action
+					variant={requiresConfirmation ? 'destructive' : 'default'}
+					disabled={!resolutionsComplete}
+					onclick={onConfirm}
+				>
+					{requiresConfirmation ? destructiveLabel : m.configuration_preview_action_save()}
+				</AlertDialog.Action>
+			</AlertDialog.Footer>
+		</div>
 	</AlertDialog.Content>
 </AlertDialog.Root>

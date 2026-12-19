@@ -34,6 +34,7 @@
 		setOverviewFocus
 	} from '#lib/features/overview/overview-focus.svelte.ts';
 	import CommitteeColumn from '#lib/features/overview/committee-column.svelte';
+	import OverviewMode from '#lib/features/overview/overview-mode.svelte';
 	import OverviewResetZoom from '#lib/features/overview/overview-reset-zoom.svelte';
 	import { createFirstWorksiteSetup } from '#lib/features/overview/first-worksite.svelte.ts';
 	import {
@@ -62,6 +63,7 @@
 	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
 	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { scrollToCurrentHash } from '#lib/shared/sync/scroll-to-section.ts';
 	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
@@ -324,6 +326,31 @@
 			stopAutoBackup();
 		};
 	});
+	// The pad fills the scrollport. Enter from just above the resting position
+	// so the translation never adds a scrollbar to an otherwise fitted page.
+	function pageMotion(node: HTMLElement) {
+		let previousPath = untrack(() => page.url.pathname);
+		let previousWorksite = untrack(() => data.worksite?.id);
+		$effect(() => {
+			const path = page.url.pathname;
+			const worksite = data.worksite?.id;
+			const switched = previousWorksite !== worksite;
+			const navigated = previousPath !== path;
+			previousPath = path;
+			previousWorksite = worksite;
+			if ((!switched && !navigated) || reducedMotion()) return;
+			// Overview has its own entrance for a new Worksite.
+			if (path === '/overview' && overviewEntranceAnimation.state === 'running') return;
+			const animation = node.animate(
+				[
+					{ opacity: switched ? 0.4 : 0.68, translate: switched ? '0 0' : '0 -4px' },
+					{ opacity: 1, translate: '0 0' }
+				],
+				{ duration: MOTION_MS.base, easing: 'ease-out' }
+			);
+			return () => animation.cancel();
+		});
+	}
 </script>
 
 <svelte:window oncontextmenu={suppressContextMenu} onkeydown={onShortcut} />
@@ -367,7 +394,11 @@
 		     the bullseye chart backdrop reads continuously behind it. It sits above the
 		     focused chart backdrop, so the zoomed chart slides under the breadcrumbs and
 		     actions instead of covering them. -->
-			<AppHeaderBar worksite={data.worksite} class="relative z-[4]" />
+			<AppHeaderBar
+				importInPage={isOverview && data.workers.length === 0}
+				worksite={data.worksite}
+				class="relative z-[4]"
+			/>
 			{#if sync.notice}
 				<div
 					role="alert"
@@ -395,7 +426,7 @@
 			<!-- The lead above the page title is chrome a no-scroll surface buys
 		     height back from; layout.css tightens it through --page-header-lead. -->
 			<!-- Above the focused chart backdrop with the header, so the title row does too. -->
-			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,1rem) lg:px-6">
+			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:px-6">
 				<!-- The chart help stands beside the Overview title rather than in the
 			     column's foot, where it spent height the Breakdown needs. Only that
 			     route hands PageHeader an accessory. -->
@@ -403,6 +434,11 @@
 					{#snippet titleAccessory()}
 						{#if isOverview && data.worksite}
 							<ChartHelp committeeGoal={data.worksite.committeeGoal} />
+						{/if}
+					{/snippet}
+					{#snippet titleTrailing()}
+						{#if isOverview && chartBackdropShown && data.worksite && data.workers.length}
+							<OverviewMode />
 						{/if}
 					{/snippet}
 				</PageHeader>
@@ -420,6 +456,7 @@
 				)}
 			>
 				<div
+					{@attach pageMotion}
 					class={cn(
 						'flex min-h-full flex-col p-4 lg:p-6',
 						edgeToEdge && 'h-full min-h-0',
@@ -434,7 +471,7 @@
 					<Card.Root
 						class={cn(
 							'h-full min-h-0 min-w-0 flex-1',
-							edgeToEdge && '[--card-spacing:0px]',
+							(edgeToEdge || scrollsUnderTitle) && '[--card-spacing:0px]',
 							/* The card's own inset doubles the page gutter; on the map it
 						   goes below the Shell tier for the same reason. */
 							(isMapping || isOverview) && 'max-lg:[--card-spacing:0px]',
@@ -479,7 +516,7 @@
 							     takes away; the page's own controls do the same where they
 							     sit. Without this the button is unhittable on /overview. -->
 								<section
-									class="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-3 text-center"
+									class="pointer-events-auto m-auto flex max-w-md flex-col items-center justify-center gap-4 rounded-surface bg-panel p-8 text-center shadow-surface"
 								>
 									<h2 class="text-2xl font-semibold tracking-headline">
 										{m.empty_create_worksite_title()}
@@ -488,6 +525,7 @@
 										{m.empty_create_worksite_body()}
 									</p>
 									<Button
+										class="mt-1 min-h-tap min-w-44"
 										onclick={() => void firstWorksite.create()}
 										disabled={firstWorksite.creating}
 									>

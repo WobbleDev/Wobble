@@ -1,4 +1,12 @@
 {
+	"workers_resize_column": "Resize {column}",
+	"workers_resize_hint": "Drag or use ← and → to resize. Hold Shift with the arrows to change columns. Double-click or press Enter to fit all columns.",
+	"workers_import_filter_pending": "Needs a decision ({count})",
+	"workers_import_decided": "All decisions made",
+	"workers_import_match": "Match columns",
+	"workers_import_review_step": "Review",
+	"workers_import_finish_step": "Results",
+	"workers_import_matched": "{count} of {total} fields matched",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"workers_active_filters": "Active filters",
 	"workers_add_email": "Add email",

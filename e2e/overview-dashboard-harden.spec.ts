@@ -39,27 +39,12 @@ test('an empty Worksite shows plain messages and no shade key', async ({ page, r
 	await expect(overall).toContainText('No workers in this worksite yet');
 	await expect(overall.locator('.seg')).toHaveCount(0);
 
-	// Committee coverage shows 0/0 with no check mark.
-	const coverage = coverageCard(page);
-	await expect(coverage.locator('[data-coverage-marks]')).toHaveAttribute(
-		'aria-label',
-		'Leaders: 0 of 0'
-	);
-	await expect(coverage.getByRole('img', { name: 'Target met' })).toHaveCount(0);
-
-	// The By card names the missing grouping and its Select is empty.
-	const by = byCard(page);
-	await expect(by).toContainText('Nothing available to group by');
-	await expect(by.locator('li')).toHaveCount(1);
-	await expect(by.getByRole('button')).toHaveCount(0);
-
-	// The Agitations card names the empty reading and renders no shade key.
-	const agitations = agitationsCard(page);
-	await expect(agitations).toContainText(
-		'Nothing available to group by. Configure a grouping in Configuration.'
-	);
-	await expect(agitations.locator('div[aria-hidden="true"]')).toHaveCount(0);
-	await expect(agitations.locator('table')).toHaveCount(0);
+	// The two ways to add a roster share one surface. No empty readings compete with them.
+	await expect(overall.getByRole('link', { name: 'Add first worker' })).toBeVisible();
+	await expect(overall.getByRole('button', { name: 'Import contacts' })).toBeVisible();
+	await expect(coverageCard(page)).toHaveCount(0);
+	await expect(byCard(page)).toHaveCount(0);
+	await expect(agitationsCard(page)).toHaveCount(0);
 });
 
 const LONG_GROUP = 'Rotating night-shift crew for the riverside depot and the late kiosks rota';

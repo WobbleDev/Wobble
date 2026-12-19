@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SafetyNumber from '#lib/shared/sync/safety-number.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { page } from '$app/state';
@@ -87,7 +88,7 @@
 			<div class="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
 				{#each choices as choice (choice.mode)}
 					<label
-						class="group/cell relative flex min-h-tap min-w-0 cursor-pointer flex-col items-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left transition-colors duration-(--motion-fast) hover:not-has-disabled:bg-hover has-checked:border-action has-checked:bg-action has-checked:text-on-action has-checked:hover:bg-action has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-focus-visible:outline-solid has-disabled:cursor-not-allowed has-disabled:opacity-60"
+						class="group/cell relative flex min-h-tap min-w-0 cursor-pointer flex-col items-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left transition-colors duration-(--motion-fast) hover:not-has-disabled:bg-hover has-checked:border-action has-checked:bg-inset has-checked:text-ink has-checked:hover:bg-inset has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-focus-visible:outline-solid has-disabled:cursor-not-allowed has-disabled:opacity-60"
 					>
 						<input
 							type="radio"
@@ -105,7 +106,7 @@
 								class="mt-0.5 size-4 shrink-0 opacity-0 group-has-checked/cell:opacity-100"
 							/>
 						</span>
-						<span class="text-sm text-ink-3 group-has-checked/cell:text-on-action">
+						<span class="text-sm text-ink-3 group-has-checked/cell:text-ink">
 							{choice.mode === 'always_available_dropbox' && dropboxDisabled
 								? m.sync_unconfigured()
 								: choice.body}
@@ -162,10 +163,17 @@
 
 {#snippet syncHeading()}
 	<span id="sync-title" class="section-title">{m.sync_title()}</span>
-	<span class="size-2.5 shrink-0 rounded-full {toneClass}" aria-hidden="true" data-sync-dot={tone}
-	></span>
+	<span
+		class="inline-flex items-center gap-2 rounded-control bg-inset px-2.5 py-1 text-sm font-medium"
+		class:text-state-error={tone === 'error'}
+		class:text-ink-2={tone === 'neutral'}
+		role="status"
+	>
+		<span class="size-2 shrink-0 rounded-full {toneClass}" aria-hidden="true" data-sync-dot={tone}
+		></span>
 
-	<span class="text-sm font-normal text-ink-2" data-sync-status-label>{sync.label}</span>
+		<span data-sync-status-label>{sync.label}</span></span
+	>
 {/snippet}
 
 <SectionCard
@@ -191,7 +199,7 @@
 					{@render syncHeading()}
 				</h2>
 			</summary>
-			<div class="grid gap-4 py-3">
+			<div class="sync-options grid gap-4 pt-3 pb-1">
 				<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
 				{@render modeSelector()}
 				{#if form.mode !== 'off'}{@render consent()}{/if}
@@ -234,7 +242,9 @@
 			{:else if status?.lifecycleState === 'disconnected_after_restore'}
 				<p class="text-sm font-medium text-ink-2" role="status">{m.sync_restored()}</p>
 			{:else if status?.lifecycleState === 'peer_conflict_halted'}
-				<p class="text-sm font-medium text-state-error" role="alert">{m.sync_conflict()}</p>
+				<p class="rounded-control bg-inset p-3 text-sm font-semibold text-state-error" role="alert">
+					{m.sync_conflict()}
+				</p>
 			{:else if status?.lifecycleState === 'revoked'}
 				<p class="text-sm font-medium text-ink-2" role="status">{m.sync_revoked()}</p>
 			{/if}
@@ -316,7 +326,9 @@
 		{/if}
 	{:else if status?.lifecycleState === 'peer_conflict_halted'}
 		<p class="text-sm text-ink-3">{m.sync_branch_body()}</p>
-		<p>{m.sync_queue({ count: status.queued })}</p>
+		<p class="rounded-control border border-rule bg-inset p-3 font-medium tabular-nums">
+			{m.sync_queue({ count: status.queued })}
+		</p>
 		<strong>{m.sync_devices()}</strong>
 		{#each status.peers as peer (peer.deviceId)}<p>
 				{peer.deviceName} <code class="break-all">{peer.deviceId}</code>
@@ -331,9 +343,7 @@
 				>
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<h3 class="text-sm font-semibold">{label}</h3>
-						<Badge variant="secondary" class="font-mono" data-safety-number
-							>{branch.safetyNumber}</Badge
-						>
+						<SafetyNumber value={branch.safetyNumber} />
 					</div>
 					<p class="text-sm text-ink-2">
 						{m.sync_branch_revoked({
@@ -373,6 +383,45 @@
 			>{m.sync_turn_off()}</Button
 		>
 	{:else if active && status}
+		{#if requestInvites.length > 0}
+			<div class="grid gap-2">
+				<h3 class="text-sm font-semibold">{m.sync_pending_requests()}</h3>
+				<ul class="grid gap-3 lg:grid-cols-2">
+					{#each requestInvites as invite (invite.inviteId)}
+						<li
+							class="grid content-start gap-3 rounded-control border border-s-2 border-rule border-s-ink bg-inset p-4"
+							data-request-row={invite.inviteId}
+						>
+							<strong class="text-sm break-words"
+								>{invite.requesterName ?? invite.requester ?? m.sync_requester_fallback()}</strong
+							>
+							{#if invite.safetyNumber}
+								<div class="grid gap-1">
+									<span class="key">{m.sync_safety_number()}</span>
+									<SafetyNumber value={invite.safetyNumber} />
+									<p class="text-xs text-ink-3">{m.sync_safety_hint()}</p>
+								</div>
+							{/if}
+							<div class="flex flex-wrap items-center gap-2">
+								<Button
+									size="sm"
+									disabled={form.busy}
+									onclick={() => void form.run({ action: 'approve', inviteId: invite.inviteId })}
+									>{m.sync_approve()}</Button
+								>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={form.busy}
+									onclick={() => void form.run({ action: 'decline', inviteId: invite.inviteId })}
+									>{m.sync_decline()}</Button
+								>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
 		<div class="grid gap-6 lg:grid-cols-2">
 			<div class="grid content-start gap-3">
 				<div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -409,13 +458,14 @@
 										>
 									</div>
 								{:else}
-									<strong class="min-w-0 text-sm break-words">{peer.deviceName}</strong>
+									<strong class="min-w-0 text-sm wrap-anywhere">{peer.deviceName}</strong>
 									{#if peer.thisComputer}
 										<Badge variant="secondary">{m.sync_this()}</Badge>
 										<Button
 											size="sm"
 											variant="ghost"
 											disabled={form.busy}
+											class="ms-auto"
 											aria-label={m.sync_rename()}
 											onclick={ui.startRename}>{m.sync_rename()}</Button
 										>
@@ -453,51 +503,6 @@
 
 			<div class="grid content-start gap-3">
 				<h3 class="text-sm font-semibold">{m.sync_invitations()}</h3>
-				{#if requestInvites.length > 0}
-					<div class="grid gap-2">
-						<h4 class="key">{m.sync_pending_requests()}</h4>
-						<ul class="grid gap-2">
-							{#each requestInvites as invite (invite.inviteId)}
-								<li
-									class="grid gap-2 rounded-control border border-rule p-3"
-									data-request-row={invite.inviteId}
-								>
-									<strong class="text-sm break-words"
-										>{invite.requesterName ??
-											invite.requester ??
-											m.sync_requester_fallback()}</strong
-									>
-									{#if invite.safetyNumber}
-										<div class="grid gap-1">
-											<span class="key">{m.sync_safety_number()}</span>
-											<output class="num text-xl font-semibold tracking-title" data-safety-number
-												>{invite.safetyNumber}</output
-											>
-											<p class="text-xs text-ink-3">{m.sync_safety_hint()}</p>
-										</div>
-									{/if}
-									<div class="flex flex-wrap items-center gap-2">
-										<Button
-											size="sm"
-											disabled={form.busy}
-											onclick={() =>
-												void form.run({ action: 'approve', inviteId: invite.inviteId })}
-											>{m.sync_approve()}</Button
-										>
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={form.busy}
-											onclick={() =>
-												void form.run({ action: 'decline', inviteId: invite.inviteId })}
-											>{m.sync_decline()}</Button
-										>
-									</div>
-								</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
 				{#if openInvites.length > 0}
 					<div class="grid gap-2">
 						<h4 class="key">{m.sync_open_invites()}</h4>
@@ -555,7 +560,7 @@
 	{/if}
 
 	{#if form.busy}
-		<p role="status" class="text-sm text-ink-3">{m.sync_working()}</p>
+		<p role="status" class="sync-activity text-sm text-ink-3">{m.sync_working()}</p>
 	{/if}
 	{#if form.error}
 		<p role="alert" class="text-sm text-state-error">{form.error}</p>
@@ -604,24 +609,29 @@
 			{:else}
 				{#if qrMarkup}
 					<div
-						class="mx-auto w-56 max-w-full rounded-control bg-white p-2 [&_svg]:h-auto [&_svg]:w-full"
+						class="mx-auto aspect-square w-64 max-w-full rounded-control border border-rule bg-white p-3 [&_svg]:h-auto [&_svg]:w-full"
 						data-invite-qr
 					>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- trusted SVG generated from the invite ticket -->
 						{@html qrMarkup}
 					</div>
 				{/if}
-				<Input
-					readonly
-					value={form.ticket}
-					aria-label={m.sync_code()}
-					onclick={(event) => event.currentTarget.select()}
-				/>
-				<div class="flex flex-wrap items-center gap-2 text-sm">
-					<Button variant="outline" onclick={() => void form.copy()}
-						>{form.copied ? m.sync_copied() : m.sync_copy()}</Button
+				<p class="text-center text-sm font-medium text-ink-2 tabular-nums">
+					{form.remaining(form.expiry)}
+				</p>
+				<div class="flex items-center gap-2">
+					<Input
+						class="min-w-0 flex-1 font-mono text-xs"
+						readonly
+						value={form.ticket}
+						aria-label={m.sync_code()}
+						onclick={(event) => event.currentTarget.select()}
+					/>
+					<Button class="min-w-24" variant="outline" onclick={() => void form.copy()}
+						>{#if form.copied}<Check class="size-4" />{/if}{form.copied
+							? m.sync_copied()
+							: m.sync_copy()}</Button
 					>
-					<span>{form.remaining(form.expiry)}</span>
 				</div>
 				{#if status?.mode === 'direct_arti'}
 					<p class="text-sm text-ink-3">{m.sync_direct_both_open()}</p>
@@ -713,3 +723,16 @@
 </AlertDialog.Root>
 
 <JoinWorksiteDialog bind:open={ui.joinOpen} replace={ui.joinReplace} />
+
+<style>
+	.sync-options,
+	.sync-activity {
+		animation: sync-enter var(--motion-base) var(--ease-out);
+	}
+	@keyframes sync-enter {
+		from {
+			opacity: 0.45;
+			translate: 0 -3px;
+		}
+	}
+</style>

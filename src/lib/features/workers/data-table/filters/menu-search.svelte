@@ -9,8 +9,8 @@
 	let { label, value = $bindable() }: { label: string; value: string } = $props();
 </script>
 
-<DropdownMenu.Group>
-	<div class="px-1.5 pt-1.5 pb-0.5">
+<DropdownMenu.Group class="sticky top-0 z-10 border-b border-rule bg-panel">
+	<div class="p-2">
 		<Input
 			type="search"
 			aria-label={label}
@@ -25,4 +25,3 @@
 		/>
 	</div>
 </DropdownMenu.Group>
-<DropdownMenu.Separator />

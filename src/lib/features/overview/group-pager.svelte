@@ -40,7 +40,7 @@
 <div
 	bind:this={element}
 	data-group-pager
-	class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rule pt-2 {visible
+	class="flex min-h-[calc(2.5rem+1px)] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rule pt-2 {visible
 		? ''
 		: 'invisible absolute inset-x-0 bottom-0'}"
 	inert={!visible}
@@ -57,31 +57,33 @@
 			>{m.overview_groups_range({ start, end, total })}</span
 		>
 	</span>
-	<div class="ml-auto flex shrink-0 items-center gap-1">
-		<Button
-			variant="ghost"
-			size="sm"
-			class="min-h-tap min-w-tap px-2 transition-colors md:min-h-8 md:min-w-0"
-			disabled={page === 0}
-			aria-label={previousLabel}
-			onclick={(event) => onprevious(event.currentTarget)}
-			><ChevronLeftIcon class="size-4" aria-hidden="true" /><span class="pager-label"
-				>{m.overview_groups_previous()}</span
-			></Button
-		>
-		<Button
-			variant="ghost"
-			size="sm"
-			class="min-h-tap min-w-tap px-2 transition-colors md:min-h-8 md:min-w-0"
-			disabled={page >= pageCount - 1}
-			aria-label={nextLabel}
-			onclick={(event) => onnext(event.currentTarget)}
-			><span class="pager-label">{m.overview_agitations_next()}</span><ChevronRightIcon
-				class="size-4"
-				aria-hidden="true"
-			/></Button
-		>
-	</div>
+	{#if pageCount > 1}
+		<div class="ml-auto flex shrink-0 items-center gap-1">
+			<Button
+				variant="ghost"
+				size="sm"
+				class="min-h-tap min-w-tap px-2 transition-colors md:min-h-8 md:min-w-0"
+				disabled={page === 0}
+				aria-label={previousLabel}
+				onclick={(event) => onprevious(event.currentTarget)}
+				><ChevronLeftIcon class="size-4" aria-hidden="true" /><span class="pager-label"
+					>{m.overview_groups_previous()}</span
+				></Button
+			>
+			<Button
+				variant="ghost"
+				size="sm"
+				class="min-h-tap min-w-tap px-2 transition-colors md:min-h-8 md:min-w-0"
+				disabled={page >= pageCount - 1}
+				aria-label={nextLabel}
+				onclick={(event) => onnext(event.currentTarget)}
+				><span class="pager-label">{m.overview_agitations_next()}</span><ChevronRightIcon
+					class="size-4"
+					aria-hidden="true"
+				/></Button
+			>
+		</div>
+	{/if}
 </div>
 
 <style>

@@ -74,6 +74,15 @@ function createGroupedScope(
 			? local.composed
 			: undefined;
 	const composedLayout = composing ? composedHere() : undefined;
+	// A nested group contains several rigid clusters. Fitting those bodies
+	// directly into a compact *window* can pin whole rows to the same edge
+	// before orientation. Use their footprint as a floor on the working
+	// area. The camera still fits the finished drawing to the actual window.
+	if (input.subGroupingAttribute && canvas.width > 0 && canvas.height > 0) {
+		const area = anchored.reduce((sum, body) => sum + Math.PI * body.radius ** 2, 0);
+		const scale = Math.sqrt(area / (canvas.width * canvas.height));
+		if (scale > 1) canvas = { width: canvas.width * scale, height: canvas.height * scale };
+	}
 	const drawingOffsets =
 		composedLayout?.offsets ?? local.orientedOffsetsByGap.get(input.gap) ?? offsetsByGroup;
 

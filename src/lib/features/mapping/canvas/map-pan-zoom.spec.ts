@@ -14,11 +14,23 @@ const view = {
 	insets: { top: 40, bottom: 60, left: 0, right: 100 }
 };
 
+it('sets a zoom preset relative to the current framing and announces its clamped level', () => {
+	const camera = createPanZoom();
+	camera.framedZoom = 0.6;
+	camera.zoomToPercent(150);
+	expect(camera.zoom).toBeCloseTo(0.9);
+	expect(camera.announcedZoom).toBe(150);
+	camera.zoomToPercent(500);
+	expect(camera.announcedZoom).toBe(400);
+	camera.zoomToPercent(100);
+	expect(camera.zoom).toBe(camera.framedZoom);
+});
+
 describe('fitCamera', () => {
 	it('frames the box in the free area at the fitted zoom', () => {
 		const box = { x: -250, y: -125, width: 500, height: 250 };
 		const camera = fitCamera(box, view, 28, 4);
-		expect(camera.zoom).toBeCloseTo(Math.min((800 - 56) / 500, (600 - 56 - 100) / 250));
+		expect(camera.zoom).toBeCloseTo(Math.min((800 - 56 - 100) / 500, (600 - 56 - 100) / 250));
 		// The box centre lands on the middle of the free area.
 		expect(400 + camera.panX + camera.zoom * 0).toBeCloseTo(10 + (800 - 100) / 2);
 		expect(300 + camera.panY).toBeCloseTo(20 + (600 + 40 - 60) / 2);
@@ -27,7 +39,7 @@ describe('fitCamera', () => {
 	it('zooms out past 40% when that is what fits the whole map', () => {
 		const box = { x: 0, y: 0, width: 4000, height: 2000 };
 		const camera = fitCamera(box, view, 28, 4);
-		expect(camera.zoom).toBeCloseTo((800 - 56) / 4000);
+		expect(camera.zoom).toBeCloseTo((800 - 56 - 100) / 4000);
 		expect(camera.zoom).toBeLessThan(0.4);
 	});
 

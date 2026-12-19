@@ -181,7 +181,7 @@
 	<button
 		type="button"
 		data-placement-handle={answer.id}
-		class="flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
+		class="flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 transition-colors group-hover/row:bg-inset group-hover/row:text-ink hover:bg-chip focus-visible:bg-inset focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
 		class:cursor-grabbing={placement.isDraggingAnswer(answer.id) && !placement.refusal}
 		class:cursor-not-allowed={placement.isDraggingAnswer(answer.id) && Boolean(placement.refusal)}
 		aria-label={m.configuration_placement_handle({
@@ -327,8 +327,8 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 -bottom-1 z-10 flex items-center gap-1 ${left}`}
 	>
-		<span class="size-1.5 shrink-0 rounded-full bg-action"></span>
-		<span class="h-px flex-1 bg-action"></span>
+		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 	</span>
 {/snippet}
 
@@ -353,20 +353,24 @@
 		data-reorder-attribute={attributeId}
 		class={cn(
 			'group/row relative grid min-h-9 items-center gap-1 coarse:min-h-tap',
+			placement.isDestination(attributeId, answer.id) &&
+				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong',
 			detail
 				? `${detailColumns} min-h-[2.375rem] border-b border-rule`
 				: `${rowColumns} rounded-item px-1`
 		)}
 		style:grid-template-columns={rowStyle}
+		style:--answer-indent={indent}
+		class:branch={detail && depth > 2}
 	>
 		{#if placement.dropEdge(answer.id)}
 			<span
 				aria-hidden="true"
 				data-testid="placement-drop-indicator"
-				class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${detail ? 'left-8' : 'left-[2.25rem]'} ${placement.dropEdge(answer.id) === 'top' ? '-top-1' : '-bottom-1'}`}
+				class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${detail ? 'left-[calc(2rem+var(--answer-indent))]' : 'left-[2.25rem]'} ${placement.dropEdge(answer.id) === 'top' ? '-top-1' : '-bottom-1'}`}
 			>
-				<span class="size-1.5 shrink-0 rounded-full bg-action"></span>
-				<span class="h-px flex-1 bg-action"></span>
+				<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+				<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 			</span>
 		{/if}
 		{#if detail}
@@ -397,11 +401,11 @@
 					</button>
 				{/if}
 			</div>
-			<div class="flex items-center justify-end">{@render abbreviation()}</div>
+			<div class="flex min-w-0 items-center justify-center">{@render abbreviation()}</div>
 			<OutlineCount count={workerCount} />
 			{@render rowActions()}
 			{#if placement.isDestination(attributeId, answer.id)}
-				{@render dropLine('left-10')}
+				{@render dropLine('left-[calc(3.25rem+var(--answer-indent))]')}
 			{/if}
 		{:else}
 			{#if expandable}
@@ -530,3 +534,18 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.branch::before {
+		content: '';
+		position: absolute;
+		inset-inline-start: calc(var(--answer-indent) - 0.65rem);
+		inset-block-start: -1px;
+		height: 50%;
+		width: 0.6rem;
+		border-inline-start: 1px solid var(--rule-strong);
+		border-block-end: 1px solid var(--rule-strong);
+		border-end-start-radius: 0.25rem;
+		pointer-events: none;
+	}
+</style>

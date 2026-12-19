@@ -42,6 +42,15 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	let pointerGroup = $state<string>();
+	let focusGroup = $state<string>();
+	function groupAt(target: EventTarget | null) {
+		return target instanceof Element
+			? target.closest<HTMLElement>('[data-reading-id]')?.dataset.readingId
+			: undefined;
+	}
+	const activeGroup = $derived(pointerGroup ?? focusGroup);
+
 	// The entrance guard stays with the page, as before: the shell-owned chart backdrop
 	// animates from it, and the dashboard's own entrance runs from the same claim.
 	const entranceAnimation = overviewEntranceAnimationController();
@@ -121,9 +130,6 @@
 	data-entrance-animation-state={claim.entranceAnimationState}
 	data-entrance-animation-generation={claim.claimedGeneration ?? undefined}
 >
-	<!-- The sliding dashboard: focused it runs left under the chart and the rail,
-	     faded and blurred, and inert so every pointer and tab stop reaches the
-	     bullseye instead. -->
 	<!-- A scroller needs a tab stop, or a keyboard reader can neither reach nor scroll it. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
@@ -132,6 +138,14 @@
 			view.shown && 'lg:pr-8'
 		]}
 		data-dashboard
+		onpointerover={(event) => (pointerGroup = groupAt(event.target))}
+		onpointerleave={() => (pointerGroup = undefined)}
+		onfocusin={(event) => (focusGroup = groupAt(event.target))}
+		onfocusout={() => (focusGroup = undefined)}
+		class:empty={!workers.length}
+		style:--reading-height={workers.length
+			? Math.max(18, 8.75 + Math.max(groups.length * 5.5, matrix.columns.length * 2.4)) + 'rem'
+			: undefined}
 		data-scroll-region={rootState.enlargedText ? '' : undefined}
 		role={rootState.enlargedText ? 'region' : undefined}
 		aria-label={rootState.enlargedText ? m.nav_overview() : undefined}
@@ -149,21 +163,25 @@
 			palette={rootState.palette}
 			canFocus={view.shown}
 		/>
-		<OverviewBreakdownCard
-			{grouping}
-			{categories}
-			{groups}
-			card={breakdown}
-			theme={rootState.theme}
-			palette={rootState.palette}
-		/>
-		<OverviewAgitationsCard
-			card={agitations}
-			{matrix}
-			{attribute}
-			attributes={data.attributes}
-			workerCount={workers.length}
-		/>
+		{#if workers.length}
+			<OverviewBreakdownCard
+				{grouping}
+				{categories}
+				{groups}
+				card={breakdown}
+				{activeGroup}
+				theme={rootState.theme}
+				palette={rootState.palette}
+			/>
+			<OverviewAgitationsCard
+				card={agitations}
+				{activeGroup}
+				{matrix}
+				{attribute}
+				attributes={data.attributes}
+				workerCount={workers.length}
+			/>
+		{/if}
 	</div>
 
 	<!-- The fitted chart where the chart backdrop cannot be dragged: below the floor,
@@ -207,6 +225,18 @@
 {/if}
 
 <style>
+	@media (width >= 64rem) and (height >= 40rem) {
+		[data-dashboard-root]:not(.fitted-dashboard)
+			.dashboard:not([data-scroll-region])
+			> :global(section:nth-child(n + 3)) {
+			max-height: var(--reading-height);
+		}
+	}
+	.dashboard.empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
 	.dashboard :global(.panel) {
 		container-type: inline-size;
 		/* The card is translucent over the bullseye's rings, which are white where the card
@@ -267,29 +297,26 @@
 			background: var(--panel);
 		}
 	}
-	/* Returning, the dashboard waits for the column to fold away, then fades back in. */
+	/* Move the intact card to the column's origin. Neighbouring panels
+	   clear earlier so the handoff has a single visual focus. */
 	.dashboard {
 		transition:
-			transform var(--motion-travel) var(--ease-out),
-			opacity 360ms var(--ease-out) 290ms;
+			transform var(--motion-travel) cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+			opacity var(--motion-base) var(--ease-out) 60ms;
 	}
-	/* The slide runs only on the no-scroll surface: below the floor the fitted
-	   chart is drawn instead, the edge control is gone, and the page scrolls. */
+	.dashboard > :global(section:not([data-coverage-card])) {
+		transition: opacity var(--motion-base) var(--ease-out) 160ms;
+	}
 	@media (min-width: 64rem) and (min-height: 40rem) {
-		/* Focused, the dashboard goes first: it clears in 220ms, so the Committee coverage
-		   card has the frame to itself while it flies, and what stays is a strip the chart
-		   is measured from and the column stands over. */
 		[data-focused='true'] .dashboard {
-			transform: translateX(calc(-100% + 34rem));
+			transform: translateX(var(--coverage-shift, 0px));
 			opacity: 0;
-			transition:
-				transform var(--motion-travel) var(--ease-out),
-				opacity var(--motion-base) var(--ease-out);
+			transition-delay: 0s, 160ms;
 		}
-		/* The scroll viewport keeps the clip the no-scroll surface gives it. It once gave that
-		   up (overflow-x visible, overflow-y clip) so the slid strip could paint under the
-		   rail's glass. The strip is faded out now, so nothing paints there, and that clip cut
-		   the cards' 1px right border where it met their backdrop blur in WebKit. */
+		[data-focused='true'] .dashboard > :global(section:not([data-coverage-card])) {
+			opacity: 0;
+			transition-delay: 0s;
+		}
 	}
 	/* The focus change is instant under reduced motion. */
 	@media (prefers-reduced-motion: reduce) {

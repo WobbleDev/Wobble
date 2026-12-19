@@ -28,6 +28,15 @@ describe('CopyFeedback', () => {
 		expect(feedback.copied).toBe(false);
 	});
 
+	it('clears the check on a failed second attempt and reports the failure locally', async () => {
+		const feedback = new CopyFeedback(() => 'Copy failed');
+		await feedback.copy('first');
+		copyText.mockRejectedValueOnce(new Error('refused'));
+		await feedback.copy('second');
+		expect(feedback.copied).toBe(false);
+		expect(feedback.error).toBe('Copy failed');
+	});
+
 	it('dispose clears the pending reset', async () => {
 		const feedback = new CopyFeedback();
 		await feedback.copy('x');

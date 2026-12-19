@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { waitForMapInteraction } from './map.ts';
+import { waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 
 /**
- * Ticket 1 — the map's marks hold their reading at every camera scale: names
- * stay 12px, ties keep a 1pt stroke, and a pointer that only comes close to a
+ * The map's marks hold their reading at every camera scale. Zoom changes the
+ * space between Workers, keeps text and line weight readable, and a pointer near a
  * dot still lands on that Worker rather than on nobody.
  */
 test.use({ reducedMotion: 'reduce' });
 
-/** A hub with two spokes and the requested number of Workers in one department. */
+/** A hub with two spokes by default and the requested number of Workers in one department. */
 async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) {
 	const deptId = randomUUID();
 	const configured = await request.put('/api/attributes', {
@@ -51,8 +51,7 @@ async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) 
 		workerIds.push((await created.json()).worker.id);
 	}
 
-	// Ada is the only hub: two of her own ties, and nobody else is related. The
-	// three Workers with no tie draw at the smallest radius the map has.
+	// Ada is the only hub: the other Workers either know her or have no ties.
 	const related = await request.put(`/api/workers/${workerIds[0]}`, {
 		data: {
 			name: names[0],
@@ -130,13 +129,20 @@ async function readZoom(page: Page): Promise<number> {
 	});
 }
 
-/** The rendered height of every name drawn on the map, in CSS pixels. */
-async function labelHeights(page: Page): Promise<number[]> {
-	return page.evaluate(() =>
-		[...document.querySelectorAll('svg text[data-node-label]')].map(
-			(text) => text.getBoundingClientRect().height
-		)
-	);
+async function renderedMarks(page: Page) {
+	return page.getByTestId('relationship-map-layer').evaluate((layer) => {
+		const names = [...layer.querySelectorAll<SVGTextElement>('[data-node-label]')];
+		const ties = [...layer.querySelectorAll<SVGPathElement>('[data-tie]')];
+		return {
+			heights: names.map((name) => name.getBoundingClientRect().height),
+			widths: ties.map((tie) => {
+				const style = getComputedStyle(tie);
+				const scale = style.vectorEffect === 'non-scaling-stroke' ? 1 : tie.getScreenCTM()!.a;
+				if (style.stroke === 'none' || Number(style.strokeOpacity) === 0) return 0;
+				return parseFloat(style.strokeWidth) * scale;
+			})
+		};
+	});
 }
 
 async function expectLabelsDoNotOverlap(page: Page) {
@@ -291,50 +297,31 @@ test('size and Isolate readings fit in two reserved key rows', async ({ page, re
 	}
 });
 
-test('name labels stay 12px at fit and after two zoom-ins', async ({ page, request }) => {
+test('zoom preserves readable name size and the weight of visible ties', async ({
+	page,
+	request
+}) => {
 	await seedLegibleWorksite(request);
 	await openMap(page, 6);
+	await waitForSceneReady(page);
+	const fit = await renderedMarks(page);
+	const zoom = await readZoom(page);
+	expect(fit.heights.length).toBeGreaterThan(0);
+	expect(Math.min(...fit.heights)).toBeGreaterThanOrEqual(11);
+	expect(fit.widths).toHaveLength(2);
+	expect(Math.min(...fit.widths)).toBeGreaterThanOrEqual(1);
 
 	await page.getByRole('application', { name: /Relationship map/ }).focus();
-
-	const atFit = await labelHeights(page);
-	expect(atFit.length, 'the map drew names to measure').toBeGreaterThan(0);
-	for (const height of atFit) {
-		expect(height, 'a name at the fit').toBeGreaterThanOrEqual(11);
-		expect(height, 'a name at the fit').toBeLessThanOrEqual(17);
-	}
-
-	const zoomedOut = await readZoom(page);
 	await page.keyboard.press('+');
 	await page.keyboard.press('+');
-	await expect.poll(() => readZoom(page)).toBeGreaterThan(zoomedOut);
-
-	// The zoom eases in over several frames; read the names once it has settled.
-	await expect
-		.poll(async () => (await labelHeights(page)).every((height) => height >= 11 && height <= 17))
-		.toBe(true);
-	const afterZoom = await labelHeights(page);
-	expect(afterZoom).toHaveLength(atFit.length);
-	for (const height of afterZoom) {
-		expect(height, 'a name two zoom-ins in').toBeGreaterThanOrEqual(11);
-		expect(height, 'a name two zoom-ins in').toBeLessThanOrEqual(17);
-	}
-});
-
-test('ties keep a non-scaling stroke', async ({ page, request }) => {
-	await seedLegibleWorksite(request);
-	await openMap(page, 6);
-
-	const ties = page.locator('svg path[data-tie]');
-	await expect(ties).toHaveCount(2);
-	await expect(ties.first()).toHaveAttribute('data-tie', 'within');
-
-	// Every tie is drawn through the camera's own scale, so the stroke has to be
-	// held outside it: a 1pt rule stays 1pt at 71% and at 4×.
-	const effects = await ties.evaluateAll((paths) =>
-		paths.map((path) => path.getAttribute('vector-effect'))
-	);
-	expect(effects).toEqual(['non-scaling-stroke', 'non-scaling-stroke']);
+	await expect.poll(() => readZoom(page)).toBeGreaterThan(zoom);
+	await waitForSceneReady(page);
+	const closer = await renderedMarks(page);
+	expect(closer.heights.length).toBeGreaterThan(0);
+	for (const height of closer.heights)
+		expect(Math.abs(height - fit.heights[0])).toBeLessThanOrEqual(1);
+	expect(closer.widths).toHaveLength(fit.widths.length);
+	for (const [i, width] of closer.widths.entries()) expect(width).toBeCloseTo(fit.widths[i], 1);
 });
 
 test('a near miss selects the smallest worker', async ({ page, request }) => {

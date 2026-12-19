@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	/*
 	 * Settings. The page owns the section index and its scroll-follow, the section search,
 	 * the save state and the installation's runtime reading; each section is a well under
@@ -107,6 +108,43 @@
 	}
 
 	let activeSection = $state<string>('data');
+	let indexNode = $state<HTMLElement>();
+
+	// Reveal the current section horizontally without scrolling the outer shell.
+	$effect(() => {
+		const current = activeSection;
+		void matches;
+		const index = indexNode;
+		const item = index?.querySelector<HTMLElement>(`a[href="#${current}"]`);
+		if (!index || !item || index.scrollWidth <= index.clientWidth) return;
+		const edge = index.getBoundingClientRect();
+		const link = item.getBoundingClientRect();
+		const dx = Math.min(link.left - edge.left, 0) || Math.max(link.right - edge.right, 0);
+		if (dx) index.scrollBy({ left: dx, behavior: reducedMotion() ? 'auto' : 'smooth' });
+	});
+
+	// Preserve live editors, focus and any open recovery flows while searching.
+	$effect(() => {
+		if (!searching) return;
+		const hits: HTMLElement[] = [];
+		for (const section of matches) {
+			const well = document.getElementById(section.id);
+			if (!well) continue;
+			hits.push(well);
+			const rows = Array.from(well.querySelectorAll<HTMLElement>('[data-row]'));
+			for (const row of rows) {
+				if (
+					matchSections(query, [{ id: row.id, label: section.label, text: row.textContent ?? '' }])
+						.length
+				)
+					hits.push(row);
+			}
+		}
+		for (const hit of hits) hit.dataset.settingsMatch = '';
+		return () => {
+			for (const hit of hits) delete hit.dataset.settingsMatch;
+		};
+	});
 	/* A click is a choice the scroll position cannot always express: the last cards are
 	   shorter than the scroll left under them, so they cannot bring their own top to the
 	   reading line. The click holds until the reader scrolls. */
@@ -228,13 +266,22 @@
 	}
 </script>
 
-<div class="grid w-full gap-6 lg:grid-cols-[11rem_minmax(0,1fr)] lg:items-start lg:gap-10">
-	<!-- The index follows the reader and narrows to the search. Below the desktop split
-	     the page is a single column; the search results stand in for the index there. -->
-	<nav aria-label={m.settings_sections_nav()} class="sticky top-12 hidden pt-1 lg:block">
-		<ul class="grid gap-0.5">
+<div
+	class="settings-page grid w-full min-w-0 items-start gap-3 lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-8"
+>
+	<!-- One index at both widths. Compact windows scroll its strip independently. -->
+	<nav
+		bind:this={indexNode}
+		data-searching={searching}
+		aria-label={m.settings_sections_nav()}
+		class="sticky top-0 z-10 min-w-0 overflow-x-auto overscroll-contain bg-page py-1 lg:top-6 lg:max-h-[calc(100dvh-10rem)] lg:overflow-y-auto lg:bg-transparent"
+	>
+		<ul
+			aria-label={searching ? m.settings_search_results() : undefined}
+			class="flex gap-0.5 p-0.5 lg:grid"
+		>
 			{#each matches as section (section.id)}
-				<li>
+				<li class="shrink-0" data-muted={section.id === 'unavailable'}>
 					<a
 						href="#{section.id}"
 						aria-current={activeSection === section.id ? 'location' : undefined}
@@ -242,7 +289,7 @@
 							event.preventDefault();
 							jumpTo(section.id);
 						}}
-						class="block rounded-control px-3 py-1.5 text-sm text-ink-3 transition-colors duration-(--motion-fast) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid aria-[current=location]:bg-panel aria-[current=location]:font-medium aria-[current=location]:text-ink aria-[current=location]:shadow-surface"
+						class="flex min-h-tap items-center rounded-control px-3 py-1.5 text-sm whitespace-nowrap text-ink-3 transition-colors duration-(--motion-fast) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid aria-[current=location]:bg-panel aria-[current=location]:font-medium aria-[current=location]:text-ink aria-[current=location]:shadow-surface lg:block lg:min-h-0 lg:whitespace-normal"
 					>
 						{section.label}
 					</a>
@@ -251,9 +298,29 @@
 		</ul>
 	</nav>
 
-	<div class="grid min-w-0 gap-6" aria-busy={settings.saving}>
+	<div class="grid min-w-0 gap-4" aria-busy={settings.saving}>
 		<div class="grid gap-2">
-			<p class="text-sm text-ink-3">{m.settings_scope_note()}</p>
+			<div class="flex flex-wrap items-center justify-between gap-1">
+				<p class="text-sm text-ink-3">{m.settings_scope_note()}</p>
+				{#if settings.saving}
+					<p class="text-sm" aria-live="polite" data-save-status>
+						<SaveStatus state="saving">{m.settings_saving()}</SaveStatus>
+					</p>
+				{/if}
+				{#if searching}
+					<p
+						class="text-xs font-medium text-ink-2 tabular-nums"
+						role="status"
+						aria-label={m.settings_search_results()}
+					>
+						{matches.length === 0
+							? m.settings_search_none()
+							: matches.length === 1
+								? m.settings_search_match_one()
+								: m.settings_search_match_many({ count: matches.length })}
+					</p>
+				{/if}
+			</div>
 			<Input
 				type="search"
 				bind:value={query}
@@ -264,31 +331,6 @@
 				placeholder={m.settings_search_label()}
 				data-settings-search
 			/>
-			{#if searching}
-				<ul class="flex flex-wrap gap-2 lg:hidden" aria-label={m.settings_search_results()}>
-					{#each matches as section (section.id)}
-						<li>
-							<a
-								href="#{section.id}"
-								onclick={(event) => {
-									event.preventDefault();
-									jumpTo(section.id);
-								}}
-								class="inline-flex min-h-tap min-w-tap items-center rounded-control px-3 py-1.5 text-sm text-ink-2 shadow-surface hover:bg-hover"
-								>{section.label}</a
-							>
-						</li>
-					{/each}
-				</ul>
-				{#if matches.length === 0}
-					<p class="text-sm text-ink-3" role="status">{m.settings_search_none()}</p>
-				{/if}
-			{/if}
-			{#if settings.saving}
-				<p class="text-sm text-ink-3" aria-live="polite" data-save-status>
-					{m.settings_saving()}
-				</p>
-			{/if}
 		</div>
 
 		{#if showSyncSignpost}
@@ -333,3 +375,29 @@
 		<ResetWell />
 	</div>
 </div>
+
+<style>
+	nav {
+		scrollbar-width: thin;
+	}
+	nav li[data-muted='true'] a:not([aria-current]) {
+		font-size: var(--text-xs);
+	}
+	nav[data-searching='true'] li {
+		animation: index-in var(--motion-fast) var(--ease-out);
+	}
+	@keyframes index-in {
+		from {
+			opacity: 0.45;
+			translate: 0 2px;
+		}
+	}
+	.settings-page :global([data-well][data-settings-match] > header),
+	.settings-page :global([data-row][data-settings-match]) {
+		box-shadow: inset 3px 0 var(--ink);
+		background: color-mix(in oklab, var(--ink) 4%, transparent);
+	}
+	.settings-page :global([data-well][data-settings-match]) {
+		animation: index-in var(--motion-fast) var(--ease-out);
+	}
+</style>

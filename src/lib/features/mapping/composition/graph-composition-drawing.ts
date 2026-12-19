@@ -22,6 +22,7 @@ import {
 	type RouteObstacleSpec
 } from '../routing/graph-relationship-routing.ts';
 import type { GroupRegion, Point, Region } from '../layout/graph-layout.ts';
+import { floatingGutter } from '../layout/graph-free-canvas.ts';
 import type { Box } from '../layout/graph-shapes.ts';
 import type { ComposerContext, Layout } from './graph-composition-context.ts';
 import { spacingPolicy } from './graph-composition-context.ts';
@@ -227,12 +228,10 @@ export function fitReferenceToHeadings(ctx: ComposerContext): void {
 	try {
 		const probe = { ...ctx, budget: createWorkBudget(compositionWorkLimits) };
 		const fit = fitDrawing(probe, ctx.original, 'original', ctx.referenceScale);
-		const scale = fitScaleWithHeadings(
-			fit.hullExtent,
-			fit.headingBoxes.map(({ box }) => box),
-			ctx.referenceScale,
-			ctx.free
-		);
+		// The camera fits the first pass's extent. A heading can move inward
+		// on the second pass to clear a key. Measuring only its final position
+		// would size the text for a larger zoom than the camera can reach.
+		const scale = fitScaleWithHeadings(fit.hullExtent, [fit.extent], ctx.referenceScale, ctx.free);
 		ctx.referenceScale = scale;
 		ctx.unit0 = 1 / scale;
 	} catch (error) {
@@ -289,14 +288,22 @@ function fitDrawing(
 			};
 		});
 	/** Headings at a fit: measured, placed clear of the ties and the chrome, and as boxes. */
-	const placeHeadings = (at: number, chrome: readonly Box[]) => {
+	const placeHeadings = (at: number, chrome: readonly Box[], frame?: Box) => {
 		const unit = 1 / at;
 		const regions = regionsOf(ctx, positions);
+		// The first pass can grow the frame. Once the camera is fixed, constrain
+		// every slot to its real viewport. Otherwise a heading displaced by a
+		// key can land below the canvas, outside the frame we just fitted.
+		const centre = frame ?? hullExtent;
+		const span = (pixels: number) =>
+			unit * (frame ? Math.max(1, pixels - 2 * floatingGutter) : pixels * 2);
+		const width = span(ctx.free.width);
+		const height = span(ctx.free.height);
 		const room = {
-			x: (hullExtent.left + hullExtent.right) / 2 - ctx.free.width * unit,
-			y: (hullExtent.top + hullExtent.bottom) / 2 - ctx.free.height * unit,
-			width: ctx.free.width * 2 * unit,
-			height: ctx.free.height * 2 * unit
+			x: (centre.left + centre.right - width) / 2,
+			y: (centre.top + centre.bottom - height) / 2,
+			width,
+			height
 		};
 		ctx.budget.spend('placement', regions.length * 10 * chords.length);
 		placeRegionLabels(
@@ -304,12 +311,20 @@ function fitDrawing(
 			room,
 			ctx.counts,
 			new Set(),
-			chrome.map((box) => ({
-				x: box.left,
-				y: box.top,
-				width: box.right - box.left,
-				height: box.bottom - box.top
-			})),
+			[
+				...chrome.map((box) => ({
+					x: box.left,
+					y: box.top,
+					width: box.right - box.left,
+					height: box.bottom - box.top
+				})),
+				// Headings are screen-sized. At a compact fit a label can span
+				// several dots, even when it clears the outline of its own group.
+				...Array.from(positions, ([id, p]) => {
+					const r = ctx.params.radiusFor(id) + 2 * unit;
+					return { x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r };
+				})
+			],
 			(region) => {
 				const size = sizeOfHeading(ctx, region.key);
 				return {
@@ -372,10 +387,10 @@ function fitDrawing(
 		if (Math.abs(refit / scale - 1) > 0.005 || (ctx.params.composition.reserved?.length ?? 0) > 0) {
 			scale = refit;
 			chrome = chromeAt(extent, scale);
-			placed = placeHeadings(scale, chrome);
+			placed = placeHeadings(scale, chrome, extent);
 		}
 	} else if ((ctx.params.composition.reserved?.length ?? 0) > 0) {
-		placed = placeHeadings(scale, chrome);
+		placed = placeHeadings(scale, chrome, extent);
 	}
 	const unit = 1 / scale;
 	const { regions, headings, headingBoxes } = placed;
@@ -396,7 +411,7 @@ function fitDrawing(
 function placeNames(
 	ctx: ComposerContext,
 	mode: 'original' | 'composed',
-	{ positions, unit, headingBoxes, chrome, chords }: DrawingFit
+	{ positions, unit, headingBoxes, chrome, chords, extent }: DrawingFit
 ): Map<string, NamePlacement> {
 	// Names: after headings, before routes, so neither can hide one.
 	const requests: LabelRequest[] = ctx.resting.flatMap((id) => {
@@ -420,6 +435,14 @@ function placeNames(
 		radius: ctx.params.radiusFor(node.id)
 	}));
 	ctx.budget.spend('placement', requests.length * (obstacles.length + ctx.links.length) * 8);
+	const cx = (extent.left + extent.right) / 2;
+	const cy = (extent.top + extent.bottom) / 2;
+	const viewport = {
+		left: cx - (ctx.free.width * unit) / 2,
+		right: cx + (ctx.free.width * unit) / 2,
+		top: cy - (ctx.free.height * unit) / 2,
+		bottom: cy + (ctx.free.height * unit) / 2
+	};
 	const placements = placeLabels(
 		requests,
 		obstacles,
@@ -427,8 +450,9 @@ function placeNames(
 		[...headingBoxes.map(({ box }) => box), ...chrome],
 		chords,
 		mode === 'original'
-			? {}
+			? { viewport }
 			: {
+					viewport,
 					rings: spacingPolicy.nameOffsetsPx.map((px) => px / spacingPolicy.nameOffsetsPx[0]),
 					tieWeight: 6
 				}

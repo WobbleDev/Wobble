@@ -20,10 +20,9 @@
 </script>
 
 <Breadcrumb.Root class="label">
-	<!-- The list inherits the trail's label voice; its own default re-declares
-	     body size in ink-muted, which is what made the trail render at 14px
-	     instead of the 11px the root declares (the recorded divergence). -->
-	<Breadcrumb.List class="min-w-0 flex-nowrap items-center text-xs text-ink">
+	<Breadcrumb.List
+		class="min-w-0 flex-nowrap items-center text-[0.75rem] tracking-[0.04em] text-ink-2"
+	>
 		{#if onSettings}
 			<Breadcrumb.Item class="shrink-0">
 				<Breadcrumb.Page>{currentTitle}</Breadcrumb.Page>

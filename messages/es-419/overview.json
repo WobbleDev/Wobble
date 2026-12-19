@@ -1,4 +1,6 @@
 {
+	"overview_view_dashboard": "Panel",
+	"overview_view_bullseye": "Diana",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"overview_support_title": "Apoyo general",
 	"overview_support_empty": "Todavía no hay trabajadores en este lugar de trabajo.",

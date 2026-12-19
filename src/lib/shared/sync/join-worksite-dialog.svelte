@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SafetyNumber from './safety-number.svelte';
 	import { getContext, onMount, untrack } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
@@ -101,12 +102,12 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-		<Dialog.Header>
+	<Dialog.Content class="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-lg">
+		<Dialog.Header class="shrink-0 px-6 pe-12 pt-6">
 			<Dialog.Title>{m.sync_join_title()}</Dialog.Title>
 			<Dialog.Description>{m.sync_paste()}</Dialog.Description>
 		</Dialog.Header>
-		<div class="grid gap-4">
+		<div class="grid min-h-0 gap-4 overflow-y-auto px-6 py-1">
 			<div class="grid gap-2">
 				<Input
 					aria-label={m.sync_paste()}
@@ -119,30 +120,34 @@
 				/>
 			</div>
 			{#if pending}
-				<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
+				<div
+					class="join-stage grid gap-2 rounded-control border border-rule bg-inset p-4"
+					role="status"
+				>
 					<p class="text-sm font-medium">{m.sync_request_sent()}</p>
 					<p class="text-sm text-ink-3">{m.sync_request_sent_body()}</p>
 					{#if form.safetyNumber}
 						<div class="grid gap-1">
 							<span class="key">{m.sync_safety_number()}</span>
-							<output class="num text-2xl font-semibold tracking-title" data-safety-number
-								>{form.safetyNumber}</output
-							>
+							<SafetyNumber value={form.safetyNumber} />
 							<p class="text-sm text-ink-3">{m.sync_safety_compare()}</p>
 						</div>
 					{/if}
 				</div>
 			{:else if preview}
-				<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" data-invite-preview>
+				<div
+					class="join-stage grid gap-2 rounded-control border border-rule bg-inset p-4"
+					data-invite-preview
+				>
 					<div class="flex flex-wrap items-center justify-between gap-2">
-						<strong class="text-base">{preview.worksiteName}</strong>
+						<strong class="text-base wrap-anywhere">{preview.worksiteName}</strong>
 						<Badge variant="secondary"
 							>{preview.mode === 'always_available_dropbox'
 								? m.sync_dropbox()
 								: m.sync_direct()}</Badge
 						>
 					</div>
-					<p class="text-sm text-ink-2">
+					<p class="text-sm wrap-anywhere text-ink-2">
 						{m.sync_preview_inviter()}: <strong>{preview.inviterName}</strong>
 					</p>
 					<p class="text-sm text-ink-3">
@@ -173,6 +178,8 @@
 			{#if form.error}
 				<p class="text-sm text-state-error" role="alert">{form.error}</p>
 			{/if}
+		</div>
+		<Dialog.Footer class="shrink-0 border-t border-rule px-6 py-4">
 			{#if pending}
 				<Button disabled={form.busy} onclick={() => void checkApproval()}>
 					{form.busy ? m.sync_working() : m.sync_check()}
@@ -191,7 +198,7 @@
 								: m.sync_submit()}
 				</Button>
 			{/if}
-		</div>
+		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
 
@@ -212,3 +219,15 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
+
+<style>
+	.join-stage {
+		animation: join-stage var(--motion-base) var(--ease-out);
+	}
+	@keyframes join-stage {
+		from {
+			opacity: 0.5;
+			translate: 0 4px;
+		}
+	}
+</style>

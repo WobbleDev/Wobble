@@ -27,6 +27,7 @@
 	import DataTableBulkBar from './bulk-actions/bulk-bar.svelte';
 	import { createWorkersSelection } from './selection/selection.svelte.ts';
 	import { createWorkersColumnOrder } from './columns/order-state.svelte.ts';
+	import { createColumnResize, measureColumns } from './columns/column-resize.svelte.ts';
 	import { createWorkersColumnFit } from './columns/column-fit.svelte.ts';
 	import { createWorkersUrlFilters } from './filters/url-filters.svelte.ts';
 	import { createWorkersKeyboard } from './keyboard/keyboard.svelte.ts';
@@ -355,6 +356,22 @@
 		nameRem: () => nameRem
 	});
 
+	const resize = createColumnResize({ measure: (id) => measureColumns(scrollViewport, id) });
+	let frameWidth = $state(0);
+	const layoutKey = $derived(
+		JSON.stringify(
+			table
+				.getVisibleLeafColumns()
+				.map((column) => [column.id, column.columnDef.meta?.width, column.columnDef.meta?.minWidth])
+		)
+	);
+	$effect(() => {
+		void layoutKey;
+		void frameWidth;
+		void mobileViewport.current;
+		resize.reset();
+	});
+
 	const rows = $derived(table.getRowModel().rows);
 
 	/**
@@ -656,6 +673,7 @@
 			: '0px'}
 	>
 		<div
+			bind:clientWidth={frameWidth}
 			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface"
 		>
 			<p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="workers-column-notice">
@@ -707,7 +725,9 @@
 						aria-rowcount={mobileViewport.current ? undefined : rows.length + 1}
 						aria-colcount={mobileViewport.current ? undefined : tableColspan}
 						class="w-auto table-fixed p-0"
-						style={columnFit.style}
+						style={resize.sizes
+							? `${columnFit.style}width:${resize.sizes.total}px;`
+							: columnFit.style}
 						data-stack-headings={(!mobileViewport.current &&
 							attributes.length < WIDE_ATTRIBUTES_MIN &&
 							columnFit.shrinking) ||
@@ -718,12 +738,17 @@
 								<Table.Row aria-rowindex={mobileViewport.current ? undefined : 1}>
 									{#each headerGroup.headers as header (header.id)}
 										{@const sorted = header.column.getIsSorted()}
+										{@const id = header.column.id}
+										{@const width = resize.sizes?.widths[id]}
 										{@const meta = header.column.columnDef.meta}
 										<Table.Head
 											colspan={header.colSpan}
-											data-column-id={header.column.id}
+											data-column-id={id}
+											data-resize-min={meta?.minWidth}
 											data-workers-mobile-width={meta?.mobileWidth ? '' : undefined}
-											draggable={columnOrder.isMovableColumn(header.column.id) ? 'true' : undefined}
+											draggable={!resize.active && columnOrder.isMovableColumn(header.column.id)
+												? 'true'
+												: undefined}
 											data-dragging={columnOrder.draggingColumnId === header.column.id || undefined}
 											data-drop-target={columnOrder.dropTargetColumnId === header.column.id ||
 												undefined}
@@ -738,7 +763,9 @@
 											onkeydown={(event: KeyboardEvent) =>
 												columnOrder.onHeaderKeydown(event, header.column.id)}
 											data-pin={meta?.pin}
-											style={columnStyle(meta)}
+											style={width
+												? `${columnStyle(meta) ?? ''}width:${width}px;`
+												: columnStyle(meta)}
 											aria-sort={!header.column.getCanSort()
 												? undefined
 												: sorted === 'asc'
@@ -752,6 +779,7 @@
 												// `text-2xs`, one step down, which would leave a fixed
 												// header smaller than the sortable one beside it.
 												'label',
+												!meta?.pin && 'relative',
 												meta?.widthClass,
 												pinClass(meta),
 												header.column.id === 'selection' && 'py-1 lg:py-2',
@@ -764,6 +792,35 @@
 										>
 											{#if !header.isPlaceholder}
 												<FlexRender {header} />
+											{/if}
+											{#if !mobileViewport.current && id !== 'selection'}
+												<!-- Kept raw: this narrow handle lives inside the heading's trailing padding. -->
+												<button
+													type="button"
+													class="resize-handle"
+													tabindex={id === 'name' ? 0 : -1}
+													aria-label={m.workers_resize_column({ column: meta?.label ?? id })}
+													title={m.workers_resize_hint()}
+													aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home"
+													data-resizing={resize.active === id}
+													onpointerdown={(event) => {
+														if (event.button !== 0 || !event.isPrimary) return;
+														event.preventDefault();
+														event.currentTarget.focus({ preventScroll: true });
+														event.currentTarget.setPointerCapture(event.pointerId);
+														resize.begin(id, event.clientX);
+													}}
+													onpointermove={(event) => {
+														if (resize.active === id) resize.move(event.clientX);
+													}}
+													onpointerup={() => resize.finish()}
+													onpointercancel={() => resize.finish(true)}
+													onlostpointercapture={() => resize.finish(true)}
+													onkeydown={(event) => resize.keydown(event, id)}
+													onclick={(event) => {
+														if (event.detail === 0 || event.detail === 2) resize.reset();
+													}}
+												></button>
 											{/if}
 										</Table.Head>
 									{/each}
@@ -822,6 +879,9 @@
 												: null}
 											onActivate={activateCell}
 											checked={selection.isSelected(item.row.id)}
+											lastOpened={!cardOpen &&
+												selection.count === 0 &&
+												heldCard.worker?.id === item.row.id}
 											open={!newWorker.open && item.row.id === person.workersSelectedId}
 										/>
 									{/if}
@@ -844,6 +904,13 @@
 						{@render workersEmptyState()}
 					</div>
 				{/if}
+				{#if resize.guide !== null}
+					<div
+						aria-hidden="true"
+						class="pointer-events-none absolute top-0 bottom-0 z-30 w-px bg-ink"
+						style:left="{resize.guide}px"
+					></div>
+				{/if}
 				{#if columnFit.overflowing && !columnFit.scrolledToEnd}
 					<div
 						data-testid="workers-scroll-fade"
@@ -861,9 +928,15 @@
 				{#if selection.count === 0}
 					<p
 						data-testid="shortcut-hint"
-						class="hidden flex-1 items-center border-t border-rule px-4 text-xs text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
+						class="hidden flex-1 flex-wrap items-center gap-y-1 border-t border-rule px-4 py-1 text-xs text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
 					>
-						{m.workers_shortcut_hint()}
+						{#each m.workers_shortcut_hint().split(' · ') as hint (hint)}
+							<span class="mr-3 inline-flex items-center gap-1 whitespace-nowrap"
+								><kbd class="rounded-sm border border-rule bg-inset px-1 text-[0.6875rem] text-ink"
+									>{hint.split(' ')[0]}</kbd
+								>{hint.slice(hint.indexOf(' '))}</span
+							>
+						{/each}
 					</p>
 				{/if}
 				<DataTableBulkBar
@@ -967,6 +1040,70 @@
 {/if}
 
 <style>
+	.resize-handle {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 0;
+		width: 0.5rem;
+		cursor: col-resize;
+		touch-action: none;
+	}
+	.resize-handle::after {
+		content: '';
+		position: absolute;
+		inset: 24% 0 24% auto;
+		width: 1px;
+		background: var(--rule);
+		transition: background-color var(--motion-fast);
+	}
+	.resize-handle:is(:hover, :focus-visible, [data-resizing='true'])::after {
+		background: var(--ink);
+		width: 2px;
+	}
+	.resize-handle:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: -2px;
+	}
+
+	.grid-frame :global(tr[aria-current='true']:not([aria-selected='true']) > td) {
+		background-color: color-mix(in oklab, var(--action) 7%, var(--panel));
+	}
+	.grid-frame :global(td[data-pin='name'] [data-name-cell]) {
+		transition: color var(--motion-fast) var(--ease-out);
+	}
+	.grid-frame :global(tr[aria-selected='true'] > td:first-child) {
+		box-shadow: inset 2px 0 var(--action);
+	}
+	.grid-frame :global(tr[aria-current='true'] [data-name-cell]) {
+		font-weight: 600;
+	}
+	.grid-frame :global(tr[data-last-opened] > td[data-pin='name']) {
+		background-color: var(--inset);
+	}
+	.grid-frame :global(tr[data-last-opened] [data-name-cell]) {
+		font-weight: 600;
+	}
+	.grid-frame :global([data-cell-empty]) {
+		color: var(--ink-3);
+	}
+	.grid-frame :global(th[data-drop-target='true']) {
+		background: var(--inset);
+		box-shadow: inset 3px 0 var(--action);
+	}
+	.grid-frame :global(td:has([aria-expanded='true'])) {
+		outline: 1px solid var(--rule-strong);
+		outline-offset: -2px;
+	}
+	[data-testid='shortcut-hint'] {
+		animation: actions-in var(--motion-base) var(--ease-out);
+	}
+	@keyframes actions-in {
+		from {
+			translate: 0 -3px;
+			opacity: 0.45;
+		}
+	}
+
 	.grid-frame {
 		margin-inline-end: var(--workers-card-space);
 	}

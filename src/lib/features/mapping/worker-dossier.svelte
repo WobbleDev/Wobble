@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { fly } from 'svelte/transition';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
+	import { createDossierScroll } from './worker-dossier.svelte.ts';
 	import XIcon from '@lucide/svelte/icons/x';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -25,6 +29,7 @@
 		languages: readonly Language[];
 		isolated: boolean;
 		onSelectNeighbour: (workerId: string) => void;
+		onPreview: (workerId: string) => void;
 		onIsolate: () => void;
 		/** Runs before the link navigates: hands the Worker to the Workers view in memory. */
 		onOpenInWorkers: () => void;
@@ -41,6 +46,7 @@
 		languages,
 		isolated,
 		onSelectNeighbour,
+		onPreview,
 		onIsolate,
 		onOpenInWorkers,
 		onClose,
@@ -56,51 +62,25 @@
 			.map((language) => language.name)
 	);
 
-	/* The Relationships list is height-capped. Count the rows still hidden below it so a
-	   long record never looks silently short, and fade the edge only while there is more
-	   to reach. The mask is static, so there is no motion for reduced motion to turn off. */
+	let viewport = $state<HTMLDivElement>();
 	let relationshipsList = $state<HTMLUListElement>();
-	let hiddenRelationships = $state(0);
-
-	$effect(() => {
-		const list = relationshipsList;
-		if (!list) return;
-		const measure = () => {
-			const visible = list.getBoundingClientRect();
-			let hidden = 0;
-			for (const row of list.children) {
-				// Rows already scrolled above the box are read; only the foot counts. Half a
-				// pixel absorbs subpixel rounding without counting a genuinely clipped row.
-				if (row.getBoundingClientRect().bottom > visible.bottom + 0.5) hidden += 1;
-			}
-			hiddenRelationships = hidden;
-		};
-		measure();
-		list.addEventListener('scroll', measure, { passive: true });
-		const observer = new ResizeObserver(measure);
-		observer.observe(list);
-		for (const row of list.children) observer.observe(row);
-		const mutations = new MutationObserver(() => {
-			for (const row of list.children) observer.observe(row);
-			measure();
-		});
-		mutations.observe(list, { childList: true, characterData: true, subtree: true });
-		return () => {
-			list.removeEventListener('scroll', measure);
-			observer.disconnect();
-			mutations.disconnect();
-		};
+	const scroll = createDossierScroll({
+		workerId: () => worker.id,
+		viewport: () => viewport,
+		list: () => relationshipsList,
+		preview: (id) => onPreview(id)
 	});
+	$effect(scroll.attach);
 </script>
 
 <section
-	class="flex shrink-0 flex-col gap-4 border-t border-rule bg-panel p-4 lg:absolute lg:top-(--dock-top) lg:right-3 lg:z-20 lg:max-h-[calc(100%-var(--dock-top)-var(--dock-bottom))] lg:w-80 lg:overflow-y-auto lg:rounded-surface lg:border-0 lg:shadow-surface"
-	data-scroll-region
+	in:fly={{ x: 10, ...transitionParams(MOTION_MS.base, reducedMotion()) }}
+	class="dossier flex max-h-[45%] shrink-0 flex-col gap-3 border-t border-rule bg-panel p-4 lg:absolute lg:top-(--dock-top) lg:right-3 lg:z-20 lg:max-h-[calc(100%-var(--dock-top)-var(--dock-bottom))] lg:w-80 lg:overflow-hidden lg:rounded-surface lg:border-0 lg:shadow-surface"
 	aria-label={m.mapping_worker_record()}
 	style:--dock-top="{dockTop}px"
 	style:--dock-bottom="{dockBottom}px"
 >
-	<header class="flex items-start justify-between gap-3">
+	<header class="flex shrink-0 items-start justify-between gap-3">
 		<div class="min-w-0">
 			<h2 class="title prose-value text-ink">{worker.name}</h2>
 			<p class="label num mt-1 flex items-center gap-2 text-ink-3">
@@ -127,68 +107,71 @@
 		</Button>
 	</header>
 
-	<dl class="flex flex-col gap-2">
-		{#each attributes as attribute (attribute.id)}
-			<div class="flex min-w-0 items-baseline justify-between gap-3">
-				<dt class="label shrink-0 text-ink-3">{attribute.name}</dt>
-				<dd class="prose-value min-w-0 text-right text-sm text-ink">
-					{answerValueReading(attribute, answerDisplay(attribute, worker.attributes))}
+	<div
+		bind:this={viewport}
+		class="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1"
+		data-scroll-region
+		data-relationships-list
+		style:mask-image={scroll.hidden > 0
+			? 'linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent)'
+			: undefined}
+	>
+		<dl class="flex flex-col gap-2">
+			{#each attributes as attribute (attribute.id)}
+				<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+					<dt class="label prose-value min-w-0 text-ink-3">{attribute.name}</dt>
+					<dd class="prose-value min-w-0 text-sm text-ink">
+						{answerValueReading(attribute, answerDisplay(attribute, worker.attributes))}
+					</dd>
+				</div>
+			{/each}
+			<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+				<dt class="label prose-value min-w-0 text-ink-3">{m.domain_languages()}</dt>
+				<dd class="prose-value min-w-0 text-sm text-ink">
+					{#if recordedLanguages.length > 0}
+						{recordedLanguages.join(', ')}
+					{:else}
+						{m.mapping_no_languages_recorded()}
+					{/if}
 				</dd>
 			</div>
-		{/each}
-		<div class="flex min-w-0 items-baseline justify-between gap-3">
-			<dt class="label shrink-0 text-ink-3">{m.domain_languages()}</dt>
-			<dd class="prose-value min-w-0 text-right text-sm text-ink">
-				{#if recordedLanguages.length > 0}
-					{recordedLanguages.join(', ')}
-				{:else}
-					{m.mapping_no_languages_recorded()}
-				{/if}
-			</dd>
-		</div>
-	</dl>
+		</dl>
 
-	{#if neighbours.length > 0}
-		<!-- A flexible pane, not a fixed 12rem: when the docked card is shorter than its
-		     content the list gives up height so the cue and the card's own actions stay in
-		     view without scrolling the card. The 12rem cap keeps larger cards as they were,
-		     and one row is the floor so the list never collapses out from under the fade. -->
-		<div class="flex min-h-0 flex-col gap-2">
-			<p class="label text-ink-3">{m.domain_relationships()}</p>
-			<ul
-				bind:this={relationshipsList}
-				class="flex max-h-48 min-h-9 flex-col gap-1 overflow-y-auto"
-				data-relationships-list
-				style:mask-image={hiddenRelationships > 0
-					? 'linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent)'
-					: undefined}
-			>
-				{#each neighbours as neighbour (neighbour.id)}
-					<li>
-						<!-- Kept raw: a full-width neighbour row with a swatch and a trailing count; no ui control is a list row. -->
-						<button
-							type="button"
-							class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-9"
-							onclick={() => onSelectNeighbour(neighbour.id)}
-						>
-							<SwatchDot color={assessmentColorFor(neighbour.assessment)} />
-							<span class="truncate">{neighbour.name}</span>
-							<span class="label num ml-auto shrink-0 text-ink-3"
-								>{neighbour.relationshipCount}</span
+		{#if neighbours.length > 0}
+			<div class="mt-3 flex flex-col gap-2 border-t border-rule pt-3">
+				<p class="label text-ink-3">{m.domain_relationships()}</p>
+				<ul bind:this={relationshipsList} class="flex flex-col gap-1">
+					{#each neighbours as neighbour (neighbour.id)}
+						<li>
+							<!-- Kept raw: a full-width neighbour row with a swatch and a trailing count; no ui control is a list row. -->
+							<button
+								type="button"
+								class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-9"
+								onpointermove={() => onPreview(neighbour.id)}
+								onmouseleave={() => onPreview('')}
+								onfocus={() => onPreview(neighbour.id)}
+								onblur={() => onPreview('')}
+								onclick={() => onSelectNeighbour(neighbour.id)}
 							>
-						</button>
-					</li>
-				{/each}
-			</ul>
-			{#if hiddenRelationships > 0}
-				<p class="label text-ink-3" data-relationships-more>
-					{m.mapping_dossier_more({ count: hiddenRelationships })}
-				</p>
-			{/if}
-		</div>
+								<SwatchDot color={assessmentColorFor(neighbour.assessment)} />
+								<span class="prose-value min-w-0">{neighbour.name}</span>
+								<span class="label num ml-auto shrink-0 text-ink-3"
+									>{neighbour.relationshipCount}</span
+								>
+							</button>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
+	</div>
+	{#if scroll.hidden > 0}
+		<p class="label text-ink-3" data-relationships-more>
+			{m.mapping_dossier_more({ count: scroll.hidden })}
+		</p>
 	{/if}
 
-	<div class="flex gap-2">
+	<div class="flex shrink-0 flex-wrap gap-2">
 		<Button
 			variant={isolated ? 'default' : 'outline'}
 			size="sm"
@@ -211,3 +194,14 @@
 		</Button>
 	</div>
 </section>
+
+<style>
+	@container map-frame (height < 23rem) {
+		.dossier {
+			max-height: calc(100% - var(--dock-top) - 0.5rem);
+			max-width: calc(100% - 1.5rem);
+			padding: 0.5rem;
+			gap: 0.5rem;
+		}
+	}
+</style>

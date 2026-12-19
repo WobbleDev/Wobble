@@ -3,6 +3,10 @@ import type { Page } from '@playwright/test';
 import { activeWorksiteHeaderName } from './api.ts';
 import { appReady } from './page-ready.ts';
 
+// The test Worksites are separate, but the Dropbox account belongs to the
+// installation. Relinking during recovery must not disconnect a neighbouring
+// test in the middle of reading Settings. Each test still runs independently.
+test.describe.configure({ mode: 'default' });
 test.use({ viewport: { width: 1440, height: 900 } });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
@@ -221,10 +225,12 @@ test('Settings Privacy Used by badge switches Active Worksite and opens Configur
 	context,
 	activeWorksite
 }) => {
-	await request.post('/api/sync', { data: { action: 'link' } });
-	await request.post('/api/sync', {
+	const linked = await request.post('/api/sync', { data: { action: 'link' } });
+	expect(linked.ok()).toBe(true);
+	const enabled = await request.post('/api/sync', {
 		data: { action: 'enable', mode: 'always_available_dropbox' }
 	});
+	expect(enabled.ok()).toBe(true);
 	const created = await request.post('/api/worksite');
 	expect(created.status()).toBe(201);
 	const { worksite: second } = (await created.json()) as {
@@ -261,10 +267,12 @@ test('restored replace join with unlinked Dropbox links then replaces without mi
 	context,
 	activeWorksite
 }) => {
-	await request.post('/api/sync', { data: { action: 'link' } });
-	await request.post('/api/sync', {
+	const linked = await request.post('/api/sync', { data: { action: 'link' } });
+	expect(linked.ok()).toBe(true);
+	const enabled = await request.post('/api/sync', {
 		data: { action: 'enable', mode: 'always_available_dropbox' }
 	});
+	expect(enabled.ok()).toBe(true);
 	const invited = await request.post('/api/sync', {
 		data: { action: 'invite', target: 'peer@example.test' }
 	});
@@ -328,9 +336,11 @@ test('navigation rail switcher shows sync subtitle, guards dirty Configuration b
 	await page.goto('/configuration');
 	await appReady(page);
 
-	// Worksite bar shows Sync status + Jump link + local-only danger zone copy while sync is active.
-	await expect(page.locator('[data-worksite-bar-sync]')).toBeVisible();
-	await button(page, 'Sync ↓').click();
+	// Sync has a single status within reach below the Worksite identity.
+	await expect(page.getByTestId('sync-well').locator('[data-sync-status-label]')).toBeVisible();
+	await expect(page.getByTestId('worksite-card').getByRole('button', { name: /Sync/ })).toHaveCount(
+		0
+	);
 	await expect(page.locator('#sync')).toBeInViewport();
 	await expect(page.locator('header[data-tauri-drag-region]')).toBeInViewport();
 	await expect(page.getByText(/from this computer only/)).toBeVisible();
@@ -382,7 +392,7 @@ test('keep paused edits in a separate local Worksite from Configuration', async 
 	).toBeVisible();
 });
 
-test('local Sync keeps Attributes in reach and opens from both shortcuts with keyboard focus', async ({
+test('local Sync keeps Attributes in reach and opens from the disclosure and rail with keyboard focus', async ({
 	page
 }) => {
 	await page.setViewportSize({ width: 1024, height: 640 });
@@ -394,7 +404,8 @@ test('local Sync keeps Attributes in reach and opens from both shortcuts with ke
 	await expect(summary).toContainText('Local only');
 	await expect(local).toBeHidden();
 	await expect(page.getByTestId('add-attribute')).toBeInViewport();
-	await button(page, 'Sync ↓').click();
+	await summary.focus();
+	await page.keyboard.press('Enter');
 	await expect(summary).toBeFocused();
 	await expect(local).toBeChecked();
 	await page.keyboard.press('Tab');

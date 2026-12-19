@@ -1,4 +1,5 @@
 {
+	"views_modified": "Cambios sin guardar en {name}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"views_menu": "Vistas",
 	"views_none": "Sin vistas guardadas",

@@ -2,6 +2,34 @@
 	"pages": [
 		{
 			"method": "GET",
+			"path": "/api/auto-backup",
+			"status": 200,
+			"body": {
+				"autoBackup": {
+					"available": true,
+					"enabled": false,
+					"failure": null,
+					"frequency": "daily",
+					"lastBackupAt": null
+				}
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/auto-backup",
+			"status": 200,
+			"body": {
+				"autoBackup": {
+					"available": true,
+					"enabled": false,
+					"failure": null,
+					"frequency": "daily",
+					"lastBackupAt": null
+				}
+			}
+		},
+		{
+			"method": "GET",
 			"path": "/api/boot-status",
 			"status": 200,
 			"body": {
@@ -32,14 +60,14 @@
 				"agitations": [],
 				"attributes": [
 					{
-						"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc",
+						"id": "45784c53-a58a-4712-ace7-c81191a1687d",
 						"kind": "category",
 						"name": "Department",
 						"options": [
 							{
-								"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc~Front of House",
 								"abbreviation": "Front of …",
 								"abbreviationOrigin": "generated",
+								"id": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House",
 								"value": "Front of House"
 							}
 						]
@@ -61,24 +89,14 @@
 				"workers": [],
 				"worksite": {
 					"committeeGoal": 5,
-					"id": "33d8ac47-c9ac-49d8-9f78-0542615dd3a3",
-					"name": "My Worksite 3"
+					"id": "e2b38c8d-282d-417f-8de8-c55fd77f5b28",
+					"name": "My Worksite"
 				},
 				"worksites": [
 					{
 						"committeeGoal": 5,
-						"id": "945df0ac-d4f7-4298-a80a-63cde69d2984",
+						"id": "e2b38c8d-282d-417f-8de8-c55fd77f5b28",
 						"name": "My Worksite"
-					},
-					{
-						"committeeGoal": 5,
-						"id": "d7e8a889-ea11-4ddf-99c5-98fdfcd4473e",
-						"name": "My Worksite 2"
-					},
-					{
-						"committeeGoal": 5,
-						"id": "33d8ac47-c9ac-49d8-9f78-0542615dd3a3",
-						"name": "My Worksite 3"
 					}
 				]
 			}
@@ -91,14 +109,14 @@
 				"agitations": [],
 				"attributes": [
 					{
-						"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc",
+						"id": "45784c53-a58a-4712-ace7-c81191a1687d",
 						"kind": "category",
 						"name": "Department",
 						"options": [
 							{
-								"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc~Front of House",
 								"abbreviation": "Front of …",
 								"abbreviationOrigin": "generated",
+								"id": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House",
 								"value": "Front of House"
 							}
 						]
@@ -117,32 +135,32 @@
 					"theme": "system",
 					"timeFormat": "system"
 				},
-				"workers": [],
+				"workers": [
+					{
+						"agitations": [],
+						"assessment": "Unassessed",
+						"attributes": {
+							"45784c53-a58a-4712-ace7-c81191a1687d": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House"
+						},
+						"email": "",
+						"id": "ac30bc8e-6faf-4ef4-9781-6286c07de8a9",
+						"languages": [],
+						"name": "Ana",
+						"notes": [],
+						"phone": "",
+						"relationships": []
+					}
+				],
 				"worksite": {
 					"committeeGoal": 5,
-					"id": "33d8ac47-c9ac-49d8-9f78-0542615dd3a3",
-					"name": "My Worksite 3"
+					"id": "e2b38c8d-282d-417f-8de8-c55fd77f5b28",
+					"name": "My Worksite"
 				},
 				"worksites": [
 					{
 						"committeeGoal": 5,
-						"id": "945df0ac-d4f7-4298-a80a-63cde69d2984",
+						"id": "e2b38c8d-282d-417f-8de8-c55fd77f5b28",
 						"name": "My Worksite"
-					},
-					{
-						"committeeGoal": 5,
-						"id": "d7e8a889-ea11-4ddf-99c5-98fdfcd4473e",
-						"name": "My Worksite 2"
-					},
-					{
-						"committeeGoal": 5,
-						"id": "33d8ac47-c9ac-49d8-9f78-0542615dd3a3",
-						"name": "My Worksite 3"
-					},
-					{
-						"committeeGoal": 5,
-						"id": "89349663-7945-44bb-8890-4f3969ea502c",
-						"name": "My Worksite 4"
 					}
 				]
 			}
@@ -165,6 +183,180 @@
 					"timeFormat": "system"
 				}
 			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": false,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": false,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": false,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": false,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": false,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/account",
+			"status": 200,
+			"body": {
+				"accountId": null,
+				"configured": false,
+				"deviceName": null,
+				"email": null,
+				"worksites": [
+					{
+						"activeCount": 0,
+						"lifecycleState": "active",
+						"mode": "off",
+						"pendingRequests": 0,
+						"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+					}
+				]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/status",
+			"status": 200,
+			"body": {
+				"confirmed": [],
+				"confirmedAt": null,
+				"conflictBranches": [],
+				"deviceId": null,
+				"deviceName": null,
+				"epoch": 0,
+				"invites": [],
+				"lastSyncedAt": null,
+				"lifecycleState": "active",
+				"missingHistory": false,
+				"mode": "off",
+				"needsSetup": false,
+				"peers": [],
+				"pending": false,
+				"queued": 0,
+				"retrying": false,
+				"review": null,
+				"revokedPeers": [],
+				"uploadedAt": null,
+				"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/sync/status",
+			"status": 200,
+			"body": {
+				"confirmed": [],
+				"confirmedAt": null,
+				"conflictBranches": [],
+				"deviceId": null,
+				"deviceName": null,
+				"epoch": 0,
+				"invites": [],
+				"lastSyncedAt": null,
+				"lifecycleState": "active",
+				"missingHistory": false,
+				"mode": "off",
+				"needsSetup": false,
+				"peers": [],
+				"pending": false,
+				"queued": 0,
+				"retrying": false,
+				"review": null,
+				"revokedPeers": [],
+				"uploadedAt": null,
+				"worksiteId": "e2b38c8d-282d-417f-8de8-c55fd77f5b28"
+			}
 		}
 	],
 	"seed": [
@@ -175,8 +367,8 @@
 			"body": {
 				"worksite": {
 					"committeeGoal": 5,
-					"id": "33d8ac47-c9ac-49d8-9f78-0542615dd3a3",
-					"name": "My Worksite 3"
+					"id": "e2b38c8d-282d-417f-8de8-c55fd77f5b28",
+					"name": "My Worksite"
 				}
 			}
 		},
@@ -185,12 +377,12 @@
 			"path": "/api/attributes",
 			"requestBody": [
 				{
-					"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc",
+					"id": "45784c53-a58a-4712-ace7-c81191a1687d",
 					"name": "Department",
 					"kind": "category",
 					"options": [
 						{
-							"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc~Front of House",
+							"id": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House",
 							"value": "Front of House"
 						}
 					]
@@ -200,25 +392,59 @@
 			"body": {
 				"attributes": [
 					{
-						"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc",
+						"id": "45784c53-a58a-4712-ace7-c81191a1687d",
 						"kind": "category",
 						"name": "Department",
 						"options": [
 							{
-								"id": "6c2b54c4-eda5-4921-8cde-5f000dd033cc~Front of House",
 								"abbreviation": "Front of …",
 								"abbreviationOrigin": "generated",
+								"id": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House",
 								"value": "Front of House"
 							}
 						]
 					}
 				]
 			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/workers",
+			"requestBody": {
+				"name": "Ana",
+				"email": "",
+				"phone": "",
+				"assessment": "Unassessed",
+				"attributes": {
+					"45784c53-a58a-4712-ace7-c81191a1687d": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House"
+				},
+				"agitations": [],
+				"languages": [],
+				"relationships": [],
+				"notes": []
+			},
+			"status": 201,
+			"body": {
+				"worker": {
+					"agitations": [],
+					"assessment": "Unassessed",
+					"attributes": {
+						"45784c53-a58a-4712-ace7-c81191a1687d": "45784c53-a58a-4712-ace7-c81191a1687d~Front of House"
+					},
+					"email": "",
+					"id": "ac30bc8e-6faf-4ef4-9781-6286c07de8a9",
+					"languages": [],
+					"name": "Ana",
+					"notes": [],
+					"phone": "",
+					"relationships": []
+				}
+			}
 		}
 	],
 	"worksite": {
 		"committeeGoal": 5,
-		"id": "33d8ac47-c9ac-49d8-9f78-0542615dd3a3",
-		"name": "My Worksite 3"
+		"id": "e2b38c8d-282d-417f-8de8-c55fd77f5b28",
+		"name": "My Worksite"
 	}
 }

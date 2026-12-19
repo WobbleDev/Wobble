@@ -68,6 +68,14 @@ describe('paging the review', () => {
 		expect(reviewPage(many, 'all', 99).page).toBe(3);
 	});
 
+	it('keeps decided problems available for review after resolving the last pending row', () => {
+		const problem = many[9]!;
+		const pending = { ...problem, disposition: 'undecided' as const };
+		expect(reviewPage([...many, pending], 'pending', 1).rows).toEqual([pending]);
+		expect(reviewPage(many, 'pending', 1).total).toBe(0);
+		expect(reviewPage(many, 'problems', 1).rows).toContain(problem);
+	});
+
 	it('shows later problems, past the first page, under Problems only', () => {
 		const problems = reviewPage(many, 'problems', 1);
 		expect(problems.total).toBe(6);

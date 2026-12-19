@@ -54,10 +54,15 @@
 					{#each shown as pkg (`${pkg.ecosystem}:${pkg.name}@${pkg.version}`)}
 						<li class="border-t border-rule first:border-t-0">
 							<details data-licence={pkg.name}>
-								<summary class="flex cursor-pointer flex-wrap items-baseline gap-x-3 py-2">
-									<span class="text-sm font-medium text-ink">{pkg.name}</span>
-									<span class="num text-sm text-ink-3">{pkg.version}</span>
-									<span class="text-sm text-ink-2">{pkg.license}</span>
+								<summary
+									class="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-control px-2 py-3 hover:bg-inset focus-visible:outline-ring"
+								>
+									<span class="text-sm font-medium wrap-anywhere text-ink">{pkg.name}</span>
+									<span class="font-mono text-xs text-ink-3 tabular-nums">{pkg.version}</span>
+									<span
+										class="ms-auto max-w-full rounded-item bg-inset px-2 py-0.5 text-xs wrap-anywhere text-ink-2"
+										>{pkg.license}</span
+									>
 								</summary>
 								<div class="grid gap-3 pb-3">
 									{#each pkg.texts as id (id)}

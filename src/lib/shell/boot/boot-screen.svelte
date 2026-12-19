@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import { onMount, untrack } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -60,6 +61,8 @@
 						: m.boot_unlock_action(),
 			passphrase: m.boot_passphrase(),
 			confirm: m.boot_confirm(),
+			matches: m.boot_matches(),
+			differs: m.boot_not_matching(),
 			showPassphrase: m.passphrase_show(),
 			spacesHint: m.passphrase_spaces_hint(),
 			forgot: m.boot_forgot(),
@@ -94,30 +97,36 @@
 	onMount(() => passwordInput?.focus({ preventScroll: true }));
 </script>
 
-<main class="flex min-h-dvh items-center justify-center bg-page px-5 py-10 text-ink">
-	<div class="grid w-full max-w-md gap-6">
-		<div role="group" aria-label={copy.language} class="flex flex-wrap justify-end gap-1">
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				class={`min-h-tap md:min-h-9 ${shownLocale === 'en' ? 'underline underline-offset-4' : ''}`}
-				aria-pressed={shownLocale === 'en'}
-				onclick={() => language('en')}>English</Button
-			>
-			<Button
-				type="button"
-				variant="ghost"
-				size="sm"
-				class={`min-h-tap md:min-h-9 ${shownLocale === 'es-419' ? 'underline underline-offset-4' : ''}`}
-				aria-pressed={shownLocale === 'es-419'}
-				onclick={() => language('es-419')}>Español</Button
-			>
-		</div>
+<main class="boot flex min-h-dvh items-start justify-center bg-page px-5 pb-8 text-ink">
+	<div class="grid w-full max-w-md min-w-0 gap-5">
+		<header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+			<p class="text-lg font-semibold tracking-headline text-ink">{m.app_name()}</p>
+			<div role="group" aria-label={copy.language} class="flex flex-wrap justify-end gap-1">
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					class={`min-h-tap md:min-h-9 ${shownLocale === 'en' ? 'underline underline-offset-4' : ''}`}
+					aria-pressed={shownLocale === 'en'}
+					onclick={() => language('en')}>English</Button
+				>
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					class={`min-h-tap md:min-h-9 ${shownLocale === 'es-419' ? 'underline underline-offset-4' : ''}`}
+					aria-pressed={shownLocale === 'es-419'}
+					onclick={() => language('es-419')}>Español</Button
+				>
+			</div>
+		</header>
+		<hr class="border-rule" />
 		{#if form.status.state === 'open' && form.busy}
 			<p role="status" class="text-sm">{copy.action}</p>
 		{:else if form.status.state === 'open' && form.status.conversion && !form.failure}
-			<h1 class="text-2xl font-semibold tracking-headline">{copy.conversionDone}</h1>
+			<h1 class="flex items-center gap-2 text-2xl font-semibold tracking-headline">
+				<CheckIcon class="size-6 shrink-0 text-state-success" />{copy.conversionDone}
+			</h1>
 			<p class="text-sm text-ink-2">{copy.legacy}</p>
 			<div class="grid gap-2">
 				<h2 class="text-sm font-semibold">{copy.database}</h2>
@@ -140,11 +149,11 @@
 				class="min-h-tap justify-self-start md:min-h-9"
 				onclick={() => recovery.retry()}>{copy.retry}</Button
 			>
-			<details>
+			<details class="min-w-0 rounded-control bg-inset px-3 pb-2">
 				<summary class="min-h-tap cursor-pointer py-3 text-sm text-ink-2">{copy.details}</summary>
 				<pre
 					data-selectable
-					class="prose-value py-3 font-mono text-xs break-all whitespace-pre-wrap text-ink-2">{copy.diagnostic}</pre>
+					class="prose-value max-h-[30dvh] overflow-y-auto py-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-ink-2">{copy.diagnostic}</pre>
 				<Button
 					type="button"
 					class="min-h-tap md:min-h-9"
@@ -167,14 +176,10 @@
 					<FileReceipt path={form.recoveryPath} />
 				</div>{/if}
 		{:else}
-			<div class="grid gap-3">
-				<p class="text-lg font-semibold tracking-headline text-ink">{m.app_name()}</p>
-				<hr class="border-rule" />
-				<h1 class="text-2xl font-semibold tracking-headline">{copy.title}</h1>
-			</div>
+			<h1 class="text-2xl font-semibold tracking-headline">{copy.title}</h1>
 			<form
 				autocomplete="off"
-				class="grid gap-5"
+				class="grid min-w-0 gap-4"
 				onsubmit={async (event) => {
 					event.preventDefault();
 					await form.submit();
@@ -205,11 +210,16 @@
 							bind:ref={confirmInput}
 							bind:value={form.confirm}
 							disabled={form.busy}
-							aria-invalid={form.failure === 'confirm'}
+							aria-invalid={form.failure === 'confirm' && !form.confirm}
 							aria-describedby={form.failure === 'confirm' ? 'boot-error' : undefined}
 						/>
 					</div>{/if}
-				<p id="boot-consequence" class="text-sm text-ink-2">{copy.forgot}</p>
+				<p
+					id="boot-consequence"
+					class="border-s-2 border-rule-strong ps-3 text-sm leading-relaxed text-ink-2"
+				>
+					{copy.forgot}
+				</p>
 				{#if form.status.state === 'locked' && form.status.legacyPlaintext}<p
 						class="text-sm text-ink-2"
 					>
@@ -221,9 +231,25 @@
 					>
 						{copy.interrupted}
 					</p>{/if}
-				{#if form.failure}<p id="boot-error" role="alert" class="text-sm text-state-error">
-						{copy.failure}
-					</p>{/if}
+				<div class="min-h-10">
+					{#if form.failure && !(form.failure === 'confirm' && form.confirm)}
+						<p id="boot-error" role="alert" class="text-sm font-medium text-state-error">
+							{copy.failure}
+						</p>
+					{:else if newCredential && form.confirm && form.passphrase.trim()}
+						<p
+							class="flex items-center gap-1.5 text-sm font-medium text-ink-2"
+							role="status"
+							id="boot-error"
+						>
+							{#if form.confirm === form.passphrase}
+								<CheckIcon class="size-4 text-state-success" />{copy.matches}
+							{:else if !form.passphrase.startsWith(form.confirm)}
+								{copy.differs}
+							{/if}
+						</p>
+					{/if}
+				</div>
 				{#if form.recoveryPath}<div class="grid gap-2">
 						<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
 						<FileReceipt path={form.recoveryPath} />
@@ -235,3 +261,19 @@
 		{/if}
 	</div>
 </main>
+
+<style>
+	.boot {
+		padding-top: clamp(1.5rem, calc(50dvh - 18rem), 12rem);
+	}
+	.boot form,
+	.boot h1 {
+		animation: credential-enter var(--motion-base) var(--ease-out);
+	}
+	@keyframes credential-enter {
+		from {
+			opacity: 0.5;
+			translate: 0 3px;
+		}
+	}
+</style>

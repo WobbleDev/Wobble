@@ -46,7 +46,8 @@
 	let errorMessage = $state('');
 	let joinOpen = $state(false);
 	const syncLabel = $derived(sync.label);
-	const syncToneClass = $derived(syncDotClass(sync.failed ? 'warning' : syncDotTone(sync.status)));
+	const tone = $derived(sync.failed ? 'warning' : syncDotTone(sync.status));
+	const syncToneClass = $derived(syncDotClass(tone));
 	/** Worker counts by Worksite id, read from one grouped query each time the menu opens. */
 	const countsId = $props.id();
 	let counts = $state<Record<string, number>>({});
@@ -271,6 +272,21 @@
 						</DropdownMenu.Item>
 					</DropdownMenu.Content>
 				</DropdownMenu.Root>
+				{#if worksite}
+					<a
+						href={syncHref()}
+						onclick={followSyncLink}
+						data-rail-sync-status
+						data-tone={tone}
+						class="flex min-h-tap min-w-0 items-center gap-2 rounded-control px-2 py-1 text-sm text-ink-2 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring lg:min-h-8"
+						class:font-semibold={tone === 'warning' || tone === 'error'}
+						class:bg-inset={tone === 'warning' || tone === 'error'}
+						title={syncLabel}
+					>
+						<span class="size-2 shrink-0 rounded-full {syncToneClass}" aria-hidden="true"></span>
+						<span class="min-w-0 wrap-anywhere">{syncLabel}</span>
+					</a>
+				{/if}
 				{#if errorMessage}
 					<p role="alert" class="text-sm text-destructive">{errorMessage}</p>
 				{/if}
@@ -280,7 +296,14 @@
 			<Sidebar.Group>
 				<Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
-					<Sidebar.Menu>
+					<Sidebar.Menu
+						data-views-menu
+						data-current={group.items.some((item) => page.url.pathname === item.url)}
+						style={`--destinations:${group.items.length};--active-index:${Math.max(
+							0,
+							group.items.findIndex((item) => page.url.pathname === item.url)
+						)}`}
+					>
 						{#each group.items as item (item.id)}
 							<Sidebar.MenuItem>
 								<Sidebar.MenuButton
@@ -334,20 +357,6 @@
 									{/snippet}
 								</Sidebar.MenuButton>
 							</Sidebar.MenuItem>
-							{#if item.id === 'configuration' && worksite}
-								<Sidebar.MenuItem>
-									<a
-										href={syncHref()}
-										onclick={followSyncLink}
-										class="flex min-h-tap w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid lg:min-h-9"
-										data-rail-sync-status
-									>
-										<span class="size-2 shrink-0 rounded-full {syncToneClass}" aria-hidden="true"
-										></span>
-										<span class="min-w-0 truncate">{syncLabel}</span>
-									</a>
-								</Sidebar.MenuItem>
-							{/if}
 						{/each}
 					</Sidebar.Menu>
 				</Sidebar.GroupContent>

@@ -29,7 +29,7 @@ import type { Route } from '../routing/graph-relationship-routing.ts';
 import { nodeRadius } from '../map-style.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import type { MapLayoutMode } from '../map-view-model.ts';
+import { smallNetworkLimit, type MapLayoutMode } from '../map-view-model.ts';
 import { applyManual, type ManualGeometry } from './graph-manual.ts';
 import { arrangeGrouped } from './graph-grouped-scope.ts';
 import { arrangeFree } from './graph-free-arrangement.ts';
@@ -451,6 +451,7 @@ export function createArranger() {
 						internalLinks,
 						crossTies: group.crossTies,
 						partnerDirections,
+						memberGap: nodes.length <= smallNetworkLimit ? 24 : undefined,
 						overlapAware: true
 					});
 

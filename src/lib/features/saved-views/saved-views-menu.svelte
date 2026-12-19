@@ -67,10 +67,23 @@
 				variant="outline"
 				size="sm"
 				data-testid="views-trigger"
+				data-active={!!views.opened}
+				title={views.opened
+					? views.openedChanged
+						? m.views_modified({ name: views.opened.name })
+						: views.opened.name
+					: undefined}
 				data-material={glass ? 'glass' : undefined}
 				class={className ?? 'min-h-tap shrink-0 lg:h-8 lg:min-h-8'}
 			>
 				{m.views_menu()}
+				{#if views.opened}
+					<span
+						class="size-2 rounded-full border border-current"
+						class:bg-ink={views.openedChanged}
+						aria-hidden="true"
+					></span>
+				{/if}
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
@@ -80,6 +93,11 @@
 		class="max-h-[min(32rem,70vh)] w-80 max-w-full gap-3 overflow-y-auto rounded-surface bg-panel p-3 shadow-[var(--surface-shadow)]"
 		data-testid="views-panel"
 	>
+		{#if views.openedChanged && views.opened}
+			<p class="prose-value rounded-item bg-inset px-2 py-1.5 text-sm">
+				{m.views_modified({ name: views.opened.name })}
+			</p>
+		{/if}
 		<ul class="flex flex-col gap-1" aria-label={m.views_menu()}>
 			{#each views.views as view (view.id)}
 				<li data-testid="view-row" data-view-name={view.name}>

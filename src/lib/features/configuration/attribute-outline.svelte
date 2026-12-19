@@ -266,7 +266,7 @@
 		data-testid="attribute-reorder"
 		data-action="reorder"
 		class={cn(
-			`flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 max-md:size-tap coarse:size-tap ${reordering ? 'cursor-grabbing' : 'cursor-grab'}`,
+			`flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 transition-colors group-hover/row:bg-inset group-hover/row:text-ink hover:bg-chip focus-visible:bg-inset focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 max-md:size-tap coarse:size-tap ${reordering ? 'cursor-grabbing' : 'cursor-grab'}`,
 			extra
 		)}
 		aria-label={m.configuration_attribute_reorder_handle({ name: displayName })}
@@ -305,8 +305,8 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${position}`}
 	>
-		<span class="size-1.5 shrink-0 rounded-full bg-action"></span>
-		<span class="h-px flex-1 bg-action"></span>
+		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 	</span>
 {/snippet}
 
@@ -370,7 +370,7 @@
 
 <div
 	role="treeitem"
-	aria-selected="false"
+	aria-selected={detail && expanded}
 	aria-level="1"
 	aria-expanded={expandable ? expanded : undefined}
 	aria-label={accessibleName}
@@ -396,7 +396,9 @@
 				? 'min-h-9 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] gap-1.5 rounded-item px-2.5'
 				: `${rowColumns} gap-1 px-1`,
 			// List and detail: no dropdown arrow; the whole row selects and a soft fill marks the pick.
-			detail && (expanded ? 'bg-hover' : 'hover:bg-hover')
+			detail && (expanded ? 'bg-inset font-semibold' : 'hover:bg-hover'),
+			placement.isDestination(attribute.id, '') &&
+				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong'
 		)}
 		onclick={selectFromRow}
 	>
@@ -505,7 +507,7 @@
 			transition:fold={{ floating: detail, reduced: reducedMotion() }}
 			bind:clientHeight={detailHeight}
 			class={cn(
-				detail && 'absolute top-1 right-0 left-56 border-s border-rule pl-4 [--abbr-w:5rem]'
+				detail && 'absolute top-1 right-0 left-56 border-s border-rule pl-4 [--abbr-w:6.25rem]'
 			)}
 			class:opacity-40={reordering}
 			data-testid={detail ? 'attribute-detail' : undefined}
@@ -549,11 +551,11 @@
 				</div>
 				<div
 					aria-hidden="true"
-					class="mt-5 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
+					class="mt-4 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
 				>
 					<span></span>
 					<span class="key min-w-0 truncate">{m.configuration_values_heading()}</span>
-					<span class="key text-right" data-testid="abbreviation-header"
+					<span class="key text-center" data-testid="abbreviation-header"
 						>{m.configuration_column_abbreviation()}</span
 					>
 					<span class="key text-right" data-testid="worker-count-header"
@@ -593,7 +595,7 @@
 			</div>
 			{#if placement.destination?.attributeId === attribute.id}
 				<div
-					class="sticky bottom-0 z-20 grid min-w-0 gap-0.5 bg-panel py-1 pl-2 text-xs leading-4 text-ink-2 {detail
+					class="sticky bottom-0 z-20 grid min-w-0 gap-0.5 rounded-control border border-rule-strong bg-panel p-2 text-xs leading-4 text-ink-2 shadow-sm {detail
 						? ''
 						: 'ml-4'}"
 					data-testid="placement-preview"

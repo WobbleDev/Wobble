@@ -24,6 +24,7 @@
 	const text = $derived(typing ?? shown);
 	const count = $derived(graphemeCount(text.trim()));
 	const tooLong = $derived(count > ABBREVIATION_LIMIT);
+	const hintId = $props.id();
 
 	function giveFocusBack(input: HTMLInputElement) {
 		input.closest<HTMLElement>('[role="treeitem"]')?.focus();
@@ -40,12 +41,9 @@
 <!-- The count sits inside the field, so showing it moves nothing. -->
 <div
 	class={cn(
-		'relative shrink-0',
-		chip
-			? typing !== null || tooLong
-				? 'w-[11ch]'
-				: 'w-[7ch]'
-			: 'w-[7.5rem] @max-[24rem]:w-[5rem]'
+		'relative shrink-0 rounded-control',
+		tooLong && 'bg-state-error/10 ring-1 ring-state-error',
+		chip ? 'w-full' : 'w-[7.5rem] @max-[24rem]:w-[5rem]'
 	)}
 >
 	<Input
@@ -61,6 +59,7 @@
 		size={chip ? Math.min(Math.max(count, 4), ABBREVIATION_LIMIT + 4) : undefined}
 		aria-label={m.configuration_abbreviation_aria({ name })}
 		aria-invalid={tooLong || undefined}
+		aria-describedby={tooLong ? hintId : undefined}
 		data-testid="abbreviation-field"
 		data-origin={edited ? 'edited' : 'generated'}
 		data-action="abbreviation"
@@ -83,7 +82,7 @@
 				tooLong ? 'text-state-error' : 'text-ink-3'
 			)}>{count}/{ABBREVIATION_LIMIT}</span
 		>
-		<span class="sr-only" aria-live="polite"
+		<span id={hintId} class="sr-only" aria-live="polite"
 			>{m.configuration_abbreviation_count({ count, max: ABBREVIATION_LIMIT })}</span
 		>
 	{/if}

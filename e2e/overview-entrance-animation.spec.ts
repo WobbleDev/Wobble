@@ -161,7 +161,7 @@ test('resets focus to rest on every new entrance animation', async ({
 	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
 	await created;
-	// A new Worksite opens the setup dialog over the page; skip it to reach the edge.
+	// Dismiss setup to check the empty dashboard.
 	await page
 		.getByRole('dialog', { name: 'Set up your worksite' })
 		.getByRole('button', { name: 'Skip setup' })
@@ -175,8 +175,21 @@ test('resets focus to rest on every new entrance animation', async ({
 		}
 	);
 
+	// There is no committee to inspect on the empty Worksite. Return to the
+	// populated one and enter via the same mode switch used to leave.
+	const bullseye = page.getByRole('button', { name: 'Bullseye', exact: true });
+	await expect(page.locator('[data-add-first-worker]')).toBeVisible();
+	await expect(bullseye).toHaveCount(0);
+	await page.getByRole('button', { name: /^Active Worksite:/ }).click();
+	await page.getByRole('menuitem', { name: activeWorksite.name, exact: true }).click();
+	await expect(entranceAnimation(page)).toHaveAttribute(
+		'data-entrance-animation-state',
+		'complete',
+		{ timeout: 15_000 }
+	);
+	await bullseye.click();
+	await expect(bullseye).toHaveAttribute('aria-pressed', 'true');
 	// Leaving and returning is an entrance animation without a replay: rest either way.
-	await edge(page).click();
 	await expect(dashboardRoot(page)).toHaveAttribute('data-focused', 'true');
 	await page.getByRole('link', { name: 'Workers', exact: true }).click();
 	await expect(page).toHaveURL(/\/workers$/);

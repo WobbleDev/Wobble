@@ -196,7 +196,11 @@ export function labelViewRegions(input: {
 	// cannot repack regions. A composition reserved the names that stand at rest
 	// itself; headings then only step around the floating key chips.
 	const obstacles = input.composed
-		? []
+		? input.visibleNodes.flatMap((node) => {
+				const dot = drawn.get(node.id);
+				const r = radiusFor(node) + screenFixed(2, zoom);
+				return dot ? [{ x: dot.x - r, y: dot.y - r, width: r * 2, height: r * 2 }] : [];
+			})
 		: input.visibleNodes.flatMap((node) => {
 				const p = drawn.get(node.id);
 				return p

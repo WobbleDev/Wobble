@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PreferencePreview from './preference-preview.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.ts';
@@ -11,7 +12,7 @@
 		apply
 	}: {
 		/** Stable, untranslated prefix for the option keys' IDs; display copy never names an ID. */
-		id: string;
+		id: 'theme' | 'density';
 		name: string;
 		options: ReadonlyArray<{ value: string; label: string; key: string }>;
 		selected: string;
@@ -34,14 +35,17 @@
 			<ToggleGroup.Item
 				value={option.value}
 				aria-describedby={keyId}
-				class="group/cell relative flex h-auto min-h-tap min-w-0 flex-col items-start justify-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left whitespace-normal transition-colors duration-(--motion-fast) hover:bg-hover focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid data-[state=on]:border-action data-[state=on]:bg-action data-[state=on]:text-on-action data-[state=on]:hover:bg-action md:min-h-0"
+				class="group/cell relative flex h-auto min-h-tap min-w-0 flex-col items-start justify-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left whitespace-normal transition-colors duration-(--motion-fast) hover:bg-hover focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid data-[state=on]:border-action data-[state=on]:bg-inset data-[state=on]:text-ink data-[state=on]:hover:bg-inset max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-3 md:min-h-0"
 			>
-				<Check
-					aria-hidden="true"
-					class="absolute top-2 right-2 size-4 opacity-0 transition-opacity duration-(--motion-fast) group-data-[state=on]/cell:opacity-100"
-				/>
-				<span class="text-sm font-medium">{option.label}</span>
-				<span id={keyId} class="key group-data-[state=on]/cell:text-on-action">{option.key}</span>
+				<PreferencePreview kind={id} value={option.value} />
+
+				<span class="flex w-full items-center justify-between gap-1 text-sm font-medium"
+					>{option.label}<Check
+						aria-hidden="true"
+						class="size-4 shrink-0 opacity-0 transition-opacity duration-(--motion-fast) group-data-[state=on]/cell:opacity-100"
+					/></span
+				>
+				<span id={keyId} class="text-xs leading-snug text-ink-3">{option.key}</span>
 			</ToggleGroup.Item>
 		{/each}
 	</ToggleGroup.Root>

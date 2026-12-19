@@ -2,9 +2,8 @@
    Ruled-sheet menus
    ---------------------------------------------------------------------
    Dropdown and select menus are drawn like the rest of the app: a hairline
-   frame, full-width rows split by rules, a mono caption. The vendored shadcn
-   primitives under #lib/components/ui stay as upstream ships them; these rules
-   are unlayered, so they win over the utilities those components carry.
+   frame, full-width rows split by rules, a mono caption. These unlayered
+   rules take precedence over the utilities on the vendored primitives.
    Selection is a tint, a weight and a mark. Nothing else changes: no bar.
    ===================================================================== */
 [data-slot='dropdown-menu-content'],
@@ -58,6 +57,30 @@
 [data-slot='dropdown-menu-radio-item'][data-state='checked'] {
 	background-color: var(--inset);
 	font-weight: 600;
+}
+
+/* Reserve the same trailing column with or without a checkmark. */
+[data-slot='select-item'],
+[data-slot='dropdown-menu-radio-item'] {
+	padding-inline-end: 2.25rem;
+}
+[data-slot='dropdown-menu-shortcut'] {
+	font-family: var(--font-mono);
+	letter-spacing: normal;
+	padding-inline-start: 1rem;
+}
+
+:is([data-slot^='dropdown-menu-'], [data-slot='select-item']):is(
+		[role^='menuitem'],
+		[role='option']
+	):not([data-disabled]) {
+	&:is([data-highlighted], :hover):not([data-variant='destructive']) {
+		background-color: var(--hover);
+	}
+	&:focus-visible {
+		outline: 2px solid var(--focus);
+		outline-offset: -2px;
+	}
 }
 
 /* A multi-select option carries its own square checkbox, ahead of the label. */

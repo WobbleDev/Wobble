@@ -254,12 +254,15 @@ html[data-assessment-palette='colorblind'] {
 		--text-scale: 1;
 		font-size: calc(100% * var(--density-scale) * var(--text-scale));
 	}
+	[data-preview-density='compact'],
 	html[data-density='compact'] {
 		--density-scale: 0.9375;
 	}
+	[data-preview-density='standard'],
 	html[data-density='standard'] {
 		--density-scale: 1;
 	}
+	[data-preview-density='comfortable'],
 	html[data-density='comfortable'] {
 		--density-scale: 1.0625;
 	}

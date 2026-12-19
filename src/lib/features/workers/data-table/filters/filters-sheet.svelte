@@ -8,6 +8,8 @@
 	 * Filter state lives in the table's columns, so closing the sheet loses
 	 * nothing.
 	 */
+	import SavedViewsMenu from '#lib/features/saved-views/saved-views-menu.svelte';
+	import type { SavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 	import type { Table } from '@tanstack/svelte-table';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -19,6 +21,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	type Props = {
+		savedViews: SavedViews;
 		table: Table<DataTableFeatures, Worker>;
 		groups: readonly {
 			id: string;
@@ -36,6 +39,7 @@
 
 	let {
 		table,
+		savedViews,
 		groups,
 		activeCount,
 		visibilityOptions,
@@ -62,6 +66,7 @@
 			<Sheet.Description>{m.workers_filters_description()}</Sheet.Description>
 		</Sheet.Header>
 		<div class="grid gap-4 px-4 pb-4">
+			<SavedViewsMenu views={savedViews} class="min-h-tap justify-self-start md:hidden" />
 			<DataTableFiltersContent
 				{table}
 				{groups}

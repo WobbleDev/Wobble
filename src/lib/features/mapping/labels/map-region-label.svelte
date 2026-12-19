@@ -51,7 +51,7 @@
 	>
 		{region.displayLabel ??
 			region.label}{#if count !== undefined && region.displayCount !== false}<tspan
-				dx="5"
+				dx={screenFixed(5, zoom)}
 				class="num fill-ink-2">· {count}</tspan
 			>{/if}
 	</text>

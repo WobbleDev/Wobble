@@ -13,7 +13,7 @@ export const MOTION_MS = {
 	/** A deliberate reveal. Rare. */
 	slow: 320,
 	/** The Overview focus move, which carries a card across the screen. */
-	travel: 650
+	travel: 480
 } as const;
 
 /**

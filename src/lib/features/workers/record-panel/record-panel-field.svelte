@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * One single-line field of the record, edited where it is shown. The value is a
 	 * button; clicking it turns the field into a full-width input with Save and
@@ -381,6 +382,7 @@
 
 		editing = false;
 		if (refocus) focusValue();
+		if (!report.refreshError) void tick().then(() => confirmChange(trigger));
 		onSaved?.(report);
 		return true;
 	}

@@ -78,7 +78,13 @@
 	stacked
 >
 	{#if linkedLabel}
-		<p class="text-sm font-medium text-ink" data-dropbox-account>{linkedLabel}</p>
+		<p
+			class="w-full font-mono text-sm font-medium wrap-anywhere text-ink select-text"
+			data-selectable
+			data-dropbox-account
+		>
+			{linkedLabel}
+		</p>
 		<div class="flex flex-wrap items-center gap-2 text-sm">
 			{#if dropboxWorksites.length === 0}
 				<span class="text-ink-3">{m.settings_dropbox_unused()}</span>

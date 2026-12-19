@@ -24,7 +24,7 @@ export function createOverviewBreakdownCard(host: OverviewBreakdownCardHost) {
 	const range = $derived(groupPageRange(paging.pages, paging.page));
 	const visibleRows = $derived(paging.pages[paging.page] ?? []);
 	/* The footer stays once measured while groups remain: a single page reads its
-	   own range with both turns disabled, so the note always matches what is shown. */
+	   own range without the navigation buttons, so the note always matches what is shown. */
 	const showFooter = $derived(paging.ready && range.total > 0);
 
 	return {

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Table } from '@tanstack/svelte-table';
+	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import XIcon from '@lucide/svelte/icons/x';
 	import {
 		assessmentOptions,
@@ -243,7 +245,7 @@
 		data-testid="workers-toolbar"
 		class="flex flex-wrap items-center justify-between gap-2 px-3 py-4 lg:px-4"
 	>
-		<div class="flex min-w-0 flex-1 items-center gap-2 max-lg:contents lg:flex-wrap">
+		<div class="flex min-w-0 flex-1 items-center gap-2 max-md:contents md:flex-wrap">
 			<Input
 				type="search"
 				data-worker-search
@@ -251,7 +253,7 @@
 				placeholder={m.workers_search_name()}
 				value={nameSearch}
 				oninput={(event) => updateNameSearch(event.currentTarget.value)}
-				class="order-last min-h-tap w-full min-w-0 basis-full lg:order-none lg:h-8 lg:min-h-8 lg:w-40 lg:basis-auto"
+				class="order-last min-h-tap w-full min-w-0 basis-full md:order-none md:max-w-72 md:flex-1 md:basis-36 lg:order-none lg:h-8 lg:min-h-8 lg:basis-44"
 			/>
 			<span
 				data-testid="worker-count"
@@ -264,6 +266,7 @@
 				{groups}
 				{activeCount}
 				{visibilityOptions}
+				{savedViews}
 				onToggle={toggleFilter}
 				{readFilterValues}
 				{clearAllFilters}
@@ -278,7 +281,10 @@
 				{clearAllFilters}
 			/>
 		</div>
-		<SavedViewsMenu views={savedViews} class="hidden shrink-0 lg:inline-flex lg:h-8 lg:min-h-8" />
+		<SavedViewsMenu
+			views={savedViews}
+			class="hidden min-h-tap shrink-0 md:inline-flex lg:h-8 lg:min-h-8"
+		/>
 		<DataTableColumnsPopover {table} {visibilityOptions} />
 		<Button
 			size="sm"
@@ -297,12 +303,14 @@
 			<span class="sr-only">{m.workers_active_filters()}</span>
 			{#each activeConditions as condition (condition.columnId + ':' + condition.choice + ':' + (condition.missing ? 'missing' : condition.exact ? 'exact' : 'answer'))}
 				<span
+					transition:chip={{ reduced: reducedMotion() }}
+					animate:chipFlip={{ reduced: reducedMotion() }}
 					data-testid="active-condition"
 					data-column-id={condition.columnId}
 					data-choice={condition.choice}
 					data-missing={condition.missing ? 'true' : undefined}
 					data-exact={condition.exact ? 'true' : undefined}
-					class="inline-flex items-center gap-1 rounded-full border border-rule bg-inset py-0.5 pr-0.5 pl-2 text-xs"
+					class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-rule bg-inset py-0.5 pr-0.5 pl-2 text-xs [overflow-wrap:anywhere]"
 				>
 					<span class="font-medium">{condition.label}</span>
 					{#if condition.description}
@@ -310,7 +318,7 @@
 					{/if}
 					<button
 						type="button"
-						class="rounded-full p-0.5 text-muted-foreground hover:bg-ink/10 hover:text-ink"
+						class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink/10 hover:text-ink"
 						aria-label={m.workers_remove_condition({
 							label:
 								condition.label + (condition.description ? ' (' + condition.description + ')' : '')
