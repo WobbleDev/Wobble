@@ -25,6 +25,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Choice } from '../choice.ts';
 	import Picker from '../picker.svelte';
+	import PreferencePreview from '../preference-preview.svelte';
 	import SettingsRow from '../settings-row.svelte';
 	import SettingsSwitch from '../settings-switch.svelte';
 	import SettingsWell from '../settings-well.svelte';
@@ -78,6 +79,7 @@
 		title={m.settings_contrast_title()}
 		description={m.settings_contrast_description()}
 	>
+		<PreferencePreview kind="contrast" />
 		<SettingsSwitch
 			checked={settings.increaseContrast}
 			onchange={(checked) => void settings.update({ increaseContrast: checked })}
@@ -105,6 +107,7 @@
 		title={m.settings_text_size_title()}
 		description={m.settings_text_size_description()}
 	>
+		<PreferencePreview kind="text-size" />
 		<Picker
 			rowId="a11y-text"
 			choices={textSizes}

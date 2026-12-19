@@ -1,29 +1,59 @@
 <script lang="ts">
 	import { MediaQuery } from 'svelte/reactivity';
-	let { kind, value }: { kind: 'theme' | 'density'; value: string } = $props();
+	import { m } from '#lib/paraglide/messages.js';
+	let {
+		kind,
+		value = ''
+	}: {
+		kind: 'theme' | 'density' | 'contrast' | 'text-size' | 'window';
+		value?: string;
+	} = $props();
 	const dark = new MediaQuery('(prefers-color-scheme: dark)');
 	const theme = $derived(value === 'system' ? (dark.current ? 'dark' : 'light') : value);
 </script>
 
-<!-- Anonymous rows use the same surface colors and density scale as the roster. -->
-<span
-	aria-hidden="true"
-	class="sample"
-	data-preview-theme={kind === 'theme' ? theme : undefined}
-	data-preview-density={kind === 'density' ? value : undefined}
->
-	{#if kind === 'theme'}
-		<span class="rail"><i></i><i></i><i></i></span>
-	{/if}
-	<span class="paper">
-		{#each [62, 80, 48, 74] as length (length)}
-			<span class="row">
-				<i style:width="{length}%"></i>
-				<span><i></i><i></i></span>
-			</span>
-		{/each}
+{#if kind === 'contrast'}
+	<span
+		aria-hidden="true"
+		data-preview-contrast
+		class="inline-grid min-w-36 gap-2 rounded-control border border-rule-strong bg-panel p-3 text-left text-sm leading-tight text-ink select-none"
+	>
+		<span class="font-medium text-ink">{m.settings_sample_worker()}</span>
+		<span class="text-ink-2">{m.settings_sample_notes()}</span>
 	</span>
-</span>
+{:else if kind === 'text-size'}
+	<span
+		aria-hidden="true"
+		data-preview-text-size
+		class="inline-block min-w-36 rounded-control border border-rule bg-inset p-3 text-left leading-snug wrap-anywhere text-ink select-none"
+	>
+		{m.settings_sample_worker_name()}
+	</span>
+{:else if kind === 'window'}
+	<span aria-hidden="true" data-preview-window={value} class="window-sketch">
+		<span class="window-frame" class:remembered={value === 'remembered'}></span>
+	</span>
+{:else}
+	<!-- Anonymous rows use the same surface colors and density scale as the roster. -->
+	<span
+		aria-hidden="true"
+		class="sample"
+		data-preview-theme={kind === 'theme' ? theme : undefined}
+		data-preview-density={kind === 'density' ? value : undefined}
+	>
+		{#if kind === 'theme'}
+			<span class="rail"><i></i><i></i><i></i></span>
+		{/if}
+		<span class="paper">
+			{#each [62, 80, 48, 74] as length (length)}
+				<span class="row">
+					<i style:width="{length}%"></i>
+					<span><i></i><i></i></span>
+				</span>
+			{/each}
+		</span>
+	</span>
+{/if}
 
 <style>
 	.sample {
@@ -126,5 +156,26 @@
 		.rail {
 			display: none;
 		}
+	}
+	.window-sketch {
+		position: relative;
+		display: inline-block;
+		width: 4rem;
+		height: 2.5rem;
+		flex-shrink: 0;
+		border: 1px solid var(--rule);
+		border-radius: var(--radius-sm);
+		background: var(--inset);
+	}
+	.window-frame {
+		position: absolute;
+		inset: 0.45rem 0.9rem;
+		border: 1.5px solid var(--rule-strong);
+		border-radius: 2px;
+		background: var(--panel);
+	}
+	.window-frame.remembered {
+		inset: 0.25rem 0.35rem 0.55rem 1.25rem;
+		border-color: var(--ink);
 	}
 </style>
