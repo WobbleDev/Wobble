@@ -4,7 +4,7 @@
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
 	export const buttonVariants = tv({
-		base: "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive rounded-control border border-transparent bg-clip-padding text-sm font-normal focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+		base: "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive rounded-control border border-transparent bg-clip-padding text-sm font-normal focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring aria-invalid:ring-3 data-[pressed]:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-(--motion-immediate) ease-(--ease-out) outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
 		variants: {
 			variant: {
 				default: 'bg-primary text-primary-foreground hover:bg-action-hover',
@@ -52,20 +52,78 @@
 		href = undefined,
 		type = 'button',
 		disabled,
+		onpointerdown,
+		onpointerup,
+		onpointercancel,
+		onpointerleave,
+		onblur,
+		onkeydown,
+		onkeyup,
 		children,
 		...restProps
 	}: ButtonProps = $props();
+
+	let pressed = $state(false);
+
+	$effect(() => {
+		if (disabled) pressed = false;
+	});
+
+	function handlePointerDown(event: PointerEvent) {
+		if (!disabled && event.button === 0) pressed = true;
+		onpointerdown?.(event as never);
+	}
+
+	function handlePointerUp(event: PointerEvent) {
+		pressed = false;
+		onpointerup?.(event as never);
+	}
+
+	function handlePointerCancel(event: PointerEvent) {
+		pressed = false;
+		onpointercancel?.(event as never);
+	}
+
+	function handlePointerLeave(event: PointerEvent) {
+		pressed = false;
+		onpointerleave?.(event as never);
+	}
+
+	function handleBlur(event: FocusEvent) {
+		pressed = false;
+		onblur?.(event as never);
+	}
+
+	function handleKeyDown(event: KeyboardEvent) {
+		if (!disabled && !event.repeat && (event.key === 'Enter' || (!href && event.key === ' '))) {
+			pressed = true;
+		}
+		onkeydown?.(event as never);
+	}
+
+	function handleKeyUp(event: KeyboardEvent) {
+		if (event.key === 'Enter' || event.key === ' ') pressed = false;
+		onkeyup?.(event as never);
+	}
 </script>
 
 {#if href}
 	<a
 		bind:this={ref}
 		data-slot="button"
+		data-pressed={pressed ? '' : undefined}
 		class={cn(buttonVariants({ variant, size }), className)}
 		href={disabled ? undefined : href}
 		aria-disabled={disabled}
 		role={disabled ? 'link' : undefined}
 		tabindex={disabled ? -1 : undefined}
+		onpointerdown={handlePointerDown}
+		onpointerup={handlePointerUp}
+		onpointercancel={handlePointerCancel}
+		onpointerleave={handlePointerLeave}
+		onblur={handleBlur}
+		onkeydown={handleKeyDown}
+		onkeyup={handleKeyUp}
 		{...restProps}
 	>
 		{@render children?.()}
@@ -74,9 +132,17 @@
 	<button
 		bind:this={ref}
 		data-slot="button"
+		data-pressed={pressed ? '' : undefined}
 		class={cn(buttonVariants({ variant, size }), className)}
 		{type}
 		{disabled}
+		onpointerdown={handlePointerDown}
+		onpointerup={handlePointerUp}
+		onpointercancel={handlePointerCancel}
+		onpointerleave={handlePointerLeave}
+		onblur={handleBlur}
+		onkeydown={handleKeyDown}
+		onkeyup={handleKeyUp}
 		{...restProps}
 	>
 		{@render children?.()}

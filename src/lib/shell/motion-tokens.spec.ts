@@ -12,13 +12,15 @@ function token(name: string): string {
 
 describe('motion tokens', () => {
 	it('keeps the script scale in step with the CSS scale', () => {
+		expect(token('--motion-immediate')).toBe(`${MOTION_MS.immediate}ms`);
 		expect(token('--motion-fast')).toBe(`${MOTION_MS.fast}ms`);
 		expect(token('--motion-base')).toBe(`${MOTION_MS.base}ms`);
 		expect(token('--motion-slow')).toBe(`${MOTION_MS.slow}ms`);
 		expect(token('--motion-travel')).toBe(`${MOTION_MS.travel}ms`);
 	});
 
-	it('keeps everything but the Overview focus move inside the 150 to 250 ms band', () => {
+	it('keeps immediate feedback at 100 ms and fast/base inside 150 to 250 ms', () => {
+		expect(MOTION_MS.immediate).toBe(100);
 		for (const ms of [MOTION_MS.fast, MOTION_MS.base]) {
 			expect(ms).toBeGreaterThanOrEqual(150);
 			expect(ms).toBeLessThanOrEqual(250);
@@ -26,6 +28,8 @@ describe('motion tokens', () => {
 	});
 
 	it('zeroes the duration when motion is reduced', () => {
+		expect(transitionParams(MOTION_MS.immediate, true).duration).toBe(0);
+		expect(transitionParams(MOTION_MS.immediate, false).duration).toBe(MOTION_MS.immediate);
 		expect(transitionParams(MOTION_MS.base, true).duration).toBe(0);
 		expect(transitionParams(MOTION_MS.base, false).duration).toBe(MOTION_MS.base);
 	});

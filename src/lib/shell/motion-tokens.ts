@@ -6,6 +6,8 @@ import { quintOut } from 'svelte/easing';
  * `--motion-*` in fonts-and-theme.css; a spec pins the two together.
  */
 export const MOTION_MS = {
+	/** Immediate control feedback: hover, press, selected fill, switch thumb travel. */
+	immediate: 100,
 	/** A control answering: hover, press, a popover opening. */
 	fast: 150,
 	/** A surface arriving or leaving: a panel, a bar, a fold. */

@@ -17,7 +17,7 @@
    aria-current="page" so the state is not tone alone.
    ===================================================================== */
 [data-slot='sidebar-menu-button'] {
-	transition: background-color var(--motion-fast) var(--ease-out);
+	transition: background-color var(--motion-immediate) var(--ease-out);
 }
 [data-slot='sidebar-menu-button']:not([data-active='true']):hover {
 	background-color: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -73,12 +73,12 @@ html[data-motion='reduce'] [data-slot='sidebar-menu-button'] {
 	background: color-mix(in srgb, var(--ink) 11%, transparent);
 	opacity: 0;
 	pointer-events: none;
-	transition: opacity var(--motion-fast) var(--ease-out);
+	transition: opacity var(--motion-immediate) var(--ease-out);
 }
 [data-views-menu][data-current='true']::before {
 	opacity: 1;
 	transition-property: opacity, transform;
-	transition-duration: var(--motion-fast), var(--motion-base);
+	transition-duration: var(--motion-immediate), var(--motion-base);
 }
 [data-views-menu] [data-slot='sidebar-menu-button'][data-active='true'],
 [data-views-menu] [data-slot='sidebar-menu-button'][data-active='true']:hover {

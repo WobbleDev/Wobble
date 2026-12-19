@@ -26,11 +26,13 @@
 
 	/* The motion scale. Every transition in the app reads these (CSS) or
 	   src/lib/shell/motion-tokens.ts (script), so a change of feel is one edit.
-	   fast: a control answering (hover, press, a popover opening).
+	   immediate: direct control feedback (hover, press, selected fill, switch thumb travel).
+	   fast: a control answering (popover opening, brief reveal).
 	   base: a surface arriving or leaving (a panel, a bar, a fold).
 	   slow: a deliberate reveal, rare.
 	   travel: the Overview focus move, long because it carries a card across the screen.
 	   Nothing else is a duration; reduced-motion.css still freezes them all. */
+	--motion-immediate: 100ms;
 	--motion-fast: 150ms;
 	--motion-base: 200ms;
 	--motion-slow: 320ms;

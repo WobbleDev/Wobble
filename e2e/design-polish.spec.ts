@@ -214,3 +214,47 @@ test('the global dialogs open from each permitted view', async ({ page }) => {
 		await page.keyboard.press('Escape');
 	}
 });
+
+test('buttons use immediate feedback transitions and release pressed state on drag-away or blur', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+
+	const button = page.getByRole('button', { name: 'Import contacts' });
+	await expect(button).toBeVisible();
+	const before = (await button.boundingBox())!;
+
+	const style = await button.evaluate((el) => {
+		const cs = getComputedStyle(el);
+		return {
+			property: cs.transitionProperty,
+			duration: cs.transitionDuration
+		};
+	});
+	expect(style.property).not.toContain('all');
+	expect(style.property).not.toContain('outline');
+	expect(style.duration).toBe('0.1s');
+
+	// Hold pointer down, drag away, release: feedback clears and dialog stays closed.
+	await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+	await page.mouse.down();
+	await expect(button).toHaveAttribute('data-pressed', '');
+	await page.mouse.move(before.x - 40, before.y - 40);
+	await expect(button).not.toHaveAttribute('data-pressed');
+	await page.mouse.up();
+	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toHaveCount(0);
+
+	const after = (await button.boundingBox())!;
+	expect(after.width).toBeCloseTo(before.width, 1);
+	expect(after.height).toBeCloseTo(before.height, 1);
+
+	// Keyboard press engages feedback and blur clears it without activating.
+	await button.focus();
+	await page.keyboard.down('Space');
+	await expect(button).toHaveAttribute('data-pressed', '');
+	await button.blur();
+	await expect(button).not.toHaveAttribute('data-pressed');
+	await page.keyboard.up('Space');
+	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toHaveCount(0);
+});

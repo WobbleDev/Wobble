@@ -74,6 +74,7 @@
 		[role^='menuitem'],
 		[role='option']
 	):not([data-disabled]) {
+	transition: background-color var(--motion-immediate) var(--ease-out);
 	&:is([data-highlighted], :hover):not([data-variant='destructive']) {
 		background-color: var(--hover);
 	}
@@ -96,6 +97,9 @@
 	flex-shrink: 0;
 	border: 1px solid var(--rule-strong);
 	border-radius: var(--radius-sm);
+	transition:
+		background-color var(--motion-immediate) var(--ease-out),
+		border-color var(--motion-immediate) var(--ease-out);
 }
 [data-slot='dropdown-menu-checkbox-item-indicator'] svg {
 	width: 0.75rem;
