@@ -27,10 +27,6 @@ export function installInputModality(): void {
 	);
 }
 
-export function isKeyboardModality(): boolean {
-	return modality === 'keyboard';
-}
-
 /** Test-only reset for modality and active landing mark. */
 export function resetFocusLandingForTest(): void {
 	activeCleanup?.();
@@ -81,6 +77,7 @@ export function markFocusLanding(
  * Wraps a primitive's `onCloseAutoFocus` callback so that after focus lands on the
  * return target (whether chosen by the primitive or the caller's handler), a keyboard
  * dismissal marks that target without moving focus a second time.
+ * @public Used by excluded vendored primitives under `src/lib/components/ui/`.
  */
 export function onCloseFocusLanding(userHandler?: (event: Event) => void): (event: Event) => void {
 	installInputModality();
