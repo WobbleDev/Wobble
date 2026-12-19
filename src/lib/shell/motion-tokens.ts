@@ -10,6 +10,8 @@ export const MOTION_MS = {
 	immediate: 100,
 	/** A control answering: hover, press, a popover opening. */
 	fast: 150,
+	/** A disclosure surface: menu, submenu, popover, select, or filter summary chip. */
+	disclosure: 180,
 	/** A surface arriving or leaving: a panel, a bar, a fold. */
 	base: 200,
 	/** A deliberate reveal. Rare. */

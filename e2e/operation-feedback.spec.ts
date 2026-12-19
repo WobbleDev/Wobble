@@ -206,3 +206,36 @@ test('a bulk Delete reports completion with no Undo', async ({ page, request }) 
 	await expect(statusLine(page)).toContainText('1 worker deleted');
 	await expect(undoButton(page)).toHaveCount(0);
 });
+
+test('a submenu closed with Escape and reopened keeps the parent in place and takes input', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
+	await checkbox(page, 'Ada Lovelace').check();
+	await checkbox(page, 'Grace Hopper').check();
+	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true }).click();
+
+	const parent = page.locator('[data-slot="dropdown-menu-content"]');
+	await expect(parent).toBeVisible();
+	const parentBefore = (await parent.boundingBox())!;
+
+	const trigger = page.getByRole('menuitem', { name: 'Set Department' });
+	await trigger.focus();
+	await page.keyboard.press('ArrowRight');
+	const submenu = page.locator('[data-slot="dropdown-menu-sub-content"]');
+	await expect(submenu).toBeVisible();
+
+	await page.keyboard.press('Escape');
+	await expect(submenu).toHaveCount(0);
+	await expect(parent).toBeVisible();
+
+	await page.keyboard.press('ArrowRight');
+	await expect(submenu).toBeVisible();
+	const parentAfter = (await parent.boundingBox())!;
+	expect(parentAfter.x).toBeCloseTo(parentBefore.x, 1);
+	expect(parentAfter.y).toBeCloseTo(parentBefore.y, 1);
+
+	await submenu.getByRole('menuitemradio', { name: 'Middle of House' }).click();
+	await expect(statusLine(page)).toContainText('Saved Department for 2 workers');
+});

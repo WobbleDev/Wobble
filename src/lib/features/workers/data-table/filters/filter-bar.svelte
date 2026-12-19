@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Table } from '@tanstack/svelte-table';
 	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import XIcon from '@lucide/svelte/icons/x';
 	import {
@@ -303,7 +304,7 @@
 			<span class="sr-only">{m.workers_active_filters()}</span>
 			{#each activeConditions as condition (condition.columnId + ':' + condition.choice + ':' + (condition.missing ? 'missing' : condition.exact ? 'exact' : 'answer'))}
 				<span
-					transition:chip={{ reduced: reducedMotion() }}
+					transition:chip={{ reduced: reducedMotion(), duration: MOTION_MS.disclosure }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
 					data-testid="active-condition"
 					data-column-id={condition.columnId}
