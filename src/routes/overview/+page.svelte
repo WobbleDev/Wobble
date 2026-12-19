@@ -134,7 +134,7 @@
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
 		class={[
-			'dashboard grid min-h-0 flex-1 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 p-4 lg:p-5',
+			'dashboard grid min-h-0 flex-1 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 px-4 pt-0 pb-4 lg:px-5 lg:pt-0 lg:pb-5',
 			view.shown && 'lg:pr-8'
 		]}
 		data-dashboard

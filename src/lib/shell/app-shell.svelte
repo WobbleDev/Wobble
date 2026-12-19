@@ -458,14 +458,14 @@
 				<div
 					{@attach pageMotion}
 					class={cn(
-						'flex min-h-full flex-col p-4 lg:p-6',
+						'flex min-h-full flex-col px-4 pt-3 pb-4 lg:px-6 lg:pt-4 lg:pb-6',
 						edgeToEdge && 'h-full min-h-0',
 						noScrollSurface && 'no-scroll-fill',
 						isMapping && 'mapping-fill',
 						/* The map's canvas is the whole point of the surface: below the
-					   Shell tier the page gives up its own gutter so the drawing
-					   area uses the available width. */
-						(isMapping || isOverview) && 'max-lg:p-2'
+					   Shell tier the page gives up its own side and bottom gutter so
+					   the drawing area uses the available width while keeping title rhythm. */
+						(isMapping || isOverview) && 'max-lg:px-2 max-lg:pb-2'
 					)}
 				>
 					<Card.Root
