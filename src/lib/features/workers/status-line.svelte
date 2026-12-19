@@ -6,6 +6,7 @@
 	 * the table publishes that bar's measured height as `--bulk-bar-height`, so a
 	 * message (and its Undo) never covers the bar's actions.
 	 */
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { getEditModel } from './edit-model.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -13,7 +14,21 @@
 
 	/** Empty, the line takes no size and draws nothing. */
 	const hasContent = $derived(
-		Boolean(editModel.status?.message || editModel.error || editModel.status?.undo)
+		Boolean(
+			editModel.status?.message ||
+			editModel.error ||
+			editModel.status?.undo ||
+			editModel.status?.retryRefresh
+		)
+	);
+
+	/** Errors always win over busy, dirty, or saved for the visible operation. */
+	const saveState = $derived(
+		editModel.error
+			? 'failed'
+			: editModel.undoPending || editModel.refreshPending
+				? 'saving'
+				: (editModel.status?.state ?? 'saved')
 	);
 
 	/** The Undo control's words, so the announcement and the button never disagree. */
@@ -32,20 +47,32 @@
 	style="--status-line-bottom: calc(1rem + var(--bulk-bar-height, 0px))"
 	class="fixed right-4 z-50 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-x-3 gap-y-1 text-sm data-[empty=false]:min-h-10 data-[empty=false]:rounded-surface data-[empty=false]:bg-panel data-[empty=false]:px-3 data-[empty=false]:py-1.5 data-[empty=false]:shadow-lg data-[empty=false]:ring-1 data-[empty=false]:ring-foreground/10 max-lg:bottom-(--status-line-bottom) lg:bottom-4"
 >
-	<span role="status" aria-live="polite" class="text-ink-2">
-		{editModel.status?.message ?? ''}{#if editModel.status?.undo}<span class="sr-only"
-				>, {undoLabel}</span
-			>{/if}
+	<span role="status" aria-live="polite" class="min-h-5 leading-5 text-ink-2">
+		{#if editModel.status?.message}<SaveStatus state={saveState}
+				>{editModel.status.message}</SaveStatus
+			>{/if}{#if editModel.status?.undo}<span class="sr-only">, {undoLabel}</span>{/if}
 	</span>
 	{#if editModel.error}
-		<span role="alert" class="text-state-error">{editModel.error}</span>
+		<span role="alert" class="min-h-5 leading-5 text-state-error">{editModel.error}</span>
+	{/if}
+	{#if editModel.status?.retryRefresh}
+		<!-- Kept raw: matches Undo's inline link style in the fixed status line. -->
+		<button
+			type="button"
+			class="inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60 lg:min-h-0"
+			disabled={editModel.refreshPending || editModel.undoPending}
+			aria-busy={editModel.refreshPending}
+			onclick={() => void editModel.retryRefresh()}
+		>
+			{m.common_retry()}
+		</button>
 	{/if}
 	{#if editModel.status?.undo}
 		<!-- Kept raw: a text link with its own hover tint and focus ring; the ui Button adds a fixed height and a border. -->
 		<button
 			type="button"
 			class="inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60 lg:min-h-0"
-			disabled={editModel.undoPending}
+			disabled={editModel.undoPending || editModel.refreshPending}
 			aria-busy={editModel.undoPending}
 			onclick={() => editModel.undo()}
 		>

@@ -11,6 +11,7 @@
 	 */
 	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
@@ -582,7 +583,9 @@
 		</div>
 
 		{#if actionState.errorMessage}
-			<p class="basis-full text-xs text-destructive" role="alert">{actionState.errorMessage}</p>
+			<p class="basis-full text-xs" role="alert">
+				<SaveStatus state="failed">{actionState.errorMessage}</SaveStatus>
+			</p>
 		{/if}
 	</div>
 {/if}

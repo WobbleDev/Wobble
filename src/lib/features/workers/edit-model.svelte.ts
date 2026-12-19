@@ -13,9 +13,13 @@ import type { DataTableEditReport } from '#lib/features/workers/data-table/featu
 import { m } from '#lib/paraglide/messages.js';
 import { EDIT_STATUS_MS } from './edit-status.ts';
 
+export type SaveFeedbackState = 'unsaved' | 'saving' | 'saved' | 'failed';
+
 export type Status = {
 	message: string;
+	state: SaveFeedbackState;
 	undo: (() => Promise<void>) | null;
+	retryRefresh: (() => Promise<void>) | null;
 };
 
 /**
@@ -51,6 +55,7 @@ export class EditModel {
 	/** Why the last Undo did not complete, in plain words; empty otherwise. */
 	error = $state('');
 	undoPending = $state(false);
+	refreshPending = $state(false);
 	/** Bumped by the top bar's New Worker; the Workers table answers each bump once. */
 	newWorkerRequests = $state(0);
 
@@ -93,15 +98,27 @@ export class EditModel {
 	}
 
 	/** Shows a message; it replaces any earlier one and restarts the clock. */
-	setStatus(message: string, undo?: () => Promise<void>) {
+	setStatus(
+		message: string,
+		undo?: () => Promise<void>,
+		options: {
+			state?: SaveFeedbackState;
+			retryRefresh?: (() => Promise<void>) | null;
+		} = {}
+	) {
 		this.error = '';
-		this.status = { message, undo: undo ?? null };
+		this.status = {
+			message,
+			state: options.state ?? 'saved',
+			undo: undo ?? null,
+			retryRefresh: options.retryRefresh ?? null
+		};
 		this.#restartTimer();
 	}
 
 	/** Shows a failed write: no Undo, because nothing landed. */
 	fail(message: string) {
-		this.setStatus(message);
+		this.setStatus(message, undefined, { state: 'failed' });
 	}
 
 	/**
@@ -111,6 +128,7 @@ export class EditModel {
 	 */
 	report(report: DataTableEditReport) {
 		const { undo } = report;
+		const failed = Boolean(report.error || report.refreshError);
 		this.setStatus(
 			report.message,
 			undo &&
@@ -119,10 +137,39 @@ export class EditModel {
 					if (result.error || result.refreshError || result.remaining > 0) {
 						throw new Error(result.error ?? result.refreshError ?? m.workers_status_undo_stopped());
 					}
-				})
+				}),
+			{
+				state: failed ? 'failed' : 'saved',
+				retryRefresh: !report.error && report.refreshError ? (report.retryRefresh ?? null) : null
+			}
 		);
 		if (report.error) this.error = m.workers_status_partial_save();
 		else if (report.refreshError) this.error = m.workers_status_refresh_failed();
+	}
+
+	/** Retries only the failed refresh after a completed write. */
+	async retryRefresh() {
+		const shown = this.status;
+		const refresh = shown?.retryRefresh;
+		if (!shown || !refresh || this.refreshPending || this.undoPending) return;
+
+		this.refreshPending = true;
+		this.error = '';
+		clearTimeout(this.#timer);
+		try {
+			await refresh();
+			if (this.status === shown) {
+				this.status = { ...shown, state: 'saved', retryRefresh: null };
+				this.#restartTimer();
+			}
+		} catch {
+			if (this.status === shown) {
+				this.error = m.workers_status_refresh_failed();
+				this.#restartTimer();
+			}
+		} finally {
+			this.refreshPending = false;
+		}
 	}
 
 	/** Runs the inverse of the visible message, then reports "Undone". */
@@ -155,8 +202,8 @@ export class EditModel {
 	#restartTimer() {
 		clearTimeout(this.#timer);
 		this.#timer = setTimeout(() => {
-			// Nothing disappears under a running Undo; the timer restarts when it ends.
-			if (this.undoPending) return;
+			// Nothing disappears under a running Undo or refresh retry; the timer restarts when it ends.
+			if (this.undoPending || this.refreshPending) return;
 			this.status = null;
 			this.error = '';
 		}, EDIT_STATUS_MS);

@@ -35,16 +35,16 @@
 	}: Props = $props();
 
 	const status = $derived(
-		saving
-			? refreshingData
-				? m.configuration_save_bar_refreshing()
-				: m.configuration_save_bar_saving()
-			: previewing
-				? m.configuration_save_bar_previewing()
-				: dirtySections.length
-					? m.configuration_save_bar_unsaved()
-					: errorMessage
-						? m.configuration_save_bar_error()
+		errorMessage || refreshErrorMessage
+			? m.configuration_save_bar_error()
+			: saving
+				? refreshingData
+					? m.configuration_save_bar_refreshing()
+					: m.configuration_save_bar_saving()
+				: previewing
+					? m.configuration_save_bar_previewing()
+					: dirtySections.length
+						? m.configuration_save_bar_unsaved()
 						: m.configuration_save_bar_saved()
 	);
 </script>
@@ -72,10 +72,10 @@
 			<span class="label">{m.configuration_save_bar_draft()}</span>
 			<span class="text-sm" role="status">
 				<SaveStatus
-					state={saving || previewing
-						? 'saving'
-						: errorMessage || refreshErrorMessage
-							? 'failed'
+					state={errorMessage || refreshErrorMessage
+						? 'failed'
+						: saving || previewing
+							? 'saving'
 							: dirtySections.length
 								? 'unsaved'
 								: 'saved'}>{status}</SaveStatus

@@ -148,7 +148,12 @@ describe('EditModel status', () => {
 
 		model.fail('Could not save');
 
-		expect(model.status).toEqual({ message: 'Could not save', undo: null });
+		expect(model.status).toEqual({
+			message: 'Could not save',
+			state: 'failed',
+			undo: null,
+			retryRefresh: null
+		});
 	});
 
 	it('turns a report whose Undo stops part-way into a failed Undo that can be retried', async () => {

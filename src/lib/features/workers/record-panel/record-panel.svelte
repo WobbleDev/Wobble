@@ -487,7 +487,7 @@
 					{/if}
 				</div>
 			{/if}
-			<div class="mx-4 min-h-4 shrink-0">
+			<div class="mx-4 min-h-5 shrink-0">
 				{#if panelDraft.status !== 'idle'}
 					<p data-testid="draft-status" role="status" class="text-xs text-ink-3">
 						<SaveStatus state={panelDraft.status === 'stored' ? 'saved' : panelDraft.status}>

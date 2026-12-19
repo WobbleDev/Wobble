@@ -12,11 +12,11 @@
 
 <span
 	data-save-state={state}
-	class="inline-flex items-center gap-1.5 align-middle font-medium text-ink-2 data-[save-state=failed]:text-state-error"
+	class="inline-flex min-h-5 items-center gap-1.5 align-middle leading-5 font-medium text-ink-2 data-[save-state=failed]:text-state-error"
 >
 	<Icon
 		aria-hidden="true"
-		class={state === 'saved' ? 'size-[1em] shrink-0 text-state-success' : 'size-[1em] shrink-0'}
+		class={state === 'saved' ? 'size-4 shrink-0 text-state-success' : 'size-4 shrink-0'}
 	/>
 	{@render children()}
 </span>

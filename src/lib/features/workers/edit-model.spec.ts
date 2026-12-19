@@ -45,7 +45,12 @@ describe('EditModel status line', () => {
 		await model.undo();
 		await model.undo();
 		expect(undo).toHaveBeenCalledTimes(1);
-		expect(model.status).toEqual({ message: 'Undone', undo: null });
+		expect(model.status).toEqual({
+			message: 'Undone',
+			state: 'saved',
+			undo: null,
+			retryRefresh: null
+		});
 
 		vi.advanceTimersByTime(EDIT_STATUS_MS);
 		expect(model.status).toBeNull();
@@ -101,7 +106,32 @@ describe('EditModel status line', () => {
 		model.setStatus('Saved', async () => {});
 		model.fail('Could not save assessment.');
 
-		expect(model.status).toEqual({ message: 'Could not save assessment.', undo: null });
+		expect(model.status).toEqual({
+			message: 'Could not save assessment.',
+			state: 'failed',
+			undo: null,
+			retryRefresh: null
+		});
+		expect(model.error).toBe('');
+	});
+
+	it('distinguishes a failed refresh after a completed write and offers refresh retry', async () => {
+		const model = new EditModel();
+		const retryRefresh = vi.fn(async () => {});
+		model.report({
+			message: 'Saved Ada',
+			refreshError: 'network',
+			retryRefresh
+		});
+
+		expect(model.status?.state).toBe('failed');
+		expect(model.status?.retryRefresh).toBe(retryRefresh);
+		expect(model.error).toBe('Saved, but the list could not be refreshed.');
+
+		await model.retryRefresh();
+		expect(retryRefresh).toHaveBeenCalledTimes(1);
+		expect(model.status?.state).toBe('saved');
+		expect(model.status?.retryRefresh).toBeNull();
 		expect(model.error).toBe('');
 	});
 });
