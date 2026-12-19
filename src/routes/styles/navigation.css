@@ -107,25 +107,3 @@ html[data-motion='reduce'] [data-nav-marker] {
 [data-rail-sync-status][data-tone='error'] {
 	color: var(--state-error);
 }
-
-html[data-theme-switch]
-	:is(
-		body,
-		main,
-		header,
-		nav,
-		section,
-		button,
-		input,
-		td,
-		th,
-		[data-slot='sidebar-inner'],
-		[data-slot='card'],
-		[data-material],
-		[data-row]
-	) {
-	transition:
-		background-color var(--motion-fast) var(--ease-out),
-		color var(--motion-fast) var(--ease-out),
-		border-color var(--motion-fast) var(--ease-out);
-}

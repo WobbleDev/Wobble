@@ -269,3 +269,28 @@
 
 	color-scheme: dark;
 }
+
+/* One root theme handoff: the new surface sits underneath while the old
+   snapshot fades linearly over 150ms so text, graphs, and portals stay synced. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: var(--motion-fast);
+	animation-timing-function: linear;
+	mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+	z-index: 2;
+	animation-name: theme-fade-out;
+}
+::view-transition-new(root) {
+	z-index: 1;
+	animation-name: none;
+}
+@keyframes theme-fade-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}

@@ -4,7 +4,6 @@ import { cacheAppearance } from '#lib/client/appearance-cache.ts';
 import { cacheLanguage } from '#lib/i18n/language-cache.ts';
 import { appliedLocale } from '#lib/i18n/locale.ts';
 import { applyAppearanceAttributes } from '#lib/shell/appearance-attributes.ts';
-import { MOTION_MS } from './motion-tokens.ts';
 import { reducedMotion, setMotionPreference } from '#lib/shell/motion.svelte.ts';
 import type {
 	AppSettings,
@@ -195,6 +194,25 @@ export function createSettingsSync(initial: AppSettings) {
 		reset: resetSettings
 	};
 
+	let activeViewTransition: { skipTransition: () => void } | null = null;
+	let themeInitialized = false;
+
+	function canAnimateThemeSnapshot(root: HTMLElement): boolean {
+		if (reducedMotion()) return false;
+		if (typeof document.startViewTransition !== 'function') return false;
+		if (document.visibilityState === 'hidden') return false;
+		if (root.dataset.booting !== undefined) return false;
+		// Skip snapshots while an overlay or password field is open.
+		if (
+			document.querySelector(
+				'[data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], input[type="password"]'
+			)
+		) {
+			return false;
+		}
+		return true;
+	}
+
 	$effect(() => {
 		// The document's own attributes are the first-paint script's job; this keeps
 		// them (and the next first paint's cache) reconciled with the saved settings.
@@ -202,21 +220,32 @@ export function createSettingsSync(initial: AppSettings) {
 		cacheAppearance(appSettings);
 		const root = document.documentElement;
 		setMotionPreference(appSettings.reduceMotion);
-		const changesTheme = root.classList.contains('dark') !== isDark && !reducedMotion();
-		if (changesTheme) root.dataset.themeSwitch = '';
-		root.classList.toggle('dark', isDark);
-		// One helper owns all six appearance attributes, so the live page and the
-		// first-paint cache cannot drift apart.
-		applyAppearanceAttributes(appSettings, root);
-		if (changesTheme) {
-			const timer = setTimeout(() => {
-				delete root.dataset.themeSwitch;
-			}, MOTION_MS.fast);
-			return () => {
-				clearTimeout(timer);
-				delete root.dataset.themeSwitch;
-			};
+		const nextDark = isDark;
+		const nextSettings = appSettings;
+		const themeChanged = root.classList.contains('dark') !== nextDark;
+		const shouldSnapshot = themeInitialized && themeChanged && canAnimateThemeSnapshot(root);
+		themeInitialized = true;
+
+		const applyAll = () => {
+			root.classList.toggle('dark', nextDark);
+			// One helper owns all six appearance attributes, so the live page and the
+			// first-paint cache cannot drift apart.
+			applyAppearanceAttributes(nextSettings, root);
+		};
+
+		if (shouldSnapshot) {
+			activeViewTransition?.skipTransition();
+			const transition = document.startViewTransition(applyAll);
+			activeViewTransition = transition;
+			void transition.finished.finally(() => {
+				if (activeViewTransition === transition) activeViewTransition = null;
+			});
+			return;
 		}
+
+		activeViewTransition?.skipTransition();
+		activeViewTransition = null;
+		applyAll();
 	});
 
 	/** Begin following the system colour scheme and refreshing; returns the cleanup. */

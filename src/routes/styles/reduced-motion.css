@@ -17,7 +17,9 @@
 	html:not([data-motion='full'])::before,
 	html:not([data-motion='full'])::after,
 	html:not([data-motion='full']) ::before,
-	html:not([data-motion='full']) ::after {
+	html:not([data-motion='full']) ::after,
+	html:not([data-motion='full'])::view-transition-old(root),
+	html:not([data-motion='full'])::view-transition-new(root) {
 		animation-duration: 0.01ms !important;
 		animation-delay: 0ms !important;
 		animation-iteration-count: 1 !important;
@@ -31,7 +33,9 @@ html[data-motion='reduce'] *,
 html[data-motion='reduce']::before,
 html[data-motion='reduce']::after,
 html[data-motion='reduce'] ::before,
-html[data-motion='reduce'] ::after {
+html[data-motion='reduce'] ::after,
+html[data-motion='reduce']::view-transition-old(root),
+html[data-motion='reduce']::view-transition-new(root) {
 	animation-duration: 0.01ms !important;
 	animation-delay: 0ms !important;
 	animation-iteration-count: 1 !important;
