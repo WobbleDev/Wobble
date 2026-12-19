@@ -109,16 +109,19 @@
 	padding-bottom: max(var(--overlay-inset), env(safe-area-inset-bottom, 0px));
 }
 
-/* On return the ring settles into the regular, persistent keyboard outline. */
-:is(
-	[aria-haspopup][aria-expanded='false'],
-	[data-dialog-trigger][data-state='closed']
-):focus-visible {
+/* On keyboard return the temporary landing mark settles into the normal
+   persistent 2px keyboard focus-visible ring over 320ms. Pointer returns
+   never receive the mark and keep normal focus treatment. */
+[data-focus-landing]:focus-visible {
 	animation: focus-landing var(--motion-slow) var(--ease-out);
 }
 @keyframes focus-landing {
 	from {
 		outline: 2px solid var(--focus);
 		outline-offset: 5px;
+	}
+	to {
+		outline: 2px solid var(--focus);
+		outline-offset: 2px;
 	}
 }
