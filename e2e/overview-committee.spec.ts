@@ -511,3 +511,28 @@ test('the Committee column takes glass, the label floor and a 2px focus outline'
 	);
 	expect(headerSize).toBeGreaterThanOrEqual(11);
 });
+
+test('keeps Overall support and Committee cards below the tab scroller top at the floor', async ({
+	page,
+	request
+}) => {
+	await seedCommittee(request);
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/overview');
+	await appReady(page);
+
+	const viewport = page.getByTestId('tab-scroll-viewport');
+	const viewportBox = await viewport.boundingBox();
+	expect(viewportBox).not.toBeNull();
+
+	for (const name of ['Overall support', 'Committee']) {
+		const card = page.getByRole('region', { name });
+		await expect(card).toBeVisible();
+		const cardBox = await card.boundingBox();
+		expect(cardBox).not.toBeNull();
+		expect(
+			cardBox!.y,
+			`${name} card top must not sit above the tab scroller`
+		).toBeGreaterThanOrEqual(viewportBox!.y);
+	}
+});
