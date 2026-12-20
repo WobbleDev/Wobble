@@ -33,6 +33,9 @@
 	import { createWorkersKeyboard } from './keyboard/keyboard.svelte.ts';
 	import { createCohortRebuild } from './record/cohort-rebuild.svelte.ts';
 	import { createGridFocusReturn } from './keyboard/grid-focus-return.ts';
+	import { selectShortcutHints } from './shortcut-hints.ts';
+	import { confirmWorkerRows } from '#lib/shared/ui/confirm-change.ts';
+	import { createRecordOrigin } from '../record-panel/record-origin.svelte.ts';
 	import StatusLine from '#lib/features/workers/status-line.svelte';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import {
@@ -137,16 +140,123 @@
 	let bulkBarHeight = $state(0);
 	/** The view's one status line; this table reports into it like every edit path. */
 	const editModel = getEditModel();
+	/** Captures the originating row center for the desktop record panel opening motion (5.01). */
+	const recordOrigin = createRecordOrigin();
 
 	function reportEdit(report: DataTableEditReport) {
 		editModel.report(report);
 	}
+
+	// 4.20 / 11.13: confirm visible changed or restored rows once after a successful refresh.
+	$effect(() => {
+		return editModel.setWorkersConfirmedHandler((workerIds) => {
+			const visibleIds = new Set(rows.map((row) => row.original.id));
+			let outsideFiltersCount = 0;
+			let firstOffscreenId: string | null = null;
+			const toFlash: string[] = [];
+
+			for (const id of workerIds) {
+				if (!visibleIds.has(id)) {
+					outsideFiltersCount += 1;
+					continue;
+				}
+				const mounted = scrollViewport?.querySelector<HTMLElement>(
+					`tr[data-worker-id="${CSS.escape(id)}"]`
+				);
+				if (mounted) {
+					toFlash.push(id);
+				} else if (firstOffscreenId === null) {
+					firstOffscreenId = id;
+				}
+			}
+
+			if (toFlash.length > 0) {
+				void tick().then(() => confirmWorkerRows(scrollViewport, toFlash));
+			}
+
+			const targetId = firstOffscreenId;
+			const showEditedWorker = targetId
+				? () => {
+						const index = rows.findIndex((row) => row.original.id === targetId);
+						if (index < 0) return;
+						virtualization.scrollToIndex(index);
+						void keyboard.focusCell(targetId, effectiveActive?.columnId ?? 'name');
+					}
+				: null;
+
+			return { outsideFiltersCount, showEditedWorker };
+		});
+	});
+
+	// 4.10: track focus context for the footer shortcut hints without intercepting keys.
+	let hintFocus = $state<{
+		modalOrComposing: boolean;
+		resizeHandleFocused: boolean;
+		headerFocused: boolean;
+		gridFocused: boolean;
+	}>({
+		modalOrComposing: false,
+		resizeHandleFocused: false,
+		headerFocused: false,
+		gridFocused: false
+	});
+
+	const platformModifier =
+		typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent) ? '⌘' : 'Ctrl';
+
+	function updateHintFocus(target: EventTarget | null) {
+		const el = target instanceof Element ? target : null;
+		const composing = Boolean(
+			el && el.closest('input, textarea, select, [contenteditable="true"], [role="combobox"]')
+		);
+		const modal = Boolean(el && el.closest('[role="dialog"], [role="alertdialog"]'));
+		hintFocus = {
+			modalOrComposing: modal || composing,
+			resizeHandleFocused: Boolean(el?.closest('.resize-handle')),
+			headerFocused: Boolean(el?.closest('thead th')),
+			gridFocused: Boolean(el?.closest('tbody td[data-column-id]'))
+		};
+	}
+
+	$effect(() => {
+		const onFocusIn = (event: FocusEvent) => updateHintFocus(event.target);
+		const onFocusOut = () => {
+			void tick().then(() => updateHintFocus(document.activeElement));
+		};
+		document.addEventListener('focusin', onFocusIn);
+		document.addEventListener('focusout', onFocusOut);
+		return () => {
+			document.removeEventListener('focusin', onFocusIn);
+			document.removeEventListener('focusout', onFocusOut);
+		};
+	});
 
 	// The header checkbox governs the rows the filters match, so the selection
 	// follows the filtered row model — not the data prop, and not the mounted rows.
 	const selection = createWorkersSelection(
 		() => data,
 		() => editModel.flushDrafts()
+	);
+
+	const activeShortcutHints = $derived(
+		selectShortcutHints(
+			{
+				...hintFocus,
+				hasSelection: selection.count > 0
+			},
+			{
+				clearSelection: m.workers_clear_selection(),
+				resize: m.workers_shortcut_resize(),
+				resetWidth: m.workers_shortcut_reset_width(),
+				moveColumn: m.workers_shortcut_move_column(),
+				move: m.workers_shortcut_move(),
+				select: m.workers_shortcut_select(),
+				extend: m.workers_shortcut_extend(),
+				find: m.workers_search_name(),
+				newWorker: m.workers_new_worker()
+			},
+			platformModifier
+		)
 	);
 
 	const table = createTable({
@@ -543,9 +653,14 @@
 
 	/** A row opened from the table: the record opens and the rows now showing become its cohort. */
 	async function onOpenRow(workerId: string): Promise<boolean> {
+		const rowElement =
+			scrollViewport?.querySelector<HTMLElement>(`tr[data-worker-id="${CSS.escape(workerId)}"]`) ??
+			null;
 		const opened = await onSelectWorker(workerId);
 		if (opened) {
-			record.capture({ workerId, columnId: effectiveActive?.columnId ?? 'name' });
+			const columnId = effectiveActive?.columnId ?? 'name';
+			recordOrigin.capture(workerId, columnId, rowElement);
+			record.capture({ workerId, columnId });
 		}
 		return opened;
 	}
@@ -691,6 +806,7 @@
 				{agitations}
 				{languages}
 				{savedViews}
+				{selection}
 				workerCount={table.getFilteredRowModel().rows.length}
 			/>
 			<SavedViewReviewDialog views={savedViews} {attributes} />
@@ -925,16 +1041,17 @@
 				class="relative flex shrink-0 flex-col max-lg:flex-col-reverse lg:min-h-12"
 				style="--bulk-bar-height: {bulkBarHeight}px"
 			>
-				{#if selection.count === 0}
+				{#if activeShortcutHints.length > 0}
 					<p
 						data-testid="shortcut-hint"
-						class="hidden flex-1 flex-wrap items-center gap-y-1 border-t border-rule px-4 py-1 text-xs text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
+						class="hidden h-12 max-h-12 flex-1 items-center gap-x-4 overflow-hidden border-t border-rule px-4 py-1 text-xs whitespace-nowrap text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
 					>
-						{#each m.workers_shortcut_hint().split(' · ') as hint (hint)}
-							<span class="mr-3 inline-flex items-center gap-1 whitespace-nowrap"
-								><kbd class="rounded-sm border border-rule bg-inset px-1 text-[0.6875rem] text-ink"
-									>{hint.split(' ')[0]}</kbd
-								>{hint.slice(hint.indexOf(' '))}</span
+						{#each activeShortcutHints as hint (hint.id)}
+							<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+								><kbd
+									class="inline-flex h-5 items-center rounded-sm border border-rule bg-inset px-1 font-mono text-[0.6875rem] leading-none text-ink"
+									>{hint.keys}</kbd
+								><span>{hint.label}</span></span
 							>
 						{/each}
 					</p>
@@ -963,6 +1080,7 @@
 				<RecordPanel
 					onClose={closeRecordPanel}
 					worker={heldCard.worker}
+					origin={recordOrigin.current}
 					creating={heldCard.creating
 						? { onCreate: newWorker.create, onCancel: newWorker.cancel }
 						: null}

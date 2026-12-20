@@ -18,7 +18,9 @@
 			editModel.status?.message ||
 			editModel.error ||
 			editModel.status?.undo ||
-			editModel.status?.retryRefresh
+			editModel.status?.retryRefresh ||
+			editModel.status?.showEditedWorker ||
+			(editModel.status?.outsideFiltersCount ?? 0) > 0
 		)
 	);
 
@@ -54,6 +56,22 @@
 	</span>
 	{#if editModel.error}
 		<span role="alert" class="min-h-5 leading-5 text-state-error">{editModel.error}</span>
+	{/if}
+	{#if editModel.status?.outsideFiltersCount}
+		<span class="num text-xs text-ink-3" data-testid="status-outside-filters">
+			{m.workers_outside_filters({ count: editModel.status.outsideFiltersCount })}
+		</span>
+	{/if}
+	{#if editModel.status?.showEditedWorker}
+		<!-- Kept raw: matches Undo's inline link style in the fixed status line. -->
+		<button
+			type="button"
+			data-testid="status-show-edited-worker"
+			class="inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60 lg:min-h-0"
+			onclick={() => editModel.status?.showEditedWorker?.()}
+		>
+			{m.workers_show_edited_worker()}
+		</button>
 	{/if}
 	{#if editModel.status?.retryRefresh}
 		<!-- Kept raw: matches Undo's inline link style in the fixed status line. -->

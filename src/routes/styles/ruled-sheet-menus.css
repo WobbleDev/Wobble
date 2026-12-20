@@ -91,7 +91,17 @@
 
 /* A multi-select option carries its own square checkbox, ahead of the label. */
 [data-slot='dropdown-menu-checkbox-item'] {
+	gap: 0.5rem;
 	padding-right: 0.75rem;
+}
+@media (pointer: coarse) {
+	[data-slot='dropdown-menu-item'],
+	[data-slot='dropdown-menu-checkbox-item'],
+	[data-slot='dropdown-menu-radio-item'],
+	[data-slot='dropdown-menu-sub-trigger'],
+	[data-slot='select-item'] {
+		min-height: 2.75rem;
+	}
 }
 [data-slot='dropdown-menu-checkbox-item-indicator'] {
 	position: static;

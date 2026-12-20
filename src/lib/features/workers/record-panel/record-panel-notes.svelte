@@ -50,14 +50,14 @@
 	const shown = $derived(sortedEntries(worker.notes));
 </script>
 
-<section aria-labelledby={headingId} class="grid gap-3">
-	<div class="flex items-center justify-between gap-2">
-		<h3 id={headingId} bind:this={heading} tabindex="-1" class="label">
-			{m.workers_notes_heading()}
-		</h3>
-		{#if worker.notes.length}
-			<span class="num text-xs text-ink-3" aria-hidden="true">{worker.notes.length}</span>
-		{/if}
+<section aria-labelledby={headingId} class="grid gap-2">
+	<div class="flex min-h-8 items-center justify-between gap-2">
+		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+				{m.workers_notes_heading()}
+			</h3>
+			<span class="num text-[0.8125rem] font-normal text-ink-3">{worker.notes.length}</span>
+		</div>
 	</div>
 	<RecordPanelNoteComposer {worker} onAdd={onAddNote} onDelete={onDeleteNote} {refresh} {onSaved} />
 	{#if worker.notes.length}

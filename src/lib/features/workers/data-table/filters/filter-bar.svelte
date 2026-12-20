@@ -12,7 +12,10 @@
 	} from '#lib/domain-vocabulary.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { answerFilterChoices, assessmentChoices, type OptionChoice } from '../../answers.ts';
-	import { workerCount as workerCountLabel } from '../../copy.ts';
+	import {
+		workerCount as workerCountLabel,
+		selectedCount as selectedCountLabel
+	} from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		NO_SELECTION_CHOICE,
@@ -33,6 +36,9 @@
 	import SavedViewsMenu from '#lib/features/saved-views/saved-views-menu.svelte';
 	import type { SavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 
+	import type { Snippet } from 'svelte';
+	import type { WorkersSelection } from '../selection/selection.svelte.ts';
+
 	type Props = {
 		table: Table<DataTableFeatures, Worker>;
 		attributes: readonly WorkerAttributeDefinition[];
@@ -41,9 +47,24 @@
 		savedViews: SavedViews;
 		/** How many Workers the filters match. */
 		workerCount: number;
+		/** Optional selection state so the count slot swaps matched/selected in place (4.04). */
+		selection?: WorkersSelection;
+		/** Optional bulk action controls crossfaded into the trailing action slot (4.04). */
+		bulkActions?: Snippet;
 	};
 
-	let { table, attributes, agitations, languages, savedViews, workerCount }: Props = $props();
+	let {
+		table,
+		attributes,
+		agitations,
+		languages,
+		savedViews,
+		workerCount,
+		selection,
+		bulkActions
+	}: Props = $props();
+
+	const hasSelection = $derived((selection?.count ?? 0) > 0);
 
 	const editModel = getEditModel();
 
@@ -241,27 +262,43 @@
 	}
 </script>
 
-<div class="border-b border-rule">
+<div class="@container border-b border-rule">
 	<div
 		data-testid="workers-toolbar"
-		class="flex flex-wrap items-center justify-between gap-2 px-3 py-4 lg:px-4"
+		class="workers-toolbar flex flex-wrap items-center gap-2 px-3 py-3 lg:px-4"
 	>
-		<div class="flex min-w-0 flex-1 items-center gap-2 max-md:contents md:flex-wrap">
-			<Input
-				type="search"
-				data-worker-search
-				aria-label={m.workers_search_name()}
-				placeholder={m.workers_search_name()}
-				value={nameSearch}
-				oninput={(event) => updateNameSearch(event.currentTarget.value)}
-				class="order-last min-h-tap w-full min-w-0 basis-full md:order-none md:max-w-72 md:flex-1 md:basis-36 lg:order-none lg:h-8 lg:min-h-8 lg:basis-44"
-			/>
+		<Input
+			type="search"
+			data-worker-search
+			aria-label={m.workers_search_name()}
+			placeholder={m.workers_search_name()}
+			value={nameSearch}
+			oninput={(event) => updateNameSearch(event.currentTarget.value)}
+			class="toolbar-search min-h-tap min-w-0 flex-[1_1_12rem] lg:h-8 lg:min-h-8"
+		/>
+		<span
+			data-testid="worker-count"
+			class="toolbar-count num inline-grid shrink-0 items-center text-sm whitespace-nowrap text-ink-2"
+			role={hasSelection ? 'status' : undefined}
+			aria-live={hasSelection ? 'polite' : undefined}
+		>
 			<span
-				data-testid="worker-count"
-				class="num text-sm whitespace-nowrap text-ink-2 max-lg:mr-auto"
+				class="col-start-1 row-start-1"
+				class:invisible={hasSelection}
+				aria-hidden={hasSelection || undefined}
 			>
 				{workerCountLabel(workerCount)}
 			</span>
+			<span
+				class="col-start-1 row-start-1 font-medium text-ink"
+				class:invisible={!hasSelection}
+				aria-hidden={!hasSelection || undefined}
+			>
+				{selectedCountLabel(selection?.count ?? 0)}{#if (selection?.outsideFilterCount ?? 0) > 0}
+					· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}{/if}
+			</span>
+		</span>
+		<div class="toolbar-actions ml-auto flex shrink-0 items-center gap-2">
 			<DataTableFiltersSheet
 				{table}
 				{groups}
@@ -272,29 +309,48 @@
 				{readFilterValues}
 				{clearAllFilters}
 			/>
-		</div>
-		<div class="hidden lg:inline-flex">
-			<DataTableFiltersMenu
-				{groups}
-				{readFilterValues}
-				{toggleFilter}
-				{activeCount}
-				{clearAllFilters}
+			<div class="hidden lg:inline-flex">
+				<DataTableFiltersMenu
+					{groups}
+					{readFilterValues}
+					{toggleFilter}
+					{activeCount}
+					{clearAllFilters}
+				/>
+			</div>
+			<SavedViewsMenu
+				views={savedViews}
+				class="hidden min-h-tap shrink-0 md:inline-flex lg:h-8 lg:min-h-8"
 			/>
+			<DataTableColumnsPopover {table} {visibilityOptions} />
+			<div class="grid shrink-0 items-center">
+				<div
+					class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+					class:opacity-0={hasSelection}
+					class:pointer-events-none={hasSelection}
+					inert={hasSelection || undefined}
+				>
+					<Button
+						size="sm"
+						class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
+						data-new-worker-trigger
+						onclick={() => editModel.requestNewWorker()}
+					>
+						{m.workers_new_worker()}
+					</Button>
+				</div>
+				{#if bulkActions}
+					<div
+						class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+						class:opacity-0={!hasSelection}
+						class:pointer-events-none={!hasSelection}
+						inert={!hasSelection || undefined}
+					>
+						{@render bulkActions()}
+					</div>
+				{/if}
+			</div>
 		</div>
-		<SavedViewsMenu
-			views={savedViews}
-			class="hidden min-h-tap shrink-0 md:inline-flex lg:h-8 lg:min-h-8"
-		/>
-		<DataTableColumnsPopover {table} {visibilityOptions} />
-		<Button
-			size="sm"
-			class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
-			data-new-worker-trigger
-			onclick={() => editModel.requestNewWorker()}
-		>
-			{m.workers_new_worker()}
-		</Button>
 	</div>
 	{#if activeConditions.length > 0}
 		<div
@@ -336,3 +392,58 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	/* 4.03: search holds the first flexible track (12rem..24rem) with 8px gaps. */
+	.workers-toolbar :global(.toolbar-search) {
+		max-width: 24rem;
+		flex: 1 1 12rem;
+	}
+
+	/* Below 30rem: search and count on line one, compact actions on line two. */
+	@container (width < 30rem) {
+		.workers-toolbar {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+			gap: 0.5rem;
+		}
+		.workers-toolbar :global(.toolbar-search) {
+			grid-column: 1;
+			grid-row: 1;
+			max-width: none;
+		}
+		.workers-toolbar :global(.toolbar-count) {
+			grid-column: 2;
+			grid-row: 1;
+		}
+		.workers-toolbar :global(.toolbar-actions) {
+			grid-column: 1 / -1;
+			grid-row: 2;
+			margin-inline-start: 0;
+			justify-content: space-between;
+			width: 100%;
+		}
+	}
+
+	/* Below 20rem: search owns line one; count moves beside actions on line two. */
+	@container (width < 20rem) {
+		.workers-toolbar {
+			grid-template-columns: auto minmax(0, 1fr);
+		}
+		.workers-toolbar :global(.toolbar-search) {
+			grid-column: 1 / -1;
+			grid-row: 1;
+		}
+		.workers-toolbar :global(.toolbar-count) {
+			grid-column: 1;
+			grid-row: 2;
+		}
+		.workers-toolbar :global(.toolbar-actions) {
+			grid-column: 2;
+			grid-row: 2;
+			width: auto;
+			justify-content: flex-end;
+		}
+	}
+</style>

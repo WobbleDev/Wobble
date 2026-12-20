@@ -330,6 +330,7 @@ export function createColumns(
 			cell: ({ row, table }) =>
 				renderComponent(DataTableOptionCell, {
 					type: 'single',
+					workerId: row.original.id,
 					workerName: row.original.name,
 					label: assessmentLabel,
 					actionLabel: m.workers_assessment_action(),
@@ -373,6 +374,7 @@ export function createColumns(
 			cell: ({ row, table }) =>
 				renderComponent(DataTableOptionCell, {
 					type: 'multi',
+					workerId: row.original.id,
 					workerName: row.original.name,
 					label: languagesLabel,
 					actionLabel: m.workers_languages_action(),
@@ -437,6 +439,7 @@ export function createColumns(
 					!storesList(attribute)
 						? renderComponent(DataTableOptionCell, {
 								type: 'single',
+								workerId: row.original.id,
 								workerName: row.original.name,
 								label: attribute.name,
 								actionLabel: attribute.name,
@@ -452,6 +455,7 @@ export function createColumns(
 							})
 						: renderComponent(DataTableOptionCell, {
 								type: 'multi',
+								workerId: row.original.id,
 								workerName: row.original.name,
 								label: attribute.name,
 								actionLabel: attribute.name,

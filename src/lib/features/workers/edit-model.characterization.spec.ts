@@ -152,7 +152,9 @@ describe('EditModel status', () => {
 			message: 'Could not save',
 			state: 'failed',
 			undo: null,
-			retryRefresh: null
+			retryRefresh: null,
+			outsideFiltersCount: 0,
+			showEditedWorker: null
 		});
 	});
 

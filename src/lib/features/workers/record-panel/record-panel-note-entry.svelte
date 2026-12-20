@@ -107,6 +107,7 @@
 		// Snapshot the write: Undo must reach this Worker after the selection moves.
 		const edit = onEdit;
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: () => edit({ id: note.id, text: text.trim() }),
 			restore: () => edit(before),
 			refresh,
@@ -139,6 +140,7 @@
 		const putBack = onRestore;
 		const removed = note;
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: () => takeOff(removed.id),
 			restore: () => putBack(removed),
 			refresh,

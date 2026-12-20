@@ -365,5 +365,17 @@
 	"workers_import_complete_duplicates_one": "1 imported row may duplicate a Worker already there.",
 	"workers_import_complete_duplicates_many": "{count} imported rows may duplicate Workers already there.",
 	"workers_import_view_duplicates": "Compare with existing",
-	"workers_import_attributes_group": "Attributes"
+	"workers_import_attributes_group": "Attributes",
+	"workers_shortcut_resize": "Resize",
+	"workers_shortcut_reset_width": "Reset width",
+	"workers_shortcut_move_column": "Move column",
+	"workers_shortcut_move": "Move",
+	"workers_shortcut_select": "Select",
+	"workers_shortcut_extend": "Extend",
+	"workers_bulk_preview_mixed": "Mixed",
+	"workers_bulk_preview_unchanged": "Unchanged",
+	"workers_bulk_preview_add": "Add {n}",
+	"workers_bulk_preview_remove": "Remove {n}",
+	"workers_bulk_preview_apply": "Apply",
+	"workers_show_edited_worker": "Show edited worker"
 }

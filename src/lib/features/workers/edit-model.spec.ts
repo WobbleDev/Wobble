@@ -59,7 +59,9 @@ describe('EditModel status line', () => {
 			message: 'Undone',
 			state: 'saved',
 			undo: null,
-			retryRefresh: null
+			retryRefresh: null,
+			outsideFiltersCount: 0,
+			showEditedWorker: null
 		});
 
 		vi.advanceTimersByTime(EDIT_STATUS_MS);
@@ -120,7 +122,9 @@ describe('EditModel status line', () => {
 			message: 'Could not save assessment.',
 			state: 'failed',
 			undo: null,
-			retryRefresh: null
+			retryRefresh: null,
+			outsideFiltersCount: 0,
+			showEditedWorker: null
 		});
 		expect(model.error).toBe('');
 	});

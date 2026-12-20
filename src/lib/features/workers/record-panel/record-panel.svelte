@@ -11,8 +11,6 @@
 	import { untrack } from 'svelte';
 	import { mergeProps } from 'bits-ui';
 	import XIcon from '@lucide/svelte/icons/x';
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
@@ -43,6 +41,7 @@
 	import { buildPanelDraft, hasUnsavedInput } from './panel-draft.ts';
 	import { panelMode } from './panel-mode.ts';
 	import { PanelDraftState, setPanelDraft } from './panel-draft-state.svelte.ts';
+	import { recordOriginOffsetY, type RecordOrigin } from './record-origin.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { selectedCount } from '../copy.ts';
 
@@ -78,6 +77,8 @@
 		onShowOnMapping?: (workerId: string) => void;
 		/** The list the record was opened from: Previous and Next, and the way back. */
 		cohort?: CohortNav | null;
+		/** Originating row coordinates for the desktop opening motion (5.01). */
+		origin?: RecordOrigin | null;
 		/** Selects another Worker (a Relationship chip was clicked). */
 		onSelectWorker?: (workerId: string) => void;
 		/** Writes one of the Worker's free-text fields; the core validates it. */
@@ -140,6 +141,7 @@
 		onShowOnMapping,
 		onSelectWorker,
 		cohort = null,
+		origin = null,
 		onUpdateField,
 		onUpdateAssessment,
 		onUpdateAttribute,
@@ -330,20 +332,44 @@
 	}
 	// Only the keyed content travels. The frame and cohort controls stay put.
 	let lastPosition: number | null = null;
+	let lastWorkerId: string | null = null;
 	function recordEntrance(el: HTMLElement) {
 		const position = untrack(() => cohort?.position ?? null);
-		const prior = lastPosition;
+		const currentWorkerId = untrack(() => worker?.id ?? null);
+		const capturedOrigin = untrack(() => origin);
+		const priorPosition = lastPosition;
+		const priorWorkerId = lastWorkerId;
 		lastPosition = position;
-		if (prior === null || position === null || prior === position || reducedMotion()) return;
-		const dx = position > prior ? 12 : -12;
-		const animation = el.animate(
-			[
-				{ opacity: 0.55, transform: 'translateX(' + dx + 'px)' },
-				{ opacity: 1, transform: 'none' }
-			],
-			{ duration: MOTION_MS.base, easing: 'ease-out' }
-		);
-		return () => animation.cancel();
+		lastWorkerId = currentWorkerId;
+		if (reducedMotion()) return;
+
+		// Directional Previous/Next motion stays separate from initial opening.
+		if (priorPosition !== null && position !== null && priorPosition !== position) {
+			const dx = position > priorPosition ? 12 : -12;
+			const animation = el.animate(
+				[
+					{ opacity: 0.55, transform: `translateX(${dx}px)` },
+					{ opacity: 1, transform: 'none' }
+				],
+				{ id: 'record-step', duration: MOTION_MS.base, easing: 'ease-out' }
+			);
+			return () => animation.cancel();
+		}
+
+		// 5.01: desktop opening begins 12 px toward the grid with clamped 8% vertical offset.
+		if (presentation === 'rail' && currentWorkerId !== null && currentWorkerId !== priorWorkerId) {
+			const panelRect = el.closest('[data-testid="record-panel"]')?.getBoundingClientRect();
+			const panelCenterY = panelRect ? panelRect.top + panelRect.height / 2 : 0;
+			const offsetY =
+				capturedOrigin?.workerId === currentWorkerId
+					? recordOriginOffsetY(capturedOrigin.rowCenterY, panelCenterY)
+					: 0;
+			const animation = el.animate(
+				[{ transform: `translate(-12px, ${offsetY}px)` }, { transform: 'none' }],
+				{ id: 'record-open', duration: MOTION_MS.base, easing: 'ease-out' }
+			);
+			return () => animation.cancel();
+		}
 	}
 </script>
 
@@ -397,57 +423,26 @@
 				{worker}
 				{onUpdateField}
 				{onUpdateAssessment}
+				cohort={cohort &&
+				(cohort.total > 0 || cohort.outsideFilters) &&
+				(presentation === 'sheet' || cohort.guided)
+					? cohort
+					: null}
 				refresh={onRefresh}
 				onSaved={onEditSaved}
 				{actions}
 			/>
-			{#if cohort && (cohort.total > 0 || cohort.outsideFilters)}
-				<!-- The rail sits beside the table, which walks the list itself; the sheet, which
-				     covers the table, and a list the table does not show carry Previous and Next. -->
-				{#if presentation === 'sheet' || cohort.guided}
-					<nav
-						aria-label={m.workers_cohort_nav()}
-						class="flex shrink-0 items-center gap-2 border-b border-rule px-4 py-1.5 text-sm"
-					>
-						<Button
-							type="button"
-							variant="ghost"
-							size="xs"
-							disabled={!cohort.hasPrevious}
-							onclick={cohort.onPrevious}
-						>
-							<ChevronLeftIcon />
-							{m.workers_cohort_previous()}
-						</Button>
-						<span class="num min-w-0 flex-1 text-center text-ink-2">
-							{#if cohort.position !== null}
-								{m.workers_cohort_position({ position: cohort.position, total: cohort.total })}
-							{/if}
-						</span>
-						<Button
-							type="button"
-							variant="ghost"
-							size="xs"
-							disabled={!cohort.hasNext}
-							onclick={cohort.onNext}
-						>
-							{m.workers_cohort_next()}
-							<ChevronRightIcon />
-						</Button>
-					</nav>
-				{/if}
-				{#if cohort.outsideFilters}
-					<p
-						data-testid="outside-filters"
-						role="status"
-						class="mx-4 mt-3 flex items-center justify-between gap-2 rounded-control border border-rule bg-inset p-2 text-sm"
-					>
-						<span>{m.workers_cohort_outside_filters()}</span>
-						<Button type="button" variant="ghost" size="xs" onclick={cohort.onReturn}>
-							{m.workers_cohort_return()}
-						</Button>
-					</p>
-				{/if}
+			{#if cohort && cohort.outsideFilters}
+				<p
+					data-testid="outside-filters"
+					role="status"
+					class="mx-4 mt-3 flex items-center justify-between gap-2 rounded-control border border-rule bg-inset p-2 text-sm"
+				>
+					<span>{m.workers_cohort_outside_filters()}</span>
+					<Button type="button" variant="ghost" size="xs" onclick={cohort.onReturn}>
+						{m.workers_cohort_return()}
+					</Button>
+				</p>
 			{/if}
 			{#if panelDraft.restoredAt}
 				<div
@@ -505,6 +500,38 @@
 				data-scrollbar-stable
 				class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto px-4 pb-4 [&>section]:border-t [&>section]:border-rule [&>section]:pt-3 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0"
 			>
+				<RecordPanelNotes
+					{worker}
+					headingId="record-notes"
+					onAddNote={forWorker(worker.id, onAddNote)}
+					onDeleteNote={forWorker(worker.id, onDeleteNote)}
+					onEditNote={forWorker(worker.id, onEditNote)}
+					onRestoreNote={forWorker(worker.id, onRestoreNote)}
+					refresh={onRefresh}
+					onSaved={onEditSaved}
+				/>
+				<RecordPanelAgitations
+					{worker}
+					{agitations}
+					headingId="record-agitations"
+					onAssignAgitation={forWorker(worker.id, onAssignAgitation)}
+					onUnassignAgitation={forWorker(worker.id, onUnassignAgitation)}
+					{onCreateAgitation}
+					refresh={onRefresh}
+					onSaved={onEditSaved}
+				/>
+				<RecordPanelRelationships
+					{worker}
+					{workers}
+					{attributes}
+					headingId="record-relationships"
+					{onSelectWorker}
+					{onShowOnMapping}
+					{onAddRelationship}
+					{onRemoveRelationship}
+					refresh={onRefresh}
+					onSaved={onEditSaved}
+				/>
 				<RecordPanelAttributes
 					{worker}
 					{attributes}
@@ -523,38 +550,6 @@
 						onSaved={onEditSaved}
 					/>
 				{/if}
-				<RecordPanelNotes
-					{worker}
-					headingId="record-notes"
-					onAddNote={forWorker(worker.id, onAddNote)}
-					onDeleteNote={forWorker(worker.id, onDeleteNote)}
-					onEditNote={forWorker(worker.id, onEditNote)}
-					onRestoreNote={forWorker(worker.id, onRestoreNote)}
-					refresh={onRefresh}
-					onSaved={onEditSaved}
-				/>
-				<RecordPanelRelationships
-					{worker}
-					{workers}
-					{attributes}
-					headingId="record-relationships"
-					{onSelectWorker}
-					{onShowOnMapping}
-					{onAddRelationship}
-					{onRemoveRelationship}
-					refresh={onRefresh}
-					onSaved={onEditSaved}
-				/>
-				<RecordPanelAgitations
-					{worker}
-					{agitations}
-					headingId="record-agitations"
-					onAssignAgitation={forWorker(worker.id, onAssignAgitation)}
-					onUnassignAgitation={forWorker(worker.id, onUnassignAgitation)}
-					{onCreateAgitation}
-					refresh={onRefresh}
-					onSaved={onEditSaved}
-				/>
 				<RecordPanelDelete
 					{worker}
 					onDelete={onDeleteWorker}

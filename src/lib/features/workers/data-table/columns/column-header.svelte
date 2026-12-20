@@ -15,6 +15,8 @@
 		readAnswerFilter,
 		toggleAnswerFilter
 	} from '#lib/shared/workers/worker-filters.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 
 	let {
 		column,
@@ -56,6 +58,54 @@
 		}
 		return counts;
 	});
+
+	let headingNode = $state<HTMLElement | null>(null);
+	let lastSortIdentity: string | null = null;
+	let sortWash: Animation | null = null;
+	let userInitiatedSort = false;
+
+	const currentSort = $derived(column.getIsSorted());
+	const sortIdentity = $derived(currentSort ? `${column.id}:${currentSort}` : `${column.id}:none`);
+
+	function washHeading() {
+		const target = headingNode?.closest('th') ?? headingNode;
+		if (!target?.isConnected || reducedMotion()) return;
+		sortWash?.cancel();
+		const baseBg = getComputedStyle(target).backgroundColor;
+		sortWash = target.animate(
+			[
+				{ backgroundColor: `color-mix(in oklab, var(--action) 12%, ${baseBg})` },
+				{ backgroundColor: baseBg }
+			],
+			{ id: 'sort-changed', duration: MOTION_MS.slow, easing: 'ease-out' }
+		);
+	}
+
+	$effect(() => {
+		const identity = sortIdentity;
+		if (lastSortIdentity === null) {
+			lastSortIdentity = identity;
+			return;
+		}
+		if (identity !== lastSortIdentity) {
+			lastSortIdentity = identity;
+			if (userInitiatedSort) {
+				userInitiatedSort = false;
+				washHeading();
+			}
+		} else {
+			userInitiatedSort = false;
+		}
+		return () => {
+			// Leave an active wash intact across non-sort updates.
+		};
+	});
+
+	const baseToggleSort = $derived(column.getToggleSortingHandler());
+	function onToggleSort(event: MouseEvent) {
+		userInitiatedSort = true;
+		baseToggleSort?.(event);
+	}
 
 	function toggleOption(value: string, checked: boolean) {
 		if (filter?.answers) {
@@ -107,12 +157,13 @@
 	     sortable header is a column label, so it takes the label role's size and
 	     tracking, not the smaller key step a button tends to reach for. -->
 	<span
+		bind:this={headingNode}
 		class="column-heading inline-flex max-w-full min-w-0 items-center gap-0.5 lg:relative lg:flex lg:justify-between"
 	>
 		<Button
 			variant="ghost"
 			class="-mx-1.5 h-7 min-h-tap min-w-tap shrink gap-1 px-1.5 font-mono text-xs font-medium tracking-key uppercase lg:min-h-7 lg:min-w-0"
-			onclick={column.getToggleSortingHandler()}
+			onclick={onToggleSort}
 		>
 			<span class="column-title min-w-0 truncate" class:text-ink={!!column.getIsSorted()} {title}
 				>{title}</span

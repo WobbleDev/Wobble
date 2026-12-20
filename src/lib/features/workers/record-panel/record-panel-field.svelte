@@ -54,6 +54,8 @@
 		onRestore?: (value: string) => Promise<void>;
 		/** Name: the value is the panel's level-2 heading, and the editor larger. */
 		title?: boolean;
+		/** Optional worker ID so post-refresh highlights and Undo returns target this row. */
+		workerId?: string;
 		/** Whose record this is, for the status line's message. */
 		workerName: string;
 		/** Writes the trimmed value. The core validates it. */
@@ -87,6 +89,7 @@
 		type = 'text',
 		mask,
 		title = false,
+		workerId,
 		workerName,
 		onSave,
 		onRestore,
@@ -364,6 +367,7 @@
 		const save = onSave;
 		const restore = onRestore ?? save;
 		const report = await runSingleEdit({
+			workerId,
 			apply: () => save(next),
 			restore: () => restore(previous),
 			refresh,

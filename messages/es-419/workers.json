@@ -365,5 +365,17 @@
 	"workers_import_complete_duplicates_one": "1 fila importada puede duplicar a un trabajador que ya estaba.",
 	"workers_import_complete_duplicates_many": "{count} filas importadas pueden duplicar a trabajadores que ya estaban.",
 	"workers_import_view_duplicates": "Comparar con los existentes",
-	"workers_import_attributes_group": "Atributos"
+	"workers_import_attributes_group": "Atributos",
+	"workers_shortcut_resize": "Cambiar tamaño",
+	"workers_shortcut_reset_width": "Restablecer ancho",
+	"workers_shortcut_move_column": "Mover columna",
+	"workers_shortcut_move": "Mover",
+	"workers_shortcut_select": "Seleccionar",
+	"workers_shortcut_extend": "Ampliar selección",
+	"workers_bulk_preview_mixed": "Mixto",
+	"workers_bulk_preview_unchanged": "Sin cambios",
+	"workers_bulk_preview_add": "Agregar {n}",
+	"workers_bulk_preview_remove": "Quitar {n}",
+	"workers_bulk_preview_apply": "Aplicar",
+	"workers_show_edited_worker": "Mostrar trabajador editado"
 }

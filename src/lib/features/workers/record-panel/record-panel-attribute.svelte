@@ -179,6 +179,7 @@
 		const workerName = worker.name;
 		const field = attribute.name;
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: () => update(next),
 			restore: () => update(previous),
 			refresh,

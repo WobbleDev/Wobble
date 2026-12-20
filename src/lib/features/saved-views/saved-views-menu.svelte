@@ -90,132 +90,151 @@
 	<Popover.Content
 		align="end"
 		collisionBoundary={boundary}
-		class="max-h-[min(32rem,70vh)] w-80 max-w-full gap-3 overflow-y-auto rounded-surface bg-panel p-3 shadow-[var(--surface-shadow)]"
+		class="grid max-h-[min(32rem,70vh)] w-[min(20rem,calc(100vw-24px))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-surface bg-panel p-0 shadow-[var(--surface-shadow)]"
 		data-testid="views-panel"
 	>
-		{#if views.openedChanged && views.opened}
-			<p class="prose-value rounded-item bg-inset px-2 py-1.5 text-sm">
-				{m.views_modified({ name: views.opened.name })}
-			</p>
-		{/if}
-		<ul class="flex flex-col gap-1" aria-label={m.views_menu()}>
-			{#each views.views as view (view.id)}
-				<li data-testid="view-row" data-view-name={view.name}>
-					{#if renamingId === view.id}
-						<form class="flex items-center gap-1" onsubmit={(event) => rename(event, view.id)}>
-							<Input
-								aria-label={m.views_rename_named({ name: view.name })}
-								bind:value={renameValue}
-								class="min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8"
-							/>
-							<Button type="submit" size="sm" disabled={views.busy}>{m.views_save()}</Button>
-							<Button type="button" variant="ghost" size="sm" onclick={() => (renamingId = null)}>
-								{m.views_cancel()}
-							</Button>
-						</form>
-					{:else if deletingId === view.id}
-						<div class="flex items-center gap-1">
-							<span class="min-w-0 flex-1 truncate text-sm">
-								{m.views_delete_confirm({ name: view.name })}
-							</span>
-							<Button
-								variant="destructive"
-								size="sm"
-								class="bg-destructive text-on-action hover:bg-destructive/90"
-								disabled={views.busy}
-								onclick={() => remove(view.id)}
+		<div class="flex min-h-9 items-center border-b border-rule px-3 py-1.5">
+			<span class="text-sm font-semibold text-ink">{m.views_menu()}</span>
+		</div>
+		<div class="grid min-h-0 gap-2 overflow-y-auto overscroll-contain py-2">
+			{#if views.openedChanged && views.opened}
+				<p class="prose-value mx-2 rounded-item bg-inset px-2 py-1.5 text-sm">
+					{m.views_modified({ name: views.opened.name })}
+				</p>
+			{/if}
+			<ul class="flex flex-col" aria-label={m.views_menu()}>
+				{#each views.views as view (view.id)}
+					<li
+						data-testid="view-row"
+						data-view-name={view.name}
+						class="border-b border-rule last:border-b-0"
+					>
+						{#if renamingId === view.id}
+							<form
+								class="flex min-h-8 items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11"
+								onsubmit={(event) => rename(event, view.id)}
 							>
-								{m.views_delete()}
-							</Button>
-							<Button variant="ghost" size="sm" onclick={() => (deletingId = null)}>
-								{m.views_cancel()}
-							</Button>
-						</div>
-					{:else}
-						<div class="flex items-center gap-1">
-							<Button
-								variant="ghost"
-								size="sm"
-								class="min-h-tap min-w-0 flex-1 justify-start lg:min-h-8"
-								aria-label={m.views_open_named({ name: view.name })}
-								aria-current={views.opened?.id === view.id ? 'true' : undefined}
-								onclick={() => {
-									views.open(view);
-									open = false;
-								}}
+								<Input
+									aria-label={m.views_rename_named({ name: view.name })}
+									bind:value={renameValue}
+									class="min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8"
+								/>
+								<Button type="submit" size="sm" disabled={views.busy}>{m.views_save()}</Button>
+								<Button type="button" variant="ghost" size="sm" onclick={() => (renamingId = null)}>
+									{m.views_cancel()}
+								</Button>
+							</form>
+						{:else if deletingId === view.id}
+							<div
+								class="flex min-h-8 items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11"
 							>
-								<span class="truncate">{view.name}</span>
-								{#if views.opened?.id === view.id}
-									<CheckIcon class="ml-auto size-4 shrink-0" />
-								{/if}
-							</Button>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label={m.views_rename_named({ name: view.name })}
-								onclick={() => {
-									renamingId = view.id;
-									renameValue = view.name;
-									deletingId = null;
-								}}
-							>
-								<PencilIcon />
-							</Button>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label={m.views_delete_named({ name: view.name })}
-								onclick={() => {
-									deletingId = view.id;
-									renamingId = null;
-								}}
-							>
-								<Trash2Icon />
-							</Button>
-						</div>
+								<span class="min-w-0 flex-1 truncate text-sm">
+									{m.views_delete_confirm({ name: view.name })}
+								</span>
+								<Button
+									variant="destructive"
+									size="sm"
+									class="bg-destructive text-on-action hover:bg-destructive/90"
+									disabled={views.busy}
+									onclick={() => remove(view.id)}
+								>
+									{m.views_delete()}
+								</Button>
+								<Button variant="ghost" size="sm" onclick={() => (deletingId = null)}>
+									{m.views_cancel()}
+								</Button>
+							</div>
+						{:else}
+							<div class="flex min-h-8 items-center gap-2 px-3 [@media(pointer:coarse)]:min-h-11">
+								<button
+									type="button"
+									class="flex min-h-8 min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm hover:text-ink focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-11"
+									aria-label={m.views_open_named({ name: view.name })}
+									aria-current={views.opened?.id === view.id ? 'true' : undefined}
+									onclick={() => {
+										views.open(view);
+										open = false;
+									}}
+								>
+									<span class="grid size-4 shrink-0 place-items-center">
+										{#if views.opened?.id === view.id}
+											<CheckIcon class="size-4" />
+										{/if}
+									</span>
+									<span class="min-w-0 flex-1 truncate">{view.name}</span>
+								</button>
+								<div class="flex shrink-0 items-center gap-0.5">
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={m.views_rename_named({ name: view.name })}
+										onclick={() => {
+											renamingId = view.id;
+											renameValue = view.name;
+											deletingId = null;
+										}}
+									>
+										<PencilIcon />
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={m.views_delete_named({ name: view.name })}
+										onclick={() => {
+											deletingId = view.id;
+											renamingId = null;
+										}}
+									>
+										<Trash2Icon />
+									</Button>
+								</div>
+							</div>
+						{/if}
+					</li>
+				{:else}
+					{#if views.loaded}
+						<li class="px-3 py-1.5 text-sm text-muted-foreground">{m.views_none()}</li>
 					{/if}
-				</li>
-			{:else}
-				{#if views.loaded}
-					<li class="px-2 py-1 text-sm text-muted-foreground">{m.views_none()}</li>
-				{/if}
-			{/each}
-		</ul>
+				{/each}
+			</ul>
+			{#if views.failure}
+				<p class="px-3 text-sm text-destructive" role="alert" data-testid="views-failure">
+					{failureCopy[views.failure]()}
+				</p>
+			{/if}
+		</div>
 
-		{#if views.opened}
-			<Button
-				variant="outline"
-				size="sm"
-				data-testid="view-update"
-				disabled={views.busy || !views.openedChanged}
-				onclick={() => void views.update()}
-			>
-				{m.views_update({ name: views.opened.name })}
-			</Button>
-		{/if}
+		<div class="grid gap-2 border-t border-rule p-2">
+			{#if views.opened}
+				<Button
+					variant="outline"
+					size="sm"
+					data-testid="view-update"
+					class="min-h-8 [@media(pointer:coarse)]:min-h-11"
+					disabled={views.busy || !views.openedChanged}
+					onclick={() => void views.update()}
+				>
+					{m.views_update({ name: views.opened.name })}
+				</Button>
+			{/if}
 
-		<form class="flex items-center gap-1" onsubmit={saveAs}>
-			<Input
-				aria-label={m.views_name_label()}
-				placeholder={m.views_name_label()}
-				bind:value={newName}
-				data-testid="view-name"
-				class="min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8"
-			/>
-			<Button
-				type="submit"
-				size="sm"
-				data-testid="view-save-as"
-				disabled={views.busy || newName.trim() === ''}
-			>
-				{m.views_save_as()}
-			</Button>
-		</form>
-
-		{#if views.failure}
-			<p class="text-sm text-destructive" role="alert" data-testid="views-failure">
-				{failureCopy[views.failure]()}
-			</p>
-		{/if}
+			<form class="flex items-center gap-1" onsubmit={saveAs}>
+				<Input
+					aria-label={m.views_name_label()}
+					placeholder={m.views_name_label()}
+					bind:value={newName}
+					data-testid="view-name"
+					class="min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8"
+				/>
+				<Button
+					type="submit"
+					size="sm"
+					data-testid="view-save-as"
+					disabled={views.busy || newName.trim() === ''}
+				>
+					{m.views_save_as()}
+				</Button>
+			</form>
+		</div>
 	</Popover.Content>
 </Popover.Root>

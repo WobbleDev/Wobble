@@ -53,6 +53,7 @@
 
 		saving = true;
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: () => write(next),
 			restore: () => write(previous),
 			refresh,
@@ -67,10 +68,18 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-3">
-	<h3 id={headingId} bind:this={heading} tabindex="-1" class="label">
-		{m.workers_languages_heading()}
-	</h3>
+<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-2">
+	<div class="flex min-h-8 items-center justify-between gap-2">
+		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+				{m.workers_languages_heading()}
+			</h3>
+			<span class="num text-[0.8125rem] font-normal text-ink-3">{spoken.length}</span>
+		</div>
+		{#if !spoken.length && languages.length > 0 && available.length > 0}
+			{@render addLanguageTrigger()}
+		{/if}
+	</div>
 	{#if spoken.length}
 		<ul class="flex flex-wrap gap-2">
 			{#each spoken as language (language.id)}
@@ -95,10 +104,14 @@
 				</li>
 			{/each}
 		</ul>
+		{#if available.length}
+			{@render addLanguageTrigger()}
+		{/if}
 	{/if}
 	{#if languages.length === 0}
 		<p class="text-sm text-ink-3">{m.workers_languages_none()}</p>
-	{:else if available.length}
+	{/if}
+	{#snippet addLanguageTrigger()}
 		<!-- A menu over the panel, so opening it moves nothing. -->
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
@@ -108,7 +121,7 @@
 						type="button"
 						variant="ghost"
 						size="sm"
-						class="min-h-tap justify-self-start lg:min-h-8"
+						class="min-h-tap shrink-0 justify-self-start lg:min-h-8"
 						disabled={saving}
 					>
 						<PlusIcon class="size-4" />
@@ -124,5 +137,5 @@
 				{/each}
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
-	{/if}
+	{/snippet}
 </section>

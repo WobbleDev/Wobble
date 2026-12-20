@@ -23,6 +23,10 @@ export type Status = {
 	state: SaveFeedbackState;
 	undo: (() => Promise<void>) | null;
 	retryRefresh: (() => Promise<void>) | null;
+	/** When an edited worker is sorted offscreen, offers an explicit reveal action. */
+	showEditedWorker?: (() => void) | null;
+	/** Count of changed/restored workers currently hidden by active filters. */
+	outsideFiltersCount?: number;
 };
 
 /**
@@ -69,8 +73,48 @@ export class EditModel {
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	/** Monotonic operation identity so an old timer can never clear a newer message. */
 	#statusId = 0;
+	/** Monotonic generation bumped on dispose so stale callbacks after a Worksite change are dropped. */
+	#generation = 0;
 	/** The open editors, by the commit that saves what they hold. */
 	#drafts = new SvelteSet<DraftCommit>();
+	/** Handler registered by the Workers table to confirm changed/restored rows after refresh. */
+	#onWorkersConfirmed:
+		| ((
+				workerIds: readonly string[],
+				options?: { isUndo?: boolean }
+		  ) => {
+				outsideFiltersCount: number;
+				showEditedWorker: (() => void) | null;
+		  })
+		| null = null;
+	/** Worker IDs waiting for a failed refresh to succeed before highlighting. */
+	#deferredWorkerIds: readonly string[] = [];
+	#deferredIsUndo = false;
+
+	/** Registers the active table's confirmation handler; returns its disposer. */
+	setWorkersConfirmedHandler(
+		handler:
+			| ((
+					workerIds: readonly string[],
+					options?: { isUndo?: boolean }
+			  ) => {
+					outsideFiltersCount: number;
+					showEditedWorker: (() => void) | null;
+			  })
+			| null
+	): () => void {
+		this.#onWorkersConfirmed = handler;
+		return () => {
+			if (this.#onWorkersConfirmed === handler) this.#onWorkersConfirmed = null;
+		};
+	}
+
+	#applyConfirmedWorkers(workerIds: readonly string[], isUndo = false) {
+		if (!this.#onWorkersConfirmed || workerIds.length === 0) {
+			return { outsideFiltersCount: 0, showEditedWorker: null };
+		}
+		return this.#onWorkersConfirmed(workerIds, { isUndo });
+	}
 
 	/**
 	 * Registers an open editor's commit and answers the function that takes it
@@ -112,6 +156,8 @@ export class EditModel {
 			state?: SaveFeedbackState;
 			retryRefresh?: (() => Promise<void>) | null;
 			lifetimeMs?: number;
+			showEditedWorker?: (() => void) | null;
+			outsideFiltersCount?: number;
 		} = {}
 	) {
 		const nextState = options.state ?? 'saved';
@@ -120,7 +166,9 @@ export class EditModel {
 			message,
 			state: nextState,
 			undo: undo ?? null,
-			retryRefresh: options.retryRefresh ?? null
+			retryRefresh: options.retryRefresh ?? null,
+			showEditedWorker: options.showEditedWorker ?? null,
+			outsideFiltersCount: options.outsideFiltersCount ?? 0
 		};
 		clearTimeout(this.#timer);
 		if (nextState === 'failed') return;
@@ -148,8 +196,24 @@ export class EditModel {
 	 * retries what is left.
 	 */
 	report(report: DataTableEditReport) {
-		const { undo } = report;
+		const { undo, changedWorkerIds } = report;
 		const failed = Boolean(report.error || report.refreshError);
+		const generation = this.#generation;
+		let returnInfo: { outsideFiltersCount: number; showEditedWorker: (() => void) | null } = {
+			outsideFiltersCount: 0,
+			showEditedWorker: null
+		};
+
+		if (report.refreshError) {
+			this.#deferredWorkerIds = changedWorkerIds ?? [];
+			this.#deferredIsUndo = false;
+		} else if (changedWorkerIds?.length) {
+			this.#deferredWorkerIds = [];
+			returnInfo = this.#applyConfirmedWorkers(changedWorkerIds, false);
+		} else {
+			this.#deferredWorkerIds = [];
+		}
+
 		this.error = report.error
 			? m.workers_status_partial_save()
 			: report.refreshError
@@ -160,13 +224,25 @@ export class EditModel {
 			undo &&
 				(async () => {
 					const result = await undo();
+					if (generation !== this.#generation) return;
+					if (result.restoredWorkerIds?.length) {
+						if (result.refreshError) {
+							this.#deferredWorkerIds = result.restoredWorkerIds;
+							this.#deferredIsUndo = true;
+						} else {
+							this.#deferredWorkerIds = [];
+							this.#applyConfirmedWorkers(result.restoredWorkerIds, true);
+						}
+					}
 					if (result.error || result.refreshError || result.remaining > 0) {
 						throw new Error(result.error ?? result.refreshError ?? m.workers_status_undo_stopped());
 					}
 				}),
 			{
 				state: failed ? 'failed' : 'saved',
-				retryRefresh: !report.error && report.refreshError ? (report.retryRefresh ?? null) : null
+				retryRefresh: !report.error && report.refreshError ? (report.retryRefresh ?? null) : null,
+				showEditedWorker: returnInfo.showEditedWorker,
+				outsideFiltersCount: returnInfo.outsideFiltersCount
 			}
 		);
 	}
@@ -176,19 +252,31 @@ export class EditModel {
 		const shown = this.status;
 		const refresh = shown?.retryRefresh;
 		if (!shown || !refresh || this.refreshPending || this.undoPending) return;
+		const generation = this.#generation;
 
 		this.refreshPending = true;
 		clearTimeout(this.#timer);
 		try {
 			await refresh();
+			if (generation !== this.#generation) return;
 			if (this.status === shown) {
+				const pending = this.#deferredWorkerIds;
+				const isUndo = this.#deferredIsUndo;
+				this.#deferredWorkerIds = [];
+				const returnInfo = this.#applyConfirmedWorkers(pending, isUndo);
 				this.error = '';
 				this.#statusId += 1;
-				this.status = { ...shown, state: 'saved', retryRefresh: null };
+				this.status = {
+					...shown,
+					state: 'saved',
+					retryRefresh: null,
+					showEditedWorker: returnInfo.showEditedWorker,
+					outsideFiltersCount: returnInfo.outsideFiltersCount
+				};
 				this.#restartTimer(this.#statusId, SAVED_STATUS_MS);
 			}
 		} catch {
-			if (this.status === shown) {
+			if (generation === this.#generation && this.status === shown) {
 				this.error = m.workers_status_refresh_failed();
 			}
 		} finally {
@@ -201,18 +289,20 @@ export class EditModel {
 		const shown = this.status;
 		const inverse = shown?.undo;
 		if (!shown || !inverse || this.undoPending) return;
+		const generation = this.#generation;
 
 		this.undoPending = true;
 		clearTimeout(this.#timer);
 		try {
 			await inverse();
+			if (generation !== this.#generation) return;
 			// A newer message replaced this one while Undo ran; leave it alone.
 			if (this.status === shown) {
 				this.error = '';
 				this.setStatus(m.workers_status_undone());
 			}
 		} catch {
-			if (this.status === shown) {
+			if (generation === this.#generation && this.status === shown) {
 				this.error = m.workers_status_undo_failed();
 			}
 		} finally {
@@ -221,7 +311,10 @@ export class EditModel {
 	}
 
 	dispose() {
+		this.#generation += 1;
 		this.#statusId += 1;
+		this.#deferredWorkerIds = [];
+		this.#deferredIsUndo = false;
 		clearTimeout(this.#timer);
 		this.status = null;
 		this.error = '';

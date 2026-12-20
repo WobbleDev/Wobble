@@ -46,8 +46,18 @@
 	import MergeDialog from '../../merge/merge-dialog.svelte';
 	import DeleteConfirmDialog from './delete-confirm-dialog.svelte';
 	import MenuSearch from '../filters/menu-search.svelte';
+	import MinusIcon from '@lucide/svelte/icons/minus';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import { createDataTableActionState } from './action-state.svelte.ts';
 	import { bulkValueState, createBulkActions } from './bulk-actions.ts';
+	import {
+		multiPreviewState,
+		nextMultiPreviewAction,
+		previewBaselineKey,
+		singleChoicePreview,
+		type MultiPreviewAction
+	} from './bulk-preview.ts';
 	import type { DataTableEditReport } from '../features.ts';
 	import type { WorkersSelection } from '../selection/selection.svelte.ts';
 
@@ -106,6 +116,70 @@
 	// left open after its batch lands reads as the whole app freezing in place.
 	let editMenuOpen = $state(false);
 	let actionsMenuOpen = $state(false);
+
+	/** 4.18: Staged bulk change proposal (one value at a time). Zero writes happen before Apply. */
+	type StagedChange =
+		| {
+				kind: 'language';
+				language: Language;
+				action: Exclude<MultiPreviewAction, 'none'>;
+				baselineKey: string;
+		  }
+		| {
+				kind: 'tag';
+				attribute: WorkerAttributeDefinition;
+				answerId: string;
+				action: Exclude<MultiPreviewAction, 'none'>;
+				baselineKey: string;
+		  }
+		| {
+				kind: 'category';
+				attribute: WorkerAttributeDefinition;
+				answerId: string;
+				baselineKey: string;
+		  };
+
+	let staged = $state<StagedChange | null>(null);
+
+	function clearStaged() {
+		staged = null;
+	}
+
+	function currentBaselineKey(kind: StagedChange['kind'], id: string): string {
+		const ids = selected.map((worker) => worker.id);
+		if (kind === 'language') {
+			return previewBaselineKey(
+				ids,
+				selected.map((worker) => (worker.languages.includes(id) ? '1' : '0'))
+			);
+		}
+		const attribute = attributes.find((entry) => entry.id === id);
+		if (!attribute) return previewBaselineKey(ids, []);
+		if (kind === 'category') {
+			return previewBaselineKey(
+				ids,
+				selected.map((worker) => heldCategoryAnswerId(worker, attribute))
+			);
+		}
+		return previewBaselineKey(
+			ids,
+			selected.map((worker) => heldTagAnswerIds(worker, attribute).join(','))
+		);
+	}
+
+	const stagedIsStale = $derived.by(() => {
+		if (!staged) return false;
+		const id = staged.kind === 'language' ? staged.language.id : staged.attribute.id;
+		return currentBaselineKey(staged.kind, id) !== staged.baselineKey;
+	});
+
+	$effect(() => {
+		if (!editMenuOpen && !actionsMenuOpen) clearStaged();
+	});
+
+	$effect(() => {
+		if (stagedIsStale) clearStaged();
+	});
 
 	/** The view's edit model, so a batch saves open panel drafts before it starts. */
 	const editModel = getEditModel();
@@ -214,10 +288,80 @@
 		return bulkValueState(selected, (worker) => holdsAnswer(worker, attribute, answerId));
 	}
 
-	function toggleLanguage(language: Language, checked: boolean) {
-		void commit(copy.languagesFailed(selected.length), () =>
-			checked ? actions.addLanguage(selected, language) : actions.removeLanguage(selected, language)
-		);
+	function stageLanguage(language: Language) {
+		const state = languageState(language);
+		const currentAction: MultiPreviewAction =
+			staged?.kind === 'language' && staged.language.id === language.id ? staged.action : 'none';
+		const nextAction = nextMultiPreviewAction(state, currentAction);
+		if (nextAction === 'none') {
+			clearStaged();
+			return;
+		}
+		staged = {
+			kind: 'language',
+			language,
+			action: nextAction,
+			baselineKey: currentBaselineKey('language', language.id)
+		};
+	}
+
+	function stageTag(attribute: WorkerAttributeDefinition, answerId: string) {
+		const state = tagState(attribute, answerId);
+		const currentAction: MultiPreviewAction =
+			staged?.kind === 'tag' && staged.attribute.id === attribute.id && staged.answerId === answerId
+				? staged.action
+				: 'none';
+		const nextAction = nextMultiPreviewAction(state, currentAction);
+		if (nextAction === 'none') {
+			clearStaged();
+			return;
+		}
+		staged = {
+			kind: 'tag',
+			attribute,
+			answerId,
+			action: nextAction,
+			baselineKey: currentBaselineKey('tag', attribute.id)
+		};
+	}
+
+	function stageCategory(attribute: WorkerAttributeDefinition, answerId: string) {
+		if (answerId === MIXED) return;
+		const held = selected.map((worker) => heldCategoryAnswerId(worker, attribute));
+		if (!held.some((value) => value !== answerId)) {
+			clearStaged();
+			return;
+		}
+		staged = {
+			kind: 'category',
+			attribute,
+			answerId,
+			baselineKey: currentBaselineKey('category', attribute.id)
+		};
+	}
+
+	async function applyStaged() {
+		if (!staged || stagedIsStale || actionState.pending) return;
+		const pending = staged;
+		let saved: boolean;
+		if (pending.kind === 'language') {
+			saved = await commit(copy.languagesFailed(selected.length), () =>
+				pending.action === 'add'
+					? actions.addLanguage(selected, pending.language)
+					: actions.removeLanguage(selected, pending.language)
+			);
+		} else if (pending.kind === 'tag') {
+			saved = await commit(copy.changeFailed(pending.attribute.name, selected.length), () =>
+				pending.action === 'add'
+					? actions.addTag(selected, pending.attribute, pending.answerId)
+					: actions.removeTag(selected, pending.attribute, pending.answerId)
+			);
+		} else {
+			saved = await commit(copy.setFailed(pending.attribute.name, selected.length), () =>
+				actions.setCategoryValue(selected, pending.attribute, pending.answerId)
+			);
+		}
+		if (saved) clearStaged();
 	}
 
 	/** A sentinel no RadioItem carries, so a mixed Category checks none of them. */
@@ -237,19 +381,11 @@
 	}
 
 	function setCategoryValue(attribute: WorkerAttributeDefinition, value: string) {
-		if (value === MIXED) return;
-
-		void commit(copy.setFailed(attribute.name, selected.length), () =>
-			actions.setCategoryValue(selected, attribute, value)
-		);
+		stageCategory(attribute, value);
 	}
 
-	function toggleTag(attribute: WorkerAttributeDefinition, answerId: string, checked: boolean) {
-		void commit(copy.changeFailed(attribute.name, selected.length), () =>
-			checked
-				? actions.addTag(selected, attribute, answerId)
-				: actions.removeTag(selected, attribute, answerId)
-		);
+	function toggleTag(attribute: WorkerAttributeDefinition, answerId: string) {
+		stageTag(attribute, answerId);
 	}
 
 	/** Takes every value off the whole selection; Undo puts each Worker's own back. */
@@ -298,18 +434,59 @@
 	{/each}
 {/snippet}
 
-{#snippet membership(state: ReturnType<typeof bulkValueState>)}
-	<span class="ml-auto flex items-center gap-1 text-xs">
-		{#if state === 'some'}
-			<span class="rounded-item bg-inset px-1.5 text-ink-2">{m.workers_bulk_some()}</span>
+{#snippet previewBadge(
+	preview: ReturnType<typeof multiPreviewState>,
+	singleDelta?: { losses: number; gains: number }
+)}
+	<span class="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
+		{#if singleDelta}
+			{#if singleDelta.gains > 0}
+				<span class="inline-flex items-center gap-1 font-medium text-state-success">
+					<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
+					{m.workers_bulk_preview_add({ n: singleDelta.gains })}
+				</span>
+			{:else if singleDelta.losses > 0}
+				<span class="inline-flex items-center gap-1 font-medium text-state-error">
+					<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
+					{m.workers_bulk_preview_remove({ n: singleDelta.losses })}
+				</span>
+			{:else}
+				<span class="text-ink-3">{m.workers_bulk_preview_unchanged()}</span>
+			{/if}
+		{:else if preview.kind === 'add'}
+			<span class="inline-flex items-center gap-1 font-medium text-state-success">
+				<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_add({ n: preview.count })}
+			</span>
+		{:else if preview.kind === 'remove'}
+			<span class="inline-flex items-center gap-1 font-medium text-state-error">
+				<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_remove({ n: preview.count })}
+			</span>
+		{:else if preview.kind === 'mixed'}
+			<span class="inline-flex items-center gap-1 text-ink-2">
+				<MinusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_mixed()}
+			</span>
+		{:else}
+			<span class="text-ink-3">{m.workers_bulk_preview_unchanged()}</span>
 		{/if}
-		<span
-			aria-hidden="true"
-			class="opacity-0 transition-opacity duration-(--motion-fast) group-data-highlighted:opacity-100"
-		>
-			{state === 'all' ? m.common_remove() : m.common_add()}
-		</span>
 	</span>
+{/snippet}
+
+{#snippet applyPreviewFooter(enabled: boolean)}
+	<DropdownMenu.Separator />
+	<div class="flex items-center justify-end gap-2 p-2">
+		<Button
+			type="button"
+			size="sm"
+			class="min-h-8 [@media(pointer:coarse)]:min-h-11"
+			disabled={!enabled || stagedIsStale || actionState.pending}
+			onclick={() => void applyStaged()}
+		>
+			{m.workers_bulk_preview_apply()}
+		</Button>
+	</div>
 {/snippet}
 
 {#snippet languageItems()}
@@ -323,18 +500,23 @@
 			<MenuSearch label={m.workers_bulk_search_languages()} bind:value={languageSearch} />
 		{/if}
 		{#each matchingLanguages as language (language.id)}
+			{@const heldCount = selected.filter((worker) =>
+				worker.languages.includes(language.id)
+			).length}
 			{@const state = languageState(language)}
+			{@const action: MultiPreviewAction =
+				staged?.kind === 'language' && staged.language.id === language.id ? staged.action : 'none'}
+			{@const preview = multiPreviewState(heldCount, selected.length, action)}
 			<DropdownMenu.CheckboxItem
-				class="group"
+				class="group gap-2"
 				checked={state === 'all'}
 				indeterminate={state === 'some'}
-				title={state === 'all' ? m.common_remove() : m.common_add()}
 				closeOnSelect={false}
 				disabled={actionState.pending}
-				onCheckedChange={() => toggleLanguage(language, state !== 'all')}
+				onCheckedChange={() => stageLanguage(language)}
 			>
-				{language.name}
-				{@render membership(state)}
+				<span class="min-w-0 truncate">{language.name}</span>
+				{@render previewBadge(preview)}
 			</DropdownMenu.CheckboxItem>
 		{:else}
 			<div class="grid gap-0.5 px-2 py-1.5">
@@ -343,6 +525,7 @@
 				</p>
 			</div>
 		{/each}
+		{@render applyPreviewFooter(staged?.kind === 'language')}
 	{/if}
 {/snippet}
 
@@ -356,47 +539,82 @@
 		</div>
 	{:else if !storesList(attribute)}
 		{@const state = categoryState(attribute)}
-		{#if state.mixed}
+		{@const heldValues = selected.map((worker) => heldCategoryAnswerId(worker, attribute))}
+		{@const stagedTarget =
+			staged?.kind === 'category' && staged.attribute.id === attribute.id ? staged.answerId : null}
+		{#if state.mixed && stagedTarget === null}
 			<!-- A description, not a choice: nobody's answer is being reported as None. -->
-			<DropdownMenu.Item disabled>{m.workers_bulk_mixed()}</DropdownMenu.Item>
+			<DropdownMenu.Item disabled>
+				<MinusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_mixed()}
+			</DropdownMenu.Item>
 			<DropdownMenu.Separator />
 		{/if}
 		<DropdownMenu.RadioGroup
-			value={state.value}
+			value={stagedTarget ?? state.value}
 			onValueChange={(value) => setCategoryValue(attribute, value)}
 		>
-			<DropdownMenu.RadioItem value="" disabled={actionState.pending}
-				>{m.common_none()}</DropdownMenu.RadioItem
-			>
+			{@const nonePreview =
+				stagedTarget !== null ? singleChoicePreview(heldValues, stagedTarget, '') : undefined}
+			<DropdownMenu.RadioItem value="" closeOnSelect={false} disabled={actionState.pending}>
+				<span class="min-w-0 truncate">{m.common_none()}</span>
+				{#if nonePreview}
+					{@render previewBadge({ kind: 'unchanged', count: 0 }, nonePreview)}
+				{/if}
+			</DropdownMenu.RadioItem>
 			{#each answerChoices(attribute) as option (option.value)}
-				<DropdownMenu.RadioItem value={option.value} disabled={actionState.pending}>
-					{option.label}
+				{@const optionPreview =
+					stagedTarget !== null
+						? singleChoicePreview(heldValues, stagedTarget, option.value)
+						: undefined}
+				<DropdownMenu.RadioItem
+					value={option.value}
+					closeOnSelect={false}
+					disabled={actionState.pending}
+				>
+					<span class="min-w-0 truncate">{option.label}</span>
+					{#if optionPreview}
+						{@render previewBadge({ kind: 'unchanged', count: 0 }, optionPreview)}
+					{/if}
 				</DropdownMenu.RadioItem>
 			{/each}
 		</DropdownMenu.RadioGroup>
 		{#if state.mixed}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item
+				closeOnSelect={false}
 				disabled={actionState.pending}
 				onSelect={() => setCategoryValue(attribute, '')}
 			>
 				{m.workers_bulk_clear_for_all()}
 			</DropdownMenu.Item>
 		{/if}
+		{@render applyPreviewFooter(
+			staged?.kind === 'category' && staged.attribute.id === attribute.id
+		)}
 	{:else}
 		{#each answerChoices(attribute) as option (option.value)}
+			{@const heldCount = selected.filter((worker) =>
+				holdsAnswer(worker, attribute, option.value)
+			).length}
 			{@const state = tagState(attribute, option.value)}
+			{@const action: MultiPreviewAction =
+				staged?.kind === 'tag' &&
+				staged.attribute.id === attribute.id &&
+				staged.answerId === option.value
+					? staged.action
+					: 'none'}
+			{@const preview = multiPreviewState(heldCount, selected.length, action)}
 			<DropdownMenu.CheckboxItem
-				class="group"
+				class="group gap-2"
 				checked={state === 'all'}
 				indeterminate={state === 'some'}
-				title={state === 'all' ? m.common_remove() : m.common_add()}
 				closeOnSelect={false}
 				disabled={actionState.pending}
-				onCheckedChange={() => toggleTag(attribute, option.value, state !== 'all')}
+				onCheckedChange={() => toggleTag(attribute, option.value)}
 			>
-				{option.label}
-				{@render membership(state)}
+				<span class="min-w-0 truncate">{option.label}</span>
+				{@render previewBadge(preview)}
 			</DropdownMenu.CheckboxItem>
 		{/each}
 		{#if selected.some((worker) => heldTagAnswerIds(worker, attribute).length > 0)}
@@ -405,6 +623,7 @@
 				{m.workers_bulk_clear_for_all()}
 			</DropdownMenu.Item>
 		{/if}
+		{@render applyPreviewFooter(staged?.kind === 'tag' && staged.attribute.id === attribute.id)}
 	{/if}
 {/snippet}
 
