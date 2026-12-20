@@ -730,7 +730,8 @@ test.describe('the Isolate camera', () => {
 			const whole = await layerTransform(page);
 			await zoomIn.click();
 			await zoomIn.click();
-			const before = (await layerTransform(page)).scale;
+			const preIsolate = await layerTransform(page);
+			const before = preIsolate.scale;
 			expect(before).toBeGreaterThan(whole.scale);
 			await isolate.click();
 			const entering = await sampleZooms(page);
@@ -744,8 +745,8 @@ test.describe('the Isolate camera', () => {
 			await isolate.click();
 			const leaving = await sampleZooms(page);
 			if (reduced) expect(leaving).toHaveLength(1);
-			else expectGlide(leaving, isolatedFit, whole.scale);
-			expect(await layerTransform(page)).toEqual(whole);
+			else expectGlide(leaving, isolatedFit, before);
+			expect(await layerTransform(page)).toEqual(preIsolate);
 		}
 	});
 });

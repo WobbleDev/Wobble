@@ -164,6 +164,9 @@ test('the Configuration toolbar keeps its settled state in the new ink', async (
 
 	// Dirtying the form raises the sections line the scoped rule re-inks. It takes
 	// a submitted agitation: half-typed input is not yet a dirty section.
+	// 8.11 shows an invitation button until clicked on empty lists.
+	const addButton = page.getByRole('button', { name: 'Add an agitation', exact: true });
+	if (await addButton.isVisible()) await addButton.click();
 	await page.getByLabel('Add an agitation').fill('Canvassing');
 	await page
 		.getByRole('button', { name: 'Add', exact: true })

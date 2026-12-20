@@ -291,7 +291,10 @@ test.describe('E6 folds product-gap-08 menu sync', () => {
 
 		// Clearing from the Filters menu empties the header state as well.
 		await openFiltersMenu(page);
-		await page.getByRole('menuitem', { name: 'Clear filters', exact: true }).click();
+		await page
+			.getByRole('menu')
+			.getByRole('button', { name: 'Clear filters', exact: true })
+			.click();
 		await expect(count(page)).toHaveText('4 workers');
 		await expect(conditions(page)).toHaveCount(0);
 	});

@@ -9,6 +9,7 @@
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
 	import WorkerIdentity from '#lib/shared/workers/worker-identity.svelte';
 	import { assessmentColorFor } from '#lib/shared/workers/assessment.ts';
+	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import type { Language, Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -82,6 +83,20 @@
 >
 	<header class="shrink-0">
 		<WorkerIdentity name={worker.name} assessment={worker.assessment}>
+			{#snippet assessmentSlot()}
+				<p class="label num flex items-center gap-2 text-ink-3">
+					<SwatchDot color={assessmentColorFor(worker.assessment)} />
+					{neighbours.length === 1
+						? m.mapping_worker_meta_one({
+								assessment: assessmentLabel(worker.assessment),
+								count: neighbours.length
+							})
+						: m.mapping_worker_meta_other({
+								assessment: assessmentLabel(worker.assessment),
+								count: neighbours.length
+							})}
+				</p>
+			{/snippet}
 			{#snippet actions()}
 				<Button
 					variant="ghost"

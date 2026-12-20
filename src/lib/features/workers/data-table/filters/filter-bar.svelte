@@ -282,21 +282,14 @@
 			role={hasSelection ? 'status' : undefined}
 			aria-live={hasSelection ? 'polite' : undefined}
 		>
-			<span
-				class="col-start-1 row-start-1"
-				class:invisible={hasSelection}
-				aria-hidden={hasSelection || undefined}
-			>
-				{workerCountLabel(workerCount)}
-			</span>
-			<span
-				class="col-start-1 row-start-1 font-medium text-ink"
-				class:invisible={!hasSelection}
-				aria-hidden={!hasSelection || undefined}
-			>
-				{selectedCountLabel(selection?.count ?? 0)}{#if (selection?.outsideFilterCount ?? 0) > 0}
-					· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}{/if}
-			</span>
+			{#if hasSelection}
+				<span class="font-medium text-ink">
+					{selectedCountLabel(selection?.count ?? 0)}{#if (selection?.outsideFilterCount ?? 0) > 0}
+						· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}{/if}
+				</span>
+			{:else}
+				<span>{workerCountLabel(workerCount)}</span>
+			{/if}
 		</span>
 		<div class="toolbar-actions ml-auto flex shrink-0 items-center gap-2">
 			<DataTableFiltersSheet

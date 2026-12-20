@@ -57,7 +57,7 @@ describe('OverviewSupportCard', () => {
 		const body = card();
 		expect(body).toContain('3 of 4');
 		expect(body).toContain('/ 2 Leaders');
-		expect(body).toMatch(/data-coverage-units=""[^>]*><span[^>]*>1<\/span>/);
+		expect(body).toMatch(/data-coverage-units=""[^>]*><span[^>]*>1\s*<\/span>/);
 		// One filled mark for the Leader, one open mark for the one still needed.
 		expect(body.match(/data-mark="leader"/g)).toHaveLength(1);
 		expect(body.match(/data-mark="needed"/g)).toHaveLength(1);

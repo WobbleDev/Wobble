@@ -451,7 +451,14 @@ for (const nested of [false, true]) {
 		expect(distance(before[0], before[2])).toBeLessThan(distance(before[1], before[2]));
 		await page.getByRole('button', { name: /^Ada, / }).click();
 		await expect(page.locator('path[data-tie="cross"]')).toHaveCount(1);
-		expect(await centres()).toEqual(before);
+		const after = await centres();
+		// 7.16 may rigidly pan the camera to clear the opened dossier; relative placement stays identical.
+		const dx = after[0].x - before[0].x;
+		const dy = after[0].y - before[0].y;
+		for (let i = 0; i < before.length; i += 1) {
+			expect(after[i].x - before[i].x).toBeCloseTo(dx, 2);
+			expect(after[i].y - before[i].y).toBeCloseTo(dy, 2);
+		}
 	});
 }
 

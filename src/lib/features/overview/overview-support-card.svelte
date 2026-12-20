@@ -111,7 +111,7 @@
 		const slashIndex = full.indexOf('/');
 		if (slashIndex === -1) return { lead: full, rest: '' };
 		return {
-			lead: full.slice(0, slashIndex).trimEnd(),
+			lead: full.slice(0, slashIndex),
 			rest: full.slice(slashIndex)
 		};
 	});
@@ -227,7 +227,7 @@
 			<div class="flex min-w-0 shrink-0 items-baseline gap-2.5" data-coverage-figure>
 				<span
 					bind:this={units}
-					class="block min-w-0 text-[length:var(--overview-figure-size,clamp(1.75rem,3.2vw,3rem))] leading-none font-semibold tracking-headline tabular-nums"
+					class="block min-w-0 text-[length:clamp(1.25rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline tabular-nums"
 					data-coverage-units
 				>
 					<span class="whitespace-nowrap">{coverageUnitParts.lead}</span

@@ -469,6 +469,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 			// Matrix All cells are intentionally transparent. Composite ancestor
 			// surfaces before sampling, while still resolving modern CSS colors in Chromium.
+			// Wait for any theme-switch transition to finish before sampling painted pixels.
+			await page.evaluate(() =>
+				Promise.all(document.getAnimations({ subtree: true }).map((a) => a.finished))
+			);
 			const cells = await paintedColors(agitationsCard(page).locator('tbody td'));
 			expect(cells.length).toBeGreaterThan(0);
 			const zeros = cells.filter((cell) => cell.text === '0');
