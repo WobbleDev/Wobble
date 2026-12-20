@@ -1,9 +1,15 @@
 import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
 import type { SyncCommand } from '#lib/client/generated/SyncCommand.ts';
+import type { SyncConflictBranch } from '#lib/client/generated/SyncConflictBranch.ts';
 import type { SyncMode } from '#lib/client/generated/SyncMode.ts';
 import type { SyncPeer } from '#lib/client/generated/SyncPeer.ts';
 import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
 import { m } from '#lib/paraglide/messages.js';
+import {
+	createAdoptionSnapshot,
+	isAdoptionSnapshotFresh,
+	type AdoptionSnapshot
+} from './recovery-comparison.ts';
 
 export type ConfigurationSyncForm = {
 	mode: SyncMode;
@@ -50,8 +56,11 @@ export function createConfigurationSyncState(host: {
 	let revoking = $state<SyncPeer | null>(null);
 	let revokeTyped = $state('');
 	let restoredChoice = $state<'local' | 'reconnect' | 'new' | null>(null);
+	let adoption = $state<AdoptionSnapshot>();
+	let adoptionBranch = $state<SyncConflictBranch>();
 
 	const revokeArmed = $derived(revoking !== null && revokeTyped.trim() === revoking.deviceName);
+	const adoptionFresh = $derived(isAdoptionSnapshotFresh(adoption, host.status()));
 
 	function start() {
 		now = readNow();
@@ -148,6 +157,27 @@ export function createConfigurationSyncState(host: {
 		await host.form.run({ action: 'acknowledge' });
 	}
 
+	function openAdoption(branch: SyncConflictBranch) {
+		const status = host.status();
+		if (!status) return;
+		const snapshot = createAdoptionSnapshot(status, branch);
+		if (!snapshot) return;
+		adoption = snapshot;
+		adoptionBranch = branch;
+	}
+
+	function closeAdoption() {
+		adoption = undefined;
+		adoptionBranch = undefined;
+	}
+
+	async function confirmAdoption() {
+		if (!adoption || !isAdoptionSnapshotFresh(adoption, host.status())) return;
+		const target = adoption;
+		await host.form.run({ action: 'adopt', branch: target.branchId, review: target.review });
+		if (!host.form.error) closeAdoption();
+	}
+
 	return {
 		start,
 		openInvite,
@@ -162,6 +192,9 @@ export function createConfigurationSyncState(host: {
 		openJoin,
 		enableSelected,
 		acknowledge,
+		openAdoption,
+		closeAdoption,
+		confirmAdoption,
 		get now() {
 			return now;
 		},
@@ -227,6 +260,15 @@ export function createConfigurationSyncState(host: {
 		},
 		set restoredChoice(value: 'local' | 'reconnect' | 'new' | null) {
 			restoredChoice = value;
+		},
+		get adoption() {
+			return adoption;
+		},
+		get adoptionBranch() {
+			return adoptionBranch;
+		},
+		get adoptionFresh() {
+			return adoptionFresh;
 		}
 	};
 }

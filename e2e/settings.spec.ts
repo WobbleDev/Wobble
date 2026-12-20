@@ -1083,7 +1083,7 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 	await expect(dialog.getByRole('alert')).toHaveText('Could not copy to the clipboard.');
 	await dialog.getByRole('button', { name: 'Copy path' }).click();
 	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(safetyCopyPath);
-	await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
+	await expect(dialog.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
 	await expect.poll(() => readStoredActiveWorksiteId(page)).toBeNull();
 
 	const reloaded = page.waitForEvent('load');
@@ -1393,7 +1393,7 @@ test('@product-gap-15 shows and copies the running installation details', async 
 
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await about.getByRole('button', { name: 'Copy details' }).click();
-	await expect(about.getByRole('button', { name: 'Copied' })).toBeVisible();
+	await expect(about.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
 	const copied = await page.evaluate(() => navigator.clipboard.readText());
 	expect(copied).toContain(`Version: ${runtime.appVersion}`);
 	expect(copied).toContain(`Database schema: ${runtime.schemaVersion}`);
@@ -1401,7 +1401,7 @@ test('@product-gap-15 shows and copies the running installation details', async 
 	// The diagnostics action copies the same displayed details.
 	const diagnostics = page.locator('#diagnostics');
 	await diagnostics.getByRole('button', { name: 'Copy info' }).click();
-	await expect(diagnostics.getByRole('button', { name: 'Copied' })).toBeVisible();
+	await expect(diagnostics.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
 	const copiedInfo = await page.evaluate(() => navigator.clipboard.readText());
 	expect(copiedInfo).toContain(`Platform: ${runtime.platform}`);
 });
@@ -1475,7 +1475,7 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 	await expect(diagnostics.getByRole('button', { name: 'Open log folder' })).toHaveCount(0);
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await diagnostics.getByRole('button', { name: 'Copy recent logs' }).click();
-	await expect(diagnostics.getByRole('button', { name: 'Copied' })).toBeVisible();
+	await expect(diagnostics.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
 	const copied = await page.evaluate(() => navigator.clipboard.readText());
 
 	expect(copied).toContain(' INFO app_started ');

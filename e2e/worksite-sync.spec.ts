@@ -38,7 +38,7 @@ test('link, enable, invite, preview, join, rename, turn off and unlink', async (
 	await expect(ticket).toHaveValue(/^wobble-invite:\/\//);
 	await expect(dialog.locator('svg[role="img"]')).toBeVisible();
 	await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
-	await expect(dialog.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+	await expect(dialog.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
 	const inviteTicket = await ticket.inputValue();
 	await page.keyboard.press('Escape');
 

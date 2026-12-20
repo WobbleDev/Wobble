@@ -3,6 +3,7 @@ import type { SyncCommand } from '#lib/client/generated/SyncCommand.ts';
 import type { SyncReply } from '#lib/client/generated/SyncReply.ts';
 import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { createJoinProgress } from '#lib/shared/sync/join-progress.svelte.ts';
 import { navSyncLabel, delivery } from '#lib/shared/sync/status-summary.ts';
 
 export const worksiteSyncKey = Symbol('worksite-sync');
@@ -10,6 +11,7 @@ export type WorksiteSync = ReturnType<typeof createWorksiteSync>;
 
 export function createWorksiteSync(host: {
 	active: () => string;
+	loaded?: () => string;
 	status: () => Promise<SyncStatus>;
 	account: () => Promise<SyncAccount>;
 	action?: (command: SyncCommand) => Promise<SyncReply>;
@@ -17,6 +19,7 @@ export function createWorksiteSync(host: {
 	listen: (notify: (id: string, deliveryOnly?: boolean) => void) => Promise<() => void>;
 	refresh: (stillActive: () => boolean) => Promise<void>;
 }) {
+	const joinProgress = createJoinProgress();
 	let status = $state.raw<SyncStatus>();
 	let account = $state.raw<SyncAccount>();
 	let failed = $state(false);
@@ -115,6 +118,13 @@ export function createWorksiteSync(host: {
 			}
 			return host.activate(id);
 		},
+		activeWorksiteId() {
+			return host.active();
+		},
+		loadedWorksiteId() {
+			return host.loaded ? host.loaded() : host.active();
+		},
+		joinProgress,
 		get status() {
 			return status;
 		},

@@ -43,6 +43,7 @@ export function createSyncControls(host: {
 	action: (command: SyncCommand) => Promise<SyncReply>;
 	reload: () => Promise<void>;
 	activate: (id: string) => Promise<void>;
+	onJoinAccepted?: (id: string) => void | Promise<void>;
 	now?: () => number;
 	subscribeTick?: (tick: () => void) => () => void;
 }) {
@@ -92,7 +93,14 @@ export function createSyncControls(host: {
 		submitted = '';
 		safetyNumber = '';
 		preview = null;
-		if (result.worksiteId) await host.activate(result.worksiteId);
+		inspectedTicket = '';
+		if (result.worksiteId) {
+			if (host.onJoinAccepted) {
+				await host.onJoinAccepted(result.worksiteId);
+			} else {
+				await host.activate(result.worksiteId);
+			}
+		}
 	}
 	async function withBusy(
 		work: () => Promise<void>,
@@ -210,6 +218,15 @@ export function createSyncControls(host: {
 			ticket = '';
 			expiry = 0;
 			copied = false;
+		},
+		clearJoinState() {
+			inspectGeneration += 1;
+			submitted = '';
+			submittedMode = 'off';
+			safetyNumber = '';
+			preview = null;
+			inspectedTicket = '';
+			error = '';
 		},
 		async copy(value?: string) {
 			const text = value ?? ticket;

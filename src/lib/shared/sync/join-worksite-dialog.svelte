@@ -1,6 +1,6 @@
 <script lang="ts">
 	import SafetyNumber from './safety-number.svelte';
-	import { getContext, onMount, untrack } from 'svelte';
+	import { getContext, onDestroy, onMount, untrack } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -8,6 +8,7 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { createJoinProgress, type JoinStep } from './join-progress.svelte.ts';
 	import { createSyncControls } from './sync-controls.svelte.ts';
 
 	let {
@@ -21,16 +22,32 @@
 	} = $props();
 
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
+	const progress = createJoinProgress();
+	let activeRunToken = 0;
+
+	async function activateTarget(id: string) {
+		await sync.activateWorksite(id);
+		await onjoined?.(id);
+		progress.confirmLoaded(sync.activeWorksiteId(), sync.loadedWorksiteId());
+	}
+
 	const form = createSyncControls({
 		account: () => sync.readAccount(),
 		action: (command) => sync.runAction(command),
 		reload: sync.load,
-		activate: async (id) => {
-			await sync.activateWorksite(id);
-			await onjoined?.(id);
+		activate: activateTarget,
+		onJoinAccepted: async (id) => {
+			if (!open || !progress.isCurrentRun(activeRunToken)) return;
+			inviteInput = '';
+			await progress.enterOpen(id, activateTarget, activeRunToken);
 		}
 	});
 	onMount(form.start);
+	onDestroy(() => {
+		inviteInput = '';
+		form.clearJoinState();
+		progress.reset();
+	});
 
 	let inviteInput = $state('');
 	let confirmReplace = $state(false);
@@ -47,46 +64,84 @@
 	);
 	const canSubmit = $derived(trimmed !== '' && preview !== null && !preview.expired && !form.busy);
 
+	const steps = $derived<{ id: JoinStep; label: string }[]>([
+		{ id: 'invitation', label: m.sync_join_step_invitation() },
+		{ id: 'approval', label: m.sync_join_step_approval() },
+		{ id: 'open', label: m.sync_join_step_open() },
+		{ id: 'done', label: m.sync_join_step_done() }
+	]);
+	const currentStep = $derived<JoinStep>(
+		progress.step === 'open' || progress.step === 'done'
+			? progress.step
+			: pending
+				? 'approval'
+				: 'invitation'
+	);
+	const activeStepIndex = $derived(steps.findIndex((entry) => entry.id === currentStep));
+
 	$effect(() => {
-		if (!open) return;
+		if (!open || currentStep !== 'invitation') return;
 		void form.inspect(inviteInput);
+	});
+
+	$effect(() => {
+		if (!open || progress.step !== 'open') return;
+		const activeId = sync.activeWorksiteId();
+		const loadedId = sync.loadedWorksiteId();
+		untrack(() => {
+			progress.confirmLoaded(activeId, loadedId);
+		});
 	});
 
 	$effect(() => {
 		if (open && !wasOpen) {
 			wasOpen = true;
+			activeRunToken = progress.nextRunId();
 			untrack(() => {
 				void sync.load();
 			});
 		} else if (!open && wasOpen) {
 			wasOpen = false;
 			inviteInput = '';
-			form.error = '';
 			confirmReplace = false;
+			form.clearJoinState();
+			progress.reset();
 		}
 	});
 
 	async function submitJoin() {
 		if (!canSubmit || !preview) return;
+		const token = activeRunToken;
 		await form.run({ action: 'join', ticket: trimmed, replace, consent: preview.mode });
-		if (!form.submitted && !form.error) open = false;
+		if (!open || !progress.isCurrentRun(token)) return;
+		if (form.submitted) {
+			progress.enterApproval();
+		}
 	}
 
 	async function checkApproval() {
 		if (form.busy) return;
+		const token = activeRunToken;
 		await form.run({
 			action: 'join',
 			ticket: form.submitted,
 			replace,
 			consent: form.submittedMode
 		});
-		if (!form.submitted && !form.error) open = false;
+		if (!open || !progress.isCurrentRun(token)) return;
+		if (form.submitted) {
+			progress.enterApproval();
+		}
 	}
 
 	async function executeJoin() {
+		const token = activeRunToken;
 		if (needsDropboxLink) {
 			await form.linkAndJoin(trimmed, replace);
-			if (!form.submitted && !form.error) open = false;
+			if (!open || !progress.isCurrentRun(token)) return;
+			if (form.submitted) {
+				progress.enterApproval();
+			}
 		} else {
 			await submitJoin();
 		}
@@ -99,88 +154,136 @@
 		}
 		await executeJoin();
 	}
+
+	async function retryOpening() {
+		await progress.retryOpen(activateTarget);
+	}
 </script>
 
 <Dialog.Root bind:open>
 	<Dialog.Content class="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-lg">
-		<Dialog.Header class="shrink-0 px-6 pe-12 pt-6">
-			<Dialog.Title>{m.sync_join_title()}</Dialog.Title>
-			<Dialog.Description>{m.sync_paste()}</Dialog.Description>
-		</Dialog.Header>
-		<div class="grid min-h-0 gap-4 overflow-y-auto px-6 py-1">
-			<div class="grid gap-2">
-				<Input
-					aria-label={m.sync_paste()}
-					placeholder="wobble-invite://…"
-					autocomplete="off"
-					spellcheck={false}
-					bind:value={inviteInput}
-					disabled={form.busy || pending}
-					data-sync-join-input
-				/>
+		<Dialog.Header class="shrink-0 gap-3 px-6 pe-12 pt-6">
+			<div class="grid gap-1">
+				<Dialog.Title>{m.sync_join_title()}</Dialog.Title>
+				<Dialog.Description>{m.sync_paste()}</Dialog.Description>
 			</div>
-			{#if pending}
-				<div
-					class="join-stage grid gap-2 rounded-control border border-rule bg-inset p-4"
-					role="status"
-				>
-					<p class="text-sm font-medium">{m.sync_request_sent()}</p>
-					<p class="text-sm text-ink-3">{m.sync_request_sent_body()}</p>
-					{#if form.safetyNumber}
-						<div class="grid gap-1">
-							<span class="key">{m.sync_safety_number()}</span>
-							<SafetyNumber value={form.safetyNumber} />
-							<p class="text-sm text-ink-3">{m.sync_safety_compare()}</p>
-						</div>
-					{/if}
-				</div>
-			{:else if preview}
-				<div
-					class="join-stage grid gap-2 rounded-control border border-rule bg-inset p-4"
-					data-invite-preview
-				>
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<strong class="text-base wrap-anywhere">{preview.worksiteName}</strong>
-						<Badge variant="secondary"
-							>{preview.mode === 'always_available_dropbox'
-								? m.sync_dropbox()
-								: m.sync_direct()}</Badge
-						>
+			<ol class="flex flex-wrap items-center gap-2 text-xs" aria-label={m.sync_join_title()}>
+				{#each steps as step, index (step.id)}
+					{@const active = step.id === currentStep}
+					{@const completed = index < activeStepIndex}
+					<li
+						class="inline-flex items-center gap-1.5 rounded-control px-2 py-1 font-medium"
+						class:bg-inset={active}
+						class:text-ink={active}
+						class:text-ink-3={!active && !completed}
+						class:text-state-success={completed}
+						aria-current={active ? 'step' : undefined}
+						data-join-step={step.id}
+					>
+						<span>{step.label}</span>
+					</li>
+				{/each}
+			</ol>
+		</Dialog.Header>
+		{#key currentStep}
+			<div class="join-stage grid min-h-0 gap-4 overflow-y-auto px-6 py-1">
+				{#if currentStep === 'open'}
+					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
+						<p class="text-sm font-medium">{m.sync_join_step_open()}</p>
+						{#if progress.activationFailed}
+							<p class="text-sm text-state-error" role="alert">{m.sync_error()}</p>
+						{:else}
+							<p class="text-sm text-ink-3">{m.sync_working()}</p>
+						{/if}
 					</div>
-					<p class="text-sm wrap-anywhere text-ink-2">
-						{m.sync_preview_inviter()}: <strong>{preview.inviterName}</strong>
-					</p>
-					<p class="text-sm text-ink-3">
-						{preview.mode === 'always_available_dropbox'
-							? m.sync_preview_privacy_dropbox() +
-								' ' +
-								m.sync_permission() +
-								' ' +
-								(account?.email ?? account?.accountId ?? '')
-							: m.sync_preview_privacy_direct() + ' ' + m.sync_direct_body()}
-					</p>
-					<p class="text-sm text-ink-2">{form.remaining(preview.expiresAt)}</p>
-					{#if preview.expired}
-						<p class="text-sm font-medium text-state-error" role="alert">
-							{m.sync_preview_expired()}
-						</p>
+				{:else if currentStep === 'done'}
+					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
+						<p class="text-sm font-medium text-state-success">{m.sync_join_opened()}</p>
+						<p class="text-sm text-ink-3" data-join-delivery-status>{sync.label}</p>
+					</div>
+				{:else}
+					<div class="grid gap-2">
+						<Input
+							aria-label={m.sync_paste()}
+							placeholder="wobble-invite://…"
+							autocomplete="off"
+							spellcheck={false}
+							bind:value={inviteInput}
+							disabled={form.busy || pending}
+							data-sync-join-input
+						/>
+					</div>
+					{#if pending}
+						<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
+							<p class="text-sm font-medium">{m.sync_request_sent()}</p>
+							<p class="text-sm text-ink-3">{m.sync_request_sent_body()}</p>
+							{#if form.safetyNumber}
+								<div class="grid gap-1">
+									<span class="key">{m.sync_safety_number()}</span>
+									<SafetyNumber value={form.safetyNumber} />
+									<p class="text-sm text-ink-3">{m.sync_safety_compare()}</p>
+								</div>
+							{/if}
+						</div>
+					{:else if preview}
+						<div
+							class="grid gap-2 rounded-control border border-rule bg-inset p-4"
+							data-invite-preview
+						>
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<strong class="text-base wrap-anywhere">{preview.worksiteName}</strong>
+								<Badge variant="secondary"
+									>{preview.mode === 'always_available_dropbox'
+										? m.sync_dropbox()
+										: m.sync_direct()}</Badge
+								>
+							</div>
+							<p class="text-sm wrap-anywhere text-ink-2">
+								{m.sync_preview_inviter()}: <strong>{preview.inviterName}</strong>
+							</p>
+							<p class="text-sm text-ink-3">
+								{preview.mode === 'always_available_dropbox'
+									? m.sync_preview_privacy_dropbox() +
+										' ' +
+										m.sync_permission() +
+										' ' +
+										(account?.email ?? account?.accountId ?? '')
+									: m.sync_preview_privacy_direct() + ' ' + m.sync_direct_body()}
+							</p>
+							<p class="text-sm text-ink-2">{form.remaining(preview.expiresAt)}</p>
+							{#if preview.expired}
+								<p class="text-sm font-medium text-state-error" role="alert">
+									{m.sync_preview_expired()}
+								</p>
+							{/if}
+						</div>
+					{:else if trimmed.startsWith('wobble-invite://')}
+						<p class="text-sm text-ink-3">{m.sync_preview_pending()}</p>
 					{/if}
-				</div>
-			{:else if trimmed.startsWith('wobble-invite://')}
-				<p class="text-sm text-ink-3">{m.sync_preview_pending()}</p>
-			{/if}
-			{#if replace}
-				<p class="text-sm font-medium text-state-error">{m.sync_replace_body()}</p>
-			{/if}
-			{#if dropboxUnconfigured}
-				<p class="text-sm text-ink-2">{m.sync_unconfigured()}</p>
-			{/if}
-			{#if form.error}
-				<p class="text-sm text-state-error" role="alert">{form.error}</p>
-			{/if}
-		</div>
+					{#if replace}
+						<p class="text-sm font-medium text-state-error">{m.sync_replace_body()}</p>
+					{/if}
+					{#if dropboxUnconfigured}
+						<p class="text-sm text-ink-2">{m.sync_unconfigured()}</p>
+					{/if}
+					{#if form.error}
+						<p class="text-sm text-state-error" role="alert">{form.error}</p>
+					{/if}
+				{/if}
+			</div>
+		{/key}
 		<Dialog.Footer class="shrink-0 border-t border-rule px-6 py-4">
-			{#if pending}
+			{#if currentStep === 'open'}
+				{#if progress.activationFailed}
+					<Button disabled={progress.activating} onclick={() => void retryOpening()}>
+						{m.sync_join_retry_open()}
+					</Button>
+				{:else}
+					<Button disabled>{m.sync_working()}</Button>
+				{/if}
+			{:else if currentStep === 'done'}
+				<Button onclick={() => (open = false)}>{m.sync_join_step_done()}</Button>
+			{:else if pending}
 				<Button disabled={form.busy} onclick={() => void checkApproval()}>
 					{form.busy ? m.sync_working() : m.sync_check()}
 				</Button>
@@ -222,7 +325,12 @@
 
 <style>
 	.join-stage {
-		animation: join-stage var(--motion-base) var(--ease-out);
+		animation: join-stage var(--motion-fast) var(--ease-out);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.join-stage {
+			animation: none;
+		}
 	}
 	@keyframes join-stage {
 		from {

@@ -4,7 +4,7 @@
 	import Copy from '@lucide/svelte/icons/copy';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { page } from '$app/state';
-	import { getContext, onMount } from 'svelte';
+	import { getContext, onMount, tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -25,6 +25,9 @@
 	import {
 		activeSyncReadout,
 		peerActivityLabel,
+		peerDeliveryLabel,
+		peerMembershipLabel,
+		peerVerificationLabel,
 		relativeTimestamp,
 		syncDotClass,
 		syncDotTone
@@ -32,12 +35,18 @@
 	import { copyText } from '#lib/shared/text/clipboard.ts';
 	import { createConfigurationSyncState } from './configuration-sync-state.svelte.ts';
 	import { qrSvg } from './qr-svg.ts';
+	import RecoveryComparison from './recovery-comparison.svelte';
+	import {
+		deriveSyncDecisions,
+		needsMembershipEvidence,
+		syncCollapsedHeadingSummary
+	} from './sync-decisions.ts';
 
 	let { worksite }: { worksite: Worksite } = $props();
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const status = $derived(sync.status);
 	let evidence = $state('');
-	let adoption = $state<{ branch: string; review: string }>();
+	let syncSectionEl = $state<HTMLElement | null>(null);
 	const form = createSyncControls({
 		account: syncAccount,
 		action: syncAction,
@@ -75,6 +84,27 @@
 		status?.invites.filter((invite) => invite.requester !== null) ?? []
 	);
 	const openInvites = $derived(status?.invites.filter((invite) => invite.requester === null) ?? []);
+	const decisions = $derived(deriveSyncDecisions(status));
+	const collapsedDecisionSummary = $derived(syncCollapsedHeadingSummary(status));
+	const showEvidence = $derived(needsMembershipEvidence(status));
+	const restoreProposedAction = $derived(
+		ui.restoredChoice === 'new'
+			? m.sync_start()
+			: ui.restoredChoice === 'reconnect'
+				? m.sync_reconnect()
+				: ui.restoredChoice === 'local'
+					? m.sync_keep()
+					: undefined
+	);
+	async function focusNextDecision() {
+		await tick();
+		const next = syncSectionEl?.querySelector<HTMLElement>('[data-sync-decision-action]');
+		if (next) {
+			next.focus();
+			return;
+		}
+		syncSectionEl?.querySelector<HTMLElement>('#sync-title')?.focus();
+	}
 	const tone = $derived(sync.failed ? 'warning' : syncDotTone(status));
 	const toneClass = $derived(syncDotClass(tone));
 	const qrMarkup = $derived(
@@ -163,7 +193,7 @@
 {/snippet}
 
 {#snippet syncHeading()}
-	<span id="sync-title" class="section-title">{m.sync_title()}</span>
+	<span id="sync-title" tabindex="-1" class="section-title">{m.sync_title()}</span>
 	<span
 		class="inline-flex items-center gap-2 rounded-control bg-inset px-2.5 py-1 text-sm font-medium"
 		class:text-state-error={tone === 'error'}
@@ -175,418 +205,548 @@
 
 		<span data-sync-status-label>{sync.label}</span></span
 	>
+	{#if collapsedDecisionSummary}
+		<Badge variant="secondary" class="tabular-nums" data-sync-decision-summary>
+			{collapsedDecisionSummary.title} · {collapsedDecisionSummary.count}
+		</Badge>
+	{/if}
 {/snippet}
 
-<SectionCard
-	id="sync"
-	data-testid="sync-well"
-	aria-labelledby="sync-title"
-	class="min-w-0 scroll-mt-6 {status && status.mode !== 'off' ? '' : 'py-3'}"
->
-	{#if !status}
-		<h2 class="flex min-h-8 items-center gap-2" aria-busy={!sync.failed}>
-			{@render syncHeading()}
-		</h2>
-	{:else if status.mode === 'off'}
-		<details class="group/sync min-w-0" data-section-disclosure open={page.url.hash === '#sync'}>
-			<summary
-				class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
-			>
-				<h2 class="flex min-h-8 items-center gap-2 max-md:min-h-tap coarse:min-h-tap">
-					<span class="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
-						<ChevronDown
-							class="size-4 -rotate-90 text-ink-3 transition-transform duration-(--motion-base) ease-out group-open/sync:rotate-0 motion-reduce:transition-none"
-						/>
-					</span>
-					{@render syncHeading()}
-				</h2>
-			</summary>
-			<div class="sync-options grid gap-4 pt-2 pb-1">
-				<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
-				{@render modeSelector()}
-				{#if form.mode !== 'off'}{@render consent()}{/if}
-				<div>
-					<Button
-						variant="outline"
-						class="h-auto min-h-9 max-w-full py-2 whitespace-normal max-md:min-h-tap"
-						onclick={ui.openJoin}>{m.sync_join_coworker()}</Button
-					>
-				</div>
-			</div>
-		</details>
-	{:else}
-		<header class="grid gap-2">
-			<div class="flex flex-wrap items-center gap-3">
-				<h2 class="flex flex-wrap items-center gap-3">{@render syncHeading()}</h2>
-				{#if active && status}
-					<Badge variant="secondary" class="font-mono" data-sync-epoch
-						>{m.sync_epoch({ epoch: status.epoch })}</Badge
-					>
-				{/if}
-			</div>
-			{#if active && status}
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<p class="text-sm text-ink-3" data-sync-readout>
-						{status.mode === 'always_available_dropbox' ? m.sync_dropbox() : m.sync_direct()} ·
-						{activeSyncReadout(status, ui.now)}
-					</p>
-					<div class="flex flex-wrap items-center gap-2">
-						<Button disabled={form.busy} onclick={ui.openInvite}>{m.sync_invite_coworker()}</Button>
-						<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
-							>{m.sync_turn_off()}</Button
+<div bind:this={syncSectionEl} class="contents">
+	<SectionCard
+		id="sync"
+		data-testid="sync-well"
+		aria-labelledby="sync-title"
+		class="min-w-0 scroll-mt-6 {status && status.mode !== 'off' ? '' : 'py-3'}"
+	>
+		{#if !status}
+			<h2 class="flex min-h-8 items-center gap-2" aria-busy={!sync.failed}>
+				{@render syncHeading()}
+			</h2>
+		{:else if status.mode === 'off'}
+			<details class="group/sync min-w-0" data-section-disclosure open={page.url.hash === '#sync'}>
+				<summary
+					class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
+				>
+					<h2 class="flex min-h-8 items-center gap-2 max-md:min-h-tap coarse:min-h-tap">
+						<span class="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
+							<ChevronDown
+								class="size-4 -rotate-90 text-ink-3 transition-transform duration-(--motion-base) ease-out group-open/sync:rotate-0 motion-reduce:transition-none"
+							/>
+						</span>
+						{@render syncHeading()}
+					</h2>
+				</summary>
+				<div class="sync-options grid gap-4 pt-2 pb-1">
+					<p class="max-w-prose text-sm text-ink-3">{m.sync_privacy()}</p>
+					{@render modeSelector()}
+					{#if form.mode !== 'off'}{@render consent()}{/if}
+					<div>
+						<Button
+							variant="outline"
+							class="h-auto min-h-9 max-w-full py-2 whitespace-normal max-md:min-h-tap"
+							onclick={ui.openJoin}>{m.sync_join_coworker()}</Button
 						>
 					</div>
 				</div>
-			{:else if status?.lifecycleState === 'needs_relink'}
-				<p class="text-sm font-medium text-[var(--state-warning)]" role="status">
-					{m.sync_relink()}
-				</p>
-			{:else if status?.lifecycleState === 'disconnected_after_restore'}
-				<p class="text-sm font-medium text-ink-2" role="status">{m.sync_restored()}</p>
-			{:else if status?.lifecycleState === 'peer_conflict_halted'}
-				<p class="rounded-control bg-inset p-3 text-sm font-semibold text-state-error" role="alert">
-					{m.sync_conflict()}
-				</p>
-			{:else if status?.lifecycleState === 'revoked'}
-				<p class="text-sm font-medium text-ink-2" role="status">{m.sync_revoked()}</p>
-			{/if}
-		</header>
-	{/if}
-
-	{#if status?.mode === 'direct_arti' && status.revokedPeers.length && (active || status.lifecycleState === 'peer_conflict_halted')}
-		<div class="grid gap-2">
-			<p class="text-sm">{m.sync_proof_help()}</p>
-			<Button
-				variant="outline"
-				disabled={form.busy}
-				onclick={() => void form.run({ action: 'exportEvidence' })}>{m.sync_proof()}</Button
-			>
-			{#if form.proof}<Input
-					readonly
-					aria-label={m.sync_proof()}
-					value={form.proof}
-					onclick={(event) => event.currentTarget.select()}
-				/>{/if}
-			{#if active}
-				<Input
-					aria-label={m.sync_compare()}
-					bind:value={evidence}
-					autocomplete="off"
-					spellcheck={false}
-				/>
-				<Button
-					disabled={form.busy || !evidence.trim()}
-					onclick={() => void form.run({ action: 'checkEvidence', proof: evidence.trim() })}
-					>{m.sync_compare()}</Button
-				>
-			{/if}
-		</div>
-	{/if}
-	{#if status?.lifecycleState === 'needs_relink'}
-		<div class="flex flex-wrap items-center gap-2">
-			<Button disabled={form.busy} onclick={() => void form.run({ action: 'link' })}>
-				{form.busy ? m.sync_working() : m.sync_link()}
-			</Button>
-			<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}>
-				{m.sync_turn_off()}
-			</Button>
-		</div>
-	{:else if status?.lifecycleState === 'disconnected_after_restore'}
-		<div class="grid gap-3 md:grid-cols-3">
-			<div class="grid content-start gap-2 rounded-control border border-rule p-4">
-				<h3 class="text-sm font-medium">{m.sync_keep()}</h3>
-				<p class="text-sm text-ink-3">{m.sync_local_body()}</p>
-				<Button
-					variant="outline"
-					disabled={form.busy}
-					onclick={() => void form.run({ action: 'localOnly' })}>{m.sync_keep()}</Button
-				>
-			</div>
-			<div class="grid content-start gap-2 rounded-control border border-rule p-4">
-				<h3 class="text-sm font-medium">{m.sync_reconnect()}</h3>
-				<p class="text-sm text-ink-3">{m.sync_reconnect_body()}</p>
-				<Button variant="outline" disabled={form.busy} onclick={ui.openReconnect}
-					>{m.sync_reconnect()}</Button
-				>
-			</div>
-			<div class="grid content-start gap-2 rounded-control border border-rule p-4">
-				<h3 class="text-sm font-medium">{m.sync_start()}</h3>
-				<p class="text-sm text-ink-3">{m.sync_start_body()}</p>
-				<Button
-					variant="outline"
-					disabled={form.busy}
-					aria-expanded={ui.restoredChoice === 'new'}
-					onclick={() => (ui.restoredChoice = 'new')}>{m.sync_start()}</Button
-				>
-			</div>
-		</div>
-		{#if ui.restoredChoice === 'new'}
-			<div class="grid gap-3 rounded-control border border-rule bg-inset p-4">
-				{@render modeSelector()}
-				{#if form.mode !== 'off'}{@render consent()}{/if}
-			</div>
-		{/if}
-	{:else if status?.lifecycleState === 'peer_conflict_halted'}
-		<p class="text-sm text-ink-3">{m.sync_branch_body()}</p>
-		<p class="rounded-control border border-rule bg-inset p-3 font-medium tabular-nums">
-			{m.sync_queue({ count: status.queued })}
-		</p>
-		<strong>{m.sync_devices()}</strong>
-		{#each status.peers as peer (peer.deviceId)}<p>
-				{peer.deviceName} <code class="break-all">{peer.deviceId}</code>
-			</p>{/each}
-		<div class="grid gap-3 md:grid-cols-2">
-			{#each status.conflictBranches as branch, index (branch.branchId)}
-				{@const letter = String.fromCharCode(65 + index)}
-				{@const label = m.sync_branch_name({ letter })}
-				<div
-					class="grid content-start gap-2 rounded-control border border-rule p-4"
-					data-conflict-branch
-				>
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<h3 class="text-sm font-semibold">{label}</h3>
-						<SafetyNumber value={branch.safetyNumber} />
-					</div>
-					<p class="text-sm text-ink-2">
-						{m.sync_branch_revoked({
-							signer: branch.signerDeviceName,
-							revoked: branch.revokedDeviceNames.join(', ')
-						})}
-					</p>
-					{#if branch.canAdopt && status.review}
-						<Button
-							disabled={form.busy}
-							onclick={() => {
-								if (status?.review) adoption = { branch: branch.branchId, review: status.review };
-							}}>{m.sync_keep_branch({ label })}</Button
+			</details>
+		{:else}
+			<header class="grid gap-2">
+				<div class="flex flex-wrap items-center gap-3">
+					<h2 class="flex flex-wrap items-center gap-3">{@render syncHeading()}</h2>
+					{#if active && status}
+						<Badge variant="secondary" class="font-mono" data-sync-epoch
+							>{m.sync_epoch({ epoch: status.epoch })}</Badge
 						>
 					{/if}
 				</div>
-			{/each}
-		</div>
-		<div>
-			<Button
-				variant="outline"
-				disabled={form.busy}
-				onclick={() => void form.run({ action: 'localOnly' })}>{m.sync_private()}</Button
-			>
-		</div>
-	{:else if status?.lifecycleState === 'revoked'}
-		<div>
-			<Button disabled={form.busy} onclick={() => void ui.acknowledge()}>{m.sync_ack()}</Button>
-		</div>
-	{:else if active && status?.needsSetup}
-		<Button
-			disabled={form.busy}
-			onclick={() => void form.run({ action: 'enable', mode: 'always_available_dropbox' })}
-			>{m.sync_setup()}</Button
-		>
-		<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
-			>{m.sync_turn_off()}</Button
-		>
-	{:else if active && status}
-		{#if requestInvites.length > 0}
-			<div class="grid gap-2">
-				<h3 class="text-sm font-semibold">{m.sync_pending_requests()}</h3>
-				<ul class="grid gap-3 lg:grid-cols-2">
-					{#each requestInvites as invite (invite.inviteId)}
-						<li
-							class="grid content-start gap-3 rounded-control border border-s-2 border-rule border-s-ink bg-inset p-4"
-							data-request-row={invite.inviteId}
-						>
-							<strong class="text-sm break-words"
-								>{invite.requesterName ?? invite.requester ?? m.sync_requester_fallback()}</strong
+				{#if active && status}
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<p class="text-sm text-ink-3" data-sync-readout>
+							{status.mode === 'always_available_dropbox' ? m.sync_dropbox() : m.sync_direct()} ·
+							{activeSyncReadout(status, ui.now)}
+						</p>
+						<div class="flex flex-wrap items-center gap-2">
+							<Button disabled={form.busy} onclick={ui.openInvite}
+								>{m.sync_invite_coworker()}</Button
 							>
-							{#if invite.safetyNumber}
-								<div class="grid gap-1">
-									<span class="key">{m.sync_safety_number()}</span>
-									<SafetyNumber value={invite.safetyNumber} />
-									<p class="text-xs text-ink-3">{m.sync_safety_hint()}</p>
-								</div>
-							{/if}
-							<div class="flex flex-wrap items-center gap-2">
+							<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
+								>{m.sync_turn_off()}</Button
+							>
+						</div>
+					</div>
+				{:else if status?.lifecycleState === 'needs_relink'}
+					<p class="text-sm font-medium text-[var(--state-warning)]" role="status">
+						{m.sync_relink()}
+					</p>
+				{:else if status?.lifecycleState === 'disconnected_after_restore'}
+					<p class="text-sm font-medium text-ink-2" role="status">{m.sync_restored()}</p>
+				{:else if status?.lifecycleState === 'peer_conflict_halted'}
+					<p
+						class="rounded-control bg-inset p-3 text-sm font-semibold text-state-error"
+						role="alert"
+					>
+						{m.sync_conflict()}
+					</p>
+				{:else if status?.lifecycleState === 'revoked'}
+					<p class="text-sm font-medium text-ink-2" role="status">{m.sync_revoked()}</p>
+				{/if}
+			</header>
+		{/if}
+
+		{#if decisions.length > 0 && status && status.mode !== 'off'}
+			<ol class="grid gap-3" data-sync-decisions>
+				{#if status.lifecycleState === 'needs_relink'}
+					<li class="grid gap-2" data-sync-decision="blocker_relink">
+						<div class="flex flex-wrap items-center gap-2">
+							<Button
+								data-sync-decision-action
+								disabled={form.busy}
+								onclick={async () => {
+									await form.run({ action: 'link' });
+									await focusNextDecision();
+								}}
+							>
+								{form.busy ? m.sync_working() : m.sync_link()}
+							</Button>
+							<Button
+								variant="outline"
+								disabled={form.busy}
+								onclick={() => (ui.turnOffOpen = true)}
+							>
+								{m.sync_turn_off()}
+							</Button>
+						</div>
+					</li>
+				{:else if status.lifecycleState === 'disconnected_after_restore'}
+					<li class="grid gap-3" data-sync-decision="blocker_restore">
+						<RecoveryComparison
+							worksiteName={worksite.name}
+							{status}
+							proposedAction={restoreProposedAction}
+						/>
+						<div class="grid gap-3 md:grid-cols-3">
+							<div class="grid content-start gap-2 rounded-control border border-rule p-4">
+								<h3 class="text-sm font-medium">{m.sync_keep()}</h3>
+								<p class="text-sm text-ink-3">{m.sync_local_body()}</p>
 								<Button
-									size="sm"
-									disabled={form.busy}
-									onclick={() => void form.run({ action: 'approve', inviteId: invite.inviteId })}
-									>{m.sync_approve()}</Button
-								>
-								<Button
-									size="sm"
 									variant="outline"
+									data-sync-decision-action
 									disabled={form.busy}
-									onclick={() => void form.run({ action: 'decline', inviteId: invite.inviteId })}
-									>{m.sync_decline()}</Button
+									onclick={async () => {
+										ui.restoredChoice = 'local';
+										await form.run({ action: 'localOnly' });
+										await focusNextDecision();
+									}}>{m.sync_keep()}</Button
 								>
 							</div>
-						</li>
-					{/each}
-				</ul>
-			</div>
-		{/if}
-		<div class="grid gap-6 lg:grid-cols-2">
-			<div class="grid content-start gap-3">
-				<div class="flex flex-wrap items-baseline justify-between gap-2">
-					<h3 class="text-sm font-semibold">{m.sync_devices()}</h3>
-					<span class="text-xs text-ink-3"
-						>{m.sync_devices_count({ count: status.peers.length })}</span
-					>
-				</div>
-				<p class="text-sm text-ink-3">{m.sync_equal()}</p>
-				<ul class="grid gap-2">
-					{#each status.peers as peer (peer.deviceId)}
-						<li
-							class="grid gap-2 rounded-control border border-rule p-3"
-							data-device-row={peer.deviceId}
-						>
-							<div class="flex flex-wrap items-center gap-2">
-								{#if ui.renameOpen && peer.thisComputer}
-									<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-										<Input
-											aria-label={m.sync_rename_label()}
-											value={ui.renameValue}
-											oninput={(event) => (ui.renameValue = event.currentTarget.value)}
-											maxlength={64}
-											class="min-w-0 flex-1"
-										/>
-										<Button size="sm" disabled={form.busy} onclick={() => void ui.saveRename()}
-											>{m.sync_rename_save()}</Button
-										>
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={form.busy}
-											onclick={() => (ui.renameOpen = false)}>{m.sync_rename_cancel()}</Button
-										>
+							<div class="grid content-start gap-2 rounded-control border border-rule p-4">
+								<h3 class="text-sm font-medium">{m.sync_reconnect()}</h3>
+								<p class="text-sm text-ink-3">{m.sync_reconnect_body()}</p>
+								<Button
+									variant="outline"
+									data-sync-decision-action
+									disabled={form.busy}
+									onclick={() => {
+										ui.restoredChoice = 'reconnect';
+										ui.openReconnect();
+									}}>{m.sync_reconnect()}</Button
+								>
+							</div>
+							<div class="grid content-start gap-2 rounded-control border border-rule p-4">
+								<h3 class="text-sm font-medium">{m.sync_start()}</h3>
+								<p class="text-sm text-ink-3">{m.sync_start_body()}</p>
+								<Button
+									variant="outline"
+									data-sync-decision-action
+									disabled={form.busy}
+									aria-expanded={ui.restoredChoice === 'new'}
+									onclick={() => (ui.restoredChoice = 'new')}>{m.sync_start()}</Button
+								>
+							</div>
+						</div>
+						{#if ui.restoredChoice === 'new'}
+							<div class="grid gap-3 rounded-control border border-rule bg-inset p-4">
+								{@render modeSelector()}
+								{#if form.mode !== 'off'}{@render consent()}{/if}
+							</div>
+						{/if}
+					</li>
+				{:else if status.lifecycleState === 'peer_conflict_halted'}
+					<li class="grid gap-3" data-sync-decision="blocker_conflict">
+						<RecoveryComparison worksiteName={worksite.name} {status} branch={ui.adoptionBranch} />
+						<p class="text-sm text-ink-3">{m.sync_branch_body()}</p>
+						<p class="rounded-control border border-rule bg-inset p-3 font-medium tabular-nums">
+							{m.sync_queue({ count: status.queued })}
+						</p>
+						<strong>{m.sync_devices()}</strong>
+						{#each status.peers as peer (peer.deviceId)}<p>
+								{peer.deviceName} <code class="break-all">{peer.deviceId}</code>
+							</p>{/each}
+						<div class="grid gap-3 md:grid-cols-2">
+							{#each status.conflictBranches as branch, index (branch.branchId)}
+								{@const letter = String.fromCharCode(65 + index)}
+								{@const label = m.sync_branch_name({ letter })}
+								<div
+									class="grid content-start gap-2 rounded-control border border-rule p-4"
+									data-conflict-branch
+								>
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<h3 class="text-sm font-semibold">{label}</h3>
+										<SafetyNumber value={branch.safetyNumber} />
 									</div>
-								{:else}
-									<strong class="min-w-0 text-sm wrap-anywhere">{peer.deviceName}</strong>
-									{#if peer.thisComputer}
-										<Badge variant="secondary">{m.sync_this()}</Badge>
+									<p class="text-sm text-ink-2">
+										{m.sync_branch_revoked({
+											signer: branch.signerDeviceName,
+											revoked: branch.revokedDeviceNames.join(', ')
+										})}
+									</p>
+									{#if branch.canAdopt && status.review}
 										<Button
-											size="sm"
-											variant="ghost"
+											data-sync-decision-action
 											disabled={form.busy}
-											class="ms-auto"
-											aria-label={m.sync_rename()}
-											onclick={ui.startRename}>{m.sync_rename()}</Button
-										>
-									{:else}
-										<Button
-											size="sm"
-											variant="outline"
-											class="ml-auto"
-											disabled={form.busy}
-											onclick={() => ui.openRevoke(peer)}>{m.sync_revoke()}</Button
+											onclick={() => ui.openAdoption(branch)}
+											>{m.sync_keep_branch({ label })}</Button
 										>
 									{/if}
-								{/if}
-							</div>
-							{#if ui.renameOpen && peer.thisComputer && ui.renameError}
-								<p class="text-sm text-state-error" role="alert">{ui.renameError}</p>
-							{/if}
-							<div class="flex flex-wrap items-center gap-2">
-								{@render deviceActivity(peer)}
-							</div>
-						</li>
-					{/each}
-				</ul>
-				{#if status.revokedPeers.length > 0}
-					<div class="grid gap-1">
-						<h4 class="key">{m.sync_revoked_heading()}</h4>
-						<ul class="grid gap-1 text-sm text-ink-3">
-							{#each status.revokedPeers as peer (peer.deviceId)}
-								<li class="break-words" data-revoked-peer={peer.deviceId}>{peer.deviceName}</li>
+								</div>
 							{/each}
-						</ul>
-					</div>
+						</div>
+						<div>
+							<Button
+								variant="outline"
+								data-sync-decision-action
+								disabled={form.busy}
+								onclick={async () => {
+									await form.run({ action: 'localOnly' });
+									await focusNextDecision();
+								}}>{m.sync_private()}</Button
+							>
+						</div>
+					</li>
+				{:else if status.lifecycleState === 'revoked'}
+					<li class="grid gap-2" data-sync-decision="blocker_revoked">
+						<div>
+							<Button
+								data-sync-decision-action
+								disabled={form.busy}
+								onclick={async () => {
+									await ui.acknowledge();
+									await focusNextDecision();
+								}}>{m.sync_ack()}</Button
+							>
+						</div>
+					</li>
+				{:else if active && status.needsSetup}
+					<li class="flex flex-wrap items-center gap-2" data-sync-decision="blocker_setup">
+						<Button
+							data-sync-decision-action
+							disabled={form.busy}
+							onclick={async () => {
+								await form.run({ action: 'enable', mode: 'always_available_dropbox' });
+								await focusNextDecision();
+							}}>{m.sync_setup()}</Button
+						>
+						<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
+							>{m.sync_turn_off()}</Button
+						>
+					</li>
 				{/if}
-			</div>
 
-			<div class="grid content-start gap-3">
-				<h3 class="text-sm font-semibold">{m.sync_invitations()}</h3>
-				{#if openInvites.length > 0}
-					<div class="grid gap-2">
-						<h4 class="key">{m.sync_open_invites()}</h4>
-						<ul class="grid gap-2">
-							{#each openInvites as invite (invite.inviteId)}
+				{#if showEvidence}
+					<li
+						class="grid gap-2 rounded-control border border-rule p-4"
+						data-sync-decision="evidence"
+					>
+						<p class="text-sm">{m.sync_proof_help()}</p>
+						<Button
+							variant="outline"
+							data-sync-decision-action
+							disabled={form.busy}
+							onclick={() => void form.run({ action: 'exportEvidence' })}>{m.sync_proof()}</Button
+						>
+						{#if form.proof}<Input
+								readonly
+								aria-label={m.sync_proof()}
+								value={form.proof}
+								onclick={(event) => event.currentTarget.select()}
+							/>{/if}
+						{#if active}
+							<Input
+								aria-label={m.sync_compare()}
+								bind:value={evidence}
+								autocomplete="off"
+								spellcheck={false}
+							/>
+							<Button
+								disabled={form.busy || !evidence.trim()}
+								onclick={() => void form.run({ action: 'checkEvidence', proof: evidence.trim() })}
+								>{m.sync_compare()}</Button
+							>
+						{/if}
+					</li>
+				{/if}
+
+				{#if requestInvites.length > 0}
+					<li class="grid gap-2" data-sync-decision="approval_requests">
+						<h3 class="text-sm font-semibold">{m.sync_pending_requests()}</h3>
+						<ul class="grid gap-3 lg:grid-cols-2">
+							{#each requestInvites as invite (invite.inviteId)}
+								{@const requestDecision = decisions.find(
+									(d) => d.kind === 'approval_request' && d.invite?.inviteId === invite.inviteId
+								)}
+								{@const requestActionable = requestDecision?.actionable ?? false}
 								<li
-									class="grid gap-2 rounded-control border border-rule p-3"
-									data-open-invite={invite.inviteId}
+									class="grid content-start gap-3 rounded-control border border-s-2 border-rule border-s-ink bg-inset p-4"
+									data-request-row={invite.inviteId}
 								>
-									<span class="text-sm break-all text-ink-2"
-										>{invite.target ?? m.sync_invitation_open()}</span
-									>
-									<span class="text-xs text-ink-3">{form.remaining(invite.expiresAt)}</span>
-									<div class="flex flex-wrap items-center gap-2">
-										{#if invite.ticket}
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<strong class="text-sm break-words"
+											>{invite.requesterName ??
+												invite.requester ??
+												m.sync_requester_fallback()}</strong
+										>
+										<Badge variant="secondary">{peerMembershipLabel('pending')}</Badge>
+									</div>
+									<div class="grid gap-0.5 text-xs">
+										<span class="key">{m.sync_verification()}</span>
+										<span class="text-ink-2">
+											{peerVerificationLabel({
+												thisComputer: false,
+												safetyNumber: invite.safetyNumber
+											})}
+										</span>
+									</div>
+									{#if invite.safetyNumber}
+										<div class="grid gap-1">
+											<span class="key">{m.sync_safety_number()}</span>
+											<SafetyNumber value={invite.safetyNumber} />
+											<p class="text-xs text-ink-3">{m.sync_safety_hint()}</p>
+										</div>
+									{/if}
+									{#if requestActionable}
+										<div class="flex flex-wrap items-center gap-2">
+											<Button
+												size="sm"
+												data-sync-decision-action
+												disabled={form.busy}
+												onclick={async () => {
+													await form.run({ action: 'approve', inviteId: invite.inviteId });
+													await focusNextDecision();
+												}}>{m.sync_approve()}</Button
+											>
 											<Button
 												size="sm"
 												variant="outline"
-												onclick={() => void ui.copyInvite(invite.inviteId, invite.ticket)}
+												data-sync-decision-action
+												disabled={form.busy}
+												onclick={async () => {
+													await form.run({ action: 'decline', inviteId: invite.inviteId });
+													await focusNextDecision();
+												}}>{m.sync_decline()}</Button
 											>
-												<span
-													class="inline-grid size-4 shrink-0 place-items-center"
-													aria-hidden="true"
-												>
-													{#if ui.copiedInviteId === invite.inviteId}
-														<Check class="size-4 text-state-success" />
-													{:else}
-														<Copy class="size-4" />
-													{/if}
-												</span>
-												<span>{m.sync_copy()}</span>
-												<span class="sr-only" role="status" aria-live="polite"
-													>{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : ''}</span
-												>
-											</Button>
-										{/if}
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={form.busy}
-											onclick={() => void form.run({ action: 'cancel', inviteId: invite.inviteId })}
-											>{m.sync_cancel()}</Button
-										>
-									</div>
+										</div>
+									{:else if requestDecision?.reason}
+										<p class="text-xs text-ink-3" data-request-blocked>{requestDecision.reason}</p>
+									{/if}
 								</li>
 							{/each}
 						</ul>
-					</div>
+					</li>
 				{/if}
-				{#if requestInvites.length === 0 && openInvites.length === 0}
-					<p class="text-sm text-ink-3">{m.sync_no_invitations()}</p>
-				{/if}
-			</div>
-		</div>
-		<div
-			class="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4 text-sm"
-		>
-			<div class="flex flex-wrap items-center gap-2 text-ink-3">
-				{#if status.mode === 'always_available_dropbox'}
-					<span>{linkedAccount ? m.sync_account() + ': ' + linkedAccount : m.sync_account()}</span>
-					<a class="underline" href={resolve('/settings#privacy')}>{m.sync_manage_settings()}</a>
-				{:else}
-					<span>{m.sync_direct_body()}</span>
-				{/if}
-			</div>
-			<Button variant="outline" size="sm" onclick={ui.openJoin}>{m.sync_join_another()}</Button>
-		</div>
-	{/if}
+			</ol>
+		{/if}
 
-	{#if form.busy}
-		<p role="status" class="sync-activity text-sm text-ink-3">{m.sync_working()}</p>
-	{/if}
-	{#if form.error}
-		<p role="alert" class="text-sm text-state-error">{form.error}</p>
-	{/if}
-	{#if sync.failed}
-		<div class="flex flex-wrap items-center gap-3">
-			<p role="alert" class="text-sm text-state-error">{m.sync_error()}</p>
-			<Button variant="outline" onclick={() => void sync.load()}>{m.common_retry()}</Button>
-		</div>
-	{/if}
-</SectionCard>
+		{#if active && status && !status.needsSetup}
+			<div class="grid gap-6 lg:grid-cols-2">
+				<div class="grid content-start gap-3">
+					<div class="flex flex-wrap items-baseline justify-between gap-2">
+						<h3 class="text-sm font-semibold">{m.sync_devices()}</h3>
+						<span class="text-xs text-ink-3"
+							>{m.sync_devices_count({ count: status.peers.length })}</span
+						>
+					</div>
+					<p class="text-sm text-ink-3">{m.sync_equal()}</p>
+					<ul class="grid gap-2">
+						{#each status.peers as peer (peer.deviceId)}
+							<li
+								class="grid gap-3 rounded-control border border-rule p-3 min-[42rem]:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.7fr)_minmax(0,0.8fr)_auto] min-[42rem]:items-center"
+								data-device-row={peer.deviceId}
+							>
+								<div class="flex min-w-0 flex-wrap items-center gap-2">
+									{#if ui.renameOpen && peer.thisComputer}
+										<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+											<Input
+												aria-label={m.sync_rename_label()}
+												value={ui.renameValue}
+												oninput={(event) => (ui.renameValue = event.currentTarget.value)}
+												maxlength={64}
+												class="min-w-0 flex-1"
+											/>
+											<Button size="sm" disabled={form.busy} onclick={() => void ui.saveRename()}
+												>{m.sync_rename_save()}</Button
+											>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={form.busy}
+												onclick={() => (ui.renameOpen = false)}>{m.sync_rename_cancel()}</Button
+											>
+										</div>
+									{:else}
+										<strong class="min-w-0 text-sm wrap-anywhere">{peer.deviceName}</strong>
+										{#if peer.thisComputer}
+											<Badge variant="secondary">{m.sync_this()}</Badge>
+										{/if}
+									{/if}
+								</div>
+								<div class="grid min-w-0 gap-0.5 text-xs">
+									<span class="text-ink-2">{peerMembershipLabel('member')}</span>
+									<span class="text-ink-3" data-peer-verification>
+										{m.sync_verification()}: {peerVerificationLabel({
+											thisComputer: peer.thisComputer
+										})}
+									</span>
+								</div>
+								<div class="min-w-0 text-xs text-ink-2" data-peer-delivery>
+									{peerDeliveryLabel(peer, status.confirmed)}
+								</div>
+								<div class="min-w-0">
+									{@render deviceActivity(peer)}
+								</div>
+								{#if !(ui.renameOpen && peer.thisComputer)}
+									<div class="flex shrink-0 items-center justify-end gap-2">
+										{#if peer.thisComputer}
+											<Button
+												size="sm"
+												variant="ghost"
+												disabled={form.busy}
+												aria-label={m.sync_rename()}
+												onclick={ui.startRename}>{m.sync_rename()}</Button
+											>
+										{:else}
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={form.busy}
+												onclick={() => ui.openRevoke(peer)}>{m.sync_revoke()}</Button
+											>
+										{/if}
+									</div>
+								{/if}
+								{#if ui.renameOpen && peer.thisComputer && ui.renameError}
+									<p class="col-span-full text-sm text-state-error" role="alert">
+										{ui.renameError}
+									</p>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+					{#if status.revokedPeers.length > 0}
+						<div class="grid gap-1">
+							<h4 class="key">{m.sync_revoked_heading()}</h4>
+							<ul class="grid gap-1 text-sm text-ink-3">
+								{#each status.revokedPeers as peer (peer.deviceId)}
+									<li
+										class="flex flex-wrap items-center justify-between gap-2 break-words"
+										data-revoked-peer={peer.deviceId}
+									>
+										<span>{peer.deviceName}</span>
+										<Badge variant="secondary">{peerMembershipLabel('removed')}</Badge>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+				</div>
+
+				<div class="grid content-start gap-3">
+					<h3 class="text-sm font-semibold">{m.sync_invitations()}</h3>
+					{#if openInvites.length > 0}
+						<div class="grid gap-2">
+							<h4 class="key">{m.sync_open_invites()}</h4>
+							<ul class="grid gap-2">
+								{#each openInvites as invite (invite.inviteId)}
+									<li
+										class="grid gap-2 rounded-control border border-rule p-3"
+										data-open-invite={invite.inviteId}
+									>
+										<span class="text-sm break-all text-ink-2"
+											>{invite.target ?? m.sync_invitation_open()}</span
+										>
+										<span class="text-xs text-ink-3">{form.remaining(invite.expiresAt)}</span>
+										<div class="flex flex-wrap items-center gap-2">
+											{#if invite.ticket}
+												<Button
+													size="sm"
+													variant="outline"
+													onclick={() => void ui.copyInvite(invite.inviteId, invite.ticket)}
+												>
+													<span
+														class="inline-grid size-4 shrink-0 place-items-center"
+														aria-hidden="true"
+													>
+														{#if ui.copiedInviteId === invite.inviteId}
+															<Check class="size-4 text-state-success" />
+														{:else}
+															<Copy class="size-4" />
+														{/if}
+													</span>
+													<span>{m.sync_copy()}</span>
+													<span class="sr-only" role="status" aria-live="polite"
+														>{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : ''}</span
+													>
+												</Button>
+											{/if}
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={form.busy}
+												onclick={() =>
+													void form.run({ action: 'cancel', inviteId: invite.inviteId })}
+												>{m.sync_cancel()}</Button
+											>
+										</div>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+					{#if requestInvites.length === 0 && openInvites.length === 0}
+						<p class="text-sm text-ink-3">{m.sync_no_invitations()}</p>
+					{/if}
+				</div>
+			</div>
+			<div
+				class="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4 text-sm"
+			>
+				<div class="flex flex-wrap items-center gap-2 text-ink-3">
+					{#if status.mode === 'always_available_dropbox'}
+						<span>{linkedAccount ? m.sync_account() + ': ' + linkedAccount : m.sync_account()}</span
+						>
+						<a class="underline" href={resolve('/settings#privacy')}>{m.sync_manage_settings()}</a>
+					{:else}
+						<span>{m.sync_direct_body()}</span>
+					{/if}
+				</div>
+				<Button variant="outline" size="sm" onclick={ui.openJoin}>{m.sync_join_another()}</Button>
+			</div>
+		{/if}
+
+		{#if form.busy}
+			<p role="status" class="sync-activity text-sm text-ink-3">{m.sync_working()}</p>
+		{/if}
+		{#if form.error}
+			<p role="alert" class="text-sm text-state-error">{form.error}</p>
+		{/if}
+		{#if sync.failed}
+			<div class="flex flex-wrap items-center gap-3">
+				<p role="alert" class="text-sm text-state-error">{m.sync_error()}</p>
+				<Button variant="outline" onclick={() => void sync.load()}>{m.common_retry()}</Button>
+			</div>
+		{/if}
+	</SectionCard>
+</div>
 
 <Dialog.Root bind:open={ui.inviteOpen}>
 	<Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg">
@@ -668,22 +828,26 @@
 </Dialog.Root>
 
 <AlertDialog.Root
-	open={!!adoption}
+	open={!!ui.adoption}
 	onOpenChange={(open) => {
-		if (!open) adoption = undefined;
+		if (!open) ui.closeAdoption();
 	}}
 >
-	<AlertDialog.Content>
+	<AlertDialog.Content class="sm:max-w-2xl">
 		<AlertDialog.Header>
 			<AlertDialog.Title>{m.sync_branch()}</AlertDialog.Title>
 			<AlertDialog.Description>{m.sync_resume_confirm()}</AlertDialog.Description>
 		</AlertDialog.Header>
+		{#if ui.adoptionBranch}
+			<RecoveryComparison worksiteName={worksite.name} {status} branch={ui.adoptionBranch} />
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
-				disabled={!adoption || adoption.review !== status?.review || form.busy}
-				onclick={() => {
-					if (adoption) void form.run({ action: 'adopt', ...adoption });
+				disabled={!ui.adoptionFresh || form.busy}
+				onclick={async () => {
+					await ui.confirmAdoption();
+					await focusNextDecision();
 				}}>{m.sync_branch()}</AlertDialog.Action
 			>
 		</AlertDialog.Footer>

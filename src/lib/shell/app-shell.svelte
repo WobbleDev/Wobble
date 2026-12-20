@@ -70,6 +70,7 @@
 	let { children, data }: { children: Snippet; data: WorksiteDataset } = $props();
 	const sync = createWorksiteSync({
 		active: () => data.worksite?.id ?? '',
+		loaded: () => data.worksite?.id ?? '',
 		listen: listenForSync,
 		status: syncStatus,
 		account: syncAccount,

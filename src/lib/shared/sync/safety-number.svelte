@@ -5,7 +5,7 @@
 </script>
 
 <output
-	class="inline-block w-fit max-w-full rounded-control border border-rule bg-panel px-3 py-1 font-mono text-2xl font-semibold tracking-[0.12em] whitespace-nowrap text-ink tabular-nums"
+	class="inline-block w-fit max-w-full rounded-control border border-rule bg-panel px-3 py-1 font-mono text-xl font-semibold tracking-[0.12em] whitespace-nowrap text-ink tabular-nums sm:text-2xl"
 	aria-label={m.sync_safety_number()}
 	data-safety-number>{value}</output
 >

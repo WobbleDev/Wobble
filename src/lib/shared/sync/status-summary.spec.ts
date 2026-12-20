@@ -4,8 +4,11 @@ import type { WorksiteSyncSummary } from '#lib/client/generated/WorksiteSyncSumm
 import {
 	activeSyncReadout,
 	navSyncLabel,
-	pendingRequestCount,
 	peerActivityLabel,
+	peerDeliveryLabel,
+	peerMembershipLabel,
+	peerVerificationLabel,
+	pendingRequestCount,
 	switcherSyncSubtitle,
 	syncDotClass,
 	syncDotTone
@@ -110,6 +113,9 @@ describe('sync status summary', () => {
 		expect(peerActivityLabel({ ...base.peers[0], lastSeenAt: 1_700_000_000 }, now)).toContain(
 			'Last seen'
 		);
+		expect(peerActivityLabel({ ...base.peers[0], lastSeenAt: null, reachable: false }, now)).toBe(
+			'No activity yet'
+		);
 		expect(activeSyncReadout({ ...base, lastSyncedAt: 1_700_000_000 }, now)).toBe(
 			'Waiting for teammates'
 		);
@@ -132,5 +138,27 @@ describe('sync status summary', () => {
 				now
 			)
 		).toBe('1 peer reachable');
+	});
+	it('labels membership, verification, and confirmed-only delivery', () => {
+		expect(peerMembershipLabel('member')).toBe('Member');
+		expect(peerMembershipLabel('pending')).toBe('Awaiting approval');
+		expect(peerMembershipLabel('removed')).toBe('Removed');
+		expect(peerVerificationLabel({ thisComputer: true })).toBe('This computer');
+		expect(peerVerificationLabel({ thisComputer: false, safetyNumber: '123 456' })).toBe(
+			'Compare safety number'
+		);
+		expect(peerVerificationLabel({ thisComputer: false, safetyNumber: null })).toBe(
+			'No verification yet'
+		);
+		const peer = {
+			deviceId: 'dev-b',
+			deviceName: 'Sam',
+			thisComputer: false,
+			lastSeenAt: 1_700_000_000,
+			reachable: false
+		};
+		expect(peerDeliveryLabel(base.peers[0], ['dev-a'])).toBe('This computer');
+		expect(peerDeliveryLabel(peer, ['dev-b'])).toBe('Synced');
+		expect(peerDeliveryLabel(peer, [])).toBe('Unconfirmed');
 	});
 });

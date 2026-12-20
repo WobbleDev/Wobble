@@ -320,5 +320,22 @@
 	"unsaved_join_worksite": "Joining a synced Worksite will switch away from this Configuration and discard your unsaved changes.",
 	"unsaved_discard_and_join": "Discard changes and join",
 	"sync_manage_settings": "Manage in Settings →",
-	"sync_no_invitations": "No invitations or requests."
+	"sync_no_invitations": "No invitations or requests.",
+	"sync_role_member": "Member",
+	"sync_role_awaiting_approval": "Awaiting approval",
+	"sync_role_removed": "Removed",
+	"sync_verification": "Verification",
+	"sync_verification_compare": "Compare safety number",
+	"sync_verification_none": "No verification yet",
+	"sync_activity_none": "No activity yet",
+	"sync_join_step_invitation": "Invitation",
+	"sync_join_step_approval": "Approval",
+	"sync_join_step_open": "Open Worksite",
+	"sync_join_step_done": "Done",
+	"sync_join_opened": "Worksite opened",
+	"sync_join_retry_open": "Try opening again",
+	"sync_recovery_local": "On this computer",
+	"sync_recovery_proposed": "Proposed change",
+	"sync_recovery_waiting": "Waiting to send",
+	"sync_recovery_unavailable": "Unavailable"
 }

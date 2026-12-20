@@ -320,5 +320,22 @@
 	"unsaved_join_worksite": "Unirse a un lugar de trabajo sincronizado cambiará de Configuración y descartará tus cambios sin guardar.",
 	"unsaved_discard_and_join": "Descartar cambios y unirse",
 	"sync_manage_settings": "Administrar en Ajustes →",
-	"sync_no_invitations": "No hay invitaciones ni solicitudes."
+	"sync_no_invitations": "No hay invitaciones ni solicitudes.",
+	"sync_role_member": "Miembro",
+	"sync_role_awaiting_approval": "Pendiente de aprobación",
+	"sync_role_removed": "Dispositivo quitado",
+	"sync_verification": "Verificación",
+	"sync_verification_compare": "Comparar número de seguridad",
+	"sync_verification_none": "Sin verificación aún",
+	"sync_activity_none": "Sin actividad aún",
+	"sync_join_step_invitation": "Invitación",
+	"sync_join_step_approval": "Aprobación",
+	"sync_join_step_open": "Abrir lugar de trabajo",
+	"sync_join_step_done": "Listo",
+	"sync_join_opened": "Lugar de trabajo abierto",
+	"sync_join_retry_open": "Volver a intentar abrir",
+	"sync_recovery_local": "En esta computadora",
+	"sync_recovery_proposed": "Cambio propuesto",
+	"sync_recovery_waiting": "Pendiente de envío",
+	"sync_recovery_unavailable": "No disponible"
 }

@@ -138,14 +138,39 @@ export function relativeTime(seconds: number, now = Date.now()): string {
 	return formatRelativeTime(new Date(seconds * 1000).toISOString(), now);
 }
 
+export function peerMembershipLabel(state: 'member' | 'pending' | 'removed'): string {
+	switch (state) {
+		case 'member':
+			return m.sync_role_member();
+		case 'pending':
+			return m.sync_role_awaiting_approval();
+		case 'removed':
+			return m.sync_role_removed();
+	}
+}
+
+export function peerVerificationLabel(peer: {
+	thisComputer: boolean;
+	safetyNumber?: string | null;
+}): string {
+	if (peer.thisComputer) return m.sync_this();
+	if (peer.safetyNumber) return m.sync_verification_compare();
+	return m.sync_verification_none();
+}
+
+export function peerDeliveryLabel(peer: SyncPeer, confirmedIds: readonly string[]): string {
+	if (peer.thisComputer) return m.sync_this();
+	return confirmedIds.includes(peer.deviceId) ? m.sync_synced() : m.sync_unknown();
+}
+
 export function peerActivityLabel(peer: SyncPeer, now = Date.now()): string {
 	if (peer.reachable) return m.sync_reachable();
 	if (peer.lastSeenAt !== null)
 		return m.sync_last_seen({ time: relativeTime(peer.lastSeenAt, now) });
-	return m.sync_not_seen();
+	return m.sync_activity_none();
 }
 
 export function relativeTimestamp(seconds: number | null, now = Date.now()): string {
-	if (seconds === null) return m.sync_not_seen();
+	if (seconds === null) return m.sync_activity_none();
 	return relativeTime(seconds, now);
 }
