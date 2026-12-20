@@ -53,6 +53,9 @@ test('link, enable, invite, preview, join, rename, turn off and unlink', async (
 	// Join dialog previews the ticket locally, shows a Safety Number and checks approval.
 	await page.getByRole('button', { name: 'Join another Worksite…' }).click();
 	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	const originalDialogHandle = await joinDialog.elementHandle();
+	expect(originalDialogHandle).not.toBeNull();
+	if (!originalDialogHandle) throw new Error('Join dialog handle was null');
 	await joinDialog.getByLabel('Paste invitation code').fill(inviteTicket);
 	await expect(joinDialog.locator('[data-invite-preview]')).toContainText('My Worksite');
 	await expect(joinDialog.locator('[data-invite-preview]')).toContainText('This computer');
@@ -72,6 +75,25 @@ test('link, enable, invite, preview, join, rename, turn off and unlink', async (
 	await expect
 		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
 		.not.toBe(old);
+	// C / 9.07: the single shell-owned join dialog stays mounted across Worksite activation.
+	await expect(page.getByRole('dialog')).toHaveCount(1);
+	await expect(joinDialog).toBeVisible();
+	expect(
+		await joinDialog.evaluate(
+			(el, original) => el === original && el.isConnected,
+			originalDialogHandle
+		)
+	).toBe(true);
+	await expect(joinDialog.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+	expect(
+		await joinDialog.evaluate(
+			(el, original) => el === original && el.isConnected,
+			originalDialogHandle
+		)
+	).toBe(true);
+	await joinDialog.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(joinDialog).toBeHidden();
+	await originalDialogHandle.dispose();
 	await expect(page.getByText('This computer', { exact: true }).first()).toBeVisible();
 
 	// Inline rename of this computer.
@@ -444,4 +466,258 @@ test('unavailable Sync status offers a retry without showing local setup', async
 	await well.getByRole('button', { name: 'Try again' }).click();
 	await expect(well.getByRole('radio', { name: /Local only/ })).toBeChecked();
 	await expect(well.getByRole('alert')).toHaveCount(0);
+});
+
+test('join activation failure retries without repeating join and keeps the original dialog handle', async ({
+	page,
+	request
+}) => {
+	expect(
+		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
+	).toBe(true);
+	const invited = await request.post('/api/sync', {
+		data: { action: 'invite', target: '' }
+	});
+	expect(invited.ok()).toBe(true);
+	const { ticket } = (await invited.json()) as { ticket: string };
+
+	await page.goto('/configuration#sync');
+	await appReady(page);
+
+	let joinCalls = 0;
+	let activateAttempts = 0;
+	await page.route('**/api/sync', async (route) => {
+		const postData = route.request().postData() ?? '';
+		if (route.request().method() === 'POST' && postData.includes('"action":"join"')) {
+			joinCalls += 1;
+		}
+		await route.fallback();
+	});
+	await page.route('**/api/worksite/active', async (route) => {
+		if (route.request().method() === 'PUT') {
+			activateAttempts += 1;
+			if (activateAttempts === 1) {
+				await route.fulfill({ status: 503, body: 'Activation unavailable' });
+				return;
+			}
+		}
+		await route.fallback();
+	});
+
+	await button(page, 'Join another Worksite…').click();
+	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	const originalDialogHandle = await joinDialog.elementHandle();
+	expect(originalDialogHandle).not.toBeNull();
+	if (!originalDialogHandle) throw new Error('Join dialog handle was null');
+
+	await joinDialog.getByLabel('Paste invitation code').fill(ticket);
+	await expect(joinDialog.locator('[data-invite-preview]')).toBeVisible();
+	await joinDialog.getByRole('button', { name: 'Request access', exact: true }).click();
+	await expect(joinDialog.getByText('Request sent', { exact: true })).toBeVisible();
+
+	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
+	const retryButton = joinDialog.getByRole('button', { name: 'Try opening again', exact: true });
+	await expect(retryButton).toBeVisible();
+	await expect(joinDialog.getByRole('alert')).toBeVisible();
+	expect(joinCalls).toBe(2);
+	expect(activateAttempts).toBe(1);
+	expect(
+		await joinDialog.evaluate(
+			(el, original) => el === original && el.isConnected,
+			originalDialogHandle
+		)
+	).toBe(true);
+
+	await retryButton.click();
+	await expect(joinDialog.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+	await expect(joinDialog).toBeVisible();
+	expect(joinCalls).toBe(2);
+	expect(activateAttempts).toBe(2);
+	expect(
+		await joinDialog.evaluate(
+			(el, original) => el === original && el.isConnected,
+			originalDialogHandle
+		)
+	).toBe(true);
+
+	await joinDialog.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(joinDialog).toBeHidden();
+	await originalDialogHandle.dispose();
+});
+
+test('closing join dialog with delayed reply ignores the late response on reopen', async ({
+	page,
+	request,
+	activeWorksite
+}) => {
+	expect(
+		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
+	).toBe(true);
+	const invited = await request.post('/api/sync', {
+		data: { action: 'invite', target: '' }
+	});
+	expect(invited.ok()).toBe(true);
+	const { ticket } = (await invited.json()) as { ticket: string };
+
+	await page.goto('/configuration#sync');
+	await appReady(page);
+
+	let joinCalls = 0;
+	let signalDelayedStarted!: () => void;
+	const delayedStarted = new Promise<void>((resolve) => {
+		signalDelayedStarted = resolve;
+	});
+	let releaseDelayed!: () => void;
+	const delayedGate = new Promise<void>((resolve) => {
+		releaseDelayed = resolve;
+	});
+	let delayedFinished!: () => void;
+	const delayedDone = new Promise<void>((resolve) => {
+		delayedFinished = resolve;
+	});
+
+	await page.route('**/api/sync', async (route) => {
+		const postData = route.request().postData() ?? '';
+		if (route.request().method() === 'POST' && postData.includes('"action":"join"')) {
+			joinCalls += 1;
+			if (joinCalls === 2) {
+				const response = await route.fetch();
+				signalDelayedStarted();
+				await delayedGate;
+				await route.fulfill({ response });
+				delayedFinished();
+				return;
+			}
+		}
+		await route.fallback();
+	});
+
+	await button(page, 'Join another Worksite…').click();
+	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	await joinDialog.getByLabel('Paste invitation code').fill(ticket);
+	await expect(joinDialog.locator('[data-invite-preview]')).toBeVisible();
+	await joinDialog.getByRole('button', { name: 'Request access', exact: true }).click();
+	await expect(joinDialog.getByText('Request sent', { exact: true })).toBeVisible();
+
+	const delayedResponsePromise = page.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/sync') &&
+			response.request().method() === 'POST' &&
+			(response.request().postData() ?? '').includes('"action":"join"') &&
+			joinCalls === 2
+	);
+	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
+	await delayedStarted;
+	await page.keyboard.press('Escape');
+	await expect(joinDialog).toBeHidden();
+
+	// Reopen BEFORE releasing the delayed reply so it arrives during the new session.
+	await button(page, 'Join another Worksite…').click();
+	await expect(joinDialog).toBeVisible();
+	const reopenedInput = joinDialog.getByLabel('Paste invitation code');
+	await expect(reopenedInput).toBeVisible();
+	await expect(reopenedInput).toHaveValue('');
+
+	releaseDelayed();
+	await delayedDone;
+	const delayedResponse = await delayedResponsePromise;
+	expect(delayedResponse.ok()).toBe(true);
+	await delayedResponse.finished();
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+			})
+	);
+
+	// The reopened session remains unchanged after the browser processes the late reply.
+	await expect(joinDialog).toBeVisible();
+	await expect(reopenedInput).toHaveValue('');
+	await expect(joinDialog.getByText('Request sent', { exact: true })).toHaveCount(0);
+	await expect(joinDialog.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0);
+	await expect(joinDialog.getByRole('alert')).toHaveCount(0);
+	expect(await page.evaluate(() => localStorage.getItem('wobble.active-worksite-id'))).toBe(
+		activeWorksite.id
+	);
+});
+
+test('cancelling reconnect replacement keeps preview, reopening ordinary join never inherits replace, and focus returns', async ({
+	page,
+	request,
+	context,
+	activeWorksite
+}) => {
+	expect(
+		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
+	).toBe(true);
+	const invited = await request.post('/api/sync', {
+		data: { action: 'invite', target: '' }
+	});
+	expect(invited.ok()).toBe(true);
+	const { ticket } = (await invited.json()) as { ticket: string };
+
+	const created = await request.post('/api/worksite');
+	expect(created.status()).toBe(201);
+	const { worksite: second } = (await created.json()) as {
+		worksite: { id: string; name: string };
+	};
+
+	await page.goto('/workers');
+	await appReady(page);
+	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
+	await page.getByRole('menuitem').filter({ hasText: second.name }).click();
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
+		.toBe(second.id);
+
+	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
+	expect(
+		(
+			await context.request.post('/api/sync', {
+				data: { action: 'enable', mode: 'direct_arti' }
+			})
+		).ok()
+	).toBe(true);
+	expect((await context.request.post('/api/sync/fixture?disconnected_after_restore')).ok()).toBe(
+		true
+	);
+
+	await page.goto('/configuration#sync');
+	await appReady(page);
+
+	const reconnectButton = button(page, 'Reconnect via invite');
+	await reconnectButton.click();
+	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	await joinDialog.getByLabel('Paste invitation code').fill(ticket);
+	await expect(joinDialog.locator('[data-invite-preview]')).toContainText(activeWorksite.name);
+
+	await joinDialog.getByRole('button', { name: 'Reconnect and replace local edits' }).click();
+	const alertDialog = page.getByRole('alertdialog');
+	await expect(alertDialog).toBeVisible();
+	await alertDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(alertDialog).toBeHidden();
+	await expect(joinDialog).toBeVisible();
+	await expect(joinDialog.locator('[data-invite-preview]')).toContainText(activeWorksite.name);
+
+	await page.keyboard.press('Escape');
+	await expect(joinDialog).toBeHidden();
+	await expect(reconnectButton).toBeFocused();
+
+	const switcher = page.locator('[data-worksite-trigger]');
+	await switcher.click();
+	await page.getByRole('menuitem', { name: 'Join a synced Worksite…' }).click();
+	await expect(joinDialog).toBeVisible();
+	await joinDialog.getByLabel('Paste invitation code').fill(ticket);
+	await expect(joinDialog.locator('[data-invite-preview]')).toContainText(activeWorksite.name);
+	await expect(
+		joinDialog.getByRole('button', { name: 'Request access', exact: true })
+	).toBeVisible();
+	await expect(
+		joinDialog.getByRole('button', { name: 'Reconnect and replace local edits' })
+	).toHaveCount(0);
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+	await page.keyboard.press('Escape');
+	await expect(joinDialog).toBeHidden();
+	await expect(switcher).toBeFocused();
 });

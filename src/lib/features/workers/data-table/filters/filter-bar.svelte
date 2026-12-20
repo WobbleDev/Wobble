@@ -37,6 +37,7 @@
 	import type { SavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 
 	import type { Snippet } from 'svelte';
+	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import type { WorkersSelection } from '../selection/selection.svelte.ts';
 
 	type Props = {
@@ -49,6 +50,8 @@
 		workerCount: number;
 		/** Optional selection state so the count slot swaps matched/selected in place (4.04). */
 		selection?: WorkersSelection;
+		/** Below lg the selected count opens the record sheet in summary mode. */
+		onOpenSummary?: () => void;
 		/** Optional bulk action controls crossfaded into the trailing action slot (4.04). */
 		bulkActions?: Snippet;
 	};
@@ -61,9 +64,11 @@
 		savedViews,
 		workerCount,
 		selection,
+		onOpenSummary,
 		bulkActions
 	}: Props = $props();
 
+	const mobileViewport = new IsMobile();
 	const hasSelection = $derived((selection?.count ?? 0) > 0);
 
 	const editModel = getEditModel();
@@ -283,9 +288,21 @@
 			aria-live={hasSelection ? 'polite' : undefined}
 		>
 			{#if hasSelection}
-				<span class="font-medium text-ink">
-					{selectedCountLabel(selection?.count ?? 0)}{#if (selection?.outsideFilterCount ?? 0) > 0}
-						· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}{/if}
+				<span class="inline-flex items-center gap-1 font-medium text-ink">
+					{#if mobileViewport.current && onOpenSummary}
+						<!-- Kept raw: the mobile count is a link-styled text button inside the readout. -->
+						<button
+							type="button"
+							class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							onclick={onOpenSummary}
+						>
+							{selectedCountLabel(selection?.count ?? 0)}
+						</button>
+					{:else}
+						<span>{selectedCountLabel(selection?.count ?? 0)}</span>
+					{/if}{#if (selection?.outsideFilterCount ?? 0) > 0}
+						<span>· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}</span
+						>{/if}
 				</span>
 			{:else}
 				<span>{workerCountLabel(workerCount)}</span>

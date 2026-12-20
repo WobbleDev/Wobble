@@ -46,8 +46,6 @@ export function createConfigurationSyncState(host: {
 	let now = $state(readNow());
 	let turnOffOpen = $state(false);
 	let inviteOpen = $state(false);
-	let joinOpen = $state(false);
-	let joinReplace = $state(false);
 	let inviteTarget = $state('');
 	let copiedInviteId = $state('');
 	let renameOpen = $state(false);
@@ -133,16 +131,6 @@ export function createConfigurationSyncState(host: {
 		if (!host.form.error) revoking = null;
 	}
 
-	function openReconnect() {
-		joinReplace = true;
-		joinOpen = true;
-	}
-
-	function openJoin() {
-		joinReplace = false;
-		joinOpen = true;
-	}
-
 	async function enableSelected() {
 		const mode = host.form.mode;
 		if (!mode || mode === 'off') return;
@@ -188,8 +176,6 @@ export function createConfigurationSyncState(host: {
 		openRevoke,
 		closeRevoke,
 		confirmRevoke,
-		openReconnect,
-		openJoin,
 		enableSelected,
 		acknowledge,
 		openAdoption,
@@ -209,15 +195,6 @@ export function createConfigurationSyncState(host: {
 		},
 		set inviteOpen(value: boolean) {
 			inviteOpen = value;
-		},
-		get joinOpen() {
-			return joinOpen;
-		},
-		set joinOpen(value: boolean) {
-			joinOpen = value;
-		},
-		get joinReplace() {
-			return joinReplace;
 		},
 		get inviteTarget() {
 			return inviteTarget;

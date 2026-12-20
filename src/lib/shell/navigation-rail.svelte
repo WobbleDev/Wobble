@@ -28,7 +28,10 @@
 		syncDotClass,
 		syncDotTone
 	} from '#lib/shared/sync/status-summary.ts';
-	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
+	import {
+		joinDialogHostKey,
+		type JoinDialogHost
+	} from '#lib/shared/sync/join-dialog-host.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { appliedLocale } from '#lib/i18n/locale.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
@@ -42,10 +45,11 @@
 		$props();
 	const unsavedChanges = getUnsavedChanges();
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
+	const joinHost = getContext<JoinDialogHost>(joinDialogHostKey);
 	const rail = Sidebar.useSidebar();
 	let isPending = $state(false);
 	let errorMessage = $state('');
-	let joinOpen = $state(false);
+	let switcherButton = $state<HTMLButtonElement | null>(null);
 	const syncLabel = $derived(sync.label);
 	const tone = $derived(sync.failed ? 'warning' : syncDotTone(sync.status));
 	const syncToneClass = $derived(syncDotClass(tone));
@@ -140,12 +144,13 @@
 	}
 
 	function requestJoin() {
+		const trigger = switcherButton;
 		void unsavedChanges.request({
 			title: m.unsaved_title(),
 			description: m.unsaved_join_worksite(),
 			confirmLabel: m.unsaved_discard_and_join(),
 			run: () => {
-				joinOpen = true;
+				joinHost.request('join', trigger);
 			}
 		});
 	}
@@ -238,6 +243,7 @@
 						{#snippet child({ props })}
 							<Button
 								{...props}
+								bind:ref={switcherButton}
 								data-worksite-trigger
 								variant="outline"
 								class="min-h-tap w-full justify-between bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
@@ -396,5 +402,3 @@
 		{/each}
 	</Sidebar.Footer>
 </Sidebar.Root>
-
-<JoinWorksiteDialog bind:open={joinOpen} />

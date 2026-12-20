@@ -21,7 +21,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/shared/ui/section-card.svelte';
 	import { createSyncControls } from '#lib/shared/sync/sync-controls.svelte.ts';
-	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
+	import {
+		joinDialogHostKey,
+		type JoinDialogHost
+	} from '#lib/shared/sync/join-dialog-host.svelte.ts';
 	import {
 		activeSyncReadout,
 		peerActivityLabel,
@@ -44,6 +47,7 @@
 
 	let { worksite }: { worksite: Worksite } = $props();
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
+	const joinHost = getContext<JoinDialogHost>(joinDialogHostKey);
 	const status = $derived(sync.status);
 	let evidence = $state('');
 	let syncSectionEl = $state<HTMLElement | null>(null);
@@ -245,7 +249,8 @@
 						<Button
 							variant="outline"
 							class="h-auto min-h-9 max-w-full py-2 whitespace-normal max-md:min-h-tap"
-							onclick={ui.openJoin}>{m.sync_join_coworker()}</Button
+							onclick={(event) => joinHost.request('join', event.currentTarget)}
+							>{m.sync_join_coworker()}</Button
 						>
 					</div>
 				</div>
@@ -347,9 +352,9 @@
 									variant="outline"
 									data-sync-decision-action
 									disabled={form.busy}
-									onclick={() => {
+									onclick={(event) => {
 										ui.restoredChoice = 'reconnect';
-										ui.openReconnect();
+										joinHost.request('replace', event.currentTarget);
 									}}>{m.sync_reconnect()}</Button
 								>
 							</div>
@@ -729,7 +734,12 @@
 						<span>{m.sync_direct_body()}</span>
 					{/if}
 				</div>
-				<Button variant="outline" size="sm" onclick={ui.openJoin}>{m.sync_join_another()}</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					onclick={(event) => joinHost.request('join', event.currentTarget)}
+					>{m.sync_join_another()}</Button
+				>
 			</div>
 		{/if}
 
@@ -908,8 +918,6 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
-
-<JoinWorksiteDialog bind:open={ui.joinOpen} replace={ui.joinReplace} />
 
 <style>
 	.sync-options,

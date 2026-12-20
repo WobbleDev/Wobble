@@ -227,12 +227,12 @@
 			<div class="flex min-w-0 shrink-0 items-baseline gap-2.5" data-coverage-figure>
 				<span
 					bind:this={units}
-					class="block min-w-0 text-[length:clamp(1.25rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline tabular-nums"
+					class="block min-w-0 text-[length:clamp(1.25rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline whitespace-nowrap tabular-nums"
 					data-coverage-units
 				>
 					<span class="whitespace-nowrap">{coverageUnitParts.lead}</span
 					>{#if coverageUnitParts.rest}
-						<span class="[overflow-wrap:anywhere] text-ink-2">{coverageUnitParts.rest}</span>{/if}
+						<span class="text-ink-2">{coverageUnitParts.rest}</span>{/if}
 				</span>
 				{#if coverage.needed > 0 && coverage.gap >= 0}
 					<CheckIcon

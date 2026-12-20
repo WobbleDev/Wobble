@@ -155,6 +155,7 @@ test('a bulk Attribute edit reports its count and one Undo restores every Worker
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Department' }).click();
 	await page.getByRole('menuitemradio', { name: 'Middle of House' }).click();
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
 	await expect(statusLine(page)).toContainText('Saved Department for 2 workers');
 	const department = await storedDepartment(request, 'Ada Lovelace');
@@ -239,5 +240,6 @@ test('a submenu closed and reopened keeps the parent in place and takes input', 
 	expect(parentAfter.y).toBeCloseTo(parentBefore.y, 1);
 
 	await submenu.getByRole('menuitemradio', { name: 'Middle of House' }).click();
+	await submenu.getByRole('button', { name: 'Apply', exact: true }).click();
 	await expect(statusLine(page)).toContainText('Saved Department for 2 workers');
 });

@@ -107,7 +107,7 @@
 						data-shell-icon-button
 						variant="outline"
 						size="sm"
-						class="inline-grid size-9 shrink-0 place-items-center p-0 whitespace-nowrap lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:size-11"
+						class="inline-grid size-11 shrink-0 place-items-center p-0 whitespace-nowrap lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:h-11"
 						aria-label={m.shell_import_contacts()}
 						onclick={() => (importOpen = true)}
 					>

@@ -68,6 +68,7 @@ export function createSyncControls(host: {
 	let preview = $state<SyncInvitePreview | null>(null);
 	let inspectedTicket = $state('');
 	let inspectGeneration = 0;
+	let joinGeneration = 0;
 	let now = $state(readNow());
 	let mode = $state<SyncMode>('off');
 	async function load() {
@@ -84,7 +85,8 @@ export function createSyncControls(host: {
 			await load();
 		}
 	}
-	async function applyJoinResult(result: SyncReply, ticketValue: string) {
+	async function applyJoinResult(result: SyncReply, ticketValue: string, generation: number) {
+		if (generation !== joinGeneration) return;
 		if (result.pending) {
 			submitted = ticketValue;
 			safetyNumber = result.safetyNumber ?? '';
@@ -95,6 +97,7 @@ export function createSyncControls(host: {
 		preview = null;
 		inspectedTicket = '';
 		if (result.worksiteId) {
+			if (generation !== joinGeneration) return;
 			if (host.onJoinAccepted) {
 				await host.onJoinAccepted(result.worksiteId);
 			} else {
@@ -104,7 +107,8 @@ export function createSyncControls(host: {
 	}
 	async function withBusy(
 		work: () => Promise<void>,
-		context: 'general' | 'rename' = 'general'
+		context: 'general' | 'rename' = 'general',
+		isStale: () => boolean = () => false
 	): Promise<boolean> {
 		if (busy) return false;
 		busy = true;
@@ -112,12 +116,12 @@ export function createSyncControls(host: {
 		let ok = false;
 		try {
 			await work();
-			ok = true;
+			ok = !isStale();
 		} catch (e) {
-			error = guidance(e, context);
+			if (!isStale()) error = guidance(e, context);
 		} finally {
 			try {
-				await refresh();
+				if (!isStale()) await refresh();
 			} finally {
 				busy = false;
 			}
@@ -130,22 +134,29 @@ export function createSyncControls(host: {
 			error = m.sync_invalid();
 			return;
 		}
-		await withBusy(async () => {
-			const result = await host.action(command);
-			if (command.action === 'exportEvidence') proof = result.ticket ?? '';
-			if (command.action === 'invite') {
-				ticket = result.ticket ?? '';
-				expiry = result.expiresAt ?? 0;
-				copied = false;
-			}
-			if (command.action === 'join') {
-				submittedMode = command.consent;
-				await applyJoinResult(result, command.ticket);
-			} else if (result.worksiteId) {
-				await host.activate(result.worksiteId);
-			}
-			if (command.action === 'disable') mode = 'off';
-		});
+		const generation = command.action === 'join' ? ++joinGeneration : joinGeneration;
+		const isStale = () => command.action === 'join' && generation !== joinGeneration;
+		await withBusy(
+			async () => {
+				const result = await host.action(command);
+				if (command.action === 'exportEvidence') proof = result.ticket ?? '';
+				if (command.action === 'invite') {
+					ticket = result.ticket ?? '';
+					expiry = result.expiresAt ?? 0;
+					copied = false;
+				}
+				if (command.action === 'join') {
+					if (isStale()) return;
+					submittedMode = command.consent;
+					await applyJoinResult(result, command.ticket, generation);
+				} else if (result.worksiteId) {
+					await host.activate(result.worksiteId);
+				}
+				if (command.action === 'disable') mode = 'off';
+			},
+			'general',
+			isStale
+		);
 	}
 	async function inspect(raw: string) {
 		const value = raw.trim();
@@ -183,17 +194,25 @@ export function createSyncControls(host: {
 			error = m.sync_invalid();
 			return;
 		}
-		await withBusy(async () => {
-			await host.action({ action: 'link' });
-			submittedMode = 'always_available_dropbox';
-			const result = await host.action({
-				action: 'join',
-				ticket: value,
-				replace,
-				consent: submittedMode
-			});
-			await applyJoinResult(result, value);
-		});
+		const generation = ++joinGeneration;
+		const isStale = () => generation !== joinGeneration;
+		await withBusy(
+			async () => {
+				await host.action({ action: 'link' });
+				if (isStale()) return;
+				submittedMode = 'always_available_dropbox';
+				const result = await host.action({
+					action: 'join',
+					ticket: value,
+					replace,
+					consent: submittedMode
+				});
+				if (isStale()) return;
+				await applyJoinResult(result, value, generation);
+			},
+			'general',
+			isStale
+		);
 	}
 	async function renameDevice(name: string): Promise<boolean> {
 		return withBusy(async () => {
@@ -221,6 +240,7 @@ export function createSyncControls(host: {
 		},
 		clearJoinState() {
 			inspectGeneration += 1;
+			joinGeneration += 1;
 			submitted = '';
 			submittedMode = 'off';
 			safetyNumber = '';

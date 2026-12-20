@@ -45,7 +45,8 @@ export function createJoinProgress() {
 		reset();
 	}
 
-	function enterApproval() {
+	function enterApproval(token?: number) {
+		if (token !== undefined && !isCurrentRun(token)) return;
 		step = 'approval';
 		activationFailed = false;
 	}
@@ -77,10 +78,14 @@ export function createJoinProgress() {
 		}
 	}
 
-	async function retryOpen(activate: (id: string) => Promise<void>): Promise<boolean> {
+	async function retryOpen(
+		activate: (id: string) => Promise<void>,
+		token?: number
+	): Promise<boolean> {
+		if (token !== undefined && !isCurrentRun(token)) return false;
 		const id = targetWorksiteId;
 		if (!id || activating) return false;
-		const activeToken = runId;
+		const activeToken = token ?? runId;
 		activating = true;
 		activationFailed = false;
 		activationStartedFor = id;
@@ -99,8 +104,10 @@ export function createJoinProgress() {
 
 	function confirmLoaded(
 		activeWorksiteId: string | undefined,
-		loadedDatasetWorksiteId: string | undefined
+		loadedDatasetWorksiteId: string | undefined,
+		token?: number
 	): boolean {
+		if (token !== undefined && !isCurrentRun(token)) return false;
 		if (step !== 'open' || !targetWorksiteId || activating || activationFailed) return false;
 		if (activeWorksiteId === targetWorksiteId && loadedDatasetWorksiteId === targetWorksiteId) {
 			step = 'done';

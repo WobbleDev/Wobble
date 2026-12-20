@@ -31,11 +31,8 @@
 		heldTagAnswerIds,
 		holdsAnswer
 	} from '../../answers.ts';
-	import { bulkCopy, selectedCount } from '../../copy.ts';
+	import { bulkCopy } from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { fly } from 'svelte/transition';
-	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
-	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import {
 		deleteWorker as deleteWorkerRequest,
@@ -67,9 +64,9 @@
 		attributes: readonly WorkerAttributeDefinition[];
 		languages: readonly Language[];
 		reportEdit: (report: DataTableEditReport) => void;
-		/** Below lg the count is a button that opens the record sheet in summary mode. */
-		onOpenSummary: () => void;
-		/** The bar's own element, measured by the table so the fixed status line clears it. */
+		/** Publishes pending batch errors to the table footer so the toolbar never shifts. */
+		onErrorChange?: (message: string | null) => void;
+		/** The bar's own element, measured for confirmation feedback. */
 		barRef?: HTMLDivElement | null;
 		/** A delete is starting: the table records the row so focus can land on its replacement. */
 		onBeforeDelete?: (workerId: string) => void;
@@ -85,15 +82,12 @@
 		attributes,
 		languages,
 		reportEdit,
-		onOpenSummary,
+		onErrorChange,
 		barRef = $bindable(null),
 		onBeforeDelete,
 		onAfterDelete,
 		onFocusReturn
 	}: Props = $props();
-
-	/** The bar rises 8 px as it fades in: a selection is a state change worth seeing. It does not fade out, because the hint line it covers returns beneath it the moment the selection clears, and the two would overlap. */
-	const barMotion = $derived({ y: 8, ...transitionParams(MOTION_MS.base, motionIsReduced()) });
 
 	/** The complete, count-aware copy this bar's batches report with. */
 	const copy = bulkCopy();
@@ -110,6 +104,10 @@
 	);
 
 	const actionState = createDataTableActionState();
+
+	$effect(() => {
+		onErrorChange?.(actionState.errorMessage || null);
+	});
 
 	// The Edit and Actions menus hold the body's pointer events while open; a
 	// multi menu stays open across toggles (closeOnSelect is off), so a menu
@@ -676,55 +674,25 @@
 {/snippet}
 
 {#if selection.count > 0}
-	<!-- A single row fits the desktop hint's slot, including the shared top
-         border. When the actions wrap the footer grows with them. -->
+	<!-- Lives inside the filter bar's trailing action slot (4.04): crossfades with
+         New worker and avoids duplicating the anchored worker-count readout. -->
 	<div
 		bind:this={barRef}
 		data-testid="bulk-bar"
 		aria-busy={actionState.pending}
-		in:fly={barMotion}
-		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-s-2 border-t border-rule border-s-ink bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:relative lg:-mt-px lg:flex-wrap lg:px-4 lg:pe-[calc(1rem+var(--workers-card-space))]"
+		class="flex shrink-0 flex-nowrap items-center gap-2"
 	>
-		<div class="flex min-w-0 items-center gap-2 lg:flex-wrap">
-			<p
-				class="num min-w-0 truncate text-sm font-medium lg:overflow-visible lg:whitespace-normal"
-				role="status"
-				aria-live="polite"
-			>
-				<!-- Kept raw: the mobile count is a link-styled text button inside a sentence. -->
-				<button
-					type="button"
-					class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:hidden"
-					onclick={onOpenSummary}
-				>
-					{selectedCount(selection.count)}
-				</button><span class="max-lg:hidden">{selectedCount(selection.count)}</span
-				>{#if selection.outsideFilterCount > 0}
-					· {m.workers_outside_filters({ count: selection.outsideFilterCount })}{/if}
-			</p>
-			<Button
-				variant="outline"
-				size="sm"
-				class="min-h-tap shrink-0 lg:min-h-8"
-				aria-label={m.workers_clear_selection()}
-				disabled={actionState.pending}
-				onclick={() => {
-					selection.clear();
-					// The bar unmounts with the selection: focus goes back to the grid, not `<body>`.
-					onFocusReturn?.();
-				}}
-			>
-				<span class="lg:hidden">{m.workers_clear()}</span><span class="hidden lg:inline"
-					>{m.workers_clear_selection()}</span
-				>
-			</Button>
-		</div>
-
-		<!-- Below the Shell tier the actions fold into one menu so the bar stays on one line. -->
+		<!-- Compact container widths fold Edit/Merge/Delete into one Actions menu so search keeps 12rem. -->
 		<DropdownMenu.Root bind:open={actionsMenuOpen}>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} variant="outline" size="sm" class="min-h-tap shrink-0 lg:hidden">
+					<Button
+						{...props}
+						variant="outline"
+						size="sm"
+						class="min-h-tap shrink-0 lg:h-8 lg:min-h-8 @[56rem]:hidden"
+						disabled={actionState.pending}
+					>
 						{m.workers_bulk_actions()}
 					</Button>
 				{/snippet}
@@ -764,11 +732,17 @@
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 
-		<div class="hidden flex-wrap items-center gap-2 lg:flex">
+		<div class="hidden shrink-0 items-center gap-2 @[56rem]:flex">
 			<DropdownMenu.Root bind:open={editMenuOpen}>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="outline" size="sm" class="min-h-tap lg:min-h-8">
+						<Button
+							{...props}
+							variant="outline"
+							size="sm"
+							class="min-h-tap lg:h-8 lg:min-h-8"
+							disabled={actionState.pending}
+						>
 							{m.workers_bulk_edit()}
 						</Button>
 					{/snippet}
@@ -782,7 +756,7 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="min-h-tap lg:min-h-8"
+					class="min-h-tap lg:h-8 lg:min-h-8"
 					disabled={actionState.pending}
 					onclick={() => void openMerge()}
 				>
@@ -793,7 +767,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="min-h-tap border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive lg:min-h-8"
+				class="min-h-tap border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive lg:h-8 lg:min-h-8"
 				disabled={actionState.pending}
 				onclick={openDelete}
 			>
@@ -801,7 +775,24 @@
 			</Button>
 		</div>
 
-		{#if actionState.errorMessage}
+		<Button
+			variant="outline"
+			size="sm"
+			class="min-h-tap shrink-0 lg:h-8 lg:min-h-8"
+			aria-label={m.workers_clear_selection()}
+			disabled={actionState.pending}
+			onclick={() => {
+				selection.clear();
+				// The bar unmounts with the selection: focus goes back to the grid, not `<body>`.
+				onFocusReturn?.();
+			}}
+		>
+			<span class="@[56rem]:hidden">{m.workers_clear()}</span><span class="hidden @[56rem]:inline"
+				>{m.workers_clear_selection()}</span
+			>
+		</Button>
+
+		{#if actionState.errorMessage && !onErrorChange}
 			<p class="basis-full text-xs" role="alert">
 				<SaveStatus state="failed">{actionState.errorMessage}</SaveStatus>
 			</p>

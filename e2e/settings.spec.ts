@@ -403,10 +403,11 @@ test('open browsers receive shared preference changes and retry after polling fa
 			await route.continue();
 		});
 		await dispatchVisibilityChange(secondPage);
-		await expect(secondPage.getByRole('status')).toContainText('out of date');
+		const staleStatus = secondPage.getByRole('status').filter({ hasText: 'out of date' });
+		await expect(staleStatus).toBeVisible();
 		await secondContext.unroute('**/api/settings');
 		await dispatchVisibilityChange(secondPage);
-		await expect(secondPage.getByRole('status')).toHaveCount(0);
+		await expect(staleStatus).toHaveCount(0);
 
 		const saves = await Promise.all([
 			page.request.put('/api/settings', { data: { theme: 'light' } }),
@@ -1609,7 +1610,9 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
 		release();
-		await expect(dialog.getByRole('status')).toHaveText('Passphrase changed.');
+		await expect(dialog.getByRole('status').filter({ hasText: 'Passphrase changed.' })).toHaveText(
+			'Passphrase changed.'
+		);
 		await expect(dialog).toContainText('This recovery copy uses your previous passphrase.');
 		// The receipt opens with focus on its own Done action.
 		const done = dialog.getByRole('button', { name: 'Done', exact: true });

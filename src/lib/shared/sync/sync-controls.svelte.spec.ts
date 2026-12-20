@@ -127,3 +127,36 @@ it('uses injected clock hooks for invite countdowns', () => {
 	expect(form.remaining(165)).toBe('This invitation expired. Ask for a new code.');
 	stop();
 });
+
+it('ignores late join success and failure after clearJoinState', async () => {
+	const { action, form, activate, reload } = controls();
+	let rejectJoin!: (reason?: unknown) => void;
+	action.mockImplementationOnce(
+		() =>
+			new Promise((_, reject) => {
+				rejectJoin = reject;
+			})
+	);
+	const first = form.run(join);
+	form.clearJoinState();
+	rejectJoin(new ApiError(500, 'late failure', 'sync_unavailable'));
+	await first;
+	expect(form.error).toBe('');
+	expect(form.submitted).toBe('');
+	expect(reload).not.toHaveBeenCalled();
+
+	let resolveJoin!: (value: unknown) => void;
+	action.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => {
+				resolveJoin = resolve;
+			})
+	);
+	const second = form.run(join);
+	form.clearJoinState();
+	resolveJoin({ pending: false, worksiteId: 'ws-stale' });
+	await second;
+	expect(activate).not.toHaveBeenCalled();
+	expect(form.submitted).toBe('');
+	expect(form.busy).toBe(false);
+});

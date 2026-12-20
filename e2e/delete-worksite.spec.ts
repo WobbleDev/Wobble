@@ -128,6 +128,7 @@ test.describe('Worksite deletion', () => {
 	}) => {
 		await page.goto('/configuration');
 		await appReady(page);
+		await page.getByRole('button', { name: 'Add an agitation' }).click();
 		await page.getByLabel('Add an agitation').fill('Unsaved agitation');
 
 		await page.getByRole('button', { name: deleteWorksiteButton }).click();
@@ -250,7 +251,7 @@ test.describe('Worksite deletion', () => {
 		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
 
 		await expect(page).toHaveURL(/\/overview$/);
-		const emptyShell = page.getByRole('heading', { name: 'Create a worksite to get started' });
+		const emptyShell = page.getByRole('heading', { name: 'Create a Worksite' });
 		await expect(emptyShell).toBeVisible();
 
 		// A Worksite-requiring page must not strand the user.
@@ -372,6 +373,8 @@ test('empty Worksite switcher can still join a synced Worksite when 0 Worksites 
 	await joinDialog.getByRole('button', { name: 'Request access', exact: true }).click();
 	await expect(joinDialog.getByText('Request sent', { exact: true })).toBeVisible();
 	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
+	await expect(joinDialog.getByText('Worksite opened', { exact: true })).toBeVisible();
+	await joinDialog.getByRole('button', { name: 'Done', exact: true }).click();
 	await expect(joinDialog).toBeHidden();
 	await expect(page.getByRole('button', { name: /^Active Worksite: / })).toBeVisible();
 });

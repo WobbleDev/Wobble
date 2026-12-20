@@ -70,9 +70,6 @@
 					{m.settings_reset_settings_button()}
 				</Button>
 			</SettingsRow>
-			{#if settings.saveError}
-				<p role="alert" class="px-6 pb-2 text-sm text-state-error">{settings.saveError}</p>
-			{/if}
 		</div>
 		<div class="border-t border-rule pt-4">
 			<SettingsRow

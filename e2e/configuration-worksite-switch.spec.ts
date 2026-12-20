@@ -36,7 +36,10 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 
 	await addAttribute(page, 'Unsaved Attribute');
 
-	await page.getByLabel('Add an agitation').fill('Unsaved Agitation');
+	await page.getByRole('button', { name: 'Add an agitation', exact: true }).click();
+	const agitationInput = page.getByRole('textbox', { name: 'Add an agitation' });
+	await expect(agitationInput).toBeFocused();
+	await agitationInput.fill('Unsaved Agitation');
 	await page
 		.getByRole('button', { name: 'Add', exact: true })
 		.and(page.locator(':enabled'))

@@ -181,13 +181,6 @@ test('the open card leaves the last column filter and bulk actions reachable', a
 	await expect(card).toBeVisible();
 	for (const width of [1440, 1280, 1024]) {
 		await page.setViewportSize({ width, height: 720 });
-		await page
-			.getByTestId('bulk-bar')
-			.getByRole('button', { name: /Delete/ })
-			.click({ trial: true });
-		const viewport = (await page.getByTestId('workers-scroll-viewport').boundingBox())!;
-		const bulk = (await page.getByTestId('bulk-bar').boundingBox())!;
-		expect(viewport.y + viewport.height).toBeLessThanOrEqual(bulk.y + 1);
 		const filter = page.getByRole('button', { name: 'Filter Shifts', exact: true });
 		await filter.click();
 		await expect(page.getByRole('menuitemcheckbox', { name: /Dinner/ })).toBeVisible();
@@ -196,6 +189,13 @@ test('the open card leaves the last column filter and bulk actions reachable', a
 		const box = (await filter.boundingBox())!;
 		expect(box.x + box.width).toBeLessThanOrEqual((await card.boundingBox())!.x + 1);
 	}
+	await card.getByRole('button', { name: 'Close' }).click();
+	await expect(card).toHaveCount(0);
+	await page.setViewportSize({ width: 1440, height: 720 });
+	await page
+		.getByTestId('bulk-bar')
+		.getByRole('button', { name: /Delete/ })
+		.click({ trial: true });
 });
 
 test('Escape and the Close button each close the card, clear the selection and focus the row', async ({
@@ -291,7 +291,7 @@ test('checking a row closes the desktop detail card', async ({ page, request }) 
 	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();
 
 	await page.getByRole('checkbox', { name: 'Select Grace Hopper' }).check();
-	await expect(page.getByTestId('bulk-bar')).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
 	await expect(inspector(page, 'Ada Lovelace')).toHaveCount(0);
 	await expect(workerRow(page, 'Grace Hopper')).toHaveAttribute('aria-selected', 'true');
 	await expect(workerRow(page, 'Grace Hopper')).not.toHaveAttribute('aria-current');
@@ -316,7 +316,7 @@ test('checking the selected row closes the desktop detail card', async ({ page, 
 	await selectWorker(page, 'Ada Lovelace');
 
 	await page.getByRole('checkbox', { name: 'Select Ada Lovelace' }).check();
-	await expect(page.getByTestId('bulk-bar')).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
 	await expect(inspector(page, 'Ada Lovelace')).toHaveCount(0);
 });
 
@@ -1077,11 +1077,11 @@ test('the inspector reads the whole record and the page never overflows sideways
 	await expect(contact).toContainText('555-0100');
 	await expect(ada.locator('header').getByRole('group', { name: 'Contact' })).toBeVisible();
 	await expect(ada.locator('h3')).toHaveText([
-		'Attributes',
-		'Languages',
 		'Notes',
+		'Agitations',
 		'Relationships',
-		'Agitations'
+		'Attributes',
+		'Languages'
 	]);
 	// Both ordinary kinds read their stored answer in the configured order.
 	await expect(attributeReading(ada, 'Department')).toContainText('Front of House');

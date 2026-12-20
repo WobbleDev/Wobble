@@ -8,45 +8,62 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { createJoinProgress, type JoinStep } from './join-progress.svelte.ts';
+	import { type JoinStep } from './join-progress.svelte.ts';
+	import { joinDialogHostKey, type JoinDialogHost } from './join-dialog-host.svelte.ts';
 	import { createSyncControls } from './sync-controls.svelte.ts';
 
 	let {
 		open = $bindable(false),
 		replace = false,
+		sessionId,
+		onOpenChange,
 		onjoined
 	}: {
 		open?: boolean;
 		replace?: boolean;
+		sessionId?: number;
+		onOpenChange?: (open: boolean) => void;
 		onjoined?: (id: string) => void | Promise<void>;
 	} = $props();
 
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
-	const progress = createJoinProgress();
+	const joinHost = getContext<JoinDialogHost | undefined>(joinDialogHostKey);
+	const progress = sync.joinProgress;
 	let activeRunToken = 0;
+	let destroyed = false;
 
-	async function activateTarget(id: string) {
+	function isSessionActive(token: number): boolean {
+		if (destroyed || !open || !progress.isCurrentRun(token)) return false;
+		if (sessionId !== undefined && joinHost && !joinHost.isCurrent(sessionId)) return false;
+		return true;
+	}
+
+	async function activateTarget(id: string, token = activeRunToken) {
+		if (!isSessionActive(token)) return;
 		await sync.activateWorksite(id);
+		if (!isSessionActive(token)) return;
 		await onjoined?.(id);
-		progress.confirmLoaded(sync.activeWorksiteId(), sync.loadedWorksiteId());
+		if (!isSessionActive(token)) return;
+		progress.confirmLoaded(sync.activeWorksiteId(), sync.loadedWorksiteId(), token);
 	}
 
 	const form = createSyncControls({
 		account: () => sync.readAccount(),
 		action: (command) => sync.runAction(command),
 		reload: sync.load,
-		activate: activateTarget,
+		activate: (id) => activateTarget(id, activeRunToken),
 		onJoinAccepted: async (id) => {
-			if (!open || !progress.isCurrentRun(activeRunToken)) return;
+			const token = activeRunToken;
+			if (!isSessionActive(token)) return;
 			inviteInput = '';
-			await progress.enterOpen(id, activateTarget, activeRunToken);
+			await progress.enterOpen(id, (targetId) => activateTarget(targetId, token), token);
 		}
 	});
 	onMount(form.start);
 	onDestroy(() => {
+		destroyed = true;
 		inviteInput = '';
 		form.clearJoinState();
-		progress.reset();
 	});
 
 	let inviteInput = $state('');
@@ -86,10 +103,13 @@
 
 	$effect(() => {
 		if (!open || progress.step !== 'open') return;
+		if (progress.activating) return;
+		const token = activeRunToken;
 		const activeId = sync.activeWorksiteId();
 		const loadedId = sync.loadedWorksiteId();
 		untrack(() => {
-			progress.confirmLoaded(activeId, loadedId);
+			if (!isSessionActive(token)) return;
+			progress.confirmLoaded(activeId, loadedId, token);
 		});
 	});
 
@@ -105,42 +125,44 @@
 			inviteInput = '';
 			confirmReplace = false;
 			form.clearJoinState();
-			progress.reset();
 		}
 	});
 
 	async function submitJoin() {
 		if (!canSubmit || !preview) return;
 		const token = activeRunToken;
+		if (!isSessionActive(token)) return;
 		await form.run({ action: 'join', ticket: trimmed, replace, consent: preview.mode });
-		if (!open || !progress.isCurrentRun(token)) return;
+		if (!isSessionActive(token)) return;
 		if (form.submitted) {
-			progress.enterApproval();
+			progress.enterApproval(token);
 		}
 	}
 
 	async function checkApproval() {
 		if (form.busy) return;
 		const token = activeRunToken;
+		if (!isSessionActive(token)) return;
 		await form.run({
 			action: 'join',
 			ticket: form.submitted,
 			replace,
 			consent: form.submittedMode
 		});
-		if (!open || !progress.isCurrentRun(token)) return;
+		if (!isSessionActive(token)) return;
 		if (form.submitted) {
-			progress.enterApproval();
+			progress.enterApproval(token);
 		}
 	}
 
 	async function executeJoin() {
 		const token = activeRunToken;
+		if (!isSessionActive(token)) return;
 		if (needsDropboxLink) {
 			await form.linkAndJoin(trimmed, replace);
-			if (!open || !progress.isCurrentRun(token)) return;
+			if (!isSessionActive(token)) return;
 			if (form.submitted) {
-				progress.enterApproval();
+				progress.enterApproval(token);
 			}
 		} else {
 			await submitJoin();
@@ -148,6 +170,7 @@
 	}
 
 	async function primary() {
+		if (!isSessionActive(activeRunToken)) return;
 		if (replace && !confirmReplace) {
 			confirmReplace = true;
 			return;
@@ -156,11 +179,18 @@
 	}
 
 	async function retryOpening() {
-		await progress.retryOpen(activateTarget);
+		const token = activeRunToken;
+		if (!isSessionActive(token)) return;
+		await progress.retryOpen((targetId) => activateTarget(targetId, token), token);
 	}
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root
+	bind:open
+	onOpenChange={(next) => {
+		onOpenChange?.(next);
+	}}
+>
 	<Dialog.Content class="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-lg">
 		<Dialog.Header class="shrink-0 gap-3 px-6 pe-12 pt-6">
 			<div class="grid gap-1">
@@ -282,7 +312,12 @@
 					<Button disabled>{m.sync_working()}</Button>
 				{/if}
 			{:else if currentStep === 'done'}
-				<Button onclick={() => (open = false)}>{m.sync_join_step_done()}</Button>
+				<Button
+					onclick={() => {
+						open = false;
+						onOpenChange?.(false);
+					}}>{m.sync_join_step_done()}</Button
+				>
 			{:else if pending}
 				<Button disabled={form.busy} onclick={() => void checkApproval()}>
 					{form.busy ? m.sync_working() : m.sync_check()}

@@ -49,13 +49,13 @@ test('Merge is offered for exactly two selected workers and works from the keybo
 	await page.keyboard.press('Enter');
 
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByText(/^Merged .+ into .+$/)).toBeVisible();
+	const statusLine = page.getByTestId('status-line');
+	await expect(statusLine).toContainText('Merged Grace Hopper into Ada Lovelace');
 	await expect(rows(page)).toHaveCount(7);
 
 	// WebKit can press Undo before the status line has settled, so the click lands on
 	// nothing and the merge stays. Wait for the control, press it, and let the "Undone"
 	// message prove the press registered before counting the restored rows (#105).
-	const statusLine = page.getByTestId('status-line');
 	const undo = statusLine.getByRole('button', { name: 'Undo', exact: true });
 	await expect(statusLine).toHaveAttribute('data-empty', 'false');
 	await expect(undo).toBeVisible();

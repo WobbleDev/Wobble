@@ -35,6 +35,7 @@
 	import { createGridFocusReturn } from './keyboard/grid-focus-return.ts';
 	import { selectShortcutHints } from './shortcut-hints.ts';
 	import { confirmWorkerRows } from '#lib/shared/ui/confirm-change.ts';
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { createRecordOrigin } from '../record-panel/record-origin.svelte.ts';
 	import StatusLine from '#lib/features/workers/status-line.svelte';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
@@ -134,10 +135,8 @@
 		person
 	}: DataTableProps = $props();
 	let scrollViewport = $state<HTMLElement | null>(null);
-	/** The bulk bar's own element, measured so the fixed status line can sit above it. */
-	let bulkBarElement = $state<HTMLDivElement | null>(null);
-	/** The bulk bar's measured height in px; 0 while no rows are checked. */
-	let bulkBarHeight = $state(0);
+	/** Pending bulk batch failure surfaced in the table footer so the toolbar never shifts. */
+	let bulkErrorMessage = $state<string | null>(null);
 	/** The view's one status line; this table reports into it like every edit path. */
 	const editModel = getEditModel();
 	/** Captures the originating row center for the desktop record panel opening motion (5.01). */
@@ -300,21 +299,6 @@
 
 	$effect(() => {
 		selection.setVisibleIds(rows.map((row) => row.original.id));
-	});
-
-	// The status line is fixed to the viewport, so it reads the bulk bar's height from
-	// here: measured rather than assumed, because a wrapped bar changes height.
-	$effect(() => {
-		const element = bulkBarElement;
-		if (!element) {
-			bulkBarHeight = 0;
-			return;
-		}
-		const measure = () => (bulkBarHeight = element.offsetHeight);
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		measure();
-		return () => observer.disconnect();
 	});
 
 	/**
@@ -774,12 +758,8 @@
 
 <!-- Padding leaves room for the panel's ring and shadow; nothing above this clips overflow.
      The record card overhangs the table card by the same 0.625rem at its top and its bottom.
-     The bottom edge sits where the Mapping canvas's does: flush with the shell's gutter.
-     Below lg there is no panel, so the card runs down over the shell's bottom gutter
-     (1rem) and the bulk bar, last in the card, ends at the bottom of the viewport. -->
-<div
-	class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0 max-lg:h-[calc(100%+1rem)] max-lg:shrink-0"
->
+     The bottom edge sits where the Mapping canvas's does: flush with the shell's gutter. -->
+<div class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0">
 	<div
 		class="relative flex min-h-0 min-w-0 flex-1 gap-4"
 		style="--workers-card-width: 21rem"
@@ -807,12 +787,27 @@
 				{languages}
 				{savedViews}
 				{selection}
+				onOpenSummary={openSummary}
 				workerCount={table.getFilteredRowModel().rows.length}
-			/>
+			>
+				{#snippet bulkActions()}
+					<DataTableBulkBar
+						{selection}
+						workers={data}
+						{attributes}
+						{languages}
+						{reportEdit}
+						onErrorChange={(message) => (bulkErrorMessage = message)}
+						onBeforeDelete={gridFocus.noteRemoval}
+						onAfterDelete={gridFocus.afterRemoval}
+						onFocusReturn={gridFocus.afterRemoval}
+					/>
+				{/snippet}
+			</DataTableFilterBar>
 			<SavedViewReviewDialog views={savedViews} {attributes} />
 			<!-- Keep each column in place when opening a Worker, but make the last
                  column reachable without closing the card. Only the scrollport narrows. -->
-			<div class="grid-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
+			<div class="grid-frame relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:min-h-56">
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div
@@ -1035,12 +1030,8 @@
 					></div>
 				{/if}
 			</div>
-			<!-- Reserve the normal hint slot, then let a wrapped bulk bar grow above
-                 that floor. No row or scrollbar should end up behind its actions. -->
-			<div
-				class="relative flex shrink-0 flex-col max-lg:flex-col-reverse lg:min-h-12"
-				style="--bulk-bar-height: {bulkBarHeight}px"
-			>
+			<!-- Reserve the normal shortcut footer slot with the Escape summary while rows are selected. -->
+			<div class="relative flex shrink-0 flex-col lg:min-h-12">
 				{#if activeShortcutHints.length > 0}
 					<p
 						data-testid="shortcut-hint"
@@ -1056,18 +1047,11 @@
 						{/each}
 					</p>
 				{/if}
-				<DataTableBulkBar
-					{selection}
-					workers={data}
-					{attributes}
-					{languages}
-					{reportEdit}
-					onOpenSummary={openSummary}
-					bind:barRef={bulkBarElement}
-					onBeforeDelete={gridFocus.noteRemoval}
-					onAfterDelete={gridFocus.afterRemoval}
-					onFocusReturn={gridFocus.afterRemoval}
-				/>
+				{#if bulkErrorMessage}
+					<p class="border-t border-rule bg-inset px-3 py-1.5 text-xs lg:px-4" role="alert">
+						<SaveStatus state="failed">{bulkErrorMessage}</SaveStatus>
+					</p>
+				{/if}
 				<StatusLine />
 			</div>
 		</div>

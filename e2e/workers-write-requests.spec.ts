@@ -47,7 +47,8 @@ test('an inline Attribute edit and a bulk Attribute edit each reload the dataset
 	await page.getByRole('checkbox', { name: 'Select Grace Hopper' }).check();
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Department' }).click();
-	await page.getByRole('menuitemradio', { name: 'Middle of House' }).click();
+	await page.getByRole('menuitemradio', { name: 'Front of House' }).click();
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 	await expect(page.getByText('Saved Department for 2 workers')).toBeVisible();
 	await expect.poll(() => datasetRequests).toBe(1);
 });

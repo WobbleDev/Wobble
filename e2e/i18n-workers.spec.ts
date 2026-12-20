@@ -74,11 +74,11 @@ test('the table and record read in Spanish while names and Worksite vocabulary s
 	await selectWorker(page, 'Ada Lovelace');
 	const ada = page.getByRole('complementary', { name: 'Detalles del trabajador: Ada Lovelace' });
 	await expect(ada.locator('h3')).toHaveText([
-		'Atributos',
-		'Idiomas',
 		'Notas',
+		'Asuntos laborales',
 		'Relaciones',
-		'Asuntos laborales'
+		'Atributos',
+		'Idiomas'
 	]);
 	// Contact sits in the header as a named group; its terms are read by a screen reader.
 	const contact = ada.getByRole('group', { name: 'Contacto' });
@@ -195,9 +195,9 @@ test('filters and bulk updates use Spanish, keeping canonical filter values', as
 
 	// Zero, one and many selected Workers each read as a complete Spanish message.
 	await page.getByRole('checkbox', { name: 'Seleccionar a Ada Lovelace' }).check();
-	await expect(page.getByTestId('bulk-bar')).toContainText('1 seleccionado');
+	await expect(page.getByTestId('worker-count')).toContainText('1 seleccionado');
 	await page.getByRole('checkbox', { name: 'Seleccionar a Grace Hopper' }).check();
-	await expect(page.getByTestId('bulk-bar')).toContainText('2 seleccionados');
+	await expect(page.getByTestId('worker-count')).toContainText('2 seleccionados');
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Borrar selección' }).click();
 	await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
 
@@ -262,6 +262,10 @@ test('Contact import explains unusable phones and skipped rows in Spanish', asyn
 				'Annie Easley,abc\n'
 		)
 	});
+
+	await expect(importer.getByRole('heading', { name: 'Asignar columnas' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Revisar filas' }).click();
+	await expect(importer.getByRole('heading', { name: 'Revisar' })).toBeVisible();
 
 	await expect(importer.getByText('No es un número de 10 dígitos', { exact: true })).toHaveCount(2);
 	await expect(importer.getByText('Lista, teléfono en blanco')).toHaveCount(2);

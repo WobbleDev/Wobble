@@ -135,7 +135,10 @@ test('Agitation and Language lists fold and count distinct Workers holding them'
 		{ section: 'languages-section', input: 'Add a language', kind: 'languages' as const }
 	];
 	for (const list of lists) {
-		const input = page.getByRole('textbox', { name: list.input });
+		const listSection = page.getByTestId(list.section);
+		await listSection.getByRole('button', { name: list.input, exact: true }).click();
+		const input = listSection.getByRole('textbox', { name: list.input });
+		await expect(input).toBeFocused();
 		for (const value of ['One ' + suffix, 'Two ' + suffix]) {
 			await input.fill(value);
 			await input.press('Enter');

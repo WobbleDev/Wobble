@@ -95,9 +95,11 @@ test('contact values copy', async ({ page, request, context, browserName }) => {
 test('Relationships show a count and open the Worker on the Mapping', async ({ page, request }) => {
 	await openWorkersTable(page, request, { seed });
 	const record = await open(page, 'Ada Lovelace');
+	const relationships = record.locator('section[aria-labelledby="record-relationships"]');
 
-	await expect(record.getByTestId('relationship-count')).toHaveText('1 relationship');
-	await record.getByRole('button', { name: 'Show on Mapping' }).click();
+	await expect(relationships.getByRole('heading', { name: 'Relationships' })).toBeVisible();
+	await expect(relationships.getByTestId('relationship-count')).toHaveText('1');
+	await relationships.getByRole('button', { name: 'Show on Mapping' }).click();
 	await expect(page).toHaveURL(/\/mapping/);
 	expect(new URL(page.url()).search).not.toContain('Ada');
 });

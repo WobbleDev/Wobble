@@ -61,6 +61,11 @@
 	import type { WorksiteDataset } from '#lib/client/dataset-api.ts';
 
 	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
+	import {
+		createJoinDialogHost,
+		joinDialogHostKey
+	} from '#lib/shared/sync/join-dialog-host.svelte.ts';
+	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
 	import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
 	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
@@ -82,6 +87,34 @@
 		refresh: refreshWorkers
 	});
 	setContext(worksiteSyncKey, sync);
+	function restoreJoinFocus(trigger: HTMLElement | null) {
+		void tick().then(() => {
+			if (joinHost.current !== null) return;
+			const active = document.activeElement;
+			if (active && active !== document.body && active.isConnected) return;
+			if (
+				trigger &&
+				trigger.isConnected &&
+				!('disabled' in trigger && Boolean((trigger as HTMLButtonElement).disabled))
+			) {
+				trigger.focus({ preventScroll: true });
+				return;
+			}
+			document.getElementById('main-content')?.focus({ preventScroll: true });
+		});
+	}
+	const joinHost = createJoinDialogHost({
+		activeWorksiteId: () => data.worksite?.id ?? '',
+		progress: sync.joinProgress,
+		restoreFocus: restoreJoinFocus
+	});
+	setContext(joinDialogHostKey, joinHost);
+	$effect(() => {
+		const id = data.worksite?.id ?? '';
+		untrack(() => {
+			joinHost.handleActiveWorksiteChange(id);
+		});
+	});
 	$effect(() => {
 		const id = data.worksite?.id;
 		untrack(() => {
@@ -117,6 +150,7 @@
 		});
 	});
 	onMount(sync.start);
+	onMount(() => () => joinHost.dispose());
 	/* A desktop app has no browser menu. Fields keep theirs (paste, spell check), and
 	   so does selected text in a selectable element, so Copy still works. */
 	function suppressContextMenu(event: MouseEvent) {
@@ -571,3 +605,16 @@
 </Tooltip.Provider>
 
 <UnsavedChangesDialog guard={unsaved} />
+{#if joinHost.current}
+	{@const session = joinHost.current}
+	{#key session.id}
+		<JoinWorksiteDialog
+			open={true}
+			replace={session.mode === 'replace'}
+			sessionId={session.id}
+			onOpenChange={(next) => {
+				if (!next) joinHost.close(session.id);
+			}}
+		/>
+	{/key}
+{/if}

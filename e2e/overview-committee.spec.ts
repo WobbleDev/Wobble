@@ -211,7 +211,8 @@ test('locks the Committee card and both header lines as the Committee grows', as
 		headingLine: number;
 		headingOffset: number;
 		figureHeight: number;
-		figureLine: number;
+		unitsHeight: number;
+		unitsLine: number;
 		figureOffset: number;
 		headingClipped: boolean;
 		figureClipped: boolean;
@@ -253,7 +254,8 @@ test('locks the Committee card and both header lines as the Committee grows', as
 					headingLine: parseFloat(getComputedStyle(heading).lineHeight),
 					headingOffset: heading.getBoundingClientRect().top - cardBox.top,
 					figureHeight: figure.getBoundingClientRect().height,
-					figureLine: parseFloat(getComputedStyle(figure).lineHeight),
+					unitsHeight: units.getBoundingClientRect().height,
+					unitsLine: parseFloat(getComputedStyle(units).lineHeight),
 					figureOffset: figure.getBoundingClientRect().top - cardBox.top,
 					headingClipped: heading.scrollWidth > heading.clientWidth + 1,
 					figureClipped: units.scrollWidth > units.clientWidth + 1,
@@ -274,7 +276,8 @@ test('locks the Committee card and both header lines as the Committee grows', as
 		expect(reading.height).toBeCloseTo(baseline.height, 0);
 		expect(reading.row1Height).toBeCloseTo(baseline.row1Height, 0);
 		expect(reading.headingHeight).toBeCloseTo(reading.headingLine, 0);
-		expect(reading.figureHeight).toBeCloseTo(reading.figureLine, 0);
+		expect(reading.figureHeight).toBeCloseTo(baseline.figureHeight, 0);
+		expect(reading.unitsHeight).toBeCloseTo(reading.unitsLine, 0);
 		expect(reading.headingOffset).toBeCloseTo(baseline.headingOffset, 0);
 		expect(reading.figureOffset).toBeCloseTo(baseline.figureOffset, 0);
 		expect(reading.headingClipped).toBe(false);

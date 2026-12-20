@@ -38,6 +38,8 @@ describe('join progress', () => {
 		expect(progress.open).toBe(false);
 		expect(progress.targetWorksiteId).toBeNull();
 		expect(progress.isCurrentRun(staleToken)).toBe(false);
+		progress.enterApproval(staleToken);
+		expect(progress.step).toBe('invitation');
 		expect(await progress.enterOpen('ws-late', activate, staleToken)).toBe(false);
 	});
 });
