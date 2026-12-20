@@ -38,6 +38,7 @@
 	--motion-disclosure: 180ms;
 	--motion-base: 200ms;
 	--motion-slow: 320ms;
+	--motion-reveal: 360ms;
 	--motion-travel: 480ms;
 	/* One easing family: quint out for things that arrive, quint in-out for things
 	   that move a distance. */

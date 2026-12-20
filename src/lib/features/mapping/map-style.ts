@@ -123,20 +123,27 @@ export function showsLabel(nodeId: string, viewModel: MapViewModel): boolean {
 }
 
 /**
- * A Worker's dot radius from its recorded Relationship count.
+ * A Worker's dot radius from its recorded Relationship count and base scoped
+ * scene population (before highlighting or Isolate).
  *
- * The approved bound is `min(4 + 4 * degree, 24)`: a lone Worker draws at 4
- * user units, and a hub caps at 24 instead of sizing the canvas around itself
- * — hub spacing in the layouts keeps the degree difference readable without a
- * larger disc. The cap means a radius never reports an exact count back — the
- * count stays in the node's accessible name and in the dossier, which is
- * where exactness lives.
+ * For `d = clamp(degree, 0, 5)` and `t = clamp((n - 12) / 20, 0, 1)`, the
+ * approved formula is `4 + 4d - 6(1 - t)(d / 5)²`:
+ * - At `n <= 12`: `4, 7.76, 11.04, 13.84, 16.16, 18`.
+ * - At `n >= 32` (or when `baseWorkerCount` is omitted): `4, 8, 12, 16, 20, 24`.
+ *
+ * The cap means a radius never reports an exact count back — the count stays
+ * in the node's accessible name and in the dossier, which is where exactness
+ * lives.
  */
-export function nodeRadius(relationshipCount: number): number {
-	const degree = Number.isFinite(relationshipCount)
-		? Math.max(0, Math.floor(relationshipCount))
-		: 0;
-	return Math.min(4 + 4 * degree, 24);
+export function nodeRadius(relationshipCount: number, baseWorkerCount?: number): number {
+	const raw = Number.isFinite(relationshipCount) ? Math.floor(relationshipCount) : 0;
+	const degree = Math.min(5, Math.max(0, raw));
+	const t =
+		baseWorkerCount === undefined || !Number.isFinite(baseWorkerCount)
+			? 1
+			: Math.min(1, Math.max(0, (baseWorkerCount - 12) / 20));
+	const d = degree / 5;
+	return 4 + 4 * degree - 6 * (1 - t) * d * d;
 }
 
 /**

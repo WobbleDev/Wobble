@@ -8,6 +8,9 @@
 	import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
 	import ZoomOutIcon from '@lucide/svelte/icons/zoom-out';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import { onDestroy, tick } from 'svelte';
+	import { parseZoomPercent } from '../zoom-input.ts';
 	import HighlighterIcon from '@lucide/svelte/icons/highlighter';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -98,6 +101,8 @@
 		 * centring the reset control asks for.
 		 */
 		onResetFrame: () => void;
+		/** Whether a nonempty map scene is currently drawn; disables Fit when false. */
+		hasScene?: boolean;
 		onClearFilters: () => void;
 		/** The canvas the Filter popover stays inside. */
 		boundary: HTMLElement | undefined;
@@ -135,6 +140,7 @@
 		onResumeUndo,
 		onReset,
 		onResetFrame,
+		hasScene = true,
 		onClearFilters,
 		boundary,
 		stripHeight = $bindable(0)
@@ -143,6 +149,100 @@
 	const noneValue = '__none__';
 	let zoomOpen = $state(false);
 	const zoomPercent = $derived(Math.round((panZoom.zoom / panZoom.framedZoom) * 100));
+	let zoomDraft = $state('');
+	let zoomError = $state(false);
+	let zoomInputElement = $state<HTMLInputElement | null>(null);
+	const zoomErrorId = 'map-zoom-percent-error';
+
+	function openZoomPopover(nextOpen: boolean) {
+		zoomOpen = nextOpen;
+		if (nextOpen) {
+			zoomDraft = String(zoomPercent);
+			zoomError = false;
+			void tick().then(() => {
+				zoomInputElement?.focus();
+				zoomInputElement?.select();
+			});
+		} else {
+			zoomError = false;
+		}
+	}
+
+	function applyZoomDraft() {
+		const parsed = parseZoomPercent(zoomDraft);
+		if (parsed === undefined) {
+			zoomError = true;
+			zoomInputElement?.focus();
+			return;
+		}
+		zoomError = false;
+		panZoom.zoomToPercent(parsed);
+		zoomOpen = false;
+	}
+
+	let fitConfirmed = $state(false);
+	let fitPendingRevision = $state<number | undefined>(undefined);
+	let fitConfirmTimer: ReturnType<typeof setTimeout> | undefined;
+	let fitSnapshot: { zoom: number; panX: number; panY: number } | undefined;
+
+	function cancelFitConfirmation() {
+		if (fitConfirmTimer !== undefined) {
+			clearTimeout(fitConfirmTimer);
+			fitConfirmTimer = undefined;
+		}
+		fitConfirmed = false;
+		fitPendingRevision = undefined;
+		fitSnapshot = undefined;
+	}
+
+	function confirmFit() {
+		cancelFitConfirmation();
+		fitConfirmed = true;
+		fitSnapshot = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
+		fitConfirmTimer = setTimeout(() => {
+			fitConfirmed = false;
+			fitConfirmTimer = undefined;
+			fitSnapshot = undefined;
+		}, 1200);
+	}
+
+	function triggerFit() {
+		if (!hasScene) return;
+		cancelFitConfirmation();
+		onResetFrame();
+		if (panZoom.animating) {
+			fitPendingRevision = panZoom.revision;
+		} else {
+			confirmFit();
+		}
+	}
+
+	$effect(() => {
+		const animating = panZoom.animating;
+		const revision = panZoom.revision;
+		const zoom = panZoom.zoom;
+		const panX = panZoom.panX;
+		const panY = panZoom.panY;
+		if (fitPendingRevision !== undefined) {
+			if (revision !== fitPendingRevision) {
+				cancelFitConfirmation();
+			} else if (!animating) {
+				confirmFit();
+			}
+		} else if (
+			fitConfirmed &&
+			fitSnapshot &&
+			(zoom !== fitSnapshot.zoom || panX !== fitSnapshot.panX || panY !== fitSnapshot.panY)
+		) {
+			cancelFitConfirmation();
+		}
+	});
+
+	$effect(() => {
+		if (!hasScene) cancelFitConfirmation();
+	});
+
+	onDestroy(cancelFitConfirmation);
 
 	/** The undo offer confirms a clear or reset: it fades in, and fades out when it lapses. */
 	const offerMotion = $derived(transitionParams(MOTION_MS.base, motionIsReduced()));
@@ -800,7 +900,7 @@
 				</Button>
 			{/snippet}
 		</IconTip>
-		<Popover.Root bind:open={zoomOpen}>
+		<Popover.Root open={zoomOpen} onOpenChange={openZoomPopover}>
 			<Popover.Trigger>
 				{#snippet child({ props })}
 					<Button
@@ -814,19 +914,68 @@
 					</Button>
 				{/snippet}
 			</Popover.Trigger>
-			<Popover.Content collisionBoundary={boundary} class="w-28 gap-0 p-1">
-				{#each [50, 75, 100, 150, 200, 300, 400] as percent (percent)}
-					<Button
-						variant="ghost"
-						size="sm"
-						class="num justify-end aria-pressed:bg-chip"
-						aria-pressed={zoomPercent === percent}
-						onclick={() => {
-							panZoom.zoomToPercent(percent);
-							zoomOpen = false;
-						}}>{percent}%</Button
-					>
-				{/each}
+			<Popover.Content
+				collisionBoundary={boundary}
+				class="flex w-36 max-w-[calc(100vw-1.5rem)] flex-col gap-1 p-1.5"
+			>
+				<form
+					class="flex flex-col gap-1"
+					onsubmit={(event) => {
+						event.preventDefault();
+						applyZoomDraft();
+					}}
+				>
+					<div class="relative flex items-center">
+						<Input
+							bind:ref={zoomInputElement}
+							type="text"
+							inputmode="numeric"
+							aria-label={m.mapping_zoom_percentage()}
+							aria-invalid={zoomError ? 'true' : undefined}
+							aria-describedby={zoomError ? zoomErrorId : undefined}
+							class="num h-8 pr-6 text-right text-xs"
+							bind:value={zoomDraft}
+							oninput={() => {
+								if (zoomError) zoomError = false;
+							}}
+							onkeydown={(event) => {
+								if (event.key === 'Escape') {
+									event.stopPropagation();
+									zoomOpen = false;
+								}
+							}}
+						/>
+						<span
+							aria-hidden="true"
+							class="pointer-events-none absolute right-2 text-xs text-ink-3"
+						>
+							%
+						</span>
+					</div>
+					{#if zoomError}
+						<p id={zoomErrorId} role="alert" class="text-danger px-0.5 text-[0.6875rem]">
+							{m.mapping_zoom_range_error()}
+						</p>
+					{/if}
+					<div class="flex flex-col gap-0">
+						{#each [50, 75, 100, 150, 200, 300, 400] as percent (percent)}
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								class="num justify-end aria-pressed:bg-chip"
+								aria-pressed={zoomPercent === percent}
+								onclick={() => {
+									panZoom.zoomToPercent(percent);
+									zoomOpen = false;
+								}}>{percent}%</Button
+							>
+						{/each}
+					</div>
+					<Button type="submit" variant="default" size="sm" class="mt-0.5 h-7 w-full text-xs">
+						{m.mapping_zoom_apply()}
+					</Button>
+				</form>
 			</Popover.Content>
 		</Popover.Root>
 		<IconTip label={m.mapping_zoom_in()}>
@@ -852,18 +1001,26 @@
 					size="icon-sm"
 					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
 					aria-label={m.mapping_reset_zoom()}
-					onclick={onResetFrame}
+					disabled={!hasScene}
+					data-fit-confirmed={fitConfirmed ? 'true' : undefined}
+					onclick={triggerFit}
 				>
-					<MaximizeIcon />
+					{#if fitConfirmed}
+						<CheckIcon class="size-4" />
+					{:else}
+						<MaximizeIcon />
+					{/if}
 				</Button>
 			{/snippet}
 		</IconTip>
 	</div>
 	<!-- Button and keyboard zoom state their level; wheel and drag zoom stay silent. -->
 	<p class="sr-only" aria-live="polite">
-		{panZoom.announcedZoom === undefined
-			? ''
-			: m.mapping_zoom_level({ percent: panZoom.announcedZoom })}
+		{fitConfirmed
+			? m.mapping_map_fitted()
+			: panZoom.announcedZoom === undefined
+				? ''
+				: m.mapping_zoom_level({ percent: panZoom.announcedZoom })}
 	</p>
 	{#if refusals.groupingRefusal && groupingAttribute}
 		<div

@@ -16,6 +16,8 @@ export const MOTION_MS = {
 	base: 200,
 	/** A deliberate reveal. Rare. */
 	slow: 320,
+	/** First committed map scene reveal for edges and region fills. */
+	reveal: 360,
 	/** The Overview focus move, which carries a card across the screen. */
 	travel: 480
 } as const;

@@ -17,6 +17,7 @@ describe('motion tokens', () => {
 		expect(token('--motion-disclosure')).toBe(`${MOTION_MS.disclosure}ms`);
 		expect(token('--motion-base')).toBe(`${MOTION_MS.base}ms`);
 		expect(token('--motion-slow')).toBe(`${MOTION_MS.slow}ms`);
+		expect(token('--motion-reveal')).toBe(`${MOTION_MS.reveal}ms`);
 		expect(token('--motion-travel')).toBe(`${MOTION_MS.travel}ms`);
 	});
 

@@ -42,6 +42,31 @@ describe('nodeRadius', () => {
 		expect(nodeRadius(-3)).toBe(4);
 		expect(nodeRadius(Number.NaN)).toBe(4);
 	});
+
+	it('uses the compact 4..18 curve for small networks (n <= 12)', () => {
+		for (const n of [0, 8, 12]) {
+			expect(nodeRadius(0, n)).toBeCloseTo(4);
+			expect(nodeRadius(1, n)).toBeCloseTo(7.76);
+			expect(nodeRadius(2, n)).toBeCloseTo(11.04);
+			expect(nodeRadius(3, n)).toBeCloseTo(13.84);
+			expect(nodeRadius(4, n)).toBeCloseTo(16.16);
+			expect(nodeRadius(5, n)).toBeCloseTo(18);
+			expect(nodeRadius(12, n)).toBeCloseTo(18);
+		}
+	});
+
+	it('interpolates smoothly between n = 12 and n = 32 and preserves 4..24 at n >= 32', () => {
+		expect(nodeRadius(5, 22)).toBeCloseTo(21);
+		expect(nodeRadius(3, 22)).toBeCloseTo(14.92);
+		for (const n of [32, 60, 500]) {
+			expect(nodeRadius(0, n)).toBeCloseTo(4);
+			expect(nodeRadius(1, n)).toBeCloseTo(8);
+			expect(nodeRadius(2, n)).toBeCloseTo(12);
+			expect(nodeRadius(3, n)).toBeCloseTo(16);
+			expect(nodeRadius(4, n)).toBeCloseTo(20);
+			expect(nodeRadius(5, n)).toBeCloseTo(24);
+		}
+	});
 });
 
 describe('drawnNodeRadius', () => {

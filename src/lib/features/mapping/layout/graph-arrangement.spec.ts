@@ -586,7 +586,6 @@ describe('arrange', () => {
 			const setA = Array.from({ length: 7 }, (_, i) => `a${i}`);
 			const setB = Array.from({ length: 7 }, (_, i) => `b${i}`);
 			const loner = 'loner';
-			const social = [...setA, ...setB, loner].map((id) => node(id, '', 3));
 			const socialLinks: WorkerGraphLink[] = [];
 			for (const set of [setA, setB]) {
 				for (let p = 0; p < set.length; p += 1) {
@@ -596,6 +595,13 @@ describe('arrange', () => {
 				}
 			}
 			socialLinks.push(link('bridge', 'a0', 'b0'));
+			const social = [...setA, ...setB, loner].map((id) =>
+				node(
+					id,
+					'',
+					socialLinks.filter((entry) => entry.source === id || entry.target === id).length
+				)
+			);
 			const run = () => arrange(input({ mode: 'free', nodes: social, links: socialLinks }));
 			const centroid = (ids: string[], positions: Map<string, { x: number; y: number }>) => ({
 				x: ids.reduce((sum, id) => sum + positions.get(id)!.x, 0) / ids.length,

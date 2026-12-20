@@ -5,6 +5,7 @@
 	 */
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { searchResults } from '../map-search-results.ts';
 	import type { PersonPartition } from '#lib/shared/workers/person-state.svelte.ts';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -47,6 +48,7 @@
 	import WorkerDossier from '../worker-dossier.svelte';
 	import MapTable from '../map-table.svelte';
 	import { mapEmptyKind, mapScope } from '../map-scope.ts';
+	import { recentRelationship } from '#lib/shared/workers/recent-relationship.svelte.ts';
 	import { createView, deleteView, listViews, updateView } from '#lib/client/views-api.ts';
 	import { createSavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 	import SavedViewReviewDialog from '#lib/features/saved-views/saved-view-review-dialog.svelte';
@@ -124,6 +126,15 @@
 	const adjacency = $derived(buildAdjacency(graph));
 
 	const workerById = $derived(new Map(workers.map((worker) => [worker.id, worker])));
+	const worksiteId = $derived((page.data as { worksite?: { id?: string } })?.worksite?.id ?? '');
+	let lastWorksiteId = '';
+	$effect(() => {
+		const id = worksiteId;
+		if (lastWorksiteId && lastWorksiteId !== id) {
+			recentRelationship.clearWorksite(lastWorksiteId);
+		}
+		lastWorksiteId = id;
+	});
 	const selectedWorker = $derived(view.selectedId ? workerById.get(view.selectedId) : undefined);
 	const selectedNeighbours = $derived(
 		dossierNeighbours(
@@ -234,7 +245,7 @@
 	}
 
 	function radiusFor(node: WorkerGraphNode): number {
-		return nodeRadius(node.relationshipCount);
+		return nodeRadius(node.relationshipCount, grouping.projectedLayoutNodes.length);
 	}
 
 	const chartConfig = $derived.by(() => {
@@ -469,7 +480,7 @@
 	}
 
 	// The dot-size key keeps the map's relative dot sizes at one fixed scale (dot-size-key.ts).
-	const dotSizeKey = dotSizeKeyGeometry();
+	const dotSizeKey = $derived(dotSizeKeyGeometry(grouping.projectedLayoutNodes.length));
 	// Initial readiness stays true across later resizes and user-driven reframing.
 	let mapReady = $state(false);
 </script>
@@ -501,6 +512,7 @@
 		class="map-frame relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface md:max-lg:min-h-[32rem] max-md:[@media(max-height:44.999rem)]:min-h-[38rem]"
 	>
 		<MapCanvas
+			{worksiteId}
 			{previewId}
 			nodes={grouping.projectedLayoutNodes}
 			attributes={grouping.tooltipAttributes}
@@ -578,6 +590,7 @@
 					onResumeUndo={undo.resume}
 					onReset={runReset}
 					onResetFrame={resetFrame}
+					hasScene={emptyKind === undefined}
 					onClearFilters={runClearFilters}
 					boundary={canvasElement}
 					bind:stripHeight

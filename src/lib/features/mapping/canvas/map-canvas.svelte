@@ -7,7 +7,7 @@
 	 */
 	import { Chart as LayerChart, Layer, Circle } from 'layerchart';
 	import * as Chart from '#lib/components/ui/chart/index.ts';
-	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { getContext, onDestroy, untrack, type Snippet } from 'svelte';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
 	import { createLayoutGate, expectedRootFontPx } from '../map-layout-gate.ts';
@@ -46,7 +46,13 @@
 	import { boundsOf, frameWithNames, type Rect } from '../labels/map-name-framing.ts';
 	import { regionCounts } from '../map-reading.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
-	import { cubicInOut } from 'svelte/easing';
+	import { cubicInOut, cubicOut } from 'svelte/easing';
+	import { resolveIsolateReturn, type IsolateReturnSnapshot } from './isolate-return.ts';
+	import { computeDossierPanOffset, type ScreenRect } from './dossier-pan.ts';
+	import {
+		canonicalPairKey,
+		recentRelationship
+	} from '#lib/shared/workers/recent-relationship.svelte.ts';
 	import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
 	import type { MapViewModel } from '../map-view-model.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
@@ -93,6 +99,8 @@
 	const arrange = createArranger();
 
 	type Props = {
+		/** Active Worksite ID, used to scope transient relationship cues and first reveal. */
+		worksiteId?: string;
 		nodes: readonly WorkerGraphNode[];
 		attributes: readonly WorkerAttributeDefinition[];
 		groupingAttribute: WorkerAttributeDefinition | undefined;
@@ -135,6 +143,7 @@
 	};
 
 	let {
+		worksiteId = '',
 		nodes,
 		attributes,
 		groupingAttribute,
@@ -165,6 +174,63 @@
 
 	let fittingNames = $state(false);
 	let nameFitFrame: number | undefined;
+	/** 7.13: exact camera/reference captured once before entering Isolate. */
+	let isolateReturn: IsolateReturnSnapshot | undefined;
+	function currentIsolateReturnKey(): string {
+		return [
+			worksiteId,
+			viewModel.effectiveLayout,
+			groupingAttribute?.id ?? '',
+			subGroupingAttribute?.id ?? '',
+			viewModel.layoutNodes
+				.map((node) => node.id)
+				.sort()
+				.join(','),
+			settled.revision
+		].join('|');
+	}
+	let suppressDossierNudge = false;
+
+	/** 7.17: active transient relationship cue pair keys (pairKey -> active). */
+	let activeCueKeys = $state<ReadonlySet<string>>(new Set());
+	const cueTimers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
+
+	/** 12.07: single 360ms ease-out reveal of edges and decorative region fills per Worksite mount. */
+	let revealOpacity = $state(1);
+	let revealFrame: number | undefined;
+	let revealedWorksite = '';
+	let revealUserInteracted = false;
+
+	function finishReveal() {
+		if (revealFrame !== undefined) {
+			cancelAnimationFrame(revealFrame);
+			revealFrame = undefined;
+		}
+		if (revealOpacity !== 1) revealOpacity = 1;
+	}
+
+	function startFirstReveal() {
+		if (
+			revealUserInteracted ||
+			reducedMotion ||
+			revealedWorksite === (worksiteId || '__default__') ||
+			viewModel.visibleNodes.length === 0
+		) {
+			revealedWorksite = worksiteId || '__default__';
+			revealOpacity = 1;
+			return;
+		}
+		revealedWorksite = worksiteId || '__default__';
+		const start = performance.now();
+		revealOpacity = 0.35;
+		const step = (now: number) => {
+			const progress = Math.min(1, (now - start) / MOTION_MS.reveal);
+			revealOpacity = 0.35 + 0.65 * cubicOut(progress);
+			revealFrame = progress < 1 ? requestAnimationFrame(step) : undefined;
+		};
+		revealFrame = requestAnimationFrame(step);
+	}
+
 	/**
 	 * The camera a Free map's first framing settled on, once its standing names were fitted
 	 * clear of the canvas edge and the floating keys, and the canvas size it is valid for.
@@ -492,7 +558,31 @@
 		const isInitial = fittedKey === '';
 		// Leaving Isolate travels back on the same timed glide that went in.
 		const leavingIsolate = fitWasIsolated;
+		const enteringIsolate = !fitWasIsolated && viewModel.isolated;
 		fitWasIsolated = viewModel.isolated;
+
+		if (!isInitial) finishReveal();
+
+		// 7.13: capture the pre-Isolate painted camera once, before the first camera mutation.
+		if (enteringIsolate && !isolateReturn) {
+			const currentCam = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
+			const layoutSize = { width: layoutCanvas.width, height: layoutCanvas.height };
+			const liveSize = { width, height };
+			isolateReturn = {
+				key: currentIsolateReturnKey(),
+				camera: currentCam,
+				framedZoom: panZoom.framedZoom,
+				width,
+				height,
+				layout: layoutSize,
+				reference: referenceFromCamera({ camera: currentCam, layout: layoutSize, live: liveSize }),
+				referenceFramedZoom: referenceFromCamera({
+					camera: { zoom: panZoom.framedZoom, panX: 0, panY: 0 },
+					layout: layoutSize,
+					live: liveSize
+				}).zoom
+			};
+		}
 
 		// Isolate frames its neighbourhood with the shared camera rather than moving dots.
 		if (viewModel.isolated) {
@@ -563,8 +653,32 @@
 			// Whichever way it arrives, the whole-map framing is the view's 100%.
 			// Reuse the whole-map fit, including its sparse-map cap and name adjustments.
 			// Measuring the outgoing Isolate drawing can leave the map magnified.
+			// 7.13: restore the pre-Isolate camera when returning with the same base key.
+			let resolvedReturn: ReturnType<typeof resolveIsolateReturn> | undefined;
+			if (leavingIsolate) {
+				resolvedReturn = resolveIsolateReturn(isolateReturn, {
+					key: currentIsolateReturnKey(),
+					width,
+					height,
+					layout: { width: layoutCanvas.width, height: layoutCanvas.height }
+				});
+				isolateReturn = undefined;
+				suppressDossierNudge = true;
+			}
 			const saved = leavingIsolate && !framed ? savedFreeFrame() : undefined;
-			if (saved) {
+			if (resolvedReturn) {
+				panZoom.framedZoom = resolvedReturn.framedZoom;
+				wholeMapFramedZoom = resolvedReturn.framedZoom;
+				if (!framed) anchorFreeNames(resolvedReturn.camera);
+				if (staticFrame) panZoom.setView(resolvedReturn.camera);
+				else {
+					isolateTargetCamera = resolvedReturn.camera;
+					panZoom.glideTo(resolvedReturn.camera, {
+						start: performance.now(),
+						duration: glideDuration
+					});
+				}
+			} else if (saved) {
 				panZoom.framedZoom = saved.zoom;
 				wholeMapFramedZoom = saved.zoom;
 				anchorFreeNames(saved);
@@ -619,6 +733,7 @@
 			else {
 				signalReady();
 			}
+			if (isInitial) startFirstReveal();
 		};
 
 		// Read the SVG only after the measured arrangement has reached the DOM.
@@ -1235,6 +1350,137 @@
 		steadyFrame = requestAnimationFrame(step);
 	}
 
+	/** 7.17: consume pending local relationship cues once a matching scene renders the edge. */
+	$effect(() => {
+		if (!worksiteId || !landed || shownLinks.length === 0) return;
+		const visibleEdgeKeys = new Set(
+			shownLinks.map((link) => canonicalPairKey(link.source, link.target))
+		);
+		const consumed = recentRelationship.consumeVisible(worksiteId, visibleEdgeKeys);
+		if (consumed.length === 0) return;
+		const duration = reducedMotion ? 1200 : MOTION_MS.travel;
+		const next = new SvelteSet(activeCueKeys);
+		for (const pairKey of consumed) {
+			next.add(pairKey);
+			const existing = cueTimers.get(pairKey);
+			if (existing !== undefined) clearTimeout(existing);
+			const timer = setTimeout(() => {
+				cueTimers.delete(pairKey);
+				const updated = new SvelteSet(activeCueKeys);
+				updated.delete(pairKey);
+				activeCueKeys = updated;
+			}, duration);
+			cueTimers.set(pairKey, timer);
+		}
+		activeCueKeys = next;
+	});
+
+	/** 7.16: nudge the selected worker's dot+label clear of docked overlays on explicit new selection. */
+	let lastNudgedSelectedId = '';
+	$effect(() => {
+		const id = viewModel.selectedId;
+		if (!id) {
+			lastNudgedSelectedId = '';
+			suppressDossierNudge = false;
+			return;
+		}
+		if (
+			id === lastNudgedSelectedId ||
+			viewModel.isolated ||
+			isolateTransitionActive ||
+			suppressDossierNudge ||
+			!sceneReady ||
+			!floatingChrome.current ||
+			!surfaceElement
+		) {
+			return;
+		}
+		lastNudgedSelectedId = id;
+		const frame = requestAnimationFrame(() => {
+			if (
+				!surfaceElement ||
+				viewModel.selectedId !== id ||
+				viewModel.isolated ||
+				isolateTransitionActive ||
+				!floatingChrome.current
+			) {
+				return;
+			}
+			const nodeGroup = surfaceElement.querySelector<SVGGElement>(
+				`[data-node-id="${CSS.escape(id)}"]`
+			);
+			const dotEl = nodeGroup?.querySelector<SVGCircleElement>(
+				'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
+			);
+			if (!dotEl) return;
+			const toScreen = (r: DOMRect): ScreenRect => ({
+				left: r.left,
+				top: r.top,
+				right: r.right,
+				bottom: r.bottom
+			});
+			const dot = toScreen(dotEl.getBoundingClientRect());
+			const labelEl = surfaceElement.querySelector<SVGTextElement>(
+				`text[data-node-label="${CSS.escape(id)}"]`
+			);
+			const labelRect = labelEl ? toScreen(labelEl.getBoundingClientRect()) : undefined;
+			const target: ScreenRect = labelRect
+				? {
+						left: Math.min(dot.left, labelRect.left),
+						top: Math.min(dot.top, labelRect.top),
+						right: Math.max(dot.right, labelRect.right),
+						bottom: Math.max(dot.bottom, labelRect.bottom)
+					}
+				: dot;
+			const canvas = toScreen(surfaceElement.getBoundingClientRect());
+			const obstacles: ScreenRect[] = [];
+			// Final docked dossier bounds (w-80 = 320px, right-3 = 12px), never animated intermediate bounds.
+			obstacles.push({
+				left: canvas.right - 12 - 320,
+				top: canvas.top + stripHeight,
+				right: canvas.right - 12,
+				bottom: canvas.bottom - Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0) - 24
+			});
+			if (stripHeight > 0) {
+				obstacles.push({
+					left: canvas.left,
+					top: canvas.top,
+					right: canvas.right,
+					bottom: canvas.top + stripHeight
+				});
+			}
+			for (const selector of [
+				'[data-testid="mapping-bottom-bar"]',
+				'[data-testid="mapping-dot-key"]'
+			]) {
+				const el = surfaceElement
+					.closest('[data-testid="relationship-map-canvas"]')
+					?.querySelector(selector);
+				if (el) obstacles.push(toScreen(el.getBoundingClientRect()));
+			}
+			const offset = computeDossierPanOffset({
+				target,
+				dot,
+				canvas,
+				obstacles,
+				clearance: 12
+			});
+			if (!offset || (offset.dx === 0 && offset.dy === 0)) return;
+			const nextCamera = {
+				zoom: panZoom.zoom,
+				panX: panZoom.panX + offset.dx,
+				panY: panZoom.panY + offset.dy
+			};
+			if (reducedMotion) panZoom.setView(nextCamera);
+			else
+				panZoom.glideTo(nextCamera, {
+					start: performance.now(),
+					duration: MOTION_MS.base
+				});
+		});
+		return () => cancelAnimationFrame(frame);
+	});
+
 	/**
 	 * The drawing is complete for the scene on screen: arranged, framed, landed and its
 	 * standing names frozen at that framing. A test waits for this, not for two equal samples.
@@ -1429,7 +1675,13 @@
 		fadingLinks.length ? inOrder(orderLinks, viewModel.visibleLinks) : viewModel.visibleLinks
 	);
 	let fadeTimer: ReturnType<typeof setTimeout> | undefined;
-	onDestroy(() => clearTimeout(fadeTimer));
+	onDestroy(() => {
+		isolateReturn = undefined;
+		finishReveal();
+		for (const timer of cueTimers.values()) clearTimeout(timer);
+		cueTimers.clear();
+		clearTimeout(fadeTimer);
+	});
 	function clearIsolateTransition() {
 		clearTimeout(fadeTimer);
 		fadeTimer = undefined;
@@ -1914,8 +2166,14 @@
 		class="order-2 min-h-0 w-full flex-1 touch-none overflow-hidden select-none"
 		class:cursor-grab={!panZoom.isPanning}
 		class:cursor-grabbing={panZoom.isPanning || drag.draggedGroup !== undefined}
-		onwheel={panZoom.handleWheel}
+		onwheel={(event) => {
+			revealUserInteracted = true;
+			finishReveal();
+			panZoom.handleWheel(event);
+		}}
 		onpointerdown={(event) => {
+			revealUserInteracted = true;
+			finishReveal();
 			drag.pressSurface(event);
 			panZoom.startPan(event);
 		}}
@@ -1954,15 +2212,17 @@
 							transform={`translate(${panZoom.panX} ${panZoom.panY}) scale(${panZoom.zoom})`}
 							style:visibility={fittedMirror === '' ? 'hidden' : undefined}
 						>
-							<MapRegionsLayer
-								{regions}
-								{counts}
-								{regionOpacity}
-								zoom={panZoom.zoom}
-								grabbable={!viewModel.isolated && !spaceHeld}
-								grabbing={drag.draggedGroup !== undefined}
-								onGroupPress={drag.startGroup}
-							/>
+							<g style:opacity={revealOpacity}>
+								<MapRegionsLayer
+									{regions}
+									{counts}
+									{regionOpacity}
+									zoom={panZoom.zoom}
+									grabbable={!viewModel.isolated && !spaceHeld}
+									grabbing={drag.draggedGroup !== undefined}
+									onGroupPress={drag.startGroup}
+								/>
+							</g>
 
 							{#if departures.length}
 								{#key departures}
@@ -1986,6 +2246,7 @@
 								{@const sourcePoint = drawn.get(sourceId) ?? { x: 0, y: 0 }}
 								{@const targetPoint = drawn.get(targetId) ?? { x: 0, y: 0 }}
 								{@const isCross = !viewModel.isolated && settled.crossLinkIds.has(link.id)}
+								{@const isCued = activeCueKeys.has(canonicalPairKey(sourceId, targetId))}
 								{@const path =
 									routes?.get(link.id)?.d ??
 									`M ${sourcePoint.x} ${sourcePoint.y} L ${targetPoint.x} ${targetPoint.y}`}
@@ -1993,24 +2254,31 @@
 								     bridges between groups stand out from the ties inside them. -->
 								<path
 									d={path}
-									class={dragging || isEgoLink(link, viewModel) ? 'stroke-ink' : 'stroke-ink-3'}
+									class={dragging || isEgoLink(link, viewModel) || isCued
+										? 'stroke-ink'
+										: 'stroke-ink-3'}
 									fill="none"
-									stroke-width={previewing || dragging
+									stroke-width={(previewing || dragging
 										? 2.5
 										: isCross
 											? 2
 											: !groupingAttribute && viewModel.layoutNodes.length <= smallNetworkLimit
 												? 1.5
-												: 1}
-									style:stroke-opacity={dragging ? 0.9 : shownLinkOpacity(link)}
+												: 1) + (isCued ? 1.5 : 0)}
+									style:stroke-opacity={isCued
+										? 1
+										: (dragging ? 0.9 : shownLinkOpacity(link)) * revealOpacity}
 									style:transition={reducedMotion || isolateTransitionActive
 										? 'none'
-										: 'stroke-opacity var(--motion-base) var(--ease-out), stroke-width var(--motion-fast) var(--ease-out), opacity var(--motion-slow) var(--ease-out)'}
+										: isCued
+											? 'stroke-opacity var(--motion-travel) var(--ease-out), stroke-width var(--motion-travel) var(--ease-out)'
+											: 'stroke-opacity var(--motion-base) var(--ease-out), stroke-width var(--motion-fast) var(--ease-out), opacity var(--motion-slow) var(--ease-out)'}
 									vector-effect="non-scaling-stroke"
 									data-tie={isCross ? 'cross' : 'within'}
 									data-tie-id={link.id}
 									data-tie-source={sourceId}
 									data-tie-target={targetId}
+									data-tie-cued={isCued ? 'true' : undefined}
 									pointer-events="none"
 								/>
 							{/each}

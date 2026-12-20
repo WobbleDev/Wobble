@@ -111,5 +111,9 @@
 	"mapping_scope_drawn": "{drawn} of {total} workers",
 	"mapping_scope_hidden": "{hidden} hidden by filters",
 	"mapping_scope_isolated": "{listed} of {total} workers",
-	"mapping_scope_grouped": "Grouped by {attribute}"
+	"mapping_scope_grouped": "Grouped by {attribute}",
+	"mapping_zoom_percentage": "Zoom percentage",
+	"mapping_zoom_apply": "Apply",
+	"mapping_zoom_range_error": "Enter 40 to 400",
+	"mapping_map_fitted": "Map fitted"
 }

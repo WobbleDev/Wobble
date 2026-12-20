@@ -7,8 +7,8 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
+	import WorkerIdentity from '#lib/shared/workers/worker-identity.svelte';
 	import { assessmentColorFor } from '#lib/shared/workers/assessment.ts';
-	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import type { Language, Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -80,31 +80,20 @@
 	style:--dock-top="{dockTop}px"
 	style:--dock-bottom="{dockBottom}px"
 >
-	<header class="flex shrink-0 items-start justify-between gap-3">
-		<div class="min-w-0">
-			<h2 class="title prose-value text-ink">{worker.name}</h2>
-			<p class="label num mt-1 flex items-center gap-2 text-ink-3">
-				<SwatchDot color={assessmentColorFor(worker.assessment)} />
-				{neighbours.length === 1
-					? m.mapping_worker_meta_one({
-							assessment: assessmentLabel(worker.assessment),
-							count: neighbours.length
-						})
-					: m.mapping_worker_meta_other({
-							assessment: assessmentLabel(worker.assessment),
-							count: neighbours.length
-						})}
-			</p>
-		</div>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="size-tap shrink-0 p-0 hover:bg-hover md:size-9"
-			aria-label={m.mapping_close_worker_record()}
-			onclick={onClose}
-		>
-			<XIcon />
-		</Button>
+	<header class="shrink-0">
+		<WorkerIdentity name={worker.name} assessment={worker.assessment}>
+			{#snippet actions()}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="size-tap shrink-0 p-0 hover:bg-hover md:size-9"
+					aria-label={m.mapping_close_worker_record()}
+					onclick={onClose}
+				>
+					<XIcon />
+				</Button>
+			{/snippet}
+		</WorkerIdentity>
 	</header>
 
 	<div
@@ -137,9 +126,12 @@
 			</div>
 		</dl>
 
-		{#if neighbours.length > 0}
-			<div class="mt-3 flex flex-col gap-2 border-t border-rule pt-3">
-				<p class="label text-ink-3">{m.domain_relationships()}</p>
+		<div class="mt-3 flex flex-col gap-2 border-t border-rule pt-3">
+			<p class="label flex items-baseline gap-1.5 text-ink-3">
+				<span>{m.domain_relationships()}</span>
+				<span class="num" data-testid="dossier-relationship-count">{neighbours.length}</span>
+			</p>
+			{#if neighbours.length > 0}
 				<ul bind:this={relationshipsList} class="flex flex-col gap-1">
 					{#each neighbours as neighbour (neighbour.id)}
 						<li>
@@ -162,8 +154,8 @@
 						</li>
 					{/each}
 				</ul>
-			</div>
-		{/if}
+			{/if}
+		</div>
 	</div>
 	{#if scroll.hidden > 0}
 		<p class="label text-ink-3" data-relationships-more>
