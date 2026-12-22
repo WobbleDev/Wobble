@@ -1,5 +1,15 @@
 use super::*;
-use crate::id::CounterId;
+use crate::db::{open_seeded, Db};
+use crate::handle::Request;
+use crate::id::{CounterId, RandomId};
+use crate::router::dispatch;
+use crate::sync::capture::{
+    apply_remote_data_envelope_on_db, bootstrap_joined_worksite, enable_worksite_sync,
+    load_current_epoch_material, save_device_identity, update_member_registry,
+};
+use crate::sync::crypto::DeviceIdentity;
+use crate::sync::{LifecycleState, SyncMode};
+use rusqlite::types::Value;
 
 fn assert_index_columns(conn: &Connection, index: &str, expected: &[&str]) {
     let columns: Vec<String> = conn
@@ -219,4 +229,198 @@ fn seeds_default_worksite_attributes_for_supported_locales() {
         .collect::<rusqlite::Result<_>>()
         .unwrap();
     assert_eq!(es_names, ["Departamento", "Puesto", "Turnos"]);
+}
+
+/// The version after the current one, which exists only here.
+const NEXT_VERSION: i64 = CURRENT_SCHEMA_VERSION + 1;
+
+/// Every row a query returns, every column included.
+fn query(conn: &Connection, sql: &str) -> Vec<Vec<Value>> {
+    let mut statement = conn.prepare(sql).unwrap();
+    let width = statement.column_count();
+    statement
+        .query_map([], |row| (0..width).map(|column| row.get(column)).collect())
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// The whole database: its schema, then every table's rows.
+fn contents(conn: &Connection) -> Vec<Vec<Vec<Value>>> {
+    let mut contents = vec![query(
+        conn,
+        "SELECT type, name, sql FROM sqlite_master ORDER BY type, name",
+    )];
+    for table in query(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+    ) {
+        let Value::Text(table) = &table[0] else {
+            panic!("a table name is text");
+        };
+        contents.push(query(
+            conn,
+            &format!("SELECT * FROM {table} ORDER BY rowid"),
+        ));
+    }
+    contents
+}
+
+/// The Sync rows an upgrade must leave alone.
+fn sync_rows(conn: &Connection) -> Vec<Vec<Vec<Value>>> {
+    ["sync_worksite_state", "sync_outbox", "sync_device_identity"]
+        .map(|table| query(conn, &format!("SELECT * FROM {table} ORDER BY rowid")))
+        .into()
+}
+
+/// Two devices sharing one syncing Worksite, set up as `pair_after` does in `tests/sync/crdt.rs`,
+/// with one Worker added on the first and still queued for the second.
+fn pair_with_a_queued_edit() -> (Db, Db, String) {
+    let a = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let ws: String = a
+        .conn()
+        .query_row("SELECT id FROM worksites LIMIT 1", [], |row| row.get(0))
+        .unwrap();
+    let identity = DeviceIdentity::generate("dev-a".to_owned()).unwrap();
+    save_device_identity(a.conn(), &identity).unwrap();
+    enable_worksite_sync(a.conn(), &ws, SyncMode::AlwaysAvailableDropbox, None).unwrap();
+
+    let b = open_seeded(":memory:", &RandomId).unwrap();
+    let identity = DeviceIdentity::generate("dev-b".to_owned()).unwrap();
+    save_device_identity(b.conn(), &identity).unwrap();
+    let (epoch, epoch_id, key, mut registry) = load_current_epoch_material(a.conn(), &ws).unwrap();
+    registry
+        .add_peer(identity.peer_record(None, None, None))
+        .unwrap();
+    update_member_registry(a.conn(), &ws, &registry).unwrap();
+    let snapshot: Vec<u8> = a
+        .conn()
+        .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    bootstrap_joined_worksite(
+        b.conn(),
+        &ws,
+        SyncMode::AlwaysAvailableDropbox,
+        epoch,
+        epoch_id,
+        &key,
+        &registry,
+        &snapshot,
+        None,
+        None,
+    )
+    .unwrap();
+    a.conn().execute("DELETE FROM sync_outbox", []).unwrap();
+
+    let response = dispatch(
+        &a,
+        &Request {
+            method: "POST".to_owned(),
+            path: "/api/workers".to_owned(),
+            query: String::new(),
+            headers: vec![
+                ("x-wobble-worksite".to_owned(), ws.clone()),
+                ("content-type".to_owned(), "application/json".to_owned()),
+            ],
+            body: Some(r#"{"name":"Queued Worker"}"#.to_owned()),
+        },
+        &RandomId,
+    );
+    assert!(response.status < 300, "{}", response.body);
+    (a, b, ws)
+}
+
+#[test]
+fn a_syncing_database_stays_connected_through_the_next_upgrade() {
+    let (a, b, ws) = pair_with_a_queued_edit();
+    let conn = a.conn();
+    let before = sync_rows(conn);
+    assert!(
+        before.iter().all(|rows| !rows.is_empty()),
+        "every table has rows to lose"
+    );
+    let mut steps = Vec::from(MIGRATIONS);
+    steps.push(Migration {
+        version: NEXT_VERSION,
+        name: "test-only-next-step",
+        apply: |conn, _| Ok(conn.execute_batch("CREATE TABLE added_by_the_next_step (id TEXT)")?),
+    });
+
+    let source = read_schema_version(conn).unwrap().unwrap();
+    upgrade(conn, source, &steps).unwrap();
+
+    assert!(has_table(conn, "added_by_the_next_step"));
+    let (_, lifecycle_state) = crate::sync::lifecycle::worksite_sync_status(conn, &ws).unwrap();
+    assert_eq!(lifecycle_state, LifecycleState::Active);
+    assert!(sync_rows(conn) == before, "the upgrade changed Sync rows");
+    assert_eq!(
+        query(
+            conn,
+            "SELECT version, name FROM schema_migrations ORDER BY version"
+        ),
+        [
+            (CURRENT_SCHEMA_VERSION, "current-schema-bootstrap"),
+            (NEXT_VERSION, "test-only-next-step"),
+        ]
+        .map(|(version, name)| vec![Value::Integer(version), Value::Text(name.to_owned())])
+    );
+
+    let upgraded = contents(conn);
+    let source = read_schema_version(conn).unwrap().unwrap();
+    upgrade(conn, source, &steps).unwrap();
+    assert!(contents(conn) == upgraded, "a second run changes nothing");
+
+    // Step 31 guards itself too: handed a v31 source it leaves Sync alone, so a change to which
+    // steps run cannot retire a healthy group.
+    let retiring = steps.iter().find(|step| step.version == 31).unwrap();
+    (retiring.apply)(conn, 31).unwrap();
+    assert!(sync_rows(conn) == before, "step 31 retired a v31 group");
+
+    for envelope in query(
+        conn,
+        "SELECT envelope_bytes FROM sync_outbox ORDER BY rowid",
+    ) {
+        let Value::Blob(bytes) = &envelope[0] else {
+            panic!("an envelope is a blob");
+        };
+        apply_remote_data_envelope_on_db(&b, &ws, bytes).unwrap();
+    }
+    assert_eq!(
+        query(
+            b.conn(),
+            "SELECT name FROM workers WHERE name = 'Queued Worker'"
+        )
+        .len(),
+        1,
+        "the queued Worker reached the second device"
+    );
+}
+
+#[test]
+fn a_step_that_fails_leaves_the_database_as_it_was() {
+    let (a, _, _) = pair_with_a_queued_edit();
+    let conn = a.conn();
+    // From v30, the real step 31 retires the Sync group before the failing step is reached.
+    conn.execute("UPDATE schema_migrations SET version = 30", [])
+        .unwrap();
+    let before = contents(conn);
+    let mut steps = Vec::from(MIGRATIONS);
+    steps.push(Migration {
+        version: NEXT_VERSION,
+        name: "test-only-failing-step",
+        apply: |conn, _| {
+            conn.execute_batch(
+                "CREATE TABLE half_made (id TEXT); DELETE FROM workers; DELETE FROM sync_outbox;",
+            )?;
+            Err(Error::Message("the step failed".to_owned()))
+        },
+    });
+
+    let error = upgrade(conn, 30, &steps).unwrap_err();
+
+    assert_eq!(error.to_string(), "the step failed");
+    assert_eq!(read_schema_version(conn).unwrap(), Some(30));
+    assert!(contents(conn) == before, "the failed upgrade left changes");
 }

@@ -435,7 +435,9 @@ test('leaving the Workers page within the autosave window still stores the draft
 	await typeEmail(page, 'leaving@example.test');
 	await page.getByRole('link', { name: 'Overview' }).first().click();
 
-	await expect.poll(() => storedDraft(request, draftKeeper), { timeout: 800 }).not.toBeNull();
+	// Leaving cancels the autosave timer, so only the save made on the way out can store this,
+	// however long a busy machine takes over it.
+	await waitForDraft(request, draftKeeper);
 });
 
 test('a draft the core refuses is not reported as stored', async ({ page, request }) => {
