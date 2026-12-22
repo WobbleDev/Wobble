@@ -25,7 +25,7 @@ import {
 	type Obstacle,
 	type TieSegment
 } from './graph-label-placement.ts';
-import { nameFontPx, type TextSnapshot } from './graph-text-metrics.ts';
+import { nameFontPx, type TextSnapshot } from '../engine/text.ts';
 import type { Rect } from './map-name-framing.ts';
 import { screenFixed, showsLabel } from '../map-style.ts';
 import type { MapViewModel } from '../map-view-model.ts';

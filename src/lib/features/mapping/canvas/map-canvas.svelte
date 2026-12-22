@@ -36,14 +36,12 @@
 	import { mapLabelText, type Box as LabelBox } from '../labels/graph-label-placement.ts';
 	import type { CompositionInput } from '../composition/graph-composition.ts';
 	import {
-		estimateTextSnapshot,
 		fontsLoadedFor,
 		loadFonts,
 		measureTextSnapshot,
-		nameFontPx,
-		textFontRequests,
-		type TextSnapshot
+		textFontRequests
 	} from '../labels/graph-text-metrics.ts';
+	import { estimateTextSnapshot, nameFontPx, type TextSnapshot } from '../engine/text.ts';
 	import { boundsOf, frameWithNames, type Rect } from '../labels/map-name-framing.ts';
 	import { regionCounts } from '../map-reading.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
