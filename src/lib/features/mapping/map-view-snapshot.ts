@@ -10,7 +10,7 @@ import {
 	writeContextualFilters,
 	type ContextualFilters
 } from '#lib/shared/workers/contextual-filters.ts';
-import type { MapLayoutMode } from './map-view-model.ts';
+import type { MapLayoutMode } from './engine/types.ts';
 
 export type MapViewSnapshot = {
 	group: string;

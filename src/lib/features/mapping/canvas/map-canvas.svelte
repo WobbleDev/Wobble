@@ -22,7 +22,8 @@
 		freeCanvasInMap,
 		freeCanvasInsets as readFreeCanvasInsets
 	} from '../layout/graph-free-canvas.ts';
-	import { cameraForSize, referenceFromCamera, smallNetworkLimit } from '../map-view-model.ts';
+	import { cameraForSize, referenceFromCamera } from '../map-view-model.ts';
+	import { smallNetworkLimit } from '../engine/types.ts';
 	import { createArranger, type ArrangeInput } from '../layout/graph-arrangement.ts';
 	import {
 		applyManual,
