@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
-import { waitForMapReady } from './map.ts';
+import { waitForMapReady, waitForSceneReady } from './map.ts';
 import { selectOnMap } from './person.ts';
 import { answerId, wireDefinitions } from './answer-wire.ts';
 import { workerUpdateFrom } from './api.ts';
@@ -570,24 +570,18 @@ test('Reset zoom recovers a panned-away map inside the free canvas', async ({ pa
 	const isolate = page
 		.getByTestId('relationship-map-canvas')
 		.getByRole('button', { name: 'Isolate' });
+	const cameraAfter = Number(
+		await page.getByTestId('relationship-map-surface').getAttribute('data-camera-revision')
+	);
 	await isolate.click();
 	await expect(page).toHaveURL(/iso=1/);
-	// Isolate travels to its fitted view: measure it once it has settled
-	// inside the free canvas.
+	// The address changes before the camera moves, and the map already sits inside the free
+	// canvas, so neither shows that Isolate has framed. Wait for the map to say so.
+	await waitForSceneReady(page, { cameraAfter });
 	await expect
 		.poll(async () => contains(await freeCanvasBox(page, { card: true }), await drawnBounds(page)))
 		.toBe(true);
-	let fitted = await drawnBounds(page);
-	await expect
-		.poll(async () => {
-			const now = await drawnBounds(page);
-			const settled = (['x', 'y', 'width', 'height'] as const).every(
-				(edge) => Math.abs(now[edge] - fitted[edge]) < 0.5
-			);
-			fitted = now;
-			return settled;
-		})
-		.toBe(true);
+	const fitted = await drawnBounds(page);
 
 	await dragMapAway();
 	await page.getByRole('button', { name: 'Reset zoom' }).click();
