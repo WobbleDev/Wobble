@@ -26,7 +26,7 @@ const PASS: &str = "passphrase-lifecycle-test";
 
 /// Every `sync_worksite_state` column that carries keys or transport state, with the SQL
 /// predicate that is true once it has been cleared.
-const CLEARED_COLUMNS: [(&str, &str); 14] = [
+pub(crate) const CLEARED_COLUMNS: [(&str, &str); 14] = [
     ("epoch_keys_blob", "length(epoch_keys_blob) = 0"),
     ("enrollment_id", "length(enrollment_id) = 0"),
     ("member_registry_blob", "length(member_registry_blob) = 0"),
@@ -55,10 +55,10 @@ const CLEARED_COLUMNS: [(&str, &str); 14] = [
     ("last_synced_at", "last_synced_at IS NULL"),
 ];
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn new(label: &str) -> Self {
+    pub(crate) fn new(label: &str) -> Self {
         let dir =
             std::env::temp_dir().join(format!("wobble-sync-life-{label}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -72,11 +72,16 @@ impl Drop for TempDir {
     }
 }
 
-fn secret() -> Secret {
+pub(crate) fn secret() -> Secret {
     Secret::from_passphrase(PASS).unwrap()
 }
 
-fn request(method: &str, path: &str, worksite_id: Option<&str>, body: Option<Value>) -> Request {
+pub(crate) fn request(
+    method: &str,
+    path: &str,
+    worksite_id: Option<&str>,
+    body: Option<Value>,
+) -> Request {
     let mut headers = Vec::new();
     if let Some(id) = worksite_id {
         headers.push(("x-wobble-worksite".to_owned(), id.to_owned()));
@@ -98,7 +103,7 @@ fn first_worksite_id(conn: &Connection) -> String {
         .unwrap()
 }
 
-fn count(conn: &Connection, table: &str) -> i64 {
+pub(crate) fn count(conn: &Connection, table: &str) -> i64 {
     conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
         .unwrap()
 }
@@ -197,7 +202,7 @@ fn synced_live(dir: &TempDir) -> (PathBuf, String) {
     (live, ws)
 }
 
-fn app_post(live: &Path, path: &str, body: Value) -> wobble_core::handle::Response {
+pub(crate) fn app_post(live: &Path, path: &str, body: Value) -> wobble_core::handle::Response {
     let ids = CounterId::new();
     let app = App::locked(live.to_str().unwrap());
     let unlock = app.handle(
@@ -213,7 +218,7 @@ fn app_post(live: &Path, path: &str, body: Value) -> wobble_core::handle::Respon
     app.handle(&request("POST", path, None, Some(body)), &ids)
 }
 
-fn export_backup(live: &Path, destination: &Path) {
+pub(crate) fn export_backup(live: &Path, destination: &Path) {
     let backup = app_post(
         live,
         "/api/backup",
@@ -661,7 +666,7 @@ fn c4_capture_requires_a_transaction() {
 
 // ---- C5 ----
 
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+pub(crate) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
