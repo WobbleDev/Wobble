@@ -1979,6 +1979,8 @@ test('the add list leaves out the worker and their relationships, filters by nam
 	// Someone already related is no longer offered.
 	await ada.getByRole('button', { name: 'Add relationship' }).click();
 	await list.getByRole('button', { name: /^Grace Hopper/ }).click();
+	// Saving closes the list; reopening before that would be undone by the close.
+	await expect(list).toBeHidden();
 	await ada.getByRole('button', { name: 'Add relationship' }).click();
 	await expect(list.getByRole('button')).toHaveCount(1);
 	await expect(list).not.toContainText('Grace Hopper');

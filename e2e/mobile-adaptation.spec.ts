@@ -331,10 +331,13 @@ test('at 400px bulk actions stay in the toolbar with no bottom dead band and app
 
 	const undo = statusLine.getByRole('button', { name: 'Undo' });
 	await expect(undo).toBeVisible();
-	const reportedStatusBox = await statusLine.boundingBox();
-	expect(
-		Math.abs(844 - 16 - (reportedStatusBox!.y + reportedStatusBox!.height))
-	).toBeLessThanOrEqual(1);
+	// The report rises 8px into its corner, so wait for where it settles.
+	await expect
+		.poll(async () => {
+			const reportedBox = await statusLine.boundingBox();
+			return Math.abs(844 - 16 - (reportedBox!.y + reportedBox!.height));
+		})
+		.toBeLessThanOrEqual(1);
 	await undo.click();
 	await expect(statusLine).toContainText('Undone');
 
