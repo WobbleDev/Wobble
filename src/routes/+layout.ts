@@ -14,12 +14,21 @@ import {
 	readPreferredLanguages
 } from '#lib/i18n/locale.ts';
 import { cacheLanguage } from '#lib/i18n/language-cache.ts';
-import type { LanguagePreference } from '#lib/shared/app/app-settings.ts';
+import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 
 let confirmedLocale: ReturnType<typeof launchLocale> | undefined;
 
-/** Data refreshes update the next-launch hint, never the running document's locale. */
-function confirmSavedLocale(preference: LanguagePreference, preferredLanguages: string[]): void {
+/** The dataset read whose language preference was last confirmed. */
+let confirmedDataset: WorksiteDataset | undefined;
+
+/**
+ * Data refreshes update the next-launch hint, never the running document's locale. A reload
+ * that returns an earlier read is skipped: a language saved since then is newer than it.
+ */
+function confirmSavedLocale(dataset: WorksiteDataset, preferredLanguages: string[]): void {
+	if (dataset === confirmedDataset) return;
+	confirmedDataset = dataset;
+	const preference = dataset.settings.language;
 	const locale = (confirmedLocale ??= applyAppLocale(launchLocale(preference, preferredLanguages)));
 	if (isSupportedLocale(locale)) cacheLanguage(preference, locale);
 }
@@ -60,7 +69,7 @@ export const load: LayoutLoad = async () => {
 			};
 		}
 		const loaded = await activeWorksite.load();
-		confirmSavedLocale(loaded.settings.language, preferredLanguages);
+		confirmSavedLocale(loaded, preferredLanguages);
 		return { ...loaded, boot };
 	} catch (error: unknown) {
 		throw httpError(startupStatus(error), m.error_start_body());
