@@ -43,7 +43,7 @@
 	} from '#lib/features/overview/overview-entrance-animation.svelte.ts';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import { PanCapability } from '#lib/hooks/pan-capability.svelte.ts';
-	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { cn } from '#lib/utils.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -59,6 +59,8 @@
 	import { setEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import type { Snippet } from 'svelte';
 	import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
+	import { activeWorksite } from '#lib/shell/active-worksite.ts';
+	import { setActiveWorksiteContext } from '#lib/shared/app/active-worksite.ts';
 
 	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import {
@@ -67,11 +69,9 @@
 	} from '#lib/shared/sync/join-dialog-host.svelte.ts';
 	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
 	import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
-	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { scrollToCurrentHash } from '#lib/shared/sync/scroll-to-section.ts';
-	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
 	let { children, data }: { children: Snippet; data: WorksiteDataset } = $props();
 	const sync = createWorksiteSync({
 		active: () => data.worksite?.id ?? '',
@@ -80,12 +80,11 @@
 		status: syncStatus,
 		account: syncAccount,
 		action: syncAction,
-		activate: async (id) => {
-			await setActiveWorksite(id);
-			await invalidateAll();
-		},
-		refresh: refreshWorkers
+		activate: (id) => activeWorksite.open(id),
+		refresh: () => activeWorksite.refresh()
 	});
+	setActiveWorksiteContext(activeWorksite);
+	afterNavigate(() => void activeWorksite.afterNavigation());
 	setContext(worksiteSyncKey, sync);
 	function restoreJoinFocus(trigger: HTMLElement | null) {
 		void tick().then(() => {

@@ -2,12 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultAppSettings } from '#lib/shared/app/app-settings.ts';
 import { jsonResponse, stubStorage } from '#lib/testing/http.ts';
 import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
-import {
-	decodeWorksiteDataset,
-	getWorksiteDataset,
-	primeDataset,
-	takePrimedDataset
-} from './dataset-api.ts';
+import { decodeWorksiteDataset, getWorksiteDataset } from './dataset-api.ts';
 
 const emptyDataset = {
 	workers: [],
@@ -130,25 +125,17 @@ describe('reading the worksite dataset', () => {
 		);
 	});
 
-	it('remembers the Worksite it loaded when the remembered id names one that is gone', async () => {
+	it('names the Worksite it is asked for, and remembers nothing', async () => {
 		stubStorage();
-		storeActiveWorksiteId('ws-deleted');
-		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(populatedWire)));
+		storeActiveWorksiteId('ws-current');
+		const fetchMock = vi.fn().mockResolvedValue(jsonResponse(populatedWire));
+		vi.stubGlobal('fetch', fetchMock);
 
-		await getWorksiteDataset();
+		await getWorksiteDataset('ws-other');
 
-		// A write naming "ws-deleted" would be refused while reads fall back to "ws1".
-		expect(readStoredActiveWorksiteId()).toBe('ws1');
-	});
-
-	it('forgets the remembered id when the database holds no Worksite', async () => {
-		stubStorage();
-		storeActiveWorksiteId('ws-deleted');
-		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(emptyDataset)));
-
-		await getWorksiteDataset();
-
-		expect(readStoredActiveWorksiteId()).toBeNull();
+		const init = fetchMock.mock.calls[0][1] as RequestInit;
+		expect(new Headers(init.headers).get('x-wobble-worksite')).toBe('ws-other');
+		expect(readStoredActiveWorksiteId()).toBe('ws-current');
 	});
 
 	it('accepts an empty worksite with a null worksite', () => {
@@ -187,31 +174,6 @@ describe('reading the worksite dataset', () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
 		await expect(getWorksiteDataset()).rejects.toThrow('Could not load the worksite (HTTP 500).');
-	});
-});
-
-describe('one-shot dataset hand-off', () => {
-	const primedPopulated = decodeWorksiteDataset(populatedWire);
-	const primedEmpty = decodeWorksiteDataset(emptyDataset);
-
-	it('returns a primed dataset once', () => {
-		primeDataset(primedPopulated, 100);
-
-		expect(takePrimedDataset(2100)).toBe(primedPopulated);
-		expect(takePrimedDataset(2100)).toBeUndefined();
-	});
-
-	it('drops a dataset older than 2000 milliseconds', () => {
-		primeDataset(primedPopulated, 100);
-
-		expect(takePrimedDataset(2101)).toBeUndefined();
-	});
-
-	it('keeps the latest primed dataset', () => {
-		primeDataset(primedEmpty, 100);
-		primeDataset(primedPopulated, 200);
-
-		expect(takePrimedDataset(2200)).toBe(primedPopulated);
 	});
 });
 

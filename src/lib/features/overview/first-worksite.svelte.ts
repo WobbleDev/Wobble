@@ -12,7 +12,7 @@ export type FirstWorksiteHost = {
 };
 
 const defaultHost: FirstWorksiteHost = {
-	create: () => createWorksite(appliedLocale()),
+	create: async () => void (await createWorksite(appliedLocale())),
 	navigate: () => goto(withQuery(resolve('/overview'), { setup: '1' }), { invalidateAll: true }),
 	createFailedText: () => m.onboarding_create_failed()
 };

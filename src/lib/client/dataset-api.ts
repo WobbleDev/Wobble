@@ -3,6 +3,7 @@
  * used to assemble, fetched as one reply and decoded before anything trusts it.
  */
 import type { DatasetReply } from '#lib/client/generated/DatasetReply.ts';
+import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 import type {
 	Agitation,
 	AttributeAnswer,
@@ -12,27 +13,14 @@ import type {
 	Worksite
 } from '#lib/domain-vocabulary.ts';
 import { isAppSettings } from '#lib/shared/app/app-settings.ts';
-import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 import {
 	isAbbreviation,
 	isAbbreviationOrigin,
 	type AbbreviationOrigin
 } from '#lib/shared/text/abbreviation.ts';
 import { isRecord } from './api-decode.ts';
-import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
-import { requestJson } from './request-json.ts';
-
-let primedDataset: { dataset: WorksiteDataset; at: number } | undefined;
-
-export function primeDataset(dataset: WorksiteDataset, now = Date.now()): void {
-	primedDataset = { dataset, at: now };
-}
-
-export function takePrimedDataset(now = Date.now()): WorksiteDataset | undefined {
-	const primed = primedDataset;
-	primedDataset = undefined;
-	return primed && now - primed.at <= 2000 ? primed.dataset : undefined;
-}
+import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
+import { activeWorksiteHeaderName, requestJson } from './request-json.ts';
 
 function decodeAnswers(value: unknown): AttributeAnswer[] {
 	if (!Array.isArray(value)) throw new Error('Server returned an invalid attribute.');
@@ -127,23 +115,14 @@ export function decodeWorksiteDataset(value: unknown): WorksiteDataset {
 	};
 }
 
-/**
- * Reads fall back to the first Worksite when the remembered id names one that is gone (a
- * deleted Worksite, a swapped or restored database), but a write naming that id is refused.
- * The dataset says which Worksite it really loaded, so remember that one: otherwise the page
- * looks healthy while every edit fails with "could not save".
- */
-function rememberLoadedWorksite(dataset: WorksiteDataset): WorksiteDataset {
-	const loadedId = dataset.worksite?.id ?? null;
-	if (readStoredActiveWorksiteId() !== loadedId) storeActiveWorksiteId(loadedId);
-	return dataset;
-}
-
-export function getWorksiteDataset(): Promise<WorksiteDataset> {
+/** Reads one full snapshot of the named Worksite, or of the remembered one when it is left out. */
+export function getWorksiteDataset(
+	id: string | null = readStoredActiveWorksiteId()
+): Promise<WorksiteDataset> {
 	return requestJson(
 		'/api/dataset',
-		{ cache: 'no-store' },
+		{ cache: 'no-store', headers: id === null ? {} : { [activeWorksiteHeaderName]: id } },
 		(status) => `Could not load the worksite (HTTP ${status}).`,
-		(value) => rememberLoadedWorksite(decodeWorksiteDataset(value))
+		decodeWorksiteDataset
 	);
 }
