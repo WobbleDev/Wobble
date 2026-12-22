@@ -3,7 +3,7 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import FileSpreadsheetIcon from '@lucide/svelte/icons/file-spreadsheet';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -11,6 +11,7 @@
 	import { getWorksiteDataset } from '#lib/client/dataset-api.ts';
 	import { importContacts } from '#lib/client/worker-writes-api.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { filterParamsKey } from '../data-table/filters/url-filters.svelte.ts';
 	import {
 		blankPhoneSummary,
@@ -33,6 +34,7 @@
 
 	let { open = $bindable(false), onClose }: Props = $props();
 
+	const activeWorksite = getActiveWorksite();
 	const model = createContactImport({
 		async snapshot() {
 			const dataset = await getWorksiteDataset();
@@ -44,7 +46,7 @@
 			};
 		},
 		importRows: importContacts,
-		refresh: invalidateAll,
+		refresh: () => activeWorksite.refresh(),
 		async openCreated(worksiteId, ids) {
 			openCreatedWorkers(
 				worksiteId,
