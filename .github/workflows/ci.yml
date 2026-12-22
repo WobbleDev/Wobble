@@ -181,7 +181,7 @@ jobs:
             npm run test:e2e:merge
           else
             # The areas the changed paths belong to (and nothing else); the nightly run is the full set.
-            node scripts/verify.mjs --e2e-only --base HEAD^1
+            node scripts/verify.mjs --e2e-only --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
           fi
       # A PR's artifacts are public. Traces and screenshots can show the app's screen, network
       # bodies and DOM, which the email scan cannot vet, so only each suite's text report leaves

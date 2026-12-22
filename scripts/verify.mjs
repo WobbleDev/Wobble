@@ -1,19 +1,38 @@
 #!/usr/bin/env node
 // `npm run verify`: run the checks a change needs before it is called done.
 // lint, check and test always run, sequentially; test:rust and the affected Playwright
-// areas are added from the changed paths (rules: scripts/verify-routing.ts). Writes an
-// evidence JSON shaped like .scratch/current-work/reconciliation-browser-acceptance.json.
+// areas are added from the changed paths (rules: scripts/verify-routing.ts). Keeps a record of
+// the run and each check's log under test-results/verify/ (scripts/verify-record.ts).
 // Needs a Node that strips TypeScript types (22.18+ or 24).
 // The base is `git merge-base HEAD main` (HEAD if that fails), so committed work counts;
 // `--base <ref>` overrides it.
 // `--e2e-only` drops lint, check, test and test:rust from the plan (CI runs those in their own
 // jobs) and keeps only the selected Playwright runs.
-// Usage: npm run verify [-- --base <ref>] [--dry-run] [--e2e-only] [--out <file>]
+// `--quiet` sends check output only to the logs; `--summary <file>` also appends the closing
+// summary to that file (CI's job page).
+// Usage: npm run verify [-- --base <ref>] [--dry-run] [--e2e-only] [--quiet] [--out <file>]
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import {
+	browserResult,
+	rerunCommand,
+	runCheck,
+	snapshot,
+	summaryLines,
+	writeRecord,
+	writtenSince
+} from './verify-record.ts';
 import { hasSmokeTag, planChecks, routeChanges } from './verify-routing.ts';
 
 const args = process.argv.slice(2);
@@ -22,6 +41,64 @@ const option = (name) => {
 	return index === -1 ? undefined : args[index + 1];
 };
 const dryRun = args.includes('--dry-run');
+const quiet = args.includes('--quiet');
+// Machine-wide heavy lock (same protocol as scripts/heavy-lock.sh); nested e2e-all.sh skips it.
+const heavyLock = join(process.env.TMPDIR || tmpdir(), 'wobble-heavy.lock');
+const alive = (pid) => {
+	try {
+		return (process.kill(pid, 0), true);
+	} catch (error) {
+		return error.code === 'EPERM';
+	}
+};
+// Taken before the changed paths are read, so a wait cannot leave the selection behind the files.
+for (let waited = false; !dryRun;) {
+	try {
+		mkdirSync(heavyLock);
+		break;
+	} catch (error) {
+		if (error.code !== 'EEXIST') throw error;
+	}
+	const pid = Number(
+		existsSync(join(heavyLock, 'pid')) ? readFileSync(join(heavyLock, 'pid'), 'utf8') : 0
+	);
+	if (pid && !alive(pid)) {
+		rmSync(heavyLock, { recursive: true, force: true });
+		continue;
+	}
+	if (!waited) console.log(`waiting for heavy lock held by ${pid || 'unknown'}`);
+	waited = true;
+	await new Promise((done) => setTimeout(done, Number(process.env.WOBBLE_HEAVY_POLL ?? 10) * 1000));
+}
+if (!dryRun) {
+	writeFileSync(join(heavyLock, 'pid'), String(process.pid));
+	process.env.WOBBLE_HEAVY_LOCK_HELD = '1';
+	process.on('exit', () => rmSync(heavyLock, { recursive: true, force: true }));
+}
+// A signal is passed to the running check and leaves the record unfinished; a second one exits at once.
+let running;
+let interrupted = false;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+	process.on(signal, () => {
+		if (!running || interrupted) process.exit(130);
+		interrupted = true;
+		running.kill(signal);
+	});
+}
+
+const startedAt = new Date();
+const stamp = startedAt.toISOString().replace(/[:.]/g, '-');
+const evidenceDir = resolve('test-results', 'verify');
+const runDir = join(evidenceDir, `run-${stamp}`);
+const checkDir = (check) => join(runDir, check.name.replace(/:/g, '-'));
+const marker = join(runDir, 'started');
+let start = null;
+if (!dryRun) {
+	mkdirSync(runDir, { recursive: true });
+	writeFileSync(marker, '');
+	start = snapshot('.');
+}
+
 const git = (...gitArgs) =>
 	spawnSync('git', gitArgs, { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
 const base = option('--base') ?? git('merge-base', 'HEAD', 'main')[0] ?? 'HEAD';
@@ -58,63 +135,59 @@ const fullPlan = planChecks(selection, await freePort());
 const plan = args.includes('--e2e-only')
 	? fullPlan.filter((check) => check.name.startsWith('e2e:'))
 	: fullPlan;
-const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const evidenceDir = resolve('test-results', 'verify');
-const runDir = join(evidenceDir, `run-${stamp}`);
-const checkDir = (check) => join(runDir, check.name.replace(/:/g, '-'));
 const out = option('--out') ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
 
-console.log(`Base ${base}; ${changed.length} changed path(s).`);
-for (const reason of selection.reasons) console.log(`  broadens: ${reason}`);
-console.log(`Checks: ${plan.map((check) => check.name).join(' -> ')}`);
+if (dryRun || !quiet) {
+	console.log(`Base ${base}; ${changed.length} changed path(s).`);
+	for (const reason of selection.reasons) console.log(`  broadens: ${reason}`);
+	console.log(`Checks: ${plan.map((check) => check.name).join(' -> ')}`);
+}
 if (dryRun) process.exit(0);
 
-// Machine-wide heavy lock (same protocol as scripts/heavy-lock.sh); nested e2e-all.sh skips it.
-const heavyLock = join(process.env.TMPDIR || tmpdir(), 'wobble-heavy.lock');
-const alive = (pid) => {
-	try {
-		return (process.kill(pid, 0), true);
-	} catch (error) {
-		return error.code === 'EPERM';
-	}
+const local = (path) => relative(process.cwd(), path);
+const record = {
+	revision,
+	dirty: git('status', '--porcelain').length > 0,
+	base,
+	selection: { ...selection, changedPaths: changed, checks: plan.map((check) => check.name) },
+	startedAt: startedAt.toISOString(),
+	finishedAt: null,
+	durationMs: null,
+	versions: { node: process.version },
+	// Playwright workers per suite (playwright.config.ts), unless WOBBLE_E2E_WORKERS overrides.
+	workers: process.env.WOBBLE_E2E_WORKERS ?? { regular: 2, ui: 3, isolated: 1 },
+	fingerprint: { start: start?.tree ?? null, end: null },
+	writtenDuringRun: [],
+	results: plan.map((check) => ({
+		check: check.name,
+		status: 'pending',
+		durationMs: 0,
+		log: local(`${checkDir(check)}.log`),
+		...(check.env.WOBBLE_E2E_FILES ? { files: JSON.parse(check.env.WOBBLE_E2E_FILES) } : {})
+	})),
+	firstFailure: null,
+	verdict: 'unfinished'
 };
-for (let waited = false; ;) {
-	try {
-		mkdirSync(heavyLock);
-		break;
-	} catch (error) {
-		if (error.code !== 'EEXIST') throw error;
-	}
-	const pid = Number(
-		existsSync(join(heavyLock, 'pid')) ? readFileSync(join(heavyLock, 'pid'), 'utf8') : 0
-	);
-	if (pid && !alive(pid)) {
-		rmSync(heavyLock, { recursive: true, force: true });
-		continue;
-	}
-	if (!waited) console.log(`waiting for heavy lock held by ${pid || 'unknown'}`);
-	waited = true;
-	await new Promise((done) => setTimeout(done, Number(process.env.WOBBLE_HEAVY_POLL ?? 10) * 1000));
-}
-writeFileSync(join(heavyLock, 'pid'), String(process.pid));
-process.env.WOBBLE_HEAVY_LOCK_HELD = '1';
-const release = () => rmSync(heavyLock, { recursive: true, force: true });
-process.on('exit', release);
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
+mkdirSync(resolve(out, '..'), { recursive: true });
+const save = () => writeRecord(out, record);
+save();
 
-mkdirSync(runDir, { recursive: true });
-const startedAt = new Date();
-const results = [];
-let failed = false;
-for (const check of plan) {
-	if (failed) {
-		results.push({ check: check.name, status: 'skipped', durationMs: 0 });
+// A reader that goes away (`| head`) must not end the run.
+process.stdout.on('error', () => {});
+for (const [index, check] of plan.entries()) {
+	const entry = record.results[index];
+	if (record.firstFailure) {
+		entry.status = 'skipped';
 		continue;
 	}
-	console.log(`== ${check.name}`);
+	if (!quiet) console.log(`== ${check.name}`);
 	const started = Date.now();
-	const run = spawnSync(check.command, check.args, {
-		stdio: 'inherit',
+	entry.status = 'running';
+	entry.startedAt = new Date(started).toISOString();
+	save();
+	const { child, done } = runCheck(check, {
+		log: entry.log,
+		echo: !quiet,
 		env: {
 			...process.env,
 			CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '1',
@@ -123,49 +196,51 @@ for (const check of plan) {
 			...(check.name.startsWith('e2e:') ? { WOBBLE_E2E_RUN_DIR: checkDir(check) } : {})
 		}
 	});
-	const entry = {
-		check: check.name,
-		status: run.status === 0 ? 'passed' : 'failed',
-		exitCode: run.status,
-		durationMs: Date.now() - started
-	};
-	const manifest = join(checkDir(check), 'manifest.json');
-	if (check.name.startsWith('e2e:') && existsSync(manifest)) {
-		entry.e2e = readJson(manifest).suites.map(
-			({ suite, status, discovered, executed, skipped, failed: suiteFailed, durationMs }) => ({
-				suite,
-				status,
-				discovered,
-				executed,
-				skipped,
-				failed: suiteFailed,
-				durationMs
-			})
-		);
+	running = child;
+	const run = await done;
+	running = undefined;
+	interrupted ||=
+		['SIGINT', 'SIGTERM', 'SIGHUP'].includes(run.signal) || [130, 143].includes(run.status);
+	if (interrupted) break;
+	entry.status = run.status === 0 ? 'passed' : 'failed';
+	entry.exitCode = run.status;
+	entry.durationMs = Date.now() - started;
+	const browser = check.name.startsWith('e2e:') ? browserResult(checkDir(check)) : {};
+	if (browser.suites) entry.e2e = browser.suites;
+	if (entry.status === 'failed') {
+		record.firstFailure = {
+			check: check.name,
+			log: entry.log,
+			rerun: rerunCommand(check, browser.failed),
+			...(browser.failed ? { file: browser.failed.file, title: browser.failed.title } : {})
+		};
 	}
-	results.push(entry);
-	console.log(`== ${check.name} ${entry.status} in ${Math.round(entry.durationMs / 1000)}s`);
-	if (run.status !== 0) failed = true;
+	save();
+	if (!quiet) {
+		console.log(`== ${check.name} ${entry.status} in ${Math.round(entry.durationMs / 1000)}s`);
+	}
 }
 
-const finishedAt = new Date();
-const dirty = git('status', '--porcelain').length > 0;
-const evidence = {
-	revision,
-	dirty,
-	base,
-	selection: { ...selection, changedPaths: changed, checks: plan.map((check) => check.name) },
-	startedAt: startedAt.toISOString(),
-	finishedAt: finishedAt.toISOString(),
-	durationMs: finishedAt - startedAt,
-	versions: { node: process.version },
-	// Playwright workers per suite (playwright.config.ts), unless WOBBLE_E2E_WORKERS overrides.
-	workers: process.env.WOBBLE_E2E_WORKERS ?? { regular: 2, ui: 3, isolated: 1 },
-	results,
-	verdict: results.every((entry) => entry.status === 'passed') ? 'passed' : 'failed'
-};
-mkdirSync(resolve(out, '..'), { recursive: true });
-writeFileSync(out, JSON.stringify(evidence, null, 2) + '\n');
-console.log(`Evidence: ${out}`);
-console.log(`Verdict: ${evidence.verdict}`);
-process.exit(evidence.verdict === 'passed' ? 0 : 1);
+let present = null;
+if (!interrupted) {
+	const end = snapshot('.');
+	present = end?.tree ?? null;
+	const finishedAt = new Date();
+	record.finishedAt = finishedAt.toISOString();
+	record.durationMs = finishedAt - startedAt;
+	record.fingerprint.end = present;
+	record.writtenDuringRun = writtenSince(
+		'.',
+		[...(start?.files ?? []), ...(end?.files ?? [])],
+		marker
+	);
+	record.verdict = record.results.every((entry) => entry.status === 'passed') ? 'passed' : 'failed';
+}
+save();
+
+const summary = summaryLines(record, present, local(out)).join('\n');
+console.log(summary);
+const summaryFile = option('--summary');
+if (summaryFile) appendFileSync(summaryFile, `### Verify\n\n\`\`\`text\n${summary}\n\`\`\`\n`);
+// Not `process.exit`: output still on its way to a pipe would be cut off.
+process.exitCode = interrupted ? 130 : record.verdict === 'passed' ? 0 : 1;
