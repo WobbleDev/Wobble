@@ -40,7 +40,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
-import { cpus, release, tmpdir, totalmem } from 'node:os';
+import { cpus, homedir, release, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -483,7 +483,8 @@ async function main(argv) {
 		check: name,
 		commit: git('rev-parse', 'HEAD'),
 		uncommittedChanges: git('status', '--porcelain') !== '',
-		command: `npm run check:app -- ${argv.join(' ')}`,
+		// The results go on a public issue, so no home folder, which names its owner.
+		command: `npm run check:app -- ${argv.join(' ')}`.replaceAll(homedir(), '~'),
 		machine: machine(),
 		startedAt: new Date().toISOString()
 	};
