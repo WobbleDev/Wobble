@@ -885,3 +885,54 @@ fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
     }
     assert!(a.drain().is_empty());
 }
+
+/// Undo names the value it expects, so a co-organizer's later edit is never written over.
+#[test]
+fn undoing_an_assessment_leaves_a_later_edit_from_another_device() {
+    let (a, b) = pair();
+    let worker = a.add_worker("Undone Worker");
+    exchange(&a, &b);
+    let path = format!("/api/workers/{worker}");
+    let undo = |peer: &Peer, value: &str, expected: &str| {
+        let body = json!({ "field": "assessment", "value": value, "expected": expected });
+        dispatch(
+            &peer.db,
+            &request("PATCH", &path, &peer.ws, Some(body)),
+            &RandomId,
+        )
+    };
+
+    // Nothing else changed: Undo works, and so it does after an edit to another field.
+    a.patch(&worker, "assessment", json!("Leader"));
+    exchange(&a, &b);
+    b.patch(&worker, "email", json!("undone@example.test"));
+    exchange(&a, &b);
+    let undone = undo(&a, "Unassessed", "Leader");
+    assert_eq!(undone.status, 200);
+    assert_eq!(undone.body["previousAssessment"], "Leader");
+    exchange(&a, &b);
+    assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");
+
+    // The co-organizer changes it after A does: A's Undo is refused, on both devices.
+    a.patch(&worker, "assessment", json!("Leader"));
+    exchange(&a, &b);
+    b.patch(&worker, "assessment", json!("Activist"));
+    exchange(&a, &b);
+    let before = a.crdt().export_full_snapshot().unwrap();
+    let refused = undo(&a, "Unassessed", "Leader");
+    assert_eq!(refused.status, 409);
+    assert_eq!(refused.body["code"], "assessment_changed");
+    assert!(a.drain().is_empty(), "nothing was queued");
+    assert_eq!(a.crdt().export_full_snapshot().unwrap(), before);
+    for peer in [&a, &b] {
+        assert_eq!(peer.worker(&worker, "assessment").unwrap(), "Activist");
+    }
+
+    // A page that has not caught up yet still learns which value its edit replaced.
+    let saved = a.call(
+        "PATCH",
+        &path,
+        Some(json!({ "field": "assessment", "value": "Leader" })),
+    );
+    assert_eq!(saved["previousAssessment"], "Activist");
+}

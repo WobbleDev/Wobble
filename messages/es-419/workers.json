@@ -377,5 +377,8 @@
 	"workers_bulk_preview_add": "Agregar {n}",
 	"workers_bulk_preview_remove": "Quitar {n}",
 	"workers_bulk_preview_apply": "Aplicar",
-	"workers_show_edited_worker": "Mostrar trabajador editado"
+	"workers_show_edited_worker": "Mostrar trabajador editado",
+	"workers_undo_assessment_kept": "La evaluación de {worker} se volvió a cambiar después, así que se dejó como está.",
+	"workers_undo_assessments_kept_all": "Todas las evaluaciones se volvieron a cambiar después, así que no se deshizo nada.",
+	"workers_undo_assessments_kept_some": "Se deshizo en {restored} de {total} trabajadores. En el resto había una evaluación más reciente, que se dejó como está."
 }

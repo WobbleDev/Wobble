@@ -21,7 +21,8 @@ export type SaveFeedbackState = 'unsaved' | 'saving' | 'saved' | 'failed';
 export type Status = {
 	message: string;
 	state: SaveFeedbackState;
-	undo: (() => Promise<void>) | null;
+	/** Answers what to say instead of "Undone" when later edits were left in place. */
+	undo: (() => Promise<string | void>) | null;
 	retryRefresh: (() => Promise<void>) | null;
 	/** When an edited worker is sorted offscreen, offers an explicit reveal action. */
 	showEditedWorker?: (() => void) | null;
@@ -151,7 +152,7 @@ export class EditModel {
 	 *  or explicit dismissal. */
 	setStatus(
 		message: string,
-		undo?: () => Promise<void>,
+		undo?: () => Promise<string | void>,
 		options: {
 			state?: SaveFeedbackState;
 			retryRefresh?: (() => Promise<void>) | null;
@@ -237,6 +238,7 @@ export class EditModel {
 					if (result.error || result.refreshError || result.remaining > 0) {
 						throw new Error(result.error ?? result.refreshError ?? m.workers_status_undo_stopped());
 					}
+					return result.keptMessage;
 				}),
 			{
 				state: failed ? 'failed' : 'saved',
@@ -294,12 +296,13 @@ export class EditModel {
 		this.undoPending = true;
 		clearTimeout(this.#timer);
 		try {
-			await inverse();
+			const keptMessage = await inverse();
 			if (generation !== this.#generation) return;
 			// A newer message replaced this one while Undo ran; leave it alone.
 			if (this.status === shown) {
 				this.error = '';
-				this.setStatus(m.workers_status_undone());
+				if (keptMessage) this.fail(keptMessage);
+				else this.setStatus(m.workers_status_undone());
 			}
 		} catch {
 			if (generation === this.#generation && this.status === shown) {

@@ -1,7 +1,7 @@
 import { EDIT_STATUS_MS } from '../src/lib/features/workers/edit-status.ts';
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { openWorkersTable } from './workers-table-page.ts';
+import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts';
 import { answerId } from './answer-wire.ts';
 
 /**
@@ -44,6 +44,18 @@ async function storedDepartment(request: APIRequestContext, name: string) {
 		id: department.id,
 		value: dataset.workers.find((worker) => worker.name === name)?.attributes[department.id]
 	};
+}
+
+/** A co-organizer's edit: it reaches the core, and the open page does not hear of it. */
+async function assessBehindThePage(request: APIRequestContext, name: string, assessment: string) {
+	const dataset = (await (await request.get('/api/dataset')).json()) as {
+		workers: { id: string; name: string }[];
+	};
+	const { id } = dataset.workers.find((worker) => worker.name === name)!;
+	const saved = await request.patch(`/api/workers/${id}`, {
+		data: { field: 'assessment', value: assessment }
+	});
+	expect(saved.ok(), await saved.text()).toBeTruthy();
 }
 
 async function setAssessmentInCell(page: Page, workerName: string, assessment: string) {
@@ -196,6 +208,82 @@ test('a failed Undo says so and can be tried again', async ({ page, request }) =
 
 	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Supporter');
 	await expect(statusLine(page)).toContainText('Undone');
+});
+
+test('Undo in the table leaves a later Assessment in place and says so', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
+	await setAssessmentInCell(page, 'Ada Lovelace', 'Leader');
+	await expect(statusLine(page)).toContainText("Saved Ada Lovelace's Assessment");
+
+	await assessBehindThePage(request, 'Ada Lovelace', 'Activist');
+	await undoButton(page).click();
+
+	await expect(statusLine(page)).toContainText(
+		"Ada Lovelace's Assessment was changed again since, so it was left as it is."
+	);
+	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Activist');
+	await expect(undoButton(page)).toHaveCount(0);
+	expect(await storedAssessment(request, 'Ada Lovelace')).toBe('Activist');
+});
+
+test('Undo in the record panel leaves a later Assessment in place and says so', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, {
+		seed: seedInspectorWorkers,
+		viewport: { width: 1440, height: 900 }
+	});
+	await page
+		.getByRole('gridcell', { name: 'Name for Ada Lovelace: Ada Lovelace', exact: true })
+		.click();
+	const header = page
+		.getByRole('complementary', { name: 'Worker details: Ada Lovelace' })
+		.getByRole('button', { name: 'Edit assessment for Ada Lovelace' });
+	await header.click();
+	await page.getByRole('menuitemradio', { name: 'Leader' }).click();
+	await expect(statusLine(page)).toContainText("Saved Ada Lovelace's Assessment");
+
+	await assessBehindThePage(request, 'Ada Lovelace', 'Activist');
+	await undoButton(page).click();
+
+	await expect(statusLine(page)).toContainText(
+		"Ada Lovelace's Assessment was changed again since, so it was left as it is."
+	);
+	await expect(header).toContainText('Activist');
+	await expect(undoButton(page)).toHaveCount(0);
+	expect(await storedAssessment(request, 'Ada Lovelace')).toBe('Activist');
+});
+
+test('a bulk Undo restores the Workers nobody has assessed again since', async ({
+	page,
+	request
+}) => {
+	const names = ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson'];
+	await openWorkersTable(page, request, {
+		seed: seedInspectorWorkers,
+		viewport: { width: 1440, height: 900 }
+	});
+	for (const name of names) await checkbox(page, name).check();
+	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Set Assessment' }).click();
+	await page.getByRole('menuitem', { name: 'Leader' }).click();
+	await expect(statusLine(page)).toContainText('Saved Assessment for 3 workers');
+
+	await assessBehindThePage(request, 'Grace Hopper', 'Activist');
+	await undoButton(page).click();
+
+	await expect(statusLine(page)).toContainText(
+		'Undone for 2 of 3 workers. The rest had a newer Assessment, which was left as it is.'
+	);
+	await expect(undoButton(page)).toHaveCount(0);
+	for (const [index, assessment] of ['Supporter', 'Activist', 'Supporter'].entries()) {
+		await expect(cell(page, 'assessment', names[index])).toHaveText(assessment);
+		expect(await storedAssessment(request, names[index])).toBe(assessment);
+	}
 });
 
 test('a bulk Delete reports completion with no Undo', async ({ page, request }) => {

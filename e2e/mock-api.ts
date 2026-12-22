@@ -407,7 +407,18 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 			}
 			if (method === 'PATCH' && payload) {
 				if (payload.field === 'assessment' && typeof payload.value === 'string') {
+					const previousAssessment = worker.assessment;
+					if (payload.expected !== undefined && payload.expected !== previousAssessment) {
+						return {
+							status: 409,
+							body: {
+								message: 'The assessment is not the expected one.',
+								code: 'assessment_changed'
+							}
+						};
+					}
 					worker.assessment = normalizeAssessment(payload.value);
+					return { status: 200, body: { worker, previousAssessment } };
 				} else if (
 					(payload.field === 'name' || payload.field === 'email' || payload.field === 'phone') &&
 					typeof payload.value === 'string'

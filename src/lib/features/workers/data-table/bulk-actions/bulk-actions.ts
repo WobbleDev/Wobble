@@ -37,12 +37,21 @@ export type BulkEndpoints = {
 	refresh: () => Promise<void>;
 };
 
+/**
+ * Takes one change back. `'kept'` says that a later edit was found and left in place, which
+ * settles that Worker: it is not a failure, and a retry does not try it again.
+ */
+type Restore = () => Promise<void | 'kept'>;
+
 /** The one direction of a change and the call that takes it back. */
 type Step = {
 	workerId: string;
 	apply: () => Promise<void>;
-	restore: () => Promise<void>;
+	restore: Restore;
 };
+
+/** What a finished Undo says when it left `kept` of `total` Workers alone. */
+type KeptMessage = (kept: number, total: number) => string;
 
 /** Deduplicates worker IDs while preserving original order. */
 function uniqueIds(ids: readonly string[]): string[] {
@@ -135,13 +144,15 @@ async function runApplies(
  */
 function resumableUndo<T>(
 	items: readonly T[],
-	restore: (item: T) => Promise<void>,
+	restore: (item: T) => Promise<void | 'kept'>,
 	refresh: () => Promise<void>,
 	fallback: string,
-	workerIdOf?: (item: T) => string | undefined
+	workerIdOf?: (item: T) => string | undefined,
+	keptMessage?: KeptMessage
 ): () => Promise<DataTableUndoResult> {
 	const remaining = [...items];
 	const total = items.length;
+	let kept = 0;
 
 	return async () => {
 		let restored = 0;
@@ -150,13 +161,18 @@ function resumableUndo<T>(
 
 		while (remaining.length > 0) {
 			const item = remaining[0];
+			let outcome: void | 'kept';
 			try {
-				await restore(item);
+				outcome = await restore(item);
 			} catch (cause) {
 				error = messageOf(cause, fallback);
 				break;
 			}
 			remaining.shift();
+			if (outcome === 'kept') {
+				kept += 1;
+				continue;
+			}
 			restored += 1;
 			const workerId = workerIdOf?.(item);
 			if (workerId) restoredIds.push(workerId);
@@ -171,6 +187,7 @@ function resumableUndo<T>(
 			remaining: remaining.length,
 			error,
 			refreshError,
+			...(kept > 0 && keptMessage ? { keptMessage: keptMessage(kept, total) } : {}),
 			...(uniqueRestoredIds.length > 0 ? { restoredWorkerIds: uniqueRestoredIds } : {})
 		};
 	};
@@ -182,7 +199,9 @@ export type SingleEdit = {
 	workerId?: string;
 	apply: () => Promise<void>;
 	/** Absent when the change cannot be taken back, as with deletion. */
-	restore?: () => Promise<void>;
+	restore?: Restore;
+	/** Required when `restore` can answer `'kept'`. */
+	keptMessage?: KeptMessage;
 	/** Reloads the Workers table. Run after the write, never as part of it. */
 	refresh: () => Promise<void>;
 	/** The report's message once the write has landed. */
@@ -215,7 +234,8 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 				(step) => step(),
 				refresh,
 				edit.fallback,
-				workerId ? () => workerId : undefined
+				workerId ? () => workerId : undefined,
+				edit.keptMessage
 			)
 		: undefined;
 
@@ -243,9 +263,16 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 export async function runBatchEdit(
 	workers: readonly Worker[],
 	change: (worker: Worker) => Step,
-	options: { field: string; fallback: string; refresh: () => Promise<void>; copy: BulkCopy }
+	options: {
+		field: string;
+		fallback: string;
+		refresh: () => Promise<void>;
+		copy: BulkCopy;
+		/** Required when a `restore` can answer `'kept'`. */
+		keptMessage?: KeptMessage;
+	}
 ): Promise<DataTableEditReport> {
-	const { field, fallback, refresh, copy } = options;
+	const { field, fallback, refresh, copy, keptMessage } = options;
 	const steps = workers.map(change);
 	const { applied, applyError, refreshError } = await runApplies(
 		steps.map((step) => step.apply),
@@ -270,7 +297,8 @@ export async function runBatchEdit(
 						(step) => step.restore(),
 						refresh,
 						fallback,
-						(step) => step.workerId
+						(step) => step.workerId,
+						keptMessage
 					)
 				}
 			: {})

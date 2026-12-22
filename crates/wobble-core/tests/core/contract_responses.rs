@@ -257,6 +257,10 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     let resp = send("PATCH", &worker_path, body.clone());
     keep("PATCH", &worker_path, body, 400, resp);
 
+    let body = json!({ "field": "assessment", "value": "Supporter", "expected": "Leader" });
+    let resp = send("PATCH", &worker_path, body.clone());
+    keep("PATCH", &worker_path, body, 409, resp);
+
     let path = "/api/workers/no-such-worker";
     let body = json!({ "field": "assessment", "value": "Supporter" });
     let resp = send("PATCH", path, body.clone());

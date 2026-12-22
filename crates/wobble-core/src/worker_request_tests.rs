@@ -109,7 +109,8 @@ fn decode_worker_patch_accepts_an_assessment_patch_with_only_the_field_and_value
         ),
         WorkerPatchDecode::Ok {
             patch: WorkerPatch::Assessment {
-                value: AssessmentOption::Supporter
+                value: AssessmentOption::Supporter,
+                expected: None
             }
         }
     );
@@ -698,4 +699,31 @@ fn decode_worker_patch_falls_through_a_non_string_field_to_the_attribute_branch(
             message: "Request must include an attribute ID and value.".to_owned()
         }
     );
+}
+
+#[test]
+fn decode_worker_patch_reads_the_expected_assessment_and_refuses_an_unknown_one() {
+    let patch = |expected: Value| {
+        decode_worker_patch(
+            &json!({ "field": "assessment", "value": "Supporter", "expected": expected }),
+            &attributes(),
+        )
+    };
+    assert_eq!(
+        patch(json!("Leader")),
+        WorkerPatchDecode::Ok {
+            patch: WorkerPatch::Assessment {
+                value: AssessmentOption::Supporter,
+                expected: Some(AssessmentOption::Leader)
+            }
+        }
+    );
+    for unknown in [json!("leader"), json!(null), json!(["Leader"])] {
+        assert_eq!(
+            patch(unknown),
+            WorkerPatchDecode::Invalid {
+                message: "Invalid expected assessment.".to_owned()
+            }
+        );
+    }
 }

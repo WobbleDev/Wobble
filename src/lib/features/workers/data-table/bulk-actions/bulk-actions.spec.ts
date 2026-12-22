@@ -83,6 +83,8 @@ function undoOf(
  */
 function endpoints(
 	options: {
+		/** What the core holds for a Worker who is not a Supporter. */
+		stored?: Record<string, AssessmentOption>;
 		assessmentFails?: (
 			workerId: string,
 			assessment: AssessmentOption,
@@ -106,6 +108,7 @@ function endpoints(
 	} = { updateAssessment: [], updateLanguages: [], deleteWorker: [] };
 	const attributes: [string, string, WorkerAttributeValue][] = [];
 	const attempted: string[] = [];
+	const stored = new Map(Object.entries(options.stored ?? {}));
 	let refreshes = 0;
 
 	const refresh = vi.fn(async () => {
@@ -120,7 +123,9 @@ function endpoints(
 			const failure = options.assessmentFails?.(workerId, assessment, attempted.length);
 			if (failure) throw new Error(failure);
 			calls.updateAssessment.push([workerId, assessment]);
-			return worker(workerId, { assessment });
+			const previousAssessment = stored.get(workerId) ?? 'Supporter';
+			stored.set(workerId, assessment);
+			return { previousAssessment };
 		},
 		refresh
 	};
@@ -160,7 +165,7 @@ function endpoints(
 
 describe('the Workers table bulk appliers', () => {
 	it('sets one assessment across the selection and undoes every previous standing', async () => {
-		const { host, calls, refresh } = endpoints();
+		const { host, calls, refresh } = endpoints({ stored: { b: 'Disengaged' } });
 		const edits = createWorkerEdits(host);
 		const workers = [worker('a'), worker('b', { assessment: 'Disengaged' })];
 
