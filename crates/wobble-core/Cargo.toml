@@ -26,9 +26,8 @@ postcard = { version = "1", features = ["alloc"] }
 zstd = "0.14"
 
 [features]
-replay = []
 test-fixtures = []
 ts = ["dep:ts-rs"]
 
 [dev-dependencies]
-wobble-core = { path = ".", features = ["replay", "test-fixtures"] }
+wobble-core = { path = ".", features = ["test-fixtures"] }

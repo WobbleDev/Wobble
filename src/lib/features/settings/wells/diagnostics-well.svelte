@@ -3,7 +3,7 @@
 	import CopyLabel from '../copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
-	import { getRecentLogs, revealLogFolder } from '#lib/client/logs-api.ts';
+	import { getRecentLogs, revealLogFolder } from '#lib/client/settings-api.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';

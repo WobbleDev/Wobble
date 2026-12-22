@@ -1,37 +1,19 @@
 import type { DraftReply } from '#lib/client/generated/DraftReply.ts';
-import type { WorkerUpdate } from '#lib/domain-vocabulary.ts';
-import { decodeWorkerUpdate, isRecord } from './api-decode.ts';
+import type { PendingNoteDraft } from '#lib/client/generated/PendingNoteDraft.ts';
+import type { WorkerDraft } from '#lib/client/generated/WorkerDraft.ts';
+import type { WorkerDraftInput } from '#lib/client/generated/WorkerDraftInput.ts';
+import { isRecord } from './api-decode.ts';
 import { jsonInit, requestJson, requestVoid } from './request-json.ts';
 
-/** The note composer's un-added state, carried with a draft. */
-export type PendingNoteDraft = { text: string };
-
-/** The Worker draft the core stores (ADR-0023). updatedAt is the core's own stamp. */
-export type WorkerDraft = {
-	update: WorkerUpdate;
-	pendingNote: PendingNoteDraft;
-	base: WorkerUpdate | null;
-	updatedAt: string;
-};
-
-/** The part a caller sends; the core stamps updatedAt. */
-export type WorkerDraftInput = {
-	update: WorkerUpdate;
-	pendingNote: PendingNoteDraft;
-	base: WorkerUpdate | null;
-};
-
-function decodeDraftUpdate(value: unknown): WorkerUpdate {
-	return decodeWorkerUpdate(value);
-}
+export type { PendingNoteDraft, WorkerDraft, WorkerDraftInput };
 
 export function decodeDraft(value: unknown): WorkerDraft | null {
 	const draft = value as DraftReply['draft'] | undefined;
 	if (draft === null || draft === undefined) return null;
 	return {
-		update: decodeDraftUpdate(draft.update),
+		update: draft.update,
 		pendingNote: { text: draft.pendingNote.text },
-		base: draft.base === null ? null : decodeDraftUpdate(draft.base),
+		base: draft.base === null ? null : draft.base,
 		updatedAt: draft.updatedAt
 	};
 }

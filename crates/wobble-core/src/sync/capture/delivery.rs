@@ -1,0 +1,729 @@
+//! Remote envelope/snapshot application, peer acknowledgments, and F_ack compaction.
+use super::*;
+
+/// Outcome of applying a remote `DataEnvelope` to a Worksite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApplyDataOutcome {
+    Duplicate,
+    AppliedIncremental {
+        envelope_id: [u8; 32],
+        workers_updated: usize,
+    },
+    AppliedFull {
+        envelope_id: [u8; 32],
+    },
+    /// Held until what it follows arrives; offered again by the retry after each apply.
+    Deferred {
+        envelope_id: [u8; 32],
+    },
+}
+
+/// Bounds on deltas held back until what they follow arrives. An epoch is read from an
+/// unverified header, so one too far ahead is refused rather than held forever.
+const MAX_EPOCHS_AHEAD: u64 = 16;
+const MAX_PENDING_ENVELOPES: i64 = 1024;
+const MAX_PENDING_BYTES: i64 = 32 * 1024 * 1024;
+
+/// Keeps a delta that cannot apply yet. It is not marked seen. When the buffer is full the
+/// delta is refused, so the transport keeps it and offers it again.
+fn hold_envelope(
+    conn: &Connection,
+    worksite_id: &str,
+    envelope_id: [u8; 32],
+    epoch: u64,
+    serialized: &[u8],
+) -> Result<ApplyDataOutcome> {
+    let held: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1 AND envelope_id = ?2",
+            params![worksite_id, envelope_id.as_slice()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if held.is_none() {
+        let (count, bytes): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(envelope_bytes)), 0) \
+             FROM sync_pending_envelopes WHERE worksite_id = ?1",
+            params![worksite_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if count >= MAX_PENDING_ENVELOPES || bytes + serialized.len() as i64 > MAX_PENDING_BYTES {
+            return Err(Error::coded(
+                "sync_pending_full",
+                "Too many changes are waiting for earlier ones.",
+            ));
+        }
+        conn.execute(
+            "INSERT INTO sync_pending_envelopes (worksite_id, envelope_id, epoch, envelope_bytes) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                worksite_id,
+                envelope_id.as_slice(),
+                i64::try_from(epoch).unwrap_or(i64::MAX),
+                serialized
+            ],
+        )?;
+    }
+    Ok(ApplyDataOutcome::Deferred { envelope_id })
+}
+
+fn drop_held(conn: &Connection, worksite_id: &str, envelope_id: &[u8]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_pending_envelopes WHERE worksite_id = ?1 AND envelope_id = ?2",
+        params![worksite_id, envelope_id],
+    )?;
+    Ok(())
+}
+
+/// Errors that mean the envelope itself can never be accepted.
+fn rejects_envelope(error: &Error) -> bool {
+    matches!(
+        error.code(),
+        Some(
+            "sync_malformed_envelope"
+                | "sync_invalid_signature"
+                | "sync_unauthorized_author"
+                | "sync_decrypt_failed"
+                | "sync_epoch_mismatch"
+                | "sync_worksite_mismatch"
+                | "sync_zip_bomb"
+                | "sync_payload_too_large"
+                | "sync_unsupported_schema_version"
+                | "sync_unexpected_snapshot"
+        )
+    )
+}
+
+/// Retries held deltas until a pass applies none. Those that turn out to be unacceptable,
+/// such as from a revoked device or an epoch this device never held, are dropped.
+pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> {
+    loop {
+        let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
+        let held: Vec<(Vec<u8>, i64, Vec<u8>)> = conn
+            .prepare(
+                "SELECT envelope_id, epoch, envelope_bytes FROM sync_pending_envelopes \
+                 WHERE worksite_id = ?1 ORDER BY epoch, rowid",
+            )?
+            .query_map(params![worksite_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut progressed = false;
+        for (envelope_id, epoch, bytes) in held {
+            if epoch <= current as i64 {
+                match atomically(conn, |conn| apply_one(conn, worksite_id, &bytes)) {
+                    Ok(ApplyDataOutcome::Deferred { .. }) => {}
+                    Ok(_) => {
+                        drop_held(conn, worksite_id, &envelope_id)?;
+                        progressed = true;
+                    }
+                    Err(error) if rejects_envelope(&error) => {
+                        drop_held(conn, worksite_id, &envelope_id)?;
+                    }
+                    // Kept: a held delta must never undo the apply that triggered this retry.
+                    Err(_) => {}
+                }
+            }
+        }
+        if !progressed {
+            return Ok(());
+        }
+    }
+}
+
+/// Verifies, decrypts, imports, canonicalizes, and atomically projects a remote `DataEnvelope`
+/// onto `worksite_id` inside the caller's SQLite transaction, then retries any held deltas.
+///
+/// A delta from a later epoch, or one that follows operations not yet received, is held and
+/// reported as `Deferred`. Nothing is marked seen until it has been projected.
+pub fn apply_remote_data_envelope(
+    conn: &Connection,
+    worksite_id: &str,
+    serialized: &[u8],
+) -> Result<ApplyDataOutcome> {
+    atomically(conn, |conn| {
+        let outcome = apply_one(conn, worksite_id, serialized)?;
+        if matches!(
+            outcome,
+            ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
+        ) {
+            drain_pending(conn, worksite_id)?;
+        }
+        Ok(outcome)
+    })
+}
+
+/// Opens a delta a rotation overtook. Its epoch's key must still be held, under the same
+/// `epoch_id` (a branch this device never adopted stays unreadable), and its author must have
+/// been a member then and not have been revoked since.
+fn open_earlier(
+    conn: &Connection,
+    worksite_id: &str,
+    serialized: &[u8],
+    claimed: &DataEnvelopeHeader,
+    current: &MemberRegistry,
+) -> Result<(DataEnvelopeHeader, InnerBody, [u8; 32])> {
+    let store = load_key_store(conn, worksite_id)?;
+    let entry = store
+        .epochs
+        .get(&claimed.epoch)
+        .filter(|entry| entry.epoch_id == claimed.epoch_id)
+        .ok_or_else(|| {
+            Error::coded(
+                "sync_epoch_mismatch",
+                "DataEnvelope belongs to an epoch this device does not hold.",
+            )
+        })?;
+    let opened = DataEnvelope::open(
+        serialized,
+        worksite_id,
+        claimed.epoch,
+        &entry.epoch_id,
+        &EpochKey::from_bytes(*entry.epoch_key),
+        &entry.registry,
+    )?;
+    if current.active_peer(&opened.1.author_device_id).is_none() {
+        let cutoff = current
+            .cutoffs
+            .get(&opened.1.author_device_id)
+            .and_then(|v| VersionVector::decode(v).ok());
+        let meta = loro::LoroDoc::decode_import_blob_meta(&opened.1.crdt_bytes, true).ok();
+        if !cutoff
+            .zip(meta)
+            .is_some_and(|(vv, m)| covers_vv(&vv, &m.partial_end_vv))
+        {
+            return Err(Error::coded(
+                "sync_unauthorized_author",
+                "Delta exceeds the revocation cutoff.",
+            ));
+        }
+    }
+    Ok(opened)
+}
+
+fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<ApplyDataOutcome> {
+    if serialized.len() > DataEnvelopeKind::Delta.max_serialized_bytes() {
+        return Err(Error::coded(
+            "sync_payload_too_large",
+            "Delta envelope exceeds the size limit.",
+        ));
+    }
+    let envelope_id = *blake3::hash(serialized).as_bytes();
+    let seen: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sync_envelopes_seen WHERE worksite_id = ?1 AND envelope_id = ?2",
+            params![worksite_id, envelope_id.as_slice()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if seen.is_some() {
+        return Ok(ApplyDataOutcome::Duplicate);
+    }
+
+    let (lifecycle_str, crdt_blob): (String, Vec<u8>) = conn.query_row(
+        "SELECT lifecycle_state, crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+        params![worksite_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if LifecycleState::parse(&lifecycle_str) != Some(LifecycleState::Active) {
+        return Err(Error::coded(
+            "sync_worksite_not_active",
+            "Cannot apply remote deltas while Worksite sync is not active.",
+        ));
+    }
+
+    let (epoch, epoch_id, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
+    // Its key has not arrived yet, so it can only be held unread.
+    let claimed = DataEnvelope::decode(serialized)?.header;
+    if claimed.epoch > epoch
+        && claimed.epoch - epoch <= MAX_EPOCHS_AHEAD
+        && claimed.kind == DataEnvelopeKind::Delta
+    {
+        return hold_envelope(conn, worksite_id, envelope_id, claimed.epoch, serialized);
+    }
+    let (header, body, verified_id) = if claimed.epoch < epoch {
+        open_earlier(conn, worksite_id, serialized, &claimed, &registry)?
+    } else {
+        DataEnvelope::open(
+            serialized,
+            worksite_id,
+            epoch,
+            &epoch_id,
+            &epoch_key,
+            &registry,
+        )?
+    };
+    // Snapshots are only for joining and catching up.
+    if header.kind != DataEnvelopeKind::Delta {
+        return Err(Error::coded(
+            "sync_unexpected_snapshot",
+            "Only a delta can be applied as a delta.",
+        ));
+    }
+
+    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
+    if crdt.is_missing_any(&body.parents)? {
+        return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
+    }
+    let imported = crdt.import_delta(&body.crdt_bytes)?;
+    if imported.pending {
+        return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
+    }
+
+    let mut outcome = None;
+    if let Some(worker_ids) = imported.touched_workers {
+        let workers: Vec<_> = worker_ids
+            .iter()
+            .filter_map(|id| crdt.extract_raw_worker(id))
+            .collect();
+        if project_workers_incremental(conn, worksite_id, &workers, &crdt.answer_merges())? {
+            outcome = Some(ApplyDataOutcome::AppliedIncremental {
+                envelope_id: verified_id,
+                workers_updated: workers.len(),
+            });
+        }
+    }
+    let outcome = match outcome {
+        Some(outcome) => outcome,
+        None => {
+            let raw = crdt.extract_raw_state()?;
+            project_to_sqlite(conn, worksite_id, &canonicalize(&raw))?;
+            ApplyDataOutcome::AppliedFull {
+                envelope_id: verified_id,
+            }
+        }
+    };
+
+    let updated_crdt = crdt.export_full_snapshot()?;
+    conn.execute(
+        "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
+        params![updated_crdt, worksite_id],
+    )?;
+    conn.execute(
+        "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id, delta_for_gc) VALUES (?1, ?2, 1)",
+        params![worksite_id, verified_id.as_slice()],
+    )?;
+    record_peer_activity(conn, worksite_id, &body.author_device_id)?;
+    drop_held(conn, worksite_id, &verified_id)?;
+
+    Ok(outcome)
+}
+
+/// Applies a remote `DataEnvelope` atomically via `Db::transaction` and invalidates any
+/// in-memory `worker_merge` undo snapshot so a remote merge never collides with a stale undo.
+pub fn apply_remote_data_envelope_on_db(
+    db: &Db,
+    worksite_id: &str,
+    serialized: &[u8],
+) -> Result<ApplyDataOutcome> {
+    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    let outcome = apply_remote_data_envelope(&tx, worksite_id, serialized)?;
+    tx.commit()?;
+    if matches!(
+        outcome,
+        ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
+    ) {
+        db.set_merge_snapshot(None);
+    }
+    Ok(outcome)
+}
+
+/// Exports a zstd-compressed shallow snapshot strictly for **initial joiner bootstrap**
+/// (never used for active-peer local compaction without `F_ack`).
+pub fn export_joiner_bootstrap_snapshot(
+    conn: &Connection,
+    worksite_id: &str,
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    let crdt_blob: Vec<u8> = conn.query_row(
+        "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+        params![worksite_id],
+        |r| r.get(0),
+    )?;
+    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
+    let shallow_raw = crdt.export_shallow_bootstrap_snapshot()?;
+    let shallow_zstd = zstd::bulk::compress(&shallow_raw, 3)
+        .map_err(|e| Error::Message(format!("Failed to zstd-compress shallow snapshot: {e}")))?;
+    Ok((shallow_raw, shallow_zstd))
+}
+
+/// This device's signed, encrypted statement of the version it holds, for its peers.
+pub fn seal_peer_ack(conn: &Connection, worksite_id: &str) -> Result<Vec<u8>> {
+    require_active(conn, worksite_id)?;
+    let identity = load_device_identity(conn)?
+        .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
+    let (epoch, epoch_id, epoch_key, _) = load_current_epoch_material(conn, worksite_id)?;
+    let (_, serialized, _) = DataEnvelope::seal(
+        DataEnvelopeKind::Ack,
+        epoch,
+        epoch_id,
+        &epoch_key,
+        &identity,
+        worksite_id,
+        Vec::new(),
+        load_crdt(conn, worksite_id)?.oplog_vv().encode(),
+    )?;
+    Ok(serialized)
+}
+
+pub fn confirmed_devices(conn: &Connection, ws: &str) -> Result<Vec<String>> {
+    let blob: Vec<u8> = conn.query_row(
+        "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id=?1",
+        [ws],
+        |r| r.get(0),
+    )?;
+    let local = load_crdt(conn, ws)?.oplog_vv();
+    let me = device(conn)?.device_id;
+    Ok(PeerAckFrontiers::decode(&blob)?
+        .vvs
+        .into_iter()
+        .filter_map(|(peer, b)| {
+            (peer != me && covers_vv(&VersionVector::decode(&b).ok()?, &local)).then_some(peer)
+        })
+        .collect())
+}
+
+/// Verify the signed receipt against this connection's authenticated peer
+/// and the exact version sent before retiring its batch.
+pub fn accept_direct_ack(
+    conn: &Connection,
+    ws: &str,
+    peer: &str,
+    sent: &[u8],
+    ack: &[u8],
+) -> Result<bool> {
+    let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
+    let (_, body, _) = DataEnvelope::open(ack, ws, epoch, &id, &key, &registry)?;
+    let invalid = || Error::coded("sync_invalid_ack", "Invalid delivery acknowledgment.");
+    if body.author_device_id != peer
+        || !covers_vv(
+            &VersionVector::decode(&body.crdt_bytes).map_err(|_| invalid())?,
+            &VersionVector::decode(sent).map_err(|_| invalid())?,
+        )
+    {
+        return Err(invalid());
+    }
+    record_peer_ack(conn, ws, ack)
+}
+
+/// Records a peer's ack. Only an active peer can have signed it, an ack never lowers what
+/// that peer already acknowledged, and it cannot claim more than this device holds.
+pub fn apply_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<()> {
+    record_peer_ack(conn, worksite_id, serialized).map(|_| ())
+}
+
+fn record_peer_ack(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<bool> {
+    if serialized.len() > DataEnvelopeKind::Ack.max_serialized_bytes() {
+        return Err(Error::coded(
+            "sync_payload_too_large",
+            "Ack envelope exceeds the size limit.",
+        ));
+    }
+    atomically(conn, |conn| {
+        require_active(conn, worksite_id)?;
+        let (epoch, epoch_id, epoch_key, registry) =
+            load_current_epoch_material(conn, worksite_id)?;
+        let (header, body, _) = DataEnvelope::open(
+            serialized,
+            worksite_id,
+            epoch,
+            &epoch_id,
+            &epoch_key,
+            &registry,
+        )?;
+        let claimed = (header.kind == DataEnvelopeKind::Ack)
+            .then(|| VersionVector::decode(&body.crdt_bytes).ok())
+            .flatten()
+            .ok_or_else(|| Error::coded("sync_malformed_envelope", "Not a peer ack."))?;
+
+        let blob: Vec<u8> = conn.query_row(
+            "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+            params![worksite_id],
+            |r| r.get(0),
+        )?;
+        let mut acks = PeerAckFrontiers::decode(&blob)?;
+        let mut held = match acks.vvs.get(&body.author_device_id) {
+            Some(bytes) => VersionVector::decode(bytes)
+                .map_err(|e| Error::Message(format!("Corrupt peer VersionVector: {e}")))?,
+            None => VersionVector::default(),
+        };
+        let local = load_crdt(conn, worksite_id)?.oplog_vv();
+        for (peer, &counter) in claimed.iter() {
+            let Some(&ours) = local.get(peer) else {
+                continue;
+            };
+            let counter = counter.min(ours).max(held.get(peer).copied().unwrap_or(0));
+            held.insert(*peer, counter);
+        }
+        let id = blake3::hash(serialized);
+        let me = device(conn)?.device_id;
+        if body.author_device_id != me
+            && covers_vv(&held, &local)
+            && !acks
+                .vvs
+                .get(&body.author_device_id)
+                .and_then(|b| VersionVector::decode(b).ok())
+                .is_some_and(|vv| covers_vv(&vv, &local))
+            && registry
+                .active_peers
+                .keys()
+                .filter(|other| **other != me && **other != body.author_device_id)
+                .all(|other| {
+                    acks.vvs
+                        .get(other)
+                        .and_then(|b| VersionVector::decode(b).ok())
+                        .is_some_and(|vv| covers_vv(&vv, &local))
+                })
+        {
+            conn.execute("INSERT INTO sync_delivery(worksite_id,confirmed_at) VALUES(?1,unixepoch()) ON CONFLICT(worksite_id) DO UPDATE SET confirmed_at=excluded.confirmed_at",[worksite_id])?;
+        }
+        if acks
+            .vvs
+            .get(&body.author_device_id)
+            .and_then(|b| VersionVector::decode(b).ok())
+            .as_ref()
+            == Some(&held)
+            && crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?.0
+                == SyncMode::DirectArti
+        {
+            return Ok(false);
+        }
+        record_seen(conn, worksite_id, id.as_bytes())?;
+        if covers_vv(&claimed, &held) {
+            // Keep the newest useful ack per peer for replicas still catching up.
+            conn.execute(
+                "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1, latest_ack_author=NULL
+                WHERE worksite_id=?1 AND latest_ack_author=?2",
+                params![worksite_id, body.author_device_id],
+            )?;
+            conn.execute(
+                "UPDATE sync_envelopes_seen SET auxiliary_for_gc=0, latest_ack_author=?3
+                WHERE worksite_id=?1 AND envelope_id=?2",
+                params![worksite_id, id.as_bytes(), body.author_device_id],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1
+                WHERE worksite_id=?1 AND envelope_id=?2 AND latest_ack_author IS NULL",
+                params![worksite_id, id.as_bytes()],
+            )?;
+        }
+        acks.vvs.insert(body.author_device_id, held.encode());
+        conn.execute(
+            "UPDATE sync_worksite_state SET peer_ack_frontiers_blob = ?1 WHERE worksite_id = ?2",
+            params![acks.encode()?, worksite_id],
+        )?;
+        Ok(true)
+    })
+}
+
+/// Attempts `F_ack`-gated active-peer local history compaction.
+///
+/// Returns `Ok(false)` (refusing compaction) unless **every** other active device has
+/// acknowledged a `VersionVector` covering `f_ack`, and when `f_ack` is behind the last
+/// compaction.
+pub fn try_compact_local_history_at_f_ack(
+    conn: &Connection,
+    worksite_id: &str,
+    f_ack: &Frontiers,
+) -> Result<bool> {
+    let (acks_blob, last): (Vec<u8>, Vec<u8>) = conn.query_row(
+        "SELECT peer_ack_frontiers_blob, last_compacted_frontier \
+         FROM sync_worksite_state WHERE worksite_id = ?1",
+        params![worksite_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let crdt = load_crdt(conn, worksite_id)?;
+    if !last.is_empty() {
+        let last = Frontiers::decode(&last)
+            .map_err(|e| Error::Message(format!("Corrupt last_compacted_frontier: {e}")))?;
+        if !crdt.covers(f_ack, &last) {
+            return Ok(false);
+        }
+    }
+    let (_, _, _, registry) = load_current_epoch_material(conn, worksite_id)?;
+    let acks = PeerAckFrontiers::decode(&acks_blob)?;
+    let identity = load_device_identity(conn)?
+        .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
+
+    let mut peer_vvs: Vec<VersionVector> = Vec::with_capacity(registry.active_peers.len());
+    for peer_id in registry.active_peers.keys() {
+        if peer_id == &identity.device_id {
+            peer_vvs.push(crdt.oplog_vv());
+            continue;
+        }
+        let Some(encoded_vv) = acks.vvs.get(peer_id) else {
+            return Ok(false);
+        };
+        let vv = VersionVector::decode(encoded_vv)
+            .map_err(|e| Error::Message(format!("Corrupt peer VersionVector: {e}")))?;
+        peer_vvs.push(vv);
+    }
+
+    let Some(compacted) = crdt.compact_at_acknowledged_frontier(f_ack, &peer_vvs)? else {
+        return Ok(false);
+    };
+    conn.execute(
+        "UPDATE sync_worksite_state \
+         SET crdt_doc_blob = ?1, last_compacted_frontier = ?2 \
+         WHERE worksite_id = ?3",
+        params![compacted, f_ack.encode(), worksite_id],
+    )?;
+    Ok(true)
+}
+
+pub fn seal_snapshot(conn: &Connection, ws: &str) -> Result<Vec<u8>> {
+    require_active(conn, ws)?;
+    let (epoch, id, key, _) = load_current_epoch_material(conn, ws)?;
+    let snapshot = load_crdt(conn, ws)?.export_full_snapshot()?;
+    let (_, bytes, hash) = DataEnvelope::seal(
+        DataEnvelopeKind::Snapshot,
+        epoch,
+        id,
+        &key,
+        &device(conn)?,
+        ws,
+        vec![],
+        snapshot,
+    )?;
+    record_seen(conn, ws, &hash)?;
+    Ok(bytes)
+}
+
+pub(super) fn snapshot(body: &InnerBody, kind: DataEnvelopeKind) -> Result<WorksiteCrdt> {
+    if kind != DataEnvelopeKind::Snapshot
+        || !matches!(
+            loro::LoroDoc::decode_import_blob_meta(&body.crdt_bytes, true).map(|m| m.mode),
+            Ok(loro::EncodedBlobMode::ShallowSnapshot | loro::EncodedBlobMode::Snapshot)
+        )
+    {
+        return Err(Error::coded(
+            "sync_expected_snapshot",
+            "Expected a complete snapshot.",
+        ));
+    }
+    WorksiteCrdt::from_bytes(&body.crdt_bytes)
+}
+pub(super) fn covers_vv(a: &VersionVector, b: &VersionVector) -> bool {
+    b.iter()
+        .all(|(id, n)| a.get(id).copied().unwrap_or_default() >= *n)
+}
+pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<ApplyDataOutcome> {
+    let outcome = atomically(db.conn(), |conn| {
+        require_active(conn, ws)?;
+        let hash = *blake3::hash(bytes).as_bytes();
+        if envelope_seen(conn, ws, &hash)? {
+            note_snapshot(conn, ws, &hash)?;
+            return Ok(ApplyDataOutcome::Duplicate);
+        }
+        let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
+        let (header, body, _) = DataEnvelope::open(bytes, ws, epoch, &id, &key, &registry)?;
+        let author = body.author_device_id.clone();
+        let incoming = snapshot(&body, header.kind)?;
+        let local = load_crdt(conn, ws)?;
+        let ours = local.oplog_vv();
+        let theirs = incoming.oplog_vv();
+        if !covers_vv(&ours, &theirs) {
+            // Preserve concurrent offline edits. Refuse replacement if shallow history
+            // makes it impossible to prove the result covers both replicas.
+            if !covers_vv(&theirs, &ours) {
+                incoming.import_bytes(&local.export_delta_since(&theirs)?)?;
+                if !covers_vv(&incoming.oplog_vv(), &ours) {
+                    return Err(Error::coded("sync_needs_snapshot", "Unmerged local edits."));
+                }
+            }
+            project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?))?;
+            conn.execute(
+                "UPDATE sync_worksite_state SET crdt_doc_blob=?2 WHERE worksite_id=?1",
+                params![ws, incoming.export_full_snapshot()?],
+            )?;
+        }
+        record_seen(conn, ws, &hash)?;
+        note_snapshot(conn, ws, &hash)?;
+        record_peer_activity(conn, ws, &author)?;
+        drain_pending(conn, ws)?;
+        Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
+    })?;
+    db.set_merge_snapshot(None);
+    Ok(outcome)
+}
+
+pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
+    require_active(conn, ws)?;
+    let (_, _, _, registry) = load_current_epoch_material(conn, ws)?;
+    let blob: Vec<u8> = conn.query_row(
+        "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id=?1",
+        [ws],
+        |r| r.get(0),
+    )?;
+    let acks = PeerAckFrontiers::decode(&blob)?;
+    let local = device(conn)?;
+    let crdt = load_crdt(conn, ws)?;
+    let mut common = crdt.oplog_vv();
+    for id in registry
+        .active_peers
+        .keys()
+        .filter(|id| **id != local.device_id)
+    {
+        let Some(bytes) = acks.vvs.get(id) else {
+            return Ok(None);
+        };
+        let vv = VersionVector::decode(bytes)
+            .map_err(|_| Error::coded("sync_invalid_ack", "Invalid ack."))?;
+        common = common.intersection(&vv);
+    }
+    let f = crdt.acknowledged_frontiers(&common);
+    Ok((!f.is_empty()).then_some(f))
+}
+
+/// GC is conservative. Only previously verified deltas can be deleted, and only
+/// when every active peer covers our entire local log at the time of compaction.
+pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<Vec<u8>>> {
+    atomically(conn, |conn| {
+        if has_outbox(conn, ws)? {
+            return Ok(None);
+        }
+        let Some(f) = compute_f_ack(conn, ws)? else {
+            return Ok(None);
+        };
+        let doc = load_crdt(conn, ws)?;
+        if !doc.covers(&f, &doc.oplog_frontiers()) {
+            return Ok(None);
+        }
+        for id in ids {
+            if !envelope_seen(conn, ws, id)? {
+                return Ok(None);
+            }
+        }
+        if !try_compact_local_history_at_f_ack(conn, ws, &f)? {
+            return Ok(None);
+        }
+        seal_snapshot(conn, ws).map(Some)
+    })
+}
+
+pub fn gc_candidates(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
+    let mut stmt=conn.prepare("SELECT envelope_id FROM sync_envelopes_seen WHERE worksite_id=?1 AND delta_for_gc=1 LIMIT 100")?;
+    let rows = stmt.query_map([ws], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+fn note_snapshot(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1 WHERE worksite_id=?1 AND envelope_id=?2",
+        params![ws, id],
+    )?;
+    Ok(())
+}
+/// Only include these in a successful delta compaction, after publishing its replacement.
+pub fn superseded_files(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
+    let mut stmt=conn.prepare("SELECT envelope_id FROM sync_envelopes_seen WHERE worksite_id=?1 AND auxiliary_for_gc=1 LIMIT 400")?;
+    let rows = stmt.query_map([ws], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+pub fn finish_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<()> {
+    atomically(conn, |conn| {
+        for id in ids {
+            conn.execute("UPDATE sync_envelopes_seen SET delta_for_gc=0,auxiliary_for_gc=0 WHERE worksite_id=?1 AND envelope_id=?2",params![ws,id])?;
+        }
+        Ok(())
+    })
+}

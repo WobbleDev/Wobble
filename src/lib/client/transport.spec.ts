@@ -103,21 +103,3 @@ describe('initApiTransport', () => {
 		});
 	});
 });
-
-describe('replay transport', () => {
-	it('answers from recordings without calling fetch or invoke', async () => {
-		const fetchMock = vi.fn();
-		vi.stubGlobal('fetch', fetchMock);
-		initApiTransport('replay', [
-			{ method: 'GET', path: '/api/settings', query: 'a=1', status: 200, body: { ok: true } }
-		]);
-
-		const response = await sendApiRequest('/api/settings?a=1', { method: 'GET' });
-		expect(await response.json()).toEqual({ ok: true });
-		await expect(sendApiRequest('/api/settings', { method: 'GET' })).rejects.toThrow(
-			'No API recording for GET /api/settings'
-		);
-		expect(fetchMock).not.toHaveBeenCalled();
-		expect(invoke).not.toHaveBeenCalled();
-	});
-});

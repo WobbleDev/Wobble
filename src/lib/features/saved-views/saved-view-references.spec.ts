@@ -8,7 +8,7 @@ import {
 	vocabulary,
 	workersSnapshot,
 	workersView
-} from './saved-view-fixtures.ts';
+} from '#lib/testing/saved-view-fixtures.ts';
 import type { HighlightGroup } from '#lib/features/mapping/map-highlight-query.ts';
 
 const keys = (problems: ReturnType<typeof findViewProblems>) => problems.map((p) => p.key);

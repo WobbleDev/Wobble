@@ -21,9 +21,6 @@ export default defineConfig(
 			'.dsh/**',
 			'agent/**',
 			'.archify/**',
-			// A throwaway UI preview lives under src/ until its spec lands; it is not shipped.
-			'src/routes/workers-assignment-preview/**',
-			'.scratch/overview-dashboard/reference/**',
 			'target/**',
 			'src-tauri/gen/**',
 			'src-tauri/icons/**',
@@ -73,6 +70,56 @@ export default defineConfig(
 							// SvelteKit's generated ./$types is virtual and has no extension.
 							regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
 							message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		// One-way layer boundaries: shared -> features -> shell; client -> shared/generated only.
+		// Generated wire types and shared motion tokens are allowed until relocated out of shell/.
+		files: ['src/lib/shared/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '^#lib/(features|shell|client)/(?!generated/)(?!.*motion)',
+							message: 'src/lib/shared/ must not import from features/, shell/, or client/.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		files: ['src/lib/client/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '^#lib/(features|shell)/',
+							message: 'src/lib/client/ must not import from features/ or shell/.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		files: ['src/lib/features/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '^#lib/shell/(?!.*motion)',
+							message: 'src/lib/features/ must not import from shell/ (other than motion tokens).'
 						}
 					]
 				}

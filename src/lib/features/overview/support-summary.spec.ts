@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { worker as baseWorker } from '#lib/testing/builders.ts';
 import {
+	agitationGroupMatrix,
+	agitationReadings,
 	answerLabels,
 	assessmentCounts,
-	agitationReadings,
-	agitationsByCategory,
 	coverageReading,
 	groupReadings,
-	holdsAnswer,
 	leaderTarget,
 	supportReading
 } from './support-summary.ts';
@@ -44,10 +43,8 @@ const department: WorkerAttributeDefinition = {
 };
 
 describe('answer ids', () => {
-	it('reads a holder by id and labels the answer from its current text', () => {
+	it('labels a holder answer from its current text', () => {
 		const holder = worker('Ari', 'Leader', { department: 'front-of-house' });
-		expect(holdsAnswer(holder, 'department', 'front-of-house')).toBe(true);
-		expect(holdsAnswer(holder, 'department', 'back-of-house')).toBe(false);
 		expect(answerLabels(holder, department)).toBe('Front of House');
 	});
 
@@ -63,7 +60,6 @@ describe('answer ids', () => {
 		};
 		const holder = worker('Bea', 'Supporter', { shifts: ['days', 'nights'] });
 		expect(answerLabels(holder, tag)).toEqual(['Days', 'Nights']);
-		expect(holdsAnswer(holder, 'shifts', 'nights')).toBe(true);
 	});
 });
 
@@ -288,35 +284,46 @@ describe('agitationReadings', () => {
 	});
 });
 
-describe('agitationsByCategory', () => {
-	const workers = [
-		worker('Ari', 'Leader', { department: 'front-of-house' }, [
-			'pay',
-			'scheduling',
-			'parking',
-			'staffing'
-		]),
-		worker('Bea', 'Leader', { department: 'front-of-house' }, ['pay', 'scheduling']),
-		worker('Cory', 'Leader', { department: 'front-of-house' }, ['pay']),
-		worker('Dee', 'Leader', { department: 'back-of-house' }, [])
+describe('agitationGroupMatrix', () => {
+	const matrixAgitations: Agitation[] = [
+		{ id: 'pay', text: 'Pay' },
+		{ id: 'sched', text: 'Scheduling' },
+		{ id: 'safety', text: 'Safety' },
+		{ id: 'unheld', text: 'Parking' }
+	];
+	const job: WorkerAttributeDefinition = {
+		id: 'job',
+		name: 'Job',
+		kind: 'category',
+		answers: [
+			{ id: 'cashier', value: 'Cashier' },
+			{ id: 'stocker', value: 'Stocker' }
+		]
+	};
+	const crew = () => [
+		worker('A', 'Leader', { job: 'cashier' }, ['sched', 'pay']),
+		worker('B', 'Unassessed', { job: 'cashier' }, ['sched']),
+		worker('C', 'Hostile', { job: 'stocker' }, ['pay', 'sched']),
+		worker('D', 'Supporter', { job: 'stocker' }, ['safety']),
+		worker('E', 'Supporter', { job: 'stocker' }, [])
 	];
 
-	it('caps each group and counts the remainder via held', () => {
-		const [front] = agitationsByCategory(workers, agitations, department);
-		expect(front.value).toBe('Front of House');
-		expect(front.workers).toBe(3);
-		expect(front.agitations.map((r) => r.text)).toEqual(['Pay', 'Scheduling', 'Parking']);
-		expect(front.held).toBe(4);
+	it('gives each group a count per held agitation and the table maximum', () => {
+		const m = agitationGroupMatrix({ workers: crew() }, matrixAgitations, job);
+		expect(m.columns.map((c) => c.id)).toEqual(['sched', 'pay', 'safety']);
+		expect(m.rows.map((r) => [r.value, r.counts])).toEqual([
+			['Cashier', [2, 1, 0]],
+			['Stocker', [1, 1, 1]]
+		]);
+		expect(m.max).toBe(2);
 	});
 
-	it('omits groups with no Agitations and honours perGroup', () => {
-		const groups = agitationsByCategory(workers, agitations, department, 1);
-		expect(groups.map((g) => g.value)).toEqual(['Front of House']);
-		expect(groups[0].agitations).toHaveLength(1);
-	});
-
-	it('returns nothing without a Category', () => {
-		expect(agitationsByCategory(workers, agitations, undefined)).toEqual([]);
+	it('is empty without an attribute', () => {
+		expect(agitationGroupMatrix({ workers: crew() }, matrixAgitations, undefined)).toEqual({
+			columns: [],
+			rows: [],
+			max: 0
+		});
 	});
 });
 describe('no-value group for either cardinality', () => {
@@ -443,85 +450,5 @@ describe('Product gap 04 — no-value Workers in Support', () => {
 		const rows = groupReadings(population, renamed);
 		expect(rows[3]).toMatchObject({ value: 'No Team', noValue: true });
 		expect(rows[3].description).toBeUndefined();
-	});
-});
-describe('Product gap 05 — no-value Workers in grouped Agitations', () => {
-	const equipment: Agitation = { id: 'equipment', text: 'Equipment' };
-	const schedule: Agitation = { id: 'schedule', text: 'Schedule' };
-	const pay: Agitation = { id: 'pay', text: 'Pay' };
-	const list: Agitation[] = [equipment, schedule, pay];
-
-	const withNoValue: WorkerAttributeDefinition = {
-		id: 'department',
-		name: 'Department',
-		kind: 'category',
-		answers: [
-			{ id: 'packing', value: 'Packing' },
-			{ id: 'delivery', value: 'Delivery' },
-			{ id: 'literal-none', value: 'No Department' }
-		]
-	};
-	const population = [
-		worker('Alex', 'Leader', { department: 'packing' }, ['equipment']),
-		worker('Blair', 'Supporter', { department: 'delivery' }, ['schedule']),
-		worker('Casey', 'Unassessed', {}, ['equipment', 'schedule', 'pay']),
-		worker('Drew', 'Activist', { department: 'literal-none' })
-	];
-
-	it('shows the no-value group with its Agitations, after the configured groups', () => {
-		const groups = agitationsByCategory(population.slice(0, 3), list, withNoValue);
-		expect(groups.map((group) => group.value)).toEqual(['Packing', 'Delivery', 'No Department']);
-		const system = groups[2];
-		expect(system).toMatchObject({
-			attributeId: 'department',
-			answerId: '',
-			noValue: true,
-			description: 'No selection',
-			workers: 1,
-			held: 3
-		});
-		// Most-held first, then configured order, capped at three.
-		expect(system.agitations.map((row) => row.text)).toEqual(['Equipment', 'Schedule', 'Pay']);
-	});
-
-	it('omits the group when no missing Worker holds an Agitation', () => {
-		// Drew's literal answer group has no Agitations and is omitted; Casey's
-		// missing-answer group keeps the Equipment she holds.
-		const groups = agitationsByCategory(population, [equipment], withNoValue);
-		expect(groups.map((group) => group.value)).toEqual(['Packing', 'No Department']);
-
-		// A missing Worker holding nothing adds no group at all.
-		const quiet = agitationsByCategory(
-			[worker('Casey', 'Unassessed', {}), ...population.slice(0, 2)],
-			[equipment, schedule],
-			withNoValue
-		);
-		expect(quiet.map((group) => group.value)).toEqual(['Packing', 'Delivery']);
-	});
-
-	it('keeps the top-item limit inside the no-value group', () => {
-		const [system] = agitationsByCategory(population.slice(2, 3), list, withNoValue);
-		expect(system.agitations).toHaveLength(3);
-		const limited = agitationsByCategory(population.slice(2, 3), list, withNoValue, 1);
-		expect(limited[0].agitations.map((row) => row.text)).toEqual(['Equipment']);
-		expect(limited[0].held).toBe(3);
-	});
-
-	it('keeps a colliding literal answer group separate from the system group', () => {
-		const withDrew = population.map((member) =>
-			member.name === 'Drew' ? { ...member, agitations: ['pay'] } : member
-		);
-		const groups = agitationsByCategory(withDrew, list, withNoValue);
-		expect(groups.map((group) => group.value)).toEqual([
-			'Packing',
-			'Delivery',
-			'No Department',
-			'No Department'
-		]);
-		const literal = groups[2];
-		expect(literal.answerId).toBe('literal-none');
-		expect(literal.noValue).toBeUndefined();
-		expect(literal.description).toBeUndefined();
-		expect(groups[3]).toMatchObject({ noValue: true, description: 'No selection' });
 	});
 });

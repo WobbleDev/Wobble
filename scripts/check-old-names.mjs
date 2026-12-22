@@ -13,18 +13,11 @@ const OLD_NAMES =
 
 /** The places where an old name is allowed. Keep this list short. */
 const ALLOWED = new Set([
-	// Historical migration steps (v25 expand, v27 contract) and their unit tests.
-	'crates/wobble-core/src/schema.rs',
 	// The 400 for a request that still carries the retired wire name, and its tests.
 	'crates/wobble-core/src/handlers/worksite.rs',
-	// Migration tests that build and open databases from before the contract, and the tests that
-	// check the retired wire names are refused.
-	'crates/wobble-core/tests/committee_goal_migration.rs',
-	'crates/wobble-core/tests/abbreviation_expand_migration.rs',
-	'crates/wobble-core/tests/abbreviations.rs',
-	'crates/wobble-core/tests/common/legacy_db.rs',
-	// Documents the retired name in the route table.
-	'contract/route-table.md',
+	'crates/wobble-core/src/handlers/worksite_tests.rs',
+	// Tests that check the retired wire names are refused.
+	'crates/wobble-core/tests/core/abbreviations.rs',
 	// This guard.
 	'scripts/check-old-names.mjs'
 ]);

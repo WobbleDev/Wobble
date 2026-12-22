@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { expect, isReplay } from './fixtures.ts';
+import { expect } from './fixtures.ts';
 import {
 	contentColumnNeedRem,
 	contentColumnRem,
@@ -44,7 +44,6 @@ const workerNames = [
 
 /** A Worksite's worth of workers: three Attributes, three Languages, eight names. */
 export async function seedWorkers(request: APIRequestContext) {
-	if (isReplay) return;
 	const configured = await request.put('/api/attributes', {
 		data: wireDefinitions(attributeDefs.map((attribute) => ({ ...attribute, id: randomUUID() })))
 	});

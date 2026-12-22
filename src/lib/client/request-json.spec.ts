@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activeWorksiteHeaderName } from '#lib/shared/app/active-worksite-header.ts';
+import {
+	activeWorksiteHeaderName,
+	appLocaleHeaderName,
+	jsonInit,
+	localizedJsonInit,
+	requestVoid
+} from './request-json.ts';
 import { jsonResponse } from '#lib/testing/http.ts';
-import { appLocaleHeaderName } from '#lib/shared/app/app-locale-header.ts';
-import { jsonInit, localizedJsonInit, requestVoid } from './request-json.ts';
 
 const appliedLocale = vi.hoisted(() => vi.fn(() => 'en'));
 

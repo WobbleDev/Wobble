@@ -10,7 +10,7 @@ import {
 	partitionMaps,
 	qualityArrangeInput
 } from '#lib/testing/mapping/graph-layout-quality-fixture.ts';
-import { scoreLayoutQuality } from './graph-layout-quality.ts';
+import { scoreLayoutQuality } from '#lib/testing/mapping/layout-quality-scorer.ts';
 import { nodeRadius } from '../map-style.ts';
 import type { Point } from './graph-layout.ts';
 import {
@@ -277,7 +277,7 @@ describe('synthetic arrangement baseline', () => {
 		(variant) => {
 			const before = JSON.parse(
 				readFileSync(
-					resolve(process.cwd(), 'e2e/fixtures/mapping-layout-quality-baseline.json'),
+					resolve(process.cwd(), 'src/lib/testing/mapping/mapping-layout-quality-baseline.json'),
 					'utf8'
 				)
 			).arrangements[variant].score;
@@ -319,7 +319,7 @@ describe('synthetic arrangement baseline', () => {
 				process.cwd(),
 				process.env.CAPTURE_MAPPING_BASELINE === '1'
 					? '.scratch/mapping-live-directions/baseline/arrangement-quality.json'
-					: 'e2e/fixtures/mapping-layout-quality-baseline.json'
+					: 'src/lib/testing/mapping/mapping-layout-quality-baseline.json'
 			);
 			mkdirSync(resolve(path, '..'), { recursive: true });
 			writeFileSync(path, `${JSON.stringify(captureBaseline(), null, 2)}\n`);

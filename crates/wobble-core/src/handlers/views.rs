@@ -18,7 +18,6 @@ use crate::saved_view_persistence::{
 /// `{views}` for the Worksite's saved views, by name.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct ViewsReply {
     views: Vec<StoredView>,
 }
@@ -26,7 +25,6 @@ struct ViewsReply {
 /// `{view}` for a view that was just written.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct ViewReply {
     view: StoredView,
 }
@@ -34,7 +32,6 @@ struct ViewReply {
 /// `{viewId}` for a view that was just deleted.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct ViewDeletedReply {
     view_id: String,
 }

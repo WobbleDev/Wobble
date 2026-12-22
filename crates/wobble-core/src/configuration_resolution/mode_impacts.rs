@@ -22,7 +22,7 @@ pub struct ModeHolderImpact {
     pub worker_id: String,
     pub worker_name: String,
     /// `value` for the saved Worker answer, `draft` for draft update, `base` for draft base.
-    #[cfg_attr(feature = "ts", ts(as = "super::CardinalitySurfaceTs"))]
+    #[cfg_attr(feature = "ts", ts(as = "super::CardinalitySurface"))]
     pub surface: &'static str,
     /// The answers this surface held, in recorded order.
     pub held: Vec<String>,
@@ -47,6 +47,11 @@ pub struct ModeImpact {
 
 /// The acknowledgement of one Attribute's mode change that trims held answers.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct ModeChangeResolution {
     pub attribute_id: String,
 }

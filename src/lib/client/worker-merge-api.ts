@@ -1,18 +1,11 @@
+import type { MergeChoice } from '#lib/client/generated/MergeChoice.ts';
 import type { MergeCommitted } from '#lib/client/generated/MergeCommitted.ts';
+import type { MergeDecisions } from '#lib/client/generated/MergeDecisions.ts';
 import type { MergePreview } from '#lib/client/generated/MergePreview.ts';
 import type { MergeUndone } from '#lib/client/generated/MergeUndone.ts';
 import { jsonInit, requestJson } from './request-json.ts';
 
-export type { MergeCommitted, MergePreview, MergeUndone };
-
-/** Which Worker's value a merge keeps for one conflict. */
-export type MergeChoice = 'survivor' | 'absorbed';
-
-/** One decision per conflict: Worker fields and Attributes, by field name and Attribute id. */
-export type MergeDecisions = {
-	scalars: Record<string, MergeChoice>;
-	attributes: Record<string, MergeChoice>;
-};
+export type { MergeChoice, MergeCommitted, MergeDecisions, MergePreview, MergeUndone };
 
 const mergeRoute = '/api/worker-merge';
 

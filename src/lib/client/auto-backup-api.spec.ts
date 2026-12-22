@@ -49,6 +49,7 @@ describe('automatic backup requests', () => {
 	it('returns a failed copy as data, not as an error', async () => {
 		const failure = {
 			at: '2026-01-02T03:04:05Z',
+			code: 'auto_backup_failed',
 			message: 'The automatic backup could not be written.'
 		};
 		vi.stubGlobal(

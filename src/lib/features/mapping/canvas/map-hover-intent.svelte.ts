@@ -108,5 +108,3 @@ export function createHoverIntent(host: HoverIntentHost) {
 		}
 	};
 }
-
-export type HoverIntent = ReturnType<typeof createHoverIntent>;

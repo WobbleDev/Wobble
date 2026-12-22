@@ -2,6 +2,7 @@
 /static/
 
 .scratch/
+.workbench/
 .worktrees/
 .playwright-mcp/
 .dsh/
@@ -32,4 +33,3 @@ test-results/
 /src-tauri/gen/
 /src-tauri/icons/
 Cargo.lock
-e2e/recordings

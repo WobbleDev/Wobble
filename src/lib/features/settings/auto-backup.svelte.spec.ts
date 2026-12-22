@@ -49,6 +49,7 @@ describe('the automatic backup keeper', () => {
 	it('keeps a failed copy in the status and does not raise a request error for it', async () => {
 		const failure = {
 			at: '2026-01-02T03:04:05Z',
+			code: 'auto_backup_failed',
 			message: 'The automatic backup could not be written.'
 		};
 		api.getAutoBackup.mockResolvedValue(on);

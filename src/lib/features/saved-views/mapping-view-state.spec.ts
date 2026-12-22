@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { snapshotToSearchParams } from '#lib/features/mapping/map-view-snapshot.ts';
 import { captureMappingView, mappingViewToSnapshot } from './mapping-view-state.ts';
-import { mappingView, stewardId } from './saved-view-fixtures.ts';
+import { mappingView, stewardId } from '#lib/testing/saved-view-fixtures.ts';
 
 describe('the map as a view', () => {
 	it('round-trips grouping, detail, layout, population, visibility and Highlight', () => {

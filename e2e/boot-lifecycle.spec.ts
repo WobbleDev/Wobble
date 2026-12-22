@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readFile, realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { ownedShim } from './owned-shim.ts';
 
 const passphrase = '  exact á fixture passphrase  ';
@@ -119,53 +118,6 @@ test('a new process locks existing data and exact credentials restore the same d
 		expect(storage).not.toContain(passphrase);
 		expect(consoleText.join('\n')).not.toContain(passphrase);
 		expect((await readFile(app.database)).subarray(0, 16).toString()).not.toBe('SQLite format 3\0');
-	} finally {
-		await app.dispose();
-	}
-});
-
-test('legacy conversion shows verified encrypted paths before loading any dataset', async ({
-	page,
-	context,
-	playwright
-}) => {
-	const fixture = resolve('contract/fixtures/rust-v12.sqlite');
-	const unchanged = await readFile(fixture);
-	const app = await ownedShim(playwright.request, fixture);
-	let datasetReads = 0;
-	page.on('request', (request) => {
-		if (new URL(request.url()).pathname === '/api/dataset') datasetReads += 1;
-	});
-	try {
-		await app.start();
-		expect(await readFile(app.database)).toEqual(unchanged);
-		await page.goto(`${app.url}/overview`);
-		await expect(page.getByRole('heading', { name: 'Encrypt existing data' })).toBeVisible();
-		expect(datasetReads).toBe(0);
-		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
-		await page.getByLabel('Confirm passphrase', { exact: true }).fill(passphrase);
-		await page.getByRole('button', { name: 'Encrypt and open', exact: true }).click();
-		await expect(page.getByRole('heading', { name: 'Existing data encrypted' })).toBeVisible();
-		expect(datasetReads).toBe(0);
-		await expect(
-			page.getByText('Earlier exports and filesystem remnants may remain unencrypted.')
-		).toBeVisible();
-		const paths = await page.locator('code[data-selectable]').allTextContents();
-		expect(paths).toHaveLength(2);
-		expect(paths[0]).toBe(await realpath(app.database));
-		for (const path of paths)
-			expect((await readFile(path)).subarray(0, 16).toString()).not.toBe('SQLite format 3\0');
-		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-		await page.getByRole('button', { name: 'Copy path', exact: true }).first().click();
-		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(paths[0]);
-		await page.screenshot({ path: test.info().outputPath('converted-receipts.png') });
-		await page.getByRole('button', { name: 'Continue', exact: true }).click();
-		await expect.poll(() => datasetReads).toBeGreaterThan(0);
-		await expect(page.getByRole('heading', { name: 'Existing data encrypted' })).toHaveCount(0);
-		expect((await (await app.request.get('/api/dataset')).json()).worksites.length).toBeGreaterThan(
-			0
-		);
-		expect(await readFile(fixture)).toEqual(unchanged);
 	} finally {
 		await app.dispose();
 	}

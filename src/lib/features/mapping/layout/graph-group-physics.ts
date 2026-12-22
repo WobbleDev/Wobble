@@ -50,11 +50,6 @@ export function groupPairKey(a: string, b: string): string {
 	return JSON.stringify(a < b ? [a, b] : [b, a]);
 }
 
-export type PhysicsFrame = {
-	centres: Map<string, StressPoint>;
-	rotations: Map<string, number>;
-};
-
 /** The wrapped angle difference in (-π, π]. */
 export function wrappedAngle(from: number, to: number): number {
 	let delta = to - from;

@@ -1,4 +1,5 @@
 import { it, expect, vi } from 'vitest';
+// eslint-disable-next-line no-restricted-imports
 import { ApiError } from '#lib/client/api-error.ts';
 import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
 import { createSyncControls } from './sync-controls.svelte.ts';

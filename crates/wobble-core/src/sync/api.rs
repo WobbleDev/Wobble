@@ -848,6 +848,7 @@ pub fn needs_relink(db: &Db, ws: &str) -> Result<()> {
     Ok(())
 }
 /// Seeds a deterministic peer_conflict_halted fixture for browser tests.
+#[cfg(feature = "test-fixtures")]
 pub fn seed_fixture_conflict(db: &Db, ws: &str) -> Result<()> {
     use crate::sync::crypto::{DeviceIdentity, EpochKey, KeyRotationEnvelope};
     let c = db.conn();

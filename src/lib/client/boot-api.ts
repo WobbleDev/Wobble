@@ -1,10 +1,8 @@
+import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
 import { decodeSafetyCopyPath, isRecord } from './api-decode.ts';
 import { jsonInit, requestJson } from './request-json.ts';
 
-export type BootStatus =
-	| { state: 'open'; encrypted: true; conversion?: { databasePath: string; recoveryPath: string } }
-	| { state: 'locked'; firstRun: boolean; legacyPlaintext: boolean; markerPending: boolean }
-	| { state: 'failed'; reason: string; recoveryPath: string | null };
+export type { BootStatus };
 
 /** Boot is independent of datasets and encrypted preferences. Reject malformed
  * lifecycle responses rather than interpreting missing flags as an unlocked app. */

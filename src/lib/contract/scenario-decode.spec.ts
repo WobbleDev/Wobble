@@ -2,38 +2,36 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decoderFor } from './decoders.ts';
 
-type Step = {
-	request: { method: string; path: string; body: unknown };
-	response: { status: number; body: unknown };
+type ResponseFixture = {
+	method: string;
+	path: string;
+	requestBody: unknown;
+	status: number;
+	body: unknown;
 };
-type Scenario = { name: string; steps: Step[] };
 
-const scenarios = (
-	JSON.parse(
-		readFileSync(new URL('../../../contract/fixtures/scenarios.json', import.meta.url), 'utf8')
-	) as { scenarios: Scenario[] }
-).scenarios;
+const responses = JSON.parse(
+	readFileSync(new URL('../../../contract/fixtures/responses.json', import.meta.url), 'utf8')
+) as ResponseFixture[];
 
-describe('scenario decode', () => {
-	for (const scenario of scenarios) {
-		it(scenario.name, () => {
-			const failures: string[] = [];
-			for (const step of scenario.steps) {
-				const { status, body } = step.response;
-				if (status < 200 || status > 299) continue;
+describe('response decode', () => {
+	it('covers every fixture entry with a matching decoder when declared', () => {
+		const failures: string[] = [];
+		for (const entry of responses) {
+			expect(entry.status).toBeGreaterThanOrEqual(200);
+			expect(entry.status).toBeLessThanOrEqual(299);
 
-				const decoder = decoderFor(step.request.method, step.request.path);
-				if (decoder === undefined) continue;
+			const decoder = decoderFor(entry.method, entry.path);
+			if (decoder === undefined) continue;
 
-				try {
-					decoder(body, step.request.body);
-				} catch (error) {
-					const message = error instanceof Error ? error.message : String(error);
-					failures.push(`${step.request.method} ${step.request.path} (${status}): ${message}`);
-				}
+			try {
+				decoder(entry.body, entry.requestBody);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				failures.push(`${entry.method} ${entry.path} (${entry.status}): ${message}`);
 			}
+		}
 
-			expect(failures).toEqual([]);
-		});
-	}
+		expect(failures).toEqual([]);
+	});
 });

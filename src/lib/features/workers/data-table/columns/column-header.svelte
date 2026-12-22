@@ -230,6 +230,7 @@
 		position: static;
 		margin-inline: -0.375rem 0;
 		translate: none;
+		transform: none;
 	}
 
 	:global([data-stack-headings]) .column-title {

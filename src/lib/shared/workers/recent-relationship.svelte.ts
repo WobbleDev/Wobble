@@ -93,4 +93,3 @@ export function createRecentRelationshipHost(options: { now?: () => number } = {
 }
 
 export const recentRelationship = createRecentRelationshipHost();
-export type RecentRelationshipHost = ReturnType<typeof createRecentRelationshipHost>;

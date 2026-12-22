@@ -5,13 +5,13 @@ import {
 	saveConfigurationAttributes,
 	saveWorksiteCommitteeGoal
 } from './configuration-api.ts';
-import { importContacts } from './worker-import-api.ts';
 import {
 	addWorkerNote,
 	addWorkerRelationship,
 	assignWorkerAgitation,
 	createWorker,
 	deleteWorkerNote,
+	importContacts,
 	removeWorkerRelationship,
 	restoreWorkerNote,
 	unassignWorkerAgitation,

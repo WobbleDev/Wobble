@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSavedView, decodeSavedViews } from './saved-view-decode.ts';
-import {
-	mappingSnapshot,
-	savedView,
-	workersSnapshot
-} from '#lib/features/saved-views/saved-view-fixtures.ts';
+import { mappingSnapshot, savedView, workersSnapshot } from '#lib/testing/saved-view-fixtures.ts';
 
 const workers = savedView('v1', 'Worker 07 view', workersSnapshot());
 const mapping = savedView('v2', 'Map view', mappingSnapshot());

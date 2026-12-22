@@ -4,12 +4,13 @@ import type {
 	Worker,
 	WorkerAttributeValue,
 	WorkerAttributeValues,
+	WorkerImportContact,
 	WorkerNote,
 	WorkerNoteEdit,
 	WorkerNoteInput,
 	WorkerTextField
 } from '#lib/domain-vocabulary.ts';
-import { decodeWorker } from './api-decode.ts';
+import { decodeImportResult, type ImportResult } from './api-decode.ts';
 import { jsonInit, requestJson, requestVoid } from './request-json.ts';
 
 /** Sends a Worker patch; the reply body is not read by any caller. */
@@ -48,12 +49,6 @@ export function updateWorkerAssessment(
 	);
 }
 
-/** Narrows a `{ worker }` write reply to the stored record it carries. */
-export function decodeWorkerReply(value: unknown): Worker {
-	const reply = value as WorkerReply;
-	return decodeWorker(reply.worker);
-}
-
 /** Sends one Worker patch whose reply is the stored record. */
 function patchWorkerForRecord(
 	workerId: string,
@@ -64,7 +59,7 @@ function patchWorkerForRecord(
 		`/api/workers/${encodeURIComponent(workerId)}`,
 		jsonInit('PATCH', payload),
 		fallbackMessage,
-		decodeWorkerReply
+		(value) => (value as WorkerReply).worker
 	);
 }
 
@@ -216,7 +211,7 @@ export async function createWorker(
 			notes: []
 		}),
 		(status) => `Could not add worker (HTTP ${status}).`,
-		(value) => decodeWorkerReply(value)
+		(value) => (value as WorkerReply).worker
 	);
 }
 
@@ -225,5 +220,29 @@ export function updateWorkerLanguages(workerId: string, languageIds: string[]): 
 		workerId,
 		{ field: 'languages', value: languageIds },
 		(status) => `Could not save languages (HTTP ${status}).`
+	);
+}
+
+/** One accepted CSV row: the source row number the review showed, and the contact it becomes. */
+export type ImportRowContact = WorkerImportContact & {
+	row: number;
+	/** The answers the review chose, by Attribute id, as the Attribute stores them. */
+	attributes?: WorkerAttributeValues;
+};
+
+/**
+ * Creates the accepted rows in one core transaction. `attributeIds` names the Attribute
+ * definitions the review saw; the core refuses (`import_stale_vocabulary`) and creates
+ * nothing when they changed since. Answers each created id against its source row.
+ */
+export function importContacts(
+	contacts: ImportRowContact[],
+	attributeIds: readonly string[]
+): Promise<ImportResult> {
+	return requestJson(
+		'/api/workers',
+		jsonInit('POST', { contacts, attributeIds }),
+		(status) => `Could not import contacts (HTTP ${status}).`,
+		decodeImportResult
 	);
 }

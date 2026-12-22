@@ -32,9 +32,6 @@ export function cellShade(ratio: number): string {
 	return `color-mix(in srgb, var(--heat) ${percent}%, var(--inset))`;
 }
 
-/** The shade key's stops, from none to the table maximum. */
-export const SHADE_KEY_STEPS = [0, 0.25, 0.5, 0.75, 1];
-
 /** The count-up waits 60ms before starting, so the first dots flicker on first. */
 const ENTRANCE_ANIMATION_COUNTUP_DELAY_MS = 60;
 

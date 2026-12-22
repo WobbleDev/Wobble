@@ -5,8 +5,13 @@
 	import Upload from '@lucide/svelte/icons/upload';
 	import { getContext, onMount } from 'svelte';
 	import { autoBackupFrequencies, type AutoBackupFrequency } from '#lib/client/auto-backup-api.ts';
-	import { exportBackup, pickBackupPath } from '#lib/client/backup-api.ts';
-	import { dataErrorCopy, pickRestorePath, restoreBackup } from '#lib/client/data-api.ts';
+	import {
+		dataErrorCopy,
+		exportBackup,
+		pickBackupPath,
+		pickRestorePath,
+		restoreBackup
+	} from '#lib/client/data-api.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';

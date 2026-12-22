@@ -243,5 +243,3 @@ export function createOutlineTree(host: OutlineTreeHost) {
 		}
 	};
 }
-
-export type OutlineTree = ReturnType<typeof createOutlineTree>;

@@ -455,5 +455,3 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		}
 	};
 }
-
-export type BulkActions = ReturnType<typeof createBulkActions>;

@@ -5,7 +5,7 @@ import {
 	cliquesWorksite,
 	hubBundleWorksite
 } from '../../../../../e2e/mapping-composition-dataset.ts';
-import leaderHubBundle from '../../../../../e2e/fixtures/mapping-leader-hub-bundle.json' with { type: 'json' };
+import leaderHubBundle from '#lib/testing/mapping/mapping-leader-hub-bundle.json' with { type: 'json' };
 import { worksiteGraph } from '#lib/testing/mapping/composition-worksite-fixture.ts';
 import {
 	freeNamedMap,

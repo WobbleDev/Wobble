@@ -7,8 +7,6 @@
 	import { getContext, onMount, tick } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -36,8 +34,8 @@
 		syncDotTone
 	} from '#lib/shared/sync/status-summary.ts';
 	import { copyText } from '#lib/shared/text/clipboard.ts';
+	import ConfigurationSyncDialogs from './configuration-sync-dialogs.svelte';
 	import { createConfigurationSyncState } from './configuration-sync-state.svelte.ts';
-	import { qrSvg } from './qr-svg.ts';
 	import RecoveryComparison from './recovery-comparison.svelte';
 	import {
 		deriveSyncDecisions,
@@ -111,9 +109,6 @@
 	}
 	const tone = $derived(sync.failed ? 'warning' : syncDotTone(status));
 	const toneClass = $derived(syncDotClass(tone));
-	const qrMarkup = $derived(
-		form.ticket ? qrSvg(form.ticket, { label: m.sync_qr_aria(), border: 4 }) : ''
-	);
 </script>
 
 {#snippet modeSelector()}
@@ -758,166 +753,38 @@
 	</SectionCard>
 </div>
 
-<Dialog.Root bind:open={ui.inviteOpen}>
-	<Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-		<Dialog.Header>
-			<Dialog.Title>{m.sync_invite_dialog_title()}</Dialog.Title>
-			<Dialog.Description>
-				{status?.mode === 'direct_arti' ? m.sync_direct_both_open() : m.sync_privacy()}
-			</Dialog.Description>
-		</Dialog.Header>
-		<div class="grid gap-4">
-			{#if !form.ticket}
-				{#if status?.mode === 'always_available_dropbox'}
-					<div class="grid gap-2">
-						<label class="field-label" for="sync-invite-target">{m.sync_email()}</label>
-						<Input
-							id="sync-invite-target"
-							type="email"
-							placeholder={m.sync_email()}
-							bind:value={ui.inviteTarget}
-							disabled={form.busy}
-						/>
-						<p class="text-xs text-ink-3">{m.sync_email_hint()}</p>
-					</div>
-					<Button
-						disabled={form.busy || !ui.inviteTarget.trim()}
-						onclick={() => void ui.createInvite()}
-						>{form.busy ? m.sync_working() : m.sync_create()}</Button
-					>
-				{:else}
-					<p class="text-sm text-ink-2">{m.sync_direct_both_open()}</p>
-					<Button disabled={form.busy} onclick={() => void ui.createInvite()}
-						>{form.busy ? m.sync_working() : m.sync_create()}</Button
-					>
-				{/if}
-			{:else}
-				{#if qrMarkup}
-					<div
-						class="mx-auto aspect-square w-64 max-w-full rounded-control border border-rule bg-white p-3 [&_svg]:h-auto [&_svg]:w-full"
-						data-invite-qr
-					>
-						<!-- eslint-disable-next-line svelte/no-at-html-tags -- trusted SVG generated from the invite ticket -->
-						{@html qrMarkup}
-					</div>
-				{/if}
-				<p class="text-center text-sm font-medium text-ink-2 tabular-nums">
-					{form.remaining(form.expiry)}
-				</p>
-				<div class="flex items-center gap-2">
-					<Input
-						class="min-w-0 flex-1 font-mono text-xs"
-						readonly
-						value={form.ticket}
-						aria-label={m.sync_code()}
-						onclick={(event) => event.currentTarget.select()}
-					/>
-					<Button class="min-w-24" variant="outline" onclick={() => void form.copy()}>
-						<span class="inline-grid size-4 shrink-0 place-items-center" aria-hidden="true">
-							{#if form.copied}
-								<Check class="size-4 text-state-success" />
-							{:else}
-								<Copy class="size-4" />
-							{/if}
-						</span>
-						<span>{m.sync_copy()}</span>
-						<span class="sr-only" role="status" aria-live="polite"
-							>{form.copied ? m.sync_copied() : ''}</span
-						>
-					</Button>
-				</div>
-				{#if status?.mode === 'direct_arti'}
-					<p class="text-sm text-ink-3">{m.sync_direct_both_open()}</p>
-				{/if}
-			{/if}
-			{#if form.error}
-				<p class="text-sm text-state-error" role="alert">{form.error}</p>
-			{/if}
-		</div>
-	</Dialog.Content>
-</Dialog.Root>
-
-<AlertDialog.Root
-	open={!!ui.adoption}
-	onOpenChange={(open) => {
-		if (!open) ui.closeAdoption();
+<ConfigurationSyncDialogs
+	worksiteName={worksite.name}
+	{status}
+	busy={form.busy}
+	error={form.error}
+	ticket={form.ticket}
+	expiry={form.expiry}
+	copied={form.copied}
+	remaining={form.remaining}
+	onCopyTicket={form.copy}
+	bind:inviteOpen={ui.inviteOpen}
+	bind:inviteTarget={ui.inviteTarget}
+	onCreateInvite={ui.createInvite}
+	adoptionOpen={!!ui.adoption}
+	adoptionBranch={ui.adoptionBranch}
+	adoptionFresh={ui.adoptionFresh}
+	onCloseAdoption={ui.closeAdoption}
+	onConfirmAdoption={async () => {
+		await ui.confirmAdoption();
+		await focusNextDecision();
 	}}
->
-	<AlertDialog.Content class="sm:max-w-2xl">
-		<AlertDialog.Header>
-			<AlertDialog.Title>{m.sync_branch()}</AlertDialog.Title>
-			<AlertDialog.Description>{m.sync_resume_confirm()}</AlertDialog.Description>
-		</AlertDialog.Header>
-		{#if ui.adoptionBranch}
-			<RecoveryComparison worksiteName={worksite.name} {status} branch={ui.adoptionBranch} />
-		{/if}
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				disabled={!ui.adoptionFresh || form.busy}
-				onclick={async () => {
-					await ui.confirmAdoption();
-					await focusNextDecision();
-				}}>{m.sync_branch()}</AlertDialog.Action
-			>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
-<AlertDialog.Root bind:open={ui.turnOffOpen}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>{m.sync_turn_off()}</AlertDialog.Title>
-			<AlertDialog.Description>{m.sync_turn_off_body()}</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				onclick={() => {
-					ui.turnOffOpen = false;
-					void form.run({ action: 'disable' });
-				}}>{m.sync_turn_off()}</AlertDialog.Action
-			>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
-
-<AlertDialog.Root
-	open={ui.revoking !== null}
-	onOpenChange={(open) => {
-		if (!open) ui.closeRevoke();
+	bind:turnOffOpen={ui.turnOffOpen}
+	onConfirmTurnOff={() => {
+		ui.turnOffOpen = false;
+		void form.run({ action: 'disable' });
 	}}
->
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title
-				>{m.sync_revoke_title({ name: ui.revoking?.deviceName ?? '' })}</AlertDialog.Title
-			>
-			<AlertDialog.Description>{m.sync_revoke_body()}</AlertDialog.Description>
-		</AlertDialog.Header>
-		{#if ui.revoking}
-			<div class="grid gap-2">
-				<Field.FieldLabel for="sync-revoke-confirm" class="field-label">
-					{m.sync_revoke_type({ name: ui.revoking.deviceName })}
-				</Field.FieldLabel>
-				<Input
-					id="sync-revoke-confirm"
-					bind:value={ui.revokeTyped}
-					autocomplete="off"
-					spellcheck={false}
-				/>
-			</div>
-		{/if}
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				variant="destructive"
-				class="bg-destructive text-on-action hover:bg-destructive/90"
-				disabled={!ui.revokeArmed || form.busy}
-				onclick={() => void ui.confirmRevoke()}>{m.sync_revoke()}</AlertDialog.Action
-			>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+	revoking={ui.revoking}
+	bind:revokeTyped={ui.revokeTyped}
+	revokeArmed={ui.revokeArmed}
+	onCloseRevoke={ui.closeRevoke}
+	onConfirmRevoke={ui.confirmRevoke}
+/>
 
 <style>
 	.sync-options,

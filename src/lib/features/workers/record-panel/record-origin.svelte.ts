@@ -42,5 +42,3 @@ export function createRecordOrigin() {
 		}
 	};
 }
-
-export type RecordOriginStore = ReturnType<typeof createRecordOrigin>;

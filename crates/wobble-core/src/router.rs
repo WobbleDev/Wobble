@@ -78,7 +78,6 @@ pub(crate) fn dispatch_keyed(
             "database_recovery_required",
             "Restore must run through the database lifecycle owner.",
         )),
-        ("POST", "/api/restore") => data::post_restore(db, request),
         ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
         (method, path) => {
             // The dynamic routes, both keyed by a Worker id.

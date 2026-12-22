@@ -172,5 +172,3 @@ export function createWorkersKeyboard(host: WorkersKeyboardHost) {
 		move
 	};
 }
-
-export type WorkersKeyboard = ReturnType<typeof createWorkersKeyboard>;

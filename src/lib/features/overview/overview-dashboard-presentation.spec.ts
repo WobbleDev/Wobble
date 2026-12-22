@@ -11,8 +11,7 @@ import {
 	heatRatio,
 	segmentLabelTone,
 	toneClass,
-	showsSegmentCount,
-	SHADE_KEY_STEPS
+	showsSegmentCount
 } from './overview-dashboard-presentation.ts';
 import { readLayoutCss } from '#lib/testing/layout-css.ts';
 
@@ -82,12 +81,6 @@ describe('heat ramp', () => {
 			expect(contrastRatio(fill, channels(token(body, '--ink')))).toBeGreaterThanOrEqual(4.5);
 		});
 	}
-});
-
-describe('shade key', () => {
-	it('runs from none to the maximum in quarter steps', () => {
-		expect(SHADE_KEY_STEPS).toEqual([0, 0.25, 0.5, 0.75, 1]);
-	});
 });
 
 describe('showsSegmentCount', () => {

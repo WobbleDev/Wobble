@@ -16,6 +16,12 @@ it('reports the next eligible run and leaves the retry schedule to the core', ()
 	expect(nextBackupDue({ ...active, lastBackupAt: null }, now)).toBe('next-check');
 	expect(nextBackupDue({ ...active, enabled: false }, now)).toBeNull();
 	expect(
-		nextBackupDue({ ...active, failure: { at: active.lastBackupAt, message: 'Failed' } }, now)
+		nextBackupDue(
+			{
+				...active,
+				failure: { at: active.lastBackupAt, code: 'auto_backup_failed', message: 'Failed' }
+			},
+			now
+		)
 	).toBeNull();
 });

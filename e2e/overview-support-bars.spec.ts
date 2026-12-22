@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator } from '@playwright/test';
-import { test, expect, isReplay } from './fixtures.ts';
+import { test, expect } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
@@ -52,7 +52,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			},
 			{ name: 'Support only', percent: 100, assessments: ['Supporter', 'Supporter'], shares: [100] }
 		];
-		if (!isReplay) {
+		{
 			expect(
 				(
 					await request.put('/api/attributes', {
