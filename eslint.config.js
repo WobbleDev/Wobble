@@ -15,6 +15,10 @@ const relativeImportsNameTheirExtension = {
 	regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
 	message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
 };
+// Reloading every page load skips the Active Worksite's owner, so what it shows may be out of date.
+const reloadThroughTheOwner =
+	'Reload through the Active Worksite (getActiveWorksite().refresh or .open), which reads the data again first.';
+
 const featuresStayClearOfShell = {
 	regex: '^(#lib|(\\.\\./)+)/?shell/(?!.*motion)',
 	message: 'src/lib/features/ must not import from shell/ (other than motion tokens).'
@@ -76,6 +80,38 @@ export default defineConfig(
 		rules: {
 			'no-restricted-imports': ['error', { patterns: [relativeImportsNameTheirExtension] }]
 		}
+	},
+	{
+		files: ['src/**/*.{ts,js,svelte}'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector:
+						"ImportDeclaration[source.value='$app/navigation'] > ImportSpecifier[imported.name=/^(invalidateAll|refreshAll)$/]",
+					message: reloadThroughTheOwner
+				},
+				{
+					selector:
+						"ImportDeclaration[source.value='$app/navigation'] > ImportNamespaceSpecifier, ExportNamedDeclaration[source.value='$app/navigation'] > ExportSpecifier[local.name=/^(invalidateAll|refreshAll)$/], ExportAllDeclaration[source.value='$app/navigation']",
+					message: reloadThroughTheOwner
+				},
+				{
+					selector:
+						"CallExpression[callee.name='goto'] Property[key.name=/^(invalidateAll|refreshAll)$/][value.value=true]",
+					message: reloadThroughTheOwner
+				}
+			]
+		}
+	},
+	{
+		files: [
+			// The owner's own instance: it reruns the page loads after it has read the data.
+			'src/lib/shell/active-worksite.ts',
+			// Starts the first load after unlocking, when the owner holds no data yet.
+			'src/lib/shell/boot/boot-screen.svelte'
+		],
+		rules: { 'no-restricted-syntax': 'off' }
 	},
 	{
 		// One-way layer boundaries: shared -> features -> shell; client -> shared/generated only.

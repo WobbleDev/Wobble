@@ -28,8 +28,9 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 	let asked = 0;
 	let answered = 0;
 	let era = 0;
-	/** Reloads this owner started whose layout load has not run yet. */
-	const handOffs = new Set<symbol>();
+	/** How many switches were asked for, and the latest of them the core has accepted. */
+	let switches = 0;
+	let chosen = 0;
 	let reading: { covers: number; done: Promise<void> } | undefined;
 
 	const wanted = () => opening ?? host.remembered();
@@ -65,21 +66,10 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 		}
 	}
 
-	/** Reruns the page loads and hands their one layout load the accepted snapshot. */
-	async function reload(href?: string): Promise<void> {
-		const handOff = Symbol();
-		handOffs.add(handOff);
-		try {
-			await host.show(href);
-		} finally {
-			handOffs.delete(handOff);
-		}
-	}
-
 	async function show(href?: string): Promise<void> {
-		await reload(href);
+		await host.show(href);
 		// A cancelled navigation takes its reload with it.
-		if (accepted && !host.isShown(accepted)) await reload();
+		if (accepted && !host.isShown(accepted)) await host.show();
 	}
 
 	async function refresh(options: { goto?: string } = {}): Promise<void> {
@@ -94,9 +84,15 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 		 * new as this call; rejects, and leaves the pages as they were, when the read fails.
 		 */
 		refresh,
-		/** Switches to another Worksite. Nothing changes unless its data could be read. */
+		/**
+		 * Switches to another Worksite. Nothing changes unless its data could be read. The
+		 * later of two switches wins, in whichever order the core accepts them.
+		 */
 		async open(id: string, options: { goto?: string } = {}): Promise<void> {
+			const choice = ++switches;
 			await host.choose(id);
+			if (choice < chosen) return;
+			chosen = choice;
 			opening = id;
 			try {
 				await refresh(options);
@@ -104,13 +100,13 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 				if (opening === id) opening = undefined;
 			}
 		},
-		/** For the root layout load only: the snapshot being shown, or a new one. */
+		/**
+		 * For the root layout load only: the accepted snapshot, read first when there is none
+		 * for the wanted Worksite. A write is followed by `refresh`, never by a bare reload.
+		 */
 		async load(): Promise<WorksiteDataset> {
-			// Any other reload may follow a write or a switch, so it reads again.
-			const [handOff] = handOffs;
-			if (handOff) handOffs.delete(handOff);
 			const current = accepted && (accepted.worksite?.id ?? null) === wanted();
-			if (!handOff || !current) await readFor(++asked);
+			if (!current) await readFor(++asked);
 			if (!accepted) throw new Error('The Worksite closed while it was being read.');
 			return accepted;
 		},

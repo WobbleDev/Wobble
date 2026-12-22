@@ -38,10 +38,6 @@
 		createWorksite as createWorksiteRequest,
 		getWorksiteCounts
 	} from '#lib/client/worksite-api.ts';
-	import {
-		readStoredActiveWorksiteId,
-		storeActiveWorksiteId
-	} from '#lib/client/active-worksite-storage.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 
 	let { worksite, worksites }: { worksite: Worksite | null; worksites: readonly Worksite[] } =
@@ -212,13 +208,9 @@
 		isPending = true;
 		errorMessage = '';
 
-		const shown = readStoredActiveWorksiteId();
 		let created: string | undefined;
 		try {
 			created = await createWorksiteRequest(appliedLocale());
-			// Creating remembers the new Worksite at once. Until it can be shown, edits belong to
-			// the one still on screen: `open` remembers the new one when its data arrives.
-			storeActiveWorksiteId(shown);
 			await activeWorksite.open(created, {
 				goto: withQuery(resolve('/overview'), { setup: '1' })
 			});

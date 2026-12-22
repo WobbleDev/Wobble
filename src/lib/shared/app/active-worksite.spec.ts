@@ -212,17 +212,15 @@ describe('the Active Worksite', () => {
 		await expect(load).resolves.toBe(fresh);
 	});
 
-	it('reads again for a reload that no refresh is showing', async () => {
+	it('returns the accepted snapshot to a later load without another read', async () => {
 		const t = setup();
 		const first = t.owner.load();
 		await flush();
-		t.reads[0].resolve(snapshot('a', '1'));
+		const data = snapshot('a');
+		t.reads[0].resolve(data);
 		await first;
-		const second = t.owner.load();
-		await flush();
-		const newer = snapshot('a', '2');
-		t.reads[1].resolve(newer);
-		await expect(second).resolves.toBe(newer);
+		await expect(t.owner.load()).resolves.toBe(data);
+		expect(t.reads).toHaveLength(1);
 	});
 
 	it('follows a switch made by other code while a refresh is shown', async () => {
@@ -260,19 +258,20 @@ describe('the Active Worksite', () => {
 		expect(t.page()?.worksite?.id).toBe('b');
 	});
 
-	it('reads again for a reload that follows a write while a refresh is shown', async () => {
+	it('shares the accepted snapshot with another reload while a refresh is shown', async () => {
 		const t = setup();
 		const refresh = t.owner.refresh();
 		await flush();
 		t.hold();
-		t.reads[0].resolve(snapshot('a', 'before'));
+		const data = snapshot('a');
+		t.reads[0].resolve(data);
 		await flush();
 		const other = t.host.show();
 		await flush();
 		await t.settle();
 		await Promise.all([refresh, other]);
-		expect(t.reads).toHaveLength(2);
-		expect(t.page()).toMatchObject({ name: 'later' });
+		expect(t.reads).toHaveLength(1);
+		expect(t.page()).toBe(data);
 	});
 
 	it('shows nothing after a reset', async () => {
@@ -304,20 +303,17 @@ describe('the Active Worksite', () => {
 		expect(t.stored()).toBe('a');
 	});
 
-	it('reads again after a page change it started was cancelled', async () => {
+	it('keeps the data for a later load after a page change it started was cancelled', async () => {
 		const t = setup();
 		// Both of its reloads are cancelled before the layout load runs.
 		t.host.show.mockResolvedValueOnce().mockResolvedValueOnce();
 		const refresh = t.owner.refresh();
 		await flush();
-		t.reads[0].resolve(snapshot('a', '1'));
+		const data = snapshot('a');
+		t.reads[0].resolve(data);
 		await refresh;
-		const load = t.owner.load();
-		await flush();
-		expect(t.reads).toHaveLength(2);
-		const newer = snapshot('a', '2');
-		t.reads[1].resolve(newer);
-		await expect(load).resolves.toBe(newer);
+		await expect(t.owner.load()).resolves.toBe(data);
+		expect(t.reads).toHaveLength(1);
 	});
 
 	it('keeps a switch made before an earlier switch has read', async () => {
@@ -335,6 +331,39 @@ describe('the Active Worksite', () => {
 		await Promise.all([joined, chosen]);
 		expect(t.stored()).toBe('c');
 		expect(t.page()).toBe(c);
+	});
+
+	it('keeps the later switch when the core answers the earlier one last', async () => {
+		const t = setup();
+		let answerFirst = () => {};
+		t.host.choose.mockImplementationOnce(() => new Promise<void>((done) => (answerFirst = done)));
+		const earlier = t.owner.open('b', { goto: '/configuration' });
+		const later = t.owner.open('c', { goto: '/overview' });
+		await flush();
+		const c = snapshot('c');
+		t.reads[0].resolve(c);
+		await later;
+		answerFirst();
+		await flush();
+		expect(t.reads).toHaveLength(1);
+		await earlier;
+		expect(t.stored()).toBe('c');
+		expect(t.page()).toBe(c);
+		expect(t.host.show).not.toHaveBeenCalledWith('/configuration');
+	});
+
+	it('still opens the earlier switch when the later one is refused', async () => {
+		const t = setup();
+		let answerFirst = () => {};
+		t.host.choose.mockImplementationOnce(() => new Promise<void>((done) => (answerFirst = done)));
+		t.host.choose.mockRejectedValueOnce(new Error('gone'));
+		const earlier = t.owner.open('b');
+		await expect(t.owner.open('c')).rejects.toThrow('gone');
+		answerFirst();
+		await flush();
+		t.reads[0].resolve(snapshot('b'));
+		await earlier;
+		expect(t.stored()).toBe('b');
 	});
 
 	it('reads the new Worksite even when the read already on its way fails', async () => {
