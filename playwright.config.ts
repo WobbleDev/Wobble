@@ -26,6 +26,11 @@ for (const area of areas) {
 		);
 	}
 }
+// WOBBLE_E2E_FILES='{"ui":["a.spec.ts"]}' names the `e2e/` files a listed suite runs, over any
+// area: `npm run verify` passes its selection this way. `testIgnore` below still applies.
+const picked = (JSON.parse(process.env.WOBBLE_E2E_FILES ?? '{}') as Record<string, string[]>)[
+	suite
+]?.map((file) => `**/${file}`);
 // WOBBLE_E2E_GREP=@smoke narrows by test tag (the launcher passes it through).
 const grep = process.env.WOBBLE_E2E_GREP ? new RegExp(process.env.WOBBLE_E2E_GREP) : undefined;
 // `@flaky` tests are out of the gate; WOBBLE_E2E_FLAKY=1 runs only them (`npm run test:e2e:flaky`).
@@ -71,9 +76,11 @@ export default defineConfig({
 	testDir: './e2e',
 	// 4 specs at one worker and 15 s each fit in 10 min.
 	...(suite === 'mapping' ? { timeout: 15_000, globalTimeout: 600_000 } : {}),
-	testMatch: isUi
-		? specsFor('ui')
-		: (selectedSpec ?? (areas.length > 0 ? specsFor('regular') : '**/*.spec.ts')),
+	testMatch:
+		picked ??
+		(isUi
+			? specsFor('ui')
+			: (selectedSpec ?? (areas.length > 0 ? specsFor('regular') : '**/*.spec.ts'))),
 	...(isRegular ? { testIgnore: [...regularIgnored, ...uiSpecs] } : {}),
 	...(flakyOnly ? { grep: /@flaky/ } : { ...(grep ? { grep } : {}), grepInvert: /@flaky/ }),
 	fullyParallel: true,

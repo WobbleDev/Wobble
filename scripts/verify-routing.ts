@@ -13,17 +13,32 @@ export interface RoutingConfig {
 	uiSpecs: string[];
 }
 
+/** The routing config plus the specs there are to select from. */
+export interface RouteInput extends RoutingConfig {
+	/** The `e2e/` file names. */
+	specFiles: string[];
+	/** The `e2e/` files that have a `@smoke` test (see `hasSmokeTag`). */
+	smokeSpecs: string[];
+}
+
+/** `e2e/` spec files by the suite that is to run them. A suite with none is absent. */
+export type SuiteFiles = Record<string, string[]>;
+
 export interface Selection {
 	/** Run `npm run test:rust`. */
 	rust: boolean;
-	/** Playwright areas to run (sorted). */
+	/** Areas with a whole run (sorted). */
 	areas: string[];
-	/** Isolated Playwright suites that own specs in the selected areas (sorted). */
+	/** Isolated Playwright suites with something to run (sorted). */
 	isolatedSuites: string[];
-	/** Run the `ui` suite (replayed responses). */
+	/** The `ui` suite (replayed responses) has something to run in full. */
 	ui: boolean;
-	/** Shared frontend code changed and no area runs: run the `@smoke` subset. */
+	/** The `@smoke` run has something left to run. */
 	smoke: boolean;
+	/** The spec files each suite runs in full. */
+	files: SuiteFiles;
+	/** The spec files each suite runs for their `@smoke` tests only; none is also in `files`. */
+	smokeFiles: SuiteFiles;
 	/** Why each non-trivial decision was made, for the evidence record. */
 	reasons: string[];
 }
@@ -31,14 +46,21 @@ export interface Selection {
 /** Isolated suites e2e-all.sh runs by default, in its order. */
 export const defaultIsolatedSuites = ['isolated', 'mapping'];
 
+const compiled = new Map<string, RegExp>();
+
 /** A glob over an `e2e/` file name as a regex; a leading `**` matches any directory. */
 export function globToRegExp(glob: string): RegExp {
-	return new RegExp(
-		`^${glob
-			.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-			.replaceAll('**/', '(?:.*/)?')
-			.replaceAll('*', '[^/]*')}$`
-	);
+	let regex = compiled.get(glob);
+	if (!regex) {
+		regex = new RegExp(
+			`^${glob
+				.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+				.replaceAll('**/', '(?:.*/)?')
+				.replaceAll('*', '[^/]*')}$`
+		);
+		compiled.set(glob, regex);
+	}
+	return regex;
 }
 
 /** The areas whose globs match an `e2e/` file name. */
@@ -70,6 +92,9 @@ export function suiteSpecFiles(
 		areasOfSpec(file, config.areas).some((area) => areas.includes(area))
 	);
 }
+
+/** Whether a spec's source tags a test `@smoke`. */
+export const hasSmokeTag = (source: string) => /\btag:[^\n]*['"]@smoke['"]/.test(source);
 
 /** A test in a Playwright `--list`: project, `e2e/` file and full title identify it. */
 export interface ListedTest {
@@ -107,22 +132,35 @@ export function compareAreaListings(
 	return problems;
 }
 
-type Route = { kind: 'none' } | { kind: 'area'; area: string };
+/** What one changed path asks for. The selection is the union over all paths. */
+interface Route {
+	/** Areas to run whole. */
+	areas?: string[];
+	/** Single `e2e/` spec files to run on top. */
+	specs?: string[];
+	/** Run all of `ui`: its inputs changed, or no area owns the path. */
+	allUi?: 'input' | 'unowned';
+	/** Run the `@smoke` tests of `regular` and `ui`. */
+	smoke?: boolean;
+}
 
-const featureDirs: Record<string, string> = {
-	mapping: 'mapping',
-	overview: 'overview',
-	configuration: 'configuration',
-	workers: 'workers',
-	settings: 'settings-ui'
+const featureAreas: Record<string, string[]> = {
+	mapping: ['mapping'],
+	overview: ['overview'],
+	configuration: ['configuration'],
+	workers: ['workers'],
+	settings: ['settings-ui'],
+	// Saved views are used from these two pages and have no specs of their own.
+	'saved-views': ['workers', 'mapping']
 };
 
+/** The specs a stylesheet change can break on layout, run in full beside the smoke tests. */
+const styleSpecs = ['**/no-scroll-*.spec.ts', '**/design-polish.spec.ts'];
+
 /** Paths that change what the `ui` suite runs or how `mock-api.ts` serves it. */
-const isUiPath = (path: string, uiSpecs: string[]) =>
+const isUiInput = (path: string) =>
 	/^e2e\/(ui-specs\.ts|fixtures\.ts|mock-api\.ts)$/.test(path) ||
-	/^src\/lib\/(client|contract)\//.test(path) ||
-	(/^e2e\/[^/]+\.spec\.ts$/.test(path) &&
-		uiSpecs.some((glob) => globToRegExp(glob).test(path.slice('e2e/'.length))));
+	/^src\/lib\/(client|contract)\//.test(path);
 
 /** Shared frontend code no single area owns. */
 const isSharedPath = (path: string) =>
@@ -132,78 +170,134 @@ const isSharedPath = (path: string) =>
 
 const isRustPath = (path: string) => /\.rs$/.test(path) || /(^|\/)Cargo\.(toml|lock)$/.test(path);
 
-function routePath(path: string, config: RoutingConfig): Route {
-	if (path.startsWith('.scratch/') || path.startsWith('docs/') || path.endsWith('.md')) {
-		return { kind: 'none' };
-	}
+const matchesAny = (file: string, globs: string[]) =>
+	globs.some((glob) => globToRegExp(glob).test(file));
+
+function routePath(path: string, config: RouteInput): Route {
+	if (path.startsWith('.scratch/') || path.startsWith('docs/') || path.endsWith('.md')) return {};
+	if (isUiInput(path)) return { allUi: 'input' };
 	// Unit specs and the verify tooling are proven by `npm test` and `npm run lint`.
-	if (/^src\/.*\.spec\.ts$/.test(path) || path.startsWith('src/lib/testing/')) {
-		return { kind: 'none' };
-	}
-	if (/^scripts\/verify[\w.-]*$/.test(path)) return { kind: 'none' };
+	if (/^src\/.*\.spec\.ts$/.test(path) || path.startsWith('src/lib/testing/')) return {};
+	if (/^scripts\/verify[\w.-]*$/.test(path)) return {};
 	if (path.startsWith('e2e/')) {
 		const file = path.slice('e2e/'.length);
-		if (/^[^/]+\.spec\.ts$/.test(file)) {
-			const owners = areasOfSpec(file, config.areas);
-			if (owners.length === 1) return { kind: 'area', area: owners[0] };
-		}
-		return { kind: 'none' };
+		if (!/^[^/]+\.spec\.ts$/.test(file)) return {};
+		const owners = areasOfSpec(file, config.areas);
+		return owners.length === 1 ? { areas: owners } : {};
+	}
+	// Anything else outside src/ selects no browser work: the nightly run covers it.
+	if (!path.startsWith('src/')) return {};
+	if (path.startsWith('src/routes/styles/')) {
+		return { smoke: true, specs: config.specFiles.filter((file) => matchesAny(file, styleSpecs)) };
 	}
 	const feature = /^src\/(?:lib\/features|routes)\/([^/]+)\//.exec(path)?.[1];
-	if (feature && feature in featureDirs) return { kind: 'area', area: featureDirs[feature] };
-	if (path.startsWith('src/lib/shell/') || /^src\/routes\/[^/]+$/.test(path)) {
-		return { kind: 'area', area: 'shared-shell' };
+	if (feature && Object.hasOwn(featureAreas, feature)) {
+		const sync = /^src\/lib\/features\/configuration\/(?:.*\/)?configuration-sync-/.test(path);
+		return { areas: featureAreas[feature], ...(sync ? { specs: ['worksite-sync.spec.ts'] } : {}) };
 	}
-	// Config, helpers and unknown paths select no browser work: the nightly run covers them.
-	return { kind: 'none' };
+	if (path.startsWith('src/lib/shell/') || /^src\/routes\/[^/]+$/.test(path)) {
+		return { areas: ['shared-shell'] };
+	}
+	if (isSharedPath(path)) return { smoke: true };
+	return { allUi: 'unowned' };
+}
+
+/** The suite that runs a spec file on Chromium (playwright.config.ts). */
+function suiteOfSpec(file: string, config: RoutingConfig): string {
+	if (matchesAny(file, config.uiSpecs)) return 'ui';
+	const owner = Object.entries(config.suites).find(([, globs]) => matchesAny(file, globs));
+	return owner?.[0] ?? 'regular';
+}
+
+/** The spec files one path's route asks each suite to run in full. */
+function filesOfRoute(route: Route, config: RouteInput): SuiteFiles {
+	const files: SuiteFiles = {};
+	const add = (suite: string, specs: string[]) => {
+		files[suite] = [...(files[suite] ?? []), ...specs];
+	};
+	for (const area of route.areas ?? []) {
+		for (const suite of ['regular', 'ui']) {
+			add(suite, suiteSpecFiles(suite, [area], config.specFiles, config));
+		}
+		// A state-owning suite runs whole when the area owns any of its specs.
+		for (const suite of defaultIsolatedSuites) {
+			const specs = suiteSpecFiles(suite, [], config.specFiles, config);
+			if (specs.some((file) => areasOfSpec(file, config.areas).includes(area))) add(suite, specs);
+		}
+	}
+	for (const file of route.specs ?? []) add(suiteOfSpec(file, config), [file]);
+	if (route.allUi) add('ui', suiteSpecFiles('ui', [], config.specFiles, config));
+	return files;
 }
 
 /** The checks beyond lint, check and test that a set of changed paths needs. */
-export function routeChanges(paths: string[], config: RoutingConfig): Selection {
+export function routeChanges(paths: string[], config: RouteInput): Selection {
 	const areas = new Set<string>();
-	const reasons: string[] = [];
+	const selected: Record<string, Set<string>> = {};
+	const unowned: string[] = [];
+	// Many paths ask for the same thing: each distinct route is expanded once.
+	const routes = new Map<string, Route>();
 	let rust = false;
-	let ui = false;
+	let uiInput = false;
 	let shared = false;
 	for (const path of paths) {
-		if (isUiPath(path, config.uiSpecs)) {
-			ui = true;
-			if (!reasons.includes('ui suite inputs changed')) reasons.push('ui suite inputs changed');
-		}
-		if (isRustPath(path)) {
-			rust = true;
-			if (!reasons.includes('Rust or Cargo files changed')) {
-				reasons.push('Rust or Cargo files changed');
-			}
-		}
+		rust ||= isRustPath(path);
 		const route = routePath(path, config);
-		if (route.kind === 'area') {
-			areas.add(route.area);
-		} else if (isSharedPath(path) && !/^src\/.*\.spec\.ts$/.test(path)) {
-			shared = true;
+		for (const area of route.areas ?? []) areas.add(area);
+		routes.set(JSON.stringify(route), route);
+		if (route.allUi === 'input') uiInput = true;
+		if (route.allUi === 'unowned') unowned.push(path);
+		shared ||= route.smoke ?? false;
+	}
+
+	for (const route of routes.values()) {
+		for (const [suite, specs] of Object.entries(filesOfRoute(route, config))) {
+			selected[suite] ??= new Set();
+			for (const spec of specs) selected[suite].add(spec);
 		}
 	}
-	const selected = [...areas].sort();
-	const isolatedSuites = defaultIsolatedSuites.filter((suite) =>
-		(config.suites[suite] ?? []).some((glob) =>
-			areasOfSpec(glob.replace(/^\*\*\//, ''), config.areas).some((area) => selected.includes(area))
-		)
-	);
-	// The ui specs leave the regular suite, so an area that owns one is paired with the ui run.
-	const uiOwners = selected.filter((area) =>
-		config.uiSpecs.some((glob) =>
-			areasOfSpec(glob.replace(/^\*\*\//, ''), config.areas).includes(area)
-		)
-	);
+
+	// `regular` narrowed to specs it ignores finds no tests, and Playwright fails on that.
+	const runsInRegular = (file: string) => suiteOfSpec(file, config) === 'regular';
+	const files: SuiteFiles = {};
+	const smokeFiles: SuiteFiles = {};
+	for (const suite of ['regular', ...defaultIsolatedSuites, 'ui']) {
+		const specs = [...(selected[suite] ?? [])].sort();
+		if (specs.length > 0 && (suite !== 'regular' || specs.some(runsInRegular))) {
+			files[suite] = specs;
+		}
+	}
+	if (shared) {
+		for (const suite of ['regular', 'ui']) {
+			const specs = config.smokeSpecs
+				.filter((file) => suiteOfSpec(file, config) === suite && !files[suite]?.includes(file))
+				.sort();
+			if (specs.length > 0) smokeFiles[suite] = specs;
+		}
+	}
+
+	const reasons: string[] = [];
+	if (rust) reasons.push('Rust or Cargo files changed');
+	if (uiInput) reasons.push('ui suite inputs changed');
+	if (unowned.length > 0) {
+		const more = unowned.length > 1 ? ` (and ${unowned.length - 1} more)` : '';
+		reasons.push(`all of ui: no area owns ${unowned[0]}${more}`);
+	}
+	const uiOwners = [...areas]
+		.sort()
+		.filter((area) => suiteSpecFiles('ui', [area], config.specFiles, config).length > 0);
 	if (uiOwners.length > 0) reasons.push(`area owns ui specs: ${uiOwners.join(', ')}`);
-	const smoke = shared && selected.length === 0;
+	const smoke = Object.keys(smokeFiles).length > 0;
 	if (smoke) reasons.push('shared frontend code changed: @smoke subset');
+
 	return {
 		rust,
-		areas: selected,
-		isolatedSuites,
-		ui: ui || uiOwners.length > 0,
+		areas: [...areas].sort(),
+		isolatedSuites: defaultIsolatedSuites.filter((suite) => suite in files),
+		ui: 'ui' in files,
 		smoke,
+		files,
+		smokeFiles,
 		reasons
 	};
 }
@@ -226,28 +320,19 @@ export function planChecks(selection: Selection, port: string): CheckPlan[] {
 	if (selection.rust) {
 		plan.push({ name: 'test:rust', command: 'npm', args: ['run', 'test:rust'], env: {} });
 	}
-	if (selection.smoke) {
+	const browser = (name: string, files: SuiteFiles, env: Record<string, string> = {}) => {
+		if (Object.keys(files).length === 0) return;
 		plan.push({
-			name: 'e2e:smoke',
+			name,
 			command: 'scripts/e2e-all.sh',
-			args: ['regular'],
-			env: { WOBBLE_E2E_PORT: port, WOBBLE_E2E_GREP: '@smoke' }
+			args: Object.keys(files),
+			env: { WOBBLE_E2E_PORT: port, WOBBLE_E2E_FILES: JSON.stringify(files), ...env }
 		});
-	}
-	const suites = [
-		...(selection.areas.length > 0 ? ['regular', ...selection.isolatedSuites] : []),
-		...(selection.ui ? ['ui'] : [])
-	];
-	if (suites.length > 0) {
-		plan.push({
-			name: selection.areas.length > 0 ? `e2e:${selection.areas.join('+')}` : 'e2e:ui',
-			command: 'scripts/e2e-all.sh',
-			args: suites,
-			env: {
-				WOBBLE_E2E_PORT: port,
-				...(selection.areas.length > 0 ? { WOBBLE_E2E_AREA: selection.areas.join(',') } : {})
-			}
-		});
-	}
+	};
+	// The smoke run is its own invocation: a suite can also run other files in full.
+	browser('e2e:smoke', selection.smokeFiles, { WOBBLE_E2E_GREP: '@smoke' });
+	const onlyUi = Object.keys(selection.files).join() === 'ui';
+	const label = selection.areas.join('+') || (onlyUi ? 'ui' : 'specs');
+	browser(`e2e:${label}`, selection.files);
 	return plan;
 }

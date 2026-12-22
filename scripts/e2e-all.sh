@@ -3,6 +3,7 @@
 # the prebuilt shim for each suite in turn (one fresh DB per suite, and one fresh DB per
 # spec inside `isolated`). Chromium only; add WOBBLE_E2E_WEBKIT=1 for WebKit.
 # Usage: scripts/e2e-all.sh [suite ...]   (default: isolated regular mapping ui)
+# WOBBLE_E2E_FILES narrows a suite to named spec files (see playwright.config.ts).
 set -eu
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-1}
 export RUST_TEST_THREADS=${RUST_TEST_THREADS:-1}
@@ -114,7 +115,8 @@ for suite in $suites; do
 			import { suiteSpecFiles } from "./scripts/verify-routing.ts";
 			const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 			const config = { areas: json("e2e/areas.json"), suites: json("e2e/suites.json"), uiSpecs };
-			const specs = suiteSpecFiles("isolated", [], readdirSync("e2e"), config);
+			const picked = JSON.parse(process.env.WOBBLE_E2E_FILES || "{}").isolated;
+			const specs = picked ?? suiteSpecFiles("isolated", [], readdirSync("e2e"), config);
 			process.stdout.write(specs.map((spec) => `e2e/${spec}`).join(" "));
 		')
 		printf '{"mode":"per-spec"}\n' >"$suite_dir/database.json"
