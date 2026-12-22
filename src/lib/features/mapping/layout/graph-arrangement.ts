@@ -27,7 +27,7 @@ import {
 import type { Route } from '../routing/graph-relationship-routing.ts';
 
 import { nodeRadius } from '../map-style.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { smallNetworkLimit, type MapLayoutMode } from '../map-view-model.ts';
 import { applyManual, type ManualGeometry } from './graph-manual.ts';

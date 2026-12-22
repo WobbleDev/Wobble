@@ -4,10 +4,7 @@ import type {
 	QualityBody,
 	QualityRelationship
 } from '#lib/testing/mapping/layout-quality-scorer.ts';
-import type {
-	WorkerGraphLink,
-	WorkerGraphNode
-} from '#lib/features/mapping/canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
 
 const qualityDepartment = attributeFixture({
 	id: 'quality-department',

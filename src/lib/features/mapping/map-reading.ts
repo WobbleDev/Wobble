@@ -5,7 +5,7 @@
 import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { buildBucketTree } from './layout/graph-analysis.ts';
 import { regionKey, subRegionKey } from './layout/graph-layout.ts';
-import type { WorkerGraphNode } from './canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from './engine/graph.ts';
 
 /**
  * The Mapping's organizing reading, counted in one place.

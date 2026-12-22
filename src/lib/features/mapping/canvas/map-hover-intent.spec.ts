@@ -1,7 +1,7 @@
 // @module-tag mapping
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHoverIntent, hoverIntentMs } from './map-hover-intent.svelte.ts';
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());

@@ -42,7 +42,7 @@
 	import { createMapGrouping } from './map-grouping-model.svelte.ts';
 	import { createUndoOffer } from './map-undo-offer.svelte.ts';
 	import { floatingGutter } from '../layout/graph-free-canvas.ts';
-	import { buildWorkerGraph, type WorkerGraphNode } from './worker-relationship-map-model.ts';
+	import { buildWorkerGraph, type WorkerGraphNode } from '../engine/graph.ts';
 	import MapCanvas from './map-canvas.svelte';
 	import MapToolbar from './map-toolbar.svelte';
 	import WorkerDossier from '../worker-dossier.svelte';

@@ -11,7 +11,7 @@ import { worker as baseWorker } from '#lib/testing/builders.ts';
 import { selectWorkerPopulation } from '#lib/shared/workers/worker-population.ts';
 import { type GroupingInput, type GroupingReading } from './grouping-types.ts';
 import { attemptExpansion, projectLayoutInput, readGrouping } from './map-grouping.ts';
-import type { WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 import { answerIdOf, answerIdsFixture } from '#lib/testing/mapping/answer-fixtures.ts';
 
 type Option = { value: string; parent?: string };

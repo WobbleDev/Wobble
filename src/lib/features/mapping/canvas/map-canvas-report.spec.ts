@@ -4,7 +4,7 @@ import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { boundsOf } from '../layout/graph-shapes.ts';
 import type { GroupRegion, Point } from '../layout/graph-layout.ts';
 import type { TextSnapshot } from '../labels/graph-text-metrics.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import { reportDrawingInput } from './map-canvas-report.ts';
 
 const node = (id: string, attributes: Record<string, string> = {}) =>

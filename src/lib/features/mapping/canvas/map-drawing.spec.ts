@@ -7,7 +7,7 @@ import {
 	regionKeysOf,
 	settledFrameOf
 } from './map-drawing.ts';
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 const node = (id: string) => ({ id, name: id }) as unknown as WorkerGraphNode;
 

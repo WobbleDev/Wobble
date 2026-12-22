@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { textStringsOf } from './map-drawing.ts';
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 const department: WorkerAttributeDefinition = {
 	id: 'dept',

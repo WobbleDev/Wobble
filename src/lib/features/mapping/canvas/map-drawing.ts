@@ -20,7 +20,7 @@ import { flattenPath } from '../layout/graph-shapes.ts';
 import type { TextSnapshot } from '../labels/graph-text-metrics.ts';
 import { screenFixed } from '../map-style.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Size = { width: number; height: number };
