@@ -1,4 +1,5 @@
-//! Canonical 2xx response fixtures for the frontend contract decoders.
+//! Canonical response fixtures for the frontend contract: each route's 2xx reply, then a few
+//! error replies, whose status and code the browser mock must match.
 //!
 //! Run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
 //! after intentional response-shape changes to rewrite `contract/fixtures/responses.json`.
@@ -7,7 +8,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use wobble_core::db::open_seeded_legacy_fixture;
+use wobble_core::db::{open_seeded_legacy_fixture, Db};
+use wobble_core::handle::{App, Response};
 use wobble_core::id::CounterId;
 use wobble_core::router::dispatch;
 
@@ -62,14 +64,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
 
     let ids = CounterId::new();
     let db = open_seeded_legacy_fixture(&db_path, &ids).expect("seeded file-backed database opens");
-    let worksite_id: String = db
-        .conn()
-        .query_row(
-            "SELECT id FROM worksites ORDER BY rowid LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .expect("seeded worksite exists");
+    let worksite_id = first_worksite_id(&db);
 
     let mut fixtures = Vec::new();
     let mut record = |method: &str, path: &str, worksite: Option<&str>, body: Option<Value>| {
@@ -210,6 +205,105 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     );
 
     drop(db);
+    remove_database(&db_path);
+    fixtures.extend(capture_refusals());
+    fixtures
+}
+
+fn first_worksite_id(db: &Db) -> String {
+    db.conn()
+        .query_row(
+            "SELECT id FROM worksites ORDER BY rowid LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("seeded worksite exists")
+}
+
+/// One error reply of each kind: a validation error, a missing record, a conflict, a locked
+/// database and a database from a newer version.
+fn capture_refusals() -> Vec<ResponseFixture> {
+    let db_path = temp_db_path("contract-refusals.sqlite");
+    remove_database(&db_path);
+
+    let ids = CounterId::new();
+    let db = open_seeded_legacy_fixture(&db_path, &ids).expect("seeded file-backed database opens");
+    let worksite_id = first_worksite_id(&db);
+    let send = |method: &str, path: &str, body: Value| {
+        let req = request(method, path, Some(&worksite_id), Some(body));
+        dispatch(&db, &req, &ids)
+    };
+
+    let mut fixtures = Vec::new();
+    let mut keep = |method: &str, path: &str, body: Value, status: u16, resp: Response| {
+        assert_eq!(resp.status, status, "{method} {path}: {}", resp.body);
+        fixtures.push(ResponseFixture {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            request_body: body,
+            status,
+            body: resp.body,
+        });
+    };
+
+    let added = send("POST", "/api/workers", json!({ "name": "Ada Lovelace" }));
+    let worker_path = format!(
+        "/api/workers/{}",
+        added.body["worker"]["id"]
+            .as_str()
+            .expect("the added Worker")
+    );
+    let body = json!({ "field": "attribute", "attributeId": "department", "value": "" });
+    let resp = send("PATCH", &worker_path, body.clone());
+    keep("PATCH", &worker_path, body, 400, resp);
+
+    let path = "/api/workers/no-such-worker";
+    let body = json!({ "field": "assessment", "value": "Supporter" });
+    let resp = send("PATCH", path, body.clone());
+    keep("PATCH", path, body, 404, resp);
+
+    let view = json!({
+        "name": "Supporters",
+        "snapshot": {
+            "version": 1,
+            "kind": "workers",
+            "workers": {
+                "filters": {
+                    "population": { "answers": {}, "exactAnswers": {}, "missing": [] },
+                    "agitations": [],
+                    "languages": [],
+                    "assessments": ["Supporter"]
+                },
+                "sort": [],
+                "hiddenColumns": [],
+                "order": []
+            }
+        }
+    });
+    let saved = send("POST", "/api/views", view.clone());
+    assert_eq!(saved.status, 201, "{}", saved.body);
+    let resp = send("POST", "/api/views", view.clone());
+    keep("POST", "/api/views", view, 409, resp);
+
+    // Mark the file as written by a newer version, then meet it as the app does at start-up.
+    db.conn()
+        .execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (999, 'from-the-future')",
+            [],
+        )
+        .expect("records a newer version");
+    drop(db);
+    let app = App::locked(&db_path);
+
+    let resp = app.handle(&request("GET", "/api/dataset", None, None), &ids);
+    keep("GET", "/api/dataset", Value::Null, 423, resp);
+
+    let passphrase = "synthetic contract passphrase";
+    let body = json!({ "passphrase": passphrase, "confirm": passphrase });
+    let req = request("POST", "/api/boot-unlock", None, Some(body.clone()));
+    let resp = app.handle(&req, &ids);
+    keep("POST", "/api/boot-unlock", body, 409, resp);
+
     remove_database(&db_path);
     fixtures
 }

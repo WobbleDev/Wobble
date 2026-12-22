@@ -11,9 +11,12 @@ type ResponseFixture = {
 };
 
 /** Replies captured from the Rust core (`contract_responses.rs`). */
-const responses = JSON.parse(
+const replies = JSON.parse(
 	readFileSync(new URL('../../../contract/fixtures/responses.json', import.meta.url), 'utf8')
 ) as ResponseFixture[];
+
+const responses = replies.filter((reply) => reply.status < 400);
+const refusals = replies.filter((reply) => reply.status >= 400);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -66,6 +69,9 @@ const supported = [
 	'PATCH /api/workers/{id} attributeId',
 	'PATCH /api/workers/{id} assessment'
 ];
+
+/** Refusals the mock cannot meet: its database is always unlocked and of this version. */
+const databaseStates = ['database_locked', 'database_version_too_new'];
 
 const edits = responses.filter((example) => example.method === 'PATCH');
 
@@ -129,6 +135,28 @@ describe('the ui suite mock backend', () => {
 			expect(workers).toEqual([(core as { worker: unknown }).worker]);
 		}
 		expect(edits.map(exampleName)).toEqual(supported.filter((name) => name.startsWith('PATCH')));
+	});
+
+	it('refuses what the core refuses, with the same status, code and message', () => {
+		const compared: string[] = [];
+		for (const example of refusals) {
+			const { code } = example.body as { code: string };
+			if (databaseStates.includes(code)) continue;
+			const backend = createMockBackend();
+			let { path } = example;
+			// Every refusal but "not found" is about a Worker that exists.
+			if (path.startsWith('/api/workers/') && code !== 'worker_not_found') {
+				const added = backend.handle('POST', '/api/workers', { name: 'Ada Lovelace' }).body as {
+					worker: { id: string };
+				};
+				path = `/api/workers/${added.worker.id}`;
+			}
+			const reply = backend.handle(example.method, path, example.requestBody);
+			if (reply.status === 599) continue;
+			compared.push(code);
+			expect(reply, code).toEqual({ status: example.status, body: example.body });
+		}
+		expect(compared).toEqual(['invalid_worker', 'worker_not_found']);
 	});
 
 	it('refuses an Attribute edit that also names a field, as the core does', () => {
