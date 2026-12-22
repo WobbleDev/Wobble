@@ -2,12 +2,8 @@ import { expect, test as base } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { activateWorksite, activeWorksiteHeaderName, followActiveWorksite } from './api.ts';
-import {
-	createMockBackend,
-	createMockRequest,
-	installMockRoutes,
-	type MockBackend
-} from './mock-api.ts';
+import { createMockBackend, createMockRequest, type MockBackend } from './mock-api.ts';
+import { installMockRoutes } from './mock-routes.ts';
 
 /** Known credential for owned, disposable encrypted test databases only. */
 export const TEST_PASSPHRASE = 'Wobble isolated fixture passphrase';
