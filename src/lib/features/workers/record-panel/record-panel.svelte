@@ -25,7 +25,6 @@
 		WorkerNoteInput,
 		WorkerTextField
 	} from '#lib/domain-vocabulary.ts';
-	import type { AssessmentOption } from '#lib/domain-vocabulary.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { emptyValue } from '#lib/domain-vocabulary.ts';
 	import RecordPanelHeader from './record-panel-header.svelte';
@@ -83,8 +82,6 @@
 		onSelectWorker?: (workerId: string) => void;
 		/** Writes one of the Worker's free-text fields; the core validates it. */
 		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
-		/** Writes the Worker's Assessment from the panel header. */
-		onUpdateAssessment: (workerId: string, assessment: AssessmentOption) => Promise<void>;
 		/** Writes one Attribute's answer(s) from the record panel. */
 		onUpdateAttribute: (
 			workerId: string,
@@ -143,7 +140,6 @@
 		cohort = null,
 		origin = null,
 		onUpdateField,
-		onUpdateAssessment,
 		onUpdateAttribute,
 		onAddNote,
 		onDeleteNote,
@@ -422,7 +418,6 @@
 			<RecordPanelHeader
 				{worker}
 				{onUpdateField}
-				{onUpdateAssessment}
 				cohort={cohort &&
 				(cohort.total > 0 || cohort.outsideFilters) &&
 				(presentation === 'sheet' || cohort.guided)

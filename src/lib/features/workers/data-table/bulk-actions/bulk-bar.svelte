@@ -9,6 +9,7 @@
 	 * selected Worker, and reports the batch once so a single Undo puts all of
 	 * it back.
 	 */
+	import { getWorkerEdits } from '../../worker-edits.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
@@ -36,7 +37,6 @@
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import {
 		deleteWorker as deleteWorkerRequest,
-		updateWorkerAssessment,
 		updateWorkerAttribute,
 		updateWorkerLanguages
 	} from '#lib/client/worker-writes-api.ts';
@@ -90,13 +90,13 @@
 	}: Props = $props();
 
 	const activeWorksite = getActiveWorksite();
+	const edits = getWorkerEdits();
 
 	/** The complete, count-aware copy this bar's batches report with. */
 	const copy = bulkCopy();
 
 	const actions = createBulkActions(
 		{
-			updateAssessment: updateWorkerAssessment,
 			updateLanguages: updateWorkerLanguages,
 			updateAttribute: updateWorkerAttribute,
 			deleteWorker: deleteWorkerRequest,
@@ -275,7 +275,7 @@
 
 	function chooseAssessment(assessment: AssessmentOption) {
 		void commit(copy.assessmentFailed(selected.length), () =>
-			actions.setAssessment(selected, assessment)
+			edits.setAssessmentForAll(selected, assessment)
 		);
 	}
 

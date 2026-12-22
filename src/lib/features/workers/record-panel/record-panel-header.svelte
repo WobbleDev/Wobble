@@ -12,6 +12,7 @@
 	import RecordPanelField from './record-panel-field.svelte';
 	import RecordPanelContact from './record-panel-contact.svelte';
 	import WorkerIdentity from '#lib/shared/workers/worker-identity.svelte';
+	import { getWorkerEdits } from '../worker-edits.ts';
 	import { getEditModel } from '../edit-model.svelte.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
@@ -32,7 +33,6 @@
 	let {
 		worker,
 		onUpdateField,
-		onUpdateAssessment,
 		cohort = null,
 		refresh,
 		onSaved,
@@ -41,8 +41,6 @@
 		worker: Worker;
 		/** Writes one of the Worker's free-text fields; the core validates it. */
 		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
-		/** Writes the Worker's Assessment. */
-		onUpdateAssessment: (workerId: string, assessment: AssessmentOption) => Promise<void>;
 		cohort?: CohortNav | null;
 		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
@@ -52,11 +50,7 @@
 
 	/** A refused write reports where every other failed write does. */
 	const editModel = getEditModel();
-
-	/** The Assessment write, bound to this Worker by value (see ticket 25). */
-	function saveAssessment(workerId: string) {
-		return (assessment: string) => onUpdateAssessment(workerId, assessment as AssessmentOption);
-	}
+	const edits = getWorkerEdits();
 
 	/** The field's write, bound to this Worker by value (see ticket 25). */
 	function saveField(workerId: string, field: WorkerTextField) {
@@ -136,10 +130,9 @@
 					options={assessmentChoices(assessmentOptions)}
 					swatch={assessmentColorFor(worker.assessment)}
 					swatchFor={(option) => assessmentColorFor(option as AssessmentOption)}
-					onUpdate={saveAssessment(worker.id)}
+					onEdit={(assessment) => edits.setAssessment(worker, assessment as AssessmentOption)}
 					onFailed={(message) => editModel.fail(message)}
 					{onSaved}
-					{refresh}
 					fallbackMessage={m.workers_assessment_save_failed()}
 					invalidMessage={m.workers_assessment_invalid()}
 				/>

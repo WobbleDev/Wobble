@@ -38,6 +38,7 @@
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { createRecordOrigin } from '../record-panel/record-origin.svelte.ts';
 	import StatusLine from '#lib/features/workers/status-line.svelte';
+	import { getWorkerEdits } from '../worker-edits.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import {
 		createDataTableVirtualizer,
@@ -54,7 +55,6 @@
 	} from './views/table-view.ts';
 	import type {
 		Agitation,
-		AssessmentOption,
 		Language,
 		WorkerAttributeValue,
 		WorkerAttributeValues,
@@ -79,7 +79,6 @@
 			attributeId: string,
 			value: WorkerAttributeValue
 		) => Promise<void>;
-		onUpdateAssessment: (workerId: string, assessment: AssessmentOption) => Promise<void>;
 		onDeleteWorker: (workerId: string) => Promise<void>;
 		onUpdateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
 		/** Writes one of the Worker's free-text fields from the record panel. */
@@ -116,7 +115,6 @@
 		agitations,
 		languages,
 		onUpdateAttribute,
-		onUpdateAssessment,
 		onDeleteWorker,
 		onUpdateLanguages,
 		onUpdateField,
@@ -139,6 +137,7 @@
 	let bulkErrorMessage = $state<string | null>(null);
 	/** The view's one status line; this table reports into it like every edit path. */
 	const editModel = getEditModel();
+	const edits = getWorkerEdits();
 	/** Captures the originating row center for the desktop record panel opening motion (5.01). */
 	const recordOrigin = createRecordOrigin();
 
@@ -270,7 +269,7 @@
 		get meta() {
 			return {
 				updateAttribute: onUpdateAttribute,
-				updateAssessment: onUpdateAssessment,
+				setAssessment: edits.setAssessment,
 				updateLanguages: onUpdateLanguages,
 				reportEdit,
 				reportFailure: (message: string) => editModel.fail(message),
@@ -1078,7 +1077,6 @@
 					{onSelectWorker}
 					cohort={record.cohort}
 					{onUpdateField}
-					{onUpdateAssessment}
 					{onUpdateAttribute}
 					{onAddNote}
 					{onDeleteNote}
@@ -1117,7 +1115,6 @@
 		{onSelectWorker}
 		cohort={record.cohort}
 		{onUpdateField}
-		{onUpdateAssessment}
 		{onUpdateAttribute}
 		{onAddNote}
 		{onDeleteNote}

@@ -17,11 +17,7 @@
  * a retry never reruns a restoration that already landed.
  */
 import type { Language, Worker } from '#lib/domain-vocabulary.ts';
-import type {
-	AssessmentOption,
-	WorkerAttributeDefinition,
-	WorkerAttributeValue
-} from '#lib/domain-vocabulary.ts';
+import type { WorkerAttributeDefinition, WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
 import { pickAnswer } from '#lib/shared/workers/select-mode.ts';
 import { heldCategoryAnswerId, heldTagAnswerIds } from '../../answers.ts';
 import { ApiError } from '#lib/client/api-error.ts';
@@ -29,7 +25,6 @@ import type { DataTableEditReport, DataTableUndoResult } from '../features.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
 
 export type BulkEndpoints = {
-	updateAssessment: (workerId: string, assessment: AssessmentOption) => Promise<void>;
 	updateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
 	updateAttribute: (
 		workerId: string,
@@ -240,69 +235,57 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 	};
 }
 
-export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
-	/**
-	 * Runs one change for every Worker and hands back the report for it. Both
-	 * directions are built before the first call, so the undo closes over the
-	 * values the Workers table held when the operator pressed the control.
-	 */
-	async function batch(
-		workers: readonly Worker[],
-		change: (worker: Worker) => Step,
-		attribute: string,
-		fallback: string
-	): Promise<DataTableEditReport> {
-		const steps = workers.map(change);
-		const { applied, applyError, refreshError } = await runApplies(
-			steps.map((step) => step.apply),
-			endpoints.refresh,
-			fallback
-		);
-		// Only the steps that ran have a previous value worth putting back.
-		const done = steps.slice(0, applied);
-		const changedWorkerIds = uniqueIds(done.map((step) => step.workerId));
-
-		return {
-			...(applyError ? { error: applyError } : {}),
-			...(refreshError ? { refreshError, retryRefresh: () => endpoints.refresh() } : {}),
-			...(changedWorkerIds.length > 0 ? { changedWorkerIds } : {}),
-			message:
-				applied === 0 && applyError
-					? fallback
-					: appliedMessage(attribute, applied, workers.length, copy),
-			// Nothing landed, so there is nothing to take back.
-			...(done.length > 0
-				? {
-						undo: resumableUndo(
-							done,
-							(step) => step.restore(),
-							endpoints.refresh,
-							fallback,
-							(step) => step.workerId
-						)
-					}
-				: {})
-		};
-	}
+/**
+ * Runs one change for every Worker and hands back the report for it. Both
+ * directions are built before the first call, so the undo closes over the
+ * values the Workers table held when the operator pressed the control.
+ */
+export async function runBatchEdit(
+	workers: readonly Worker[],
+	change: (worker: Worker) => Step,
+	options: { field: string; fallback: string; refresh: () => Promise<void>; copy: BulkCopy }
+): Promise<DataTableEditReport> {
+	const { field, fallback, refresh, copy } = options;
+	const steps = workers.map(change);
+	const { applied, applyError, refreshError } = await runApplies(
+		steps.map((step) => step.apply),
+		refresh,
+		fallback
+	);
+	// Only the steps that ran have a previous value worth putting back.
+	const done = steps.slice(0, applied);
+	const changedWorkerIds = uniqueIds(done.map((step) => step.workerId));
 
 	return {
-		/** Sets one Assessment across the selection. */
-		setAssessment(
-			workers: readonly Worker[],
-			assessment: AssessmentOption
-		): Promise<DataTableEditReport> {
-			return batch(
-				workers,
-				(worker) => ({
-					workerId: worker.id,
-					apply: () => endpoints.updateAssessment(worker.id, assessment),
-					restore: () => endpoints.updateAssessment(worker.id, worker.assessment)
-				}),
-				copy.assessmentField,
-				copy.assessmentFailed(workers.length)
-			);
-		},
+		...(applyError ? { error: applyError } : {}),
+		...(refreshError ? { refreshError, retryRefresh: () => refresh() } : {}),
+		...(changedWorkerIds.length > 0 ? { changedWorkerIds } : {}),
+		message:
+			applied === 0 && applyError ? fallback : appliedMessage(field, applied, workers.length, copy),
+		// Nothing landed, so there is nothing to take back.
+		...(done.length > 0
+			? {
+					undo: resumableUndo(
+						done,
+						(step) => step.restore(),
+						refresh,
+						fallback,
+						(step) => step.workerId
+					)
+				}
+			: {})
+	};
+}
 
+export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
+	const batch = (
+		workers: readonly Worker[],
+		change: (worker: Worker) => Step,
+		field: string,
+		fallback: string
+	) => runBatchEdit(workers, change, { field, fallback, refresh: endpoints.refresh, copy });
+
+	return {
 		/** Adds one Language to every selected Worker. */
 		addLanguage(workers: readonly Worker[], language: Language): Promise<DataTableEditReport> {
 			return batch(

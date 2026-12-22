@@ -7,6 +7,7 @@ import {
 	runSingleEdit,
 	type BulkEndpoints
 } from './bulk-actions.ts';
+import { createWorkerEdits, type WorkerEditsHost } from '../../worker-edits.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
 import type { DataTableEditReport } from '../features.ts';
 
@@ -113,13 +114,18 @@ function endpoints(
 		if (failure) throw new Error(failure);
 	});
 
-	const bulk: BulkEndpoints = {
-		updateAssessment: async (workerId, assessment) => {
+	const host: WorkerEditsHost = {
+		writeAssessment: async (workerId, assessment) => {
 			attempted.push(workerId);
 			const failure = options.assessmentFails?.(workerId, assessment, attempted.length);
 			if (failure) throw new Error(failure);
 			calls.updateAssessment.push([workerId, assessment]);
+			return worker(workerId, { assessment });
 		},
+		refresh
+	};
+
+	const bulk: BulkEndpoints = {
 		updateLanguages: async (workerId, languageIds) => {
 			attempted.push(workerId);
 			const failure = options.languageFails?.(workerId, [...languageIds], attempted.length);
@@ -142,6 +148,7 @@ function endpoints(
 	};
 
 	return {
+		host,
 		bulk,
 		calls,
 		attributes,
@@ -153,11 +160,11 @@ function endpoints(
 
 describe('the Workers table bulk appliers', () => {
 	it('sets one assessment across the selection and undoes every previous standing', async () => {
-		const { bulk, calls, refresh } = endpoints();
-		const actions = createBulkActions(bulk, copy);
+		const { host, calls, refresh } = endpoints();
+		const edits = createWorkerEdits(host);
 		const workers = [worker('a'), worker('b', { assessment: 'Disengaged' })];
 
-		const report = await actions.setAssessment(workers, 'Hostile');
+		const report = await edits.setAssessmentForAll(workers, 'Hostile');
 
 		expect(calls.updateAssessment).toEqual([
 			['a', 'Hostile'],
@@ -284,10 +291,10 @@ describe('the Workers table bulk appliers', () => {
 	});
 
 	it('does nothing and offers no Undo when the selection is empty', async () => {
-		const { bulk, refresh } = endpoints();
-		const actions = createBulkActions(bulk, copy);
+		const { host, refresh } = endpoints();
+		const edits = createWorkerEdits(host);
 
-		const report = await actions.setAssessment([], 'Hostile');
+		const report = await edits.setAssessmentForAll([], 'Hostile');
 
 		expect(report.message).toBe('Saved Assessment for 0 workers');
 		expect(report.undo).toBeUndefined();
@@ -315,13 +322,13 @@ describe('the Workers table bulk appliers', () => {
 
 describe('a batch that stops part-way', () => {
 	it('stops at the first rejection, reloads anyway, and undoes only what saved', async () => {
-		const { bulk, calls, attempted, refresh } = endpoints({
+		const { host, calls, attempted, refresh } = endpoints({
 			assessmentFails: (workerId) => (workerId === 'a' ? 'Worker a could not be saved' : null)
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 		const workers = [worker('a'), worker('b'), worker('c')];
 
-		const report = await actions.setAssessment(workers, 'Hostile');
+		const report = await edits.setAssessmentForAll(workers, 'Hostile');
 
 		// Only the first call is attempted, and it did not save.
 		expect(attempted).toEqual(['a']);
@@ -334,13 +341,13 @@ describe('a batch that stops part-way', () => {
 	});
 
 	it('never runs the calls behind a middle failure and undoes the successful subset', async () => {
-		const { bulk, calls, attempted, refresh } = endpoints({
+		const { host, calls, attempted, refresh } = endpoints({
 			assessmentFails: (workerId) => (workerId === 'b' ? 'Worker b could not be saved' : null)
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 		const workers = [worker('a'), worker('b'), worker('c')];
 
-		const report = await actions.setAssessment(workers, 'Hostile');
+		const report = await edits.setAssessmentForAll(workers, 'Hostile');
 
 		// The third update is never called.
 		expect(attempted).toEqual(['a', 'b']);
@@ -356,13 +363,13 @@ describe('a batch that stops part-way', () => {
 	});
 
 	it('stops at a last-call failure and undoes the two that saved', async () => {
-		const { bulk, calls } = endpoints({
+		const { host, calls } = endpoints({
 			assessmentFails: (workerId) => (workerId === 'c' ? 'Worker c could not be saved' : null)
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 		const workers = [worker('a'), worker('b'), worker('c')];
 
-		const report = await actions.setAssessment(workers, 'Hostile');
+		const report = await edits.setAssessmentForAll(workers, 'Hostile');
 
 		expect(report.message).toBe('Saved Assessment for 2 of 3 workers');
 		expect(calls.updateAssessment).toEqual([
@@ -398,13 +405,13 @@ describe('a batch that stops part-way', () => {
 	});
 
 	it('keeps the apply failure and the reload failure independently visible', async () => {
-		const { bulk, refresh } = endpoints({
+		const { host, refresh } = endpoints({
 			assessmentFails: (workerId) => (workerId === 'b' ? 'Worker b could not be saved' : null),
 			refreshFails: (attempt) => (attempt === 1 ? 'The Workers table could not be reloaded' : null)
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 
-		const report = await actions.setAssessment([worker('a'), worker('b')], 'Hostile');
+		const report = await edits.setAssessmentForAll([worker('a'), worker('b')], 'Hostile');
 
 		expect(report.message).toBe('Saved Assessment for 1 of 2 workers');
 		expect(report.error).toBe('Worker b could not be saved');
@@ -417,22 +424,22 @@ describe('a batch that stops part-way', () => {
 	});
 
 	it('surfaces a reload that fails again, rather than swallowing it', async () => {
-		const { bulk } = endpoints({ refreshFails: (attempt) => `Reload failed (${attempt})` });
-		const actions = createBulkActions(bulk, copy);
+		const { host } = endpoints({ refreshFails: (attempt) => `Reload failed (${attempt})` });
+		const edits = createWorkerEdits(host);
 
-		const report = await actions.setAssessment([worker('a')], 'Hostile');
+		const report = await edits.setAssessmentForAll([worker('a')], 'Hostile');
 
 		expect(report.refreshError).toBe('Reload failed (1)');
 		await expect(report.retryRefresh?.()).rejects.toThrow('Reload failed (2)');
 	});
 
 	it('reports a reload failure after a full save without claiming less was applied', async () => {
-		const { bulk, refresh } = endpoints({
+		const { host, refresh } = endpoints({
 			refreshFails: (attempt) => (attempt === 1 ? 'The Workers table could not be reloaded' : null)
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 
-		const report = await actions.setAssessment([worker('a'), worker('b')], 'Hostile');
+		const report = await edits.setAssessmentForAll([worker('a'), worker('b')], 'Hostile');
 
 		expect(report.message).toBe('Saved Assessment for 2 workers');
 		expect(report.error).toBeUndefined();
@@ -447,16 +454,16 @@ describe('a batch that stops part-way', () => {
 describe('an Undo that stops part-way', () => {
 	it('refreshes, keeps the restorations it could not make, and retries only those', async () => {
 		let refuseWorkerB = true;
-		const { bulk, calls, refresh } = endpoints({
+		const { host, calls, refresh } = endpoints({
 			assessmentFails: (workerId, assessment) =>
 				refuseWorkerB && workerId === 'b' && assessment === 'Supporter'
 					? 'Worker b could not be restored'
 					: null
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 		const workers = [worker('a'), worker('b'), worker('c')];
 
-		const report = await actions.setAssessment(workers, 'Hostile');
+		const report = await edits.setAssessmentForAll(workers, 'Hostile');
 		expect(calls.updateAssessment).toEqual([
 			['a', 'Hostile'],
 			['b', 'Hostile'],
@@ -498,15 +505,15 @@ describe('an Undo that stops part-way', () => {
 
 	it('reports a reload failure during Undo without dropping the restorations', async () => {
 		let reloads = 0;
-		const { bulk } = endpoints({
+		const { host } = endpoints({
 			refreshFails: () => {
 				reloads += 1;
 				return reloads > 1 ? 'The Workers table could not be reloaded' : null;
 			}
 		});
-		const actions = createBulkActions(bulk, copy);
+		const edits = createWorkerEdits(host);
 
-		const report = await actions.setAssessment([worker('a')], 'Hostile');
+		const report = await edits.setAssessmentForAll([worker('a')], 'Hostile');
 		const result = await undoOf(report)();
 
 		expect(result.restored).toBe(1);
