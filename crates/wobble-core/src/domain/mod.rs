@@ -1,0 +1,4 @@
+//! The rules of the product itself, with no SQL, JSON, clock or Sync code. Request handling
+//! and Sync both read them from here.
+
+pub mod assessment;

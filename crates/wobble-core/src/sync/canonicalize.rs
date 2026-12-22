@@ -16,15 +16,14 @@ use serde_json::{Map, Value};
 
 use crate::abbreviation::{self, Entry as AbbrEntry, ORIGIN_EDITED};
 use crate::attribute_migration::{PositionedWorkerAttributeDefinition, StoredAnswer};
+use crate::domain::assessment::ASSESSMENT_OPTIONS;
 use crate::error::Result;
 use crate::saved_view_persistence::{
     self, MappingView, Population, Snapshot, StoredView, ViewKind, WorkersView, MAX_NAME_CHARS,
 };
 use crate::schema::DEFAULT_WORKSITE_NAME;
 use crate::select_mode;
-use crate::serialization::{
-    is_note_timestamp, ASSESSMENT_OPTIONS, COMMITTEE_GOAL_MAXIMUM, COMMITTEE_GOAL_MINIMUM,
-};
+use crate::serialization::{is_note_timestamp, COMMITTEE_GOAL_MAXIMUM, COMMITTEE_GOAL_MINIMUM};
 use crate::service::WorkerUpdate;
 use crate::sync::crdt::{RawAnswer, RawCrdtState, RawWorker, RawWorkerNote};
 use crate::worker_draft_persistence::WorkerDraftInput;

@@ -20,7 +20,7 @@ pub struct Worker {
     pub name: String,
     pub email: String,
     pub phone: String,
-    #[cfg_attr(feature = "ts", ts(as = "crate::serialization::AssessmentOption"))]
+    #[cfg_attr(feature = "ts", ts(as = "crate::domain::assessment::AssessmentOption"))]
     pub assessment: String,
     /// Object: attribute id → string (category) or array (tag).
     #[cfg_attr(feature = "ts", ts(type = "Record<string, string | Array<string>>"))]
