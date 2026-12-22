@@ -29,6 +29,7 @@ import {
 	closeSync,
 	cpSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	openSync,
@@ -214,15 +215,35 @@ function listening(host) {
 	});
 }
 
-/** Throws unless `path` is inside `folder`, so the app never opens anyone's real database. */
+/** Where `path` really is: every link followed, also above a file that is not there yet. */
+function realLocation(path) {
+	try {
+		lstatSync(path);
+	} catch {
+		return join(realLocation(dirname(path)), basename(path));
+	}
+	// Throws for a link to nowhere, which would be created wherever it points.
+	return realpathSync(path);
+}
+
+/** Throws unless `path`, with its links followed, is inside `folder`: no one's real database. */
 function requireInside(folder, path) {
-	const inside = relative(realpathSync(folder), join(realpathSync(dirname(path)), basename(path)));
+	let inside = '';
+	try {
+		inside = relative(realpathSync(folder), realLocation(resolve(path)));
+	} catch {
+		// Refused below.
+	}
 	if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
-		throw new Error(`Refusing to start the app: ${path} is not inside ${folder}.`);
+		throw new Error(`Refusing to use ${path}: it is outside ${folder}, or links out of it.`);
 	}
 }
 
-/** Connections of the app's processes that leave this machine, or null without `lsof`. */
+/**
+ * Connections of one process group that leave this machine, or null without `lsof`. The group
+ * holds the app and, on Linux, the web view's processes. macOS starts those from `launchd`,
+ * outside the group, so there only the app's own process is seen.
+ */
 function remoteConnections(processGroup) {
 	return new Promise((done) => {
 		execFile(
@@ -260,12 +281,18 @@ function killGroup(child) {
  * - `copyDatabase(path, name)`: a copy of a closed database, under a new path;
  * - `launch({ database, config })`: starts the app on that database, runs `page` with
  *   `config`, waits for the app to quit and returns what `page` returned;
- * - `example(name, args)`: runs a built example and parses the JSON it prints.
+ * - `example(name, command, database, ...args)`: runs a built example on a database and parses
+ *   the JSON it prints.
+ *
+ * The helpers that take a database refuse one outside the temporary folder.
  */
 function createApp(runDir, check, options) {
 	const binary = join(targetDir, 'release', 'wobble-tauri');
 	let current = null;
-	let network = 'checked with lsof at the end of each launch';
+	let network =
+		process.platform === 'darwin'
+			? "the app's own process, checked with lsof at the end of each launch; not the web view's"
+			: 'checked with lsof at the end of each launch';
 
 	function serve(request, response) {
 		const { pathname } = new URL(request.url, 'http://localhost');
@@ -402,18 +429,32 @@ function createApp(runDir, check, options) {
 		start,
 		launch,
 		database(name) {
-			const folder = join(runDir, 'data', name);
-			mkdirSync(folder, { recursive: true });
-			return join(folder, 'workers.sqlite');
+			const path = join(runDir, 'data', name, 'workers.sqlite');
+			requireInside(runDir, path);
+			mkdirSync(dirname(path), { recursive: true });
+			return path;
 		},
 		copyDatabase(path, name) {
-			const folder = join(runDir, 'data', name);
-			cpSync(dirname(path), folder, { recursive: true });
-			return join(folder, basename(path));
+			requireInside(runDir, path);
+			const copy = join(runDir, 'data', name, basename(path));
+			requireInside(runDir, copy);
+			cpSync(dirname(path), dirname(copy), {
+				recursive: true,
+				// The files beside the database too: a copy keeps its links.
+				filter: (from) => {
+					requireInside(runDir, from);
+					return true;
+				}
+			});
+			return copy;
 		},
-		example(name, args) {
+		example(name, command, database, ...args) {
+			requireInside(runDir, database);
+			// A file the example writes, for one.
+			for (const path of args.filter((arg) => isAbsolute(arg))) requireInside(runDir, path);
 			return JSON.parse(
-				execFileSync(join(targetDir, 'release', 'examples', name), args, {
+				execFileSync(join(targetDir, 'release', 'examples', name), [command, database, ...args], {
+					cwd: runDir,
 					encoding: 'utf8',
 					maxBuffer: 64 * 1024 * 1024
 				})

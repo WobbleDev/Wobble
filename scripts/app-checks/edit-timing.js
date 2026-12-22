@@ -212,7 +212,7 @@ export async function run(app) {
 
 		for (const sync of ['off', 'on']) {
 			const database = app.copyDatabase(seeded, `${workers}-sync-${sync}`);
-			if (sync === 'on') app.example('app_check_db', ['enable-sync', database, PASSPHRASE]);
+			if (sync === 'on') app.example('app_check_db', 'enable-sync', database, PASSPHRASE);
 			const forCore = app.copyDatabase(database, `${workers}-sync-${sync}-core`);
 
 			process.stderr.write(`edit-timing: ${workers} Workers, Sync ${sync}\n`);
@@ -234,7 +234,7 @@ export async function run(app) {
 			}
 
 			const replyFile = `${forCore}.dataset-reply.json`;
-			const core = app.example('app_check_db', ['time', forCore, PASSPHRASE, '40', replyFile]);
+			const core = app.example('app_check_db', 'time', forCore, PASSPHRASE, '40', replyFile);
 			scenarios.push({
 				workers,
 				sync,
