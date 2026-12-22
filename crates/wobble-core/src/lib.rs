@@ -18,6 +18,7 @@ pub mod id;
 pub mod key;
 pub mod migration;
 pub mod open_database;
+pub(crate) mod operations;
 pub mod persistence;
 pub mod phone;
 pub mod read_json_request;

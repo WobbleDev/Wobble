@@ -15,6 +15,7 @@ use crate::attribute_persistence::{
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 use crate::language_persistence::{find_unknown_language_ids, save_worker_languages};
+use crate::operations::workers::edit::{edit_worker, WorkerEdit};
 use crate::phone::clean_import_phone;
 use crate::relationship_persistence::{
     add_relationship_pair, has_invalid_relationship, relationship_exists, remove_relationship_pair,
@@ -313,35 +314,6 @@ pub fn delete_worker(
     tx.commit()?;
 
     Ok(removed > 0)
-}
-
-/// `updateWorkerAssessment`: the assessment only, or nothing when no row matched.
-pub fn update_worker_assessment(
-    conn: &Connection,
-    worksite: Option<&Worksite>,
-    worker_id: &str,
-    assessment: &str,
-) -> Result<Option<Worker>> {
-    let Some(worksite) = worksite else {
-        return Ok(None);
-    };
-
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    let updated = tx.execute(
-        "UPDATE workers SET assessment = ?1 WHERE id = ?2 AND worksite_id = ?3",
-        params![assessment, worker_id, worksite.id],
-    )?;
-    if updated == 0 {
-        return Ok(None);
-    }
-
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
-    tx.commit()?;
-    Ok(worker)
 }
 
 /// `updateWorkerField`: one of the Worker's free-text fields, or nothing when no row
@@ -1298,9 +1270,12 @@ pub fn patch_worker_from_payload(
     };
 
     let outcome: WorkerPatchOutcome = match patch {
-        WorkerPatch::Assessment { value } => {
-            update_worker_assessment(conn, worksite, worker_id, &value)?.into()
-        }
+        WorkerPatch::Assessment { value } => match worksite {
+            Some(worksite) => {
+                edit_worker(conn, worksite, worker_id, &WorkerEdit::Assessment(value))?.into()
+            }
+            None => WorkerPatchOutcome::NotFound,
+        },
         WorkerPatch::Agitations { value } => {
             update_worker_agitations(conn, worksite, worker_id, &value)?.into()
         }

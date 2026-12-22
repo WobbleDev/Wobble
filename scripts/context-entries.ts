@@ -54,8 +54,8 @@ export const entries: Record<string, ContextEntry> = {
 			},
 			{
 				part: 'core',
-				file: 'crates/wobble-core/src/service.rs',
-				symbol: 'update_worker_assessment'
+				file: 'crates/wobble-core/src/operations/workers/edit.rs',
+				symbol: 'edit_worker'
 			},
 			{
 				part: 'rule',
