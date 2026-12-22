@@ -15,6 +15,11 @@ use wobble_core::{
 use wobble_sync::DropboxApiTransport;
 use zeroize::Zeroizing;
 
+/// Fails a deadlock. Creating, restoring, erasing and re-keying a database each open several
+/// SQLCipher copies with the full key derivation, which alone passes 10 s on a small runner,
+/// so this limit sits far above the working time. Exit bounds are asserted separately.
+const HANG: Duration = Duration::from_secs(60);
+
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
@@ -190,7 +195,7 @@ async fn dispatch(desktop: &Desktop, req: Request) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn locked_failed_unlock_and_off_do_not_start_sync() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, false).await;
         assert_eq!(desktop.coordinator.worker_count().await, 0);
@@ -210,7 +215,7 @@ async fn locked_failed_unlock_and_off_do_not_start_sync() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn concurrent_sync_drains_before_rotate_and_delete() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, ws) = fixture(&temp, true).await;
         let mut delete = post("/api/worksite", Value::Null);
@@ -228,7 +233,7 @@ async fn concurrent_sync_drains_before_rotate_and_delete() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn concurrent_sync_drains_before_restore_and_erase() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, true).await;
         let backup = temp.0.join("source.sqlite");
@@ -291,7 +296,7 @@ impl Shell for FakeShell {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tauri_exit_is_bounded_and_idempotent_on_stalled_dropbox() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, ws) = fixture(&temp, true).await;
         dispatch(&desktop, unlock()).await;
@@ -332,7 +337,7 @@ async fn tauri_exit_is_bounded_and_idempotent_on_stalled_dropbox() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hung_page_timeout_also_closes_the_database() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, _, _) = fixture(&temp, false).await;
         dispatch(&desktop, unlock()).await;
@@ -352,7 +357,7 @@ async fn hung_page_timeout_also_closes_the_database() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn boot_create_starts_first_enrollment_and_quit_flush() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock) = shell_fixture(temp.0.join("new.sqlite")).await;
         dispatch(
@@ -378,7 +383,7 @@ async fn boot_create_starts_first_enrollment_and_quit_flush() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lifecycle_error_and_panic_resume_the_worker() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, true).await;
         dispatch(&desktop, unlock()).await;
@@ -402,7 +407,7 @@ async fn lifecycle_error_and_panic_resume_the_worker() {
 
 #[tokio::test]
 async fn last_direct_disable_removes_cache_without_bootstrapping() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, ws) = fixture(&temp, false).await;
         dispatch(&desktop, unlock()).await;
@@ -430,7 +435,7 @@ async fn last_direct_disable_removes_cache_without_bootstrapping() {
 
 #[tokio::test]
 async fn locked_desktop_rejects_transport_before_launch() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let desktop = Desktop::new(App::locked(temp.0.join("workers.sqlite").to_str().unwrap()));
         let (res, _) = desktop
@@ -452,7 +457,7 @@ async fn locked_desktop_rejects_transport_before_launch() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropped_quiesce_guard_resumes_sync_workers() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, true).await;
         dispatch(&desktop, unlock()).await;
@@ -470,7 +475,7 @@ async fn dropped_quiesce_guard_resumes_sync_workers() {
 
 #[tokio::test]
 async fn pending_direct_join_keeps_arti_state_until_cleared() {
-    timeout(Duration::from_secs(10), async {
+    timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, _, ws) = fixture(&temp, false).await;
         dispatch(&desktop, unlock()).await;
