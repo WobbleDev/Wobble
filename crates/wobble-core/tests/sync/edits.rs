@@ -43,7 +43,8 @@ fn run(case: Case) {
 }
 
 /// One test per row, named for the function in `service.rs` whose edit it protects. The
-/// Assessment row keeps its name, although `operations/workers/edit.rs` now makes that edit.
+/// Assessment and Name rows are named for their field, as `operations/workers/edit.rs` makes
+/// those edits.
 macro_rules! cases {
     ($($name:ident: $case:expr,)*) => {$(
         #[test]
@@ -130,6 +131,13 @@ cases! {
         },
         before: json!(["Ada Example", "", ""]),
         after: json!(["Ada Example", "ada@example.test", ""]),
+    },
+    update_worker_name: Case {
+        setup: |a| vec![a.add_worker("Ada Example")],
+        request: |_, ids| patch(&ids[0], json!({ "field": "name", "value": " Ada Renamed " })),
+        check: |peer, ids| json!(peer.worker(&ids[0], "name")),
+        before: json!("Ada Example"),
+        after: json!("Ada Renamed"),
     },
     save_worker_notes: Case {
         setup: |a| vec![a.add_worker("Ada Example")],

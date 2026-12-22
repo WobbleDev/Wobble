@@ -642,6 +642,130 @@ fn updates_the_assessment_or_reports_nothing_for_an_unknown_worker() {
     assert_eq!(stored[0].assessment, "Supporter");
 }
 
+/// One Worker named "Test Worker", and a way to send a Name patch for any Worker and Worksite.
+struct Named {
+    db: Db,
+    ids: CounterId,
+    worksite: Worksite,
+    worker: Worker,
+}
+
+impl Named {
+    fn new() -> Self {
+        let (db, ids, worksite) = seeded();
+        let attributes = attributes_of(db.conn(), &worksite);
+        let worker = created(
+            create_worker(
+                db.conn(),
+                Some(&worksite),
+                &draft(&attributes),
+                &attributes,
+                &ids,
+            )
+            .unwrap(),
+        );
+        Self {
+            db,
+            ids,
+            worksite,
+            worker,
+        }
+    }
+
+    fn rename(
+        &self,
+        worksite: Option<&Worksite>,
+        worker_id: &str,
+        name: &str,
+    ) -> PayloadOutcome<WorkerPatchOutcome> {
+        let patch = json!({ "field": "name", "value": name });
+        patch_worker_from_payload(self.db.conn(), worksite, worker_id, &patch, &self.ids).unwrap()
+    }
+
+    fn stored(&self) -> String {
+        get_workers(self.db.conn(), Some(&self.worksite)).unwrap()[0]
+            .name
+            .clone()
+    }
+}
+
+#[test]
+fn a_name_edit_saves_the_name_and_answers_the_worker() {
+    let named = Named::new();
+
+    let PayloadOutcome::Done(WorkerPatchOutcome::Updated { worker }) =
+        named.rename(Some(&named.worksite), &named.worker.id, "Ada Example")
+    else {
+        panic!("saves");
+    };
+
+    assert_eq!(worker.name, "Ada Example");
+    assert_eq!(
+        *worker,
+        Worker {
+            name: "Ada Example".to_owned(),
+            ..named.worker.clone()
+        }
+    );
+    assert_eq!(named.stored(), "Ada Example");
+}
+
+#[test]
+fn a_name_edit_trims_the_ends_and_keeps_the_spaces_inside() {
+    let named = Named::new();
+
+    let PayloadOutcome::Done(WorkerPatchOutcome::Updated { worker }) = named.rename(
+        Some(&named.worksite),
+        &named.worker.id,
+        " \t Ada   Example \n",
+    ) else {
+        panic!("saves");
+    };
+
+    assert_eq!(worker.name, "Ada   Example");
+    assert_eq!(named.stored(), "Ada   Example");
+}
+
+#[test]
+fn an_empty_name_is_refused_and_nothing_is_written() {
+    let named = Named::new();
+
+    for name in ["", "   "] {
+        let PayloadOutcome::Invalid { message } =
+            named.rename(Some(&named.worksite), &named.worker.id, name)
+        else {
+            panic!("refused");
+        };
+        assert_eq!(message, "Worker name cannot be empty.");
+    }
+    assert_eq!(named.stored(), "Test Worker");
+}
+
+#[test]
+fn a_name_edit_does_not_find_a_missing_worker() {
+    let named = Named::new();
+
+    assert!(matches!(
+        named.rename(Some(&named.worksite), "nobody", "Ada Example"),
+        PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+    ));
+    assert_eq!(named.stored(), "Test Worker");
+}
+
+#[test]
+fn a_name_edit_does_not_reach_a_worker_of_another_worksite() {
+    let named = Named::new();
+    let other = create_worksite(named.db.conn(), &named.ids).unwrap();
+
+    for worksite in [Some(&other), None] {
+        assert!(matches!(
+            named.rename(worksite, &named.worker.id, "Ada Example"),
+            PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+        ));
+    }
+    assert_eq!(named.stored(), "Test Worker");
+}
+
 #[test]
 fn merges_one_attribute_value_and_revalidates_the_whole_object() {
     let (db, ids, worksite) = seeded();
