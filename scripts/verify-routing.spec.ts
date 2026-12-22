@@ -179,6 +179,8 @@ describe('routeChanges', () => {
 		['e2e/fixtures.ts'],
 		['e2e/ui-specs.ts'],
 		['e2e/mock-api.ts'],
+		['e2e/mock-routes.ts'],
+		['e2e/scenarios/workers-filtered.ts'],
 		['e2e/overview-default.spec.ts']
 	])('selects the ui suite for %s', (path) => {
 		expect(route(path).ui).toBe(true);
