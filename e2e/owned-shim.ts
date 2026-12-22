@@ -1,18 +1,33 @@
 import { expect, type APIRequest } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { activeWorksiteHeaderName } from './api.ts';
+import { TEST_PASSPHRASE } from './fixtures.ts';
+import type { Scenario } from './scenarios/workers-filtered.ts';
+
+/** A scenario that needs the real core: it runs on its own shim and temporary database. */
+export type CoreScenario = Scenario & {
+	/** What this screen needs set for the shim, beyond where to listen and store. */
+	shimEnv: Record<string, string>;
+};
 
 /** Own the PID, database and port; a lifecycle test never stops the suite's server. */
-export async function ownedShim(requests: APIRequest, legacyFixture?: string) {
+export async function ownedShim(
+	requests: APIRequest,
+	legacyFixture?: string,
+	env: Record<string, string> = {}
+) {
 	const directory = await mkdtemp(join(tmpdir(), 'wobble-boot-'));
 	const database = join(directory, 'owned.sqlite');
 	if (legacyFixture) {
 		// A plaintext database from before encryption, built from its SQL dump.
+		// Imported here: Node 22 warns on every load of `node:sqlite`.
+		const { DatabaseSync } = await import('node:sqlite');
 		const legacy = new DatabaseSync(database, { enableForeignKeyConstraints: false });
 		legacy.exec(await readFile(legacyFixture, 'utf8'));
 		legacy.close();
@@ -56,7 +71,9 @@ export async function ownedShim(requests: APIRequest, legacyFixture?: string) {
 		child = spawn(binary, [], {
 			env: {
 				...process.env,
+				...env,
 				WOBBLE_DB_PATH: database,
+				WOBBLE_LOG_DIR: `${database}-logs`,
 				WOBBLE_SHIM_PORT: String(port),
 				WOBBLE_STATIC_DIR: resolve('build')
 			},
@@ -89,20 +106,47 @@ export async function ownedShim(requests: APIRequest, legacyFixture?: string) {
 			clearTimeout(deadline);
 		}
 	}
+	/** Creates the passphrase and first Worksite; later requests name that Worksite. */
+	async function createWorksite() {
+		const booted = await request.post('/api/boot-create', {
+			data: { passphrase: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }
+		});
+		expect(booted.status(), await booted.text()).toBe(200);
+		const created = await request.post('/api/worksite');
+		expect(created.status(), await created.text()).toBe(201);
+		const { worksite } = (await created.json()) as { worksite: { id: string } };
+		await request.dispose();
+		request = await requests.newContext({
+			baseURL: url,
+			extraHTTPHeaders: { [activeWorksiteHeaderName]: worksite.id }
+		});
+		return worksite;
+	}
 	return {
 		get url() {
 			return url;
 		},
+		directory,
 		database,
+		/** The running shim's process id. */
+		get pid() {
+			return child?.pid;
+		},
 		get request() {
 			return request;
 		},
 		start,
 		stop,
+		createWorksite,
 		async dispose() {
 			await stop();
 			await request.dispose();
 			await rm(directory, { recursive: true, force: true });
+		},
+		/** `dispose()` without waiting, for a process that is already exiting. */
+		disposeSync() {
+			child?.kill('SIGKILL');
+			rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
 		}
 	};
 }

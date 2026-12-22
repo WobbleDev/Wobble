@@ -2,6 +2,7 @@ import { test, expect } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import { activeWorksiteHeaderName } from './api.ts';
 import { appReady } from './page-ready.ts';
+import { scenario as syncReview } from './scenarios/sync-review.ts';
 
 // The test Worksites are separate, but the Dropbox account belongs to the
 // installation. Relinking during recovery must not disconnect a neighbouring
@@ -126,14 +127,14 @@ for (const [state, message] of [
 	['revoked', 'This device was removed']
 ] as const) {
 	test('resolve ' + state, async ({ page, request }) => {
-		expect(
-			(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
-		).toBe(true);
-		expect((await request.post('/api/sync/fixture?' + state)).ok()).toBe(true);
-		if (state === 'peer_conflict_halted')
-			expect((await request.post('/api/workers', { data: { name: 'Private edit' } })).ok()).toBe(
-				true
-			);
+		if (state === 'peer_conflict_halted') {
+			await syncReview.build(request);
+		} else {
+			expect(
+				(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
+			).toBe(true);
+			expect((await request.post('/api/sync/fixture?' + state)).ok()).toBe(true);
+		}
 		await page.goto('/configuration#sync');
 		await appReady(page);
 		await expect(page.getByRole('alert').filter({ hasText: message }).first()).toBeVisible();

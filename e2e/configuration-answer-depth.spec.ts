@@ -1,58 +1,22 @@
-import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { answerRow, attributeRowByName, workerCountCell } from './configuration-outline.ts';
+import { attributeName, branch as LEVELS, scenario } from './scenarios/configuration-hierarchy.ts';
 
 /**
  * Answers nest at least five levels deep. A five-level tree and a Worker holding its
- * deepest answer are saved through the API, then the Configuration outline is checked at
- * wide and narrow widths: every level opens, announces its level, keeps the Workers count
- * and the delete control in the same right-hand columns, and walks with the keyboard.
+ * deepest answer are saved through the API (the `configuration-hierarchy` preview scenario),
+ * then the Configuration outline is checked at wide and narrow widths: every level opens,
+ * announces its level, keeps the Workers count and the delete control in the same right-hand
+ * columns, and walks with the keyboard.
  */
-
-const LEVELS = ['Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5'];
-
-async function seed(request: Parameters<Parameters<typeof test>[2]>[0]['request']) {
-	const suffix = randomUUID().slice(0, 8);
-	const attribute = `chain-${suffix}`;
-	const ids = LEVELS.map((_, index) => `${attribute}~l${index + 1}`);
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: attribute,
-				name: 'Chain',
-				kind: 'tag',
-				options: ids.map((id, index) => ({
-					id,
-					value: LEVELS[index],
-					...(index > 0 ? { parentId: ids[index - 1] } : {})
-				}))
-			}
-		]
-	});
-	expect(configured.ok(), await configured.text()).toBeTruthy();
-	const created = await request.post('/api/workers', {
-		data: {
-			name: 'Deep Holder',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: { [attribute]: [ids[4]] },
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
-	});
-	expect(created.status(), await created.text()).toBe(201);
-}
 
 async function open(page: Page): Promise<void> {
 	await page.goto('/configuration');
 	await appReady(page);
 	await page.evaluate(() => document.fonts.ready);
-	const chain = attributeRowByName(page, 'Chain');
+	const chain = attributeRowByName(page, attributeName);
 	await chain.focus();
 	// List and detail opens the first Attribute on load; a tree starts it closed. Open it
 	// only when needed, then Right moves into the first value either way.
@@ -90,7 +54,7 @@ for (const width of [1100, 420, 320]) {
 		request
 	}) => {
 		await page.setViewportSize({ width, height: 900 });
-		await seed(request);
+		await scenario.build(request);
 		await open(page);
 
 		const edges = [];
@@ -121,10 +85,10 @@ for (const width of [1100, 420, 320]) {
 }
 
 test('the keyboard walks down five levels', async ({ page, request }) => {
-	await seed(request);
+	await scenario.build(request);
 	await open(page);
 
-	await answerRow(page, 'Level 1').focus();
+	await answerRow(page, LEVELS[0]!).focus();
 	for (const level of LEVELS.slice(1)) {
 		await page.keyboard.press('ArrowDown');
 		await expect(answerRow(page, level)).toBeFocused();
