@@ -6,6 +6,7 @@ import { clippedContent, expect, scrollableOverflow, test } from './fixtures.ts'
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { scenario as crowded } from './scenarios/overview-crowded.ts';
 
 /**
  * Ticket 05: the dashboard holds up with real-world data and settings. Empty and
@@ -170,37 +171,13 @@ test('group names truncate, row labels wrap fully, and long headers remain reada
 	}
 });
 
-async function seedMany(request: APIRequestContext) {
-	const deptId = randomUUID();
-	const groups = Array.from({ length: 12 }, (_, i) => `Team ${String(i + 1).padStart(2, '0')}`);
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id: deptId, name: 'Department', kind: 'category', options: groups }])
-	});
-	expect(configured.ok()).toBeTruthy();
-
-	const agitationIds: string[] = [];
-	for (let i = 0; i < 12; i += 1) {
-		const created = await request.post('/api/agitations', { data: { text: `Cause ${i + 1}` } });
-		expect(created.ok()).toBeTruthy();
-		agitationIds.push((await created.json()).agitation.id as string);
-	}
-	for (let i = 0; i < 12; i += 1) {
-		await createWorker(request, {
-			name: `Worker ${i + 1}`,
-			assessment: i % 3 === 0 ? 'Leader' : 'Supporter',
-			attributes: { [deptId]: groups[i]! },
-			agitations: [agitationIds[i]!, agitationIds[(i + 1) % agitationIds.length]!]
-		});
-	}
-}
-
 test('the matrix fades clipped rows while the support breakdown pages whole groups', async ({
 	page,
 	request
 }) => {
-	await seedMany(request);
+	await crowded.build(request);
 	await page.setViewportSize({ width: 1024, height: 640 });
-	await page.goto('/overview');
+	await page.goto(crowded.path);
 	await appReady(page);
 
 	// The twelve-row matrix overflows its capped card: the bottom edge fades.
