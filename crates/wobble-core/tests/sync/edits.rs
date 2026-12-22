@@ -1,10 +1,17 @@
-//! Worker edits that nothing else shows to reach a second device. Each case creates its
-//! data on peer A, shares it, makes one edit through the router, shares again and reads
-//! what both peers stored.
+//! Every Worker edit that is captured for Sync. Each case creates its data on peer A,
+//! shares it, makes one edit through the router, shares again and reads what both peers
+//! stored. The last two tests cover an edit that must queue nothing and one whose capture
+//! fails.
 
+use rusqlite::params;
 use serde_json::{json, Value};
 
-use crate::peers::{exchange, pair, Peer};
+use wobble_core::db::open_seeded;
+use wobble_core::id::{CounterId, RandomId};
+use wobble_core::router::dispatch;
+use wobble_core::sync::crypto::DeviceIdentity;
+
+use crate::peers::{exchange, first_worksite, pair, request, Peer};
 
 struct Case {
     /// Creates the data on A and returns the ids the request and the check need.
@@ -27,7 +34,7 @@ fn run(case: Case) {
     assert_eq!((case.check)(&b, &ids), case.before, "B before the edit");
 
     let (method, path, body) = (case.request)(&a, &ids);
-    a.call(method, &path, Some(body));
+    a.call(method, &path, Some(body).filter(|body| !body.is_null()));
     exchange(&a, &b);
 
     assert_eq!((case.check)(&a, &ids), case.after, "A after the edit");
@@ -45,18 +52,45 @@ macro_rules! cases {
 }
 
 cases! {
+    create_worker: Case {
+        // Imported, so that only the edit below goes through `create_worker`.
+        setup: |a| {
+            let contacts = json!([{ "name": "Ada Example" }]);
+            let imported = a.call("POST", "/api/workers", Some(json!({ "contacts": contacts })));
+            vec![imported["created"][0]["id"].as_str().unwrap().to_owned()]
+        },
+        request: |a, ids| {
+            let mut record = record(a, &ids[0]);
+            record["name"] = json!("Bea Example");
+            record["email"] = json!("bea@example.test");
+            record["phone"] = json!("(555) 010-0104");
+            record["assessment"] = json!("Supporter");
+            record["relationships"] = json!([ids[0]]);
+            ("POST", "/api/workers".to_owned(), record)
+        },
+        // The core chooses the id, so the new Worker is found by name.
+        check: |peer, ids| {
+            json!([
+                strings(
+                    peer,
+                    "SELECT name || ', ' || email || ', ' || phone || ', ' || assessment \
+                     FROM workers WHERE name = ?1",
+                    "Bea Example",
+                ),
+                related(peer, &ids[0]),
+            ])
+        },
+        before: json!([[], []]),
+        after: json!([
+            ["Bea Example, bea@example.test, (555) 010-0104, Supporter"],
+            ["Bea Example"],
+        ]),
+    },
     update_worker: Case {
         setup: |a| vec![a.add_worker("Ada Example")],
         request: |a, ids| {
             // The whole record as A holds it, with its contact details and Assessment changed.
-            let mut record = a.call("GET", "/api/dataset", None)["workers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|worker| worker["id"] == ids[0].as_str())
-                .unwrap()
-                .clone();
-            record.as_object_mut().unwrap().remove("id");
+            let mut record = record(a, &ids[0]);
             record["name"] = json!("Ada Renamed");
             record["email"] = json!("ada@example.test");
             record["phone"] = json!("(555) 010-0101");
@@ -70,12 +104,30 @@ cases! {
         before: json!(["Ada Example", "", "", "Unassessed"]),
         after: json!(["Ada Renamed", "ada@example.test", "(555) 010-0101", "Supporter"]),
     },
+    delete_worker: Case {
+        setup: |a| vec![a.add_worker("Ada Example"), a.add_worker("Bea Example")],
+        request: |_, ids| ("DELETE", format!("/api/workers/{}", ids[0]), Value::Null),
+        check: |peer, ids| json!([peer.worker(&ids[0], "name"), peer.worker(&ids[1], "name")]),
+        before: json!(["Ada Example", "Bea Example"]),
+        after: json!([null, "Bea Example"]),
+    },
     update_worker_assessment: Case {
         setup: |a| vec![a.add_worker("Ada Example")],
         request: |_, ids| patch(&ids[0], json!({ "field": "assessment", "value": "Leader" })),
         check: |peer, ids| json!(peer.worker(&ids[0], "assessment")),
         before: json!("Unassessed"),
         after: json!("Leader"),
+    },
+    update_worker_field: Case {
+        setup: |a| vec![a.add_worker("Ada Example")],
+        request: |_, ids| {
+            patch(&ids[0], json!({ "field": "email", "value": "ada@example.test" }))
+        },
+        check: |peer, ids| {
+            json!(["name", "email", "phone"].map(|column| peer.worker(&ids[0], column)))
+        },
+        before: json!(["Ada Example", "", ""]),
+        after: json!(["Ada Example", "ada@example.test", ""]),
     },
     save_worker_notes: Case {
         setup: |a| vec![a.add_worker("Ada Example")],
@@ -95,23 +147,40 @@ cases! {
         after: json!(["Asked about the schedule"]),
     },
     update_worker_agitations: Case {
+        setup: worker_and_agitation,
+        request: |_, ids| patch(&ids[0], json!({ "field": "agitations", "value": [ids[1]] })),
+        check: |peer, ids| agitations(peer, &ids[0]),
+        before: json!([]),
+        after: json!(["Pay"]),
+    },
+    change_worker_agitation: Case {
+        setup: worker_and_agitation,
+        request: |_, ids| {
+            let value = json!({ "id": ids[1] });
+            patch(&ids[0], json!({ "field": "agitations", "action": "assign", "value": value }))
+        },
+        check: |peer, ids| agitations(peer, &ids[0]),
+        before: json!([]),
+        after: json!(["Pay"]),
+    },
+    update_worker_languages: Case {
         setup: |a| {
             let worker = a.add_worker("Ada Example");
-            let agitation = a.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
-            let agitation = agitation["agitation"]["id"].as_str().unwrap().to_owned();
-            vec![worker, agitation]
+            let language = a.call("POST", "/api/languages", Some(json!({ "name": "Tagalog" })));
+            let language = language["language"]["id"].as_str().unwrap().to_owned();
+            vec![worker, language]
         },
-        request: |_, ids| patch(&ids[0], json!({ "field": "agitations", "value": [ids[1]] })),
+        request: |_, ids| patch(&ids[0], json!({ "field": "languages", "value": [ids[1]] })),
         check: |peer, ids| {
             strings(
                 peer,
-                "SELECT text FROM worker_agitations JOIN agitations ON id = agitation_id \
+                "SELECT name FROM worker_languages JOIN languages ON id = language_id \
                  WHERE worker_id = ?1",
                 &ids[0],
             )
         },
         before: json!([]),
-        after: json!(["Pay"]),
+        after: json!(["Tagalog"]),
     },
     add_worker_relationship: Case {
         setup: |a| vec![a.add_worker("Ada Example"), a.add_worker("Bea Example")],
@@ -131,6 +200,28 @@ cases! {
         check: |peer, ids| json!([related(peer, &ids[0]), related(peer, &ids[1])]),
         before: json!([["Bea Example"], ["Ada Example"]]),
         after: json!([[], []]),
+    },
+    update_worker_attribute: Case {
+        // The starter Attributes have no answers to choose, so A saves one that does.
+        setup: |a| {
+            let answers = json!([{ "id": "d-foh", "value": "Front of House" }]);
+            let department = json!([
+                { "id": "dept", "name": "Department", "kind": "category", "options": answers }
+            ]);
+            a.call("PUT", "/api/attributes", Some(department));
+            vec![a.add_worker("Ada Example")]
+        },
+        request: |_, ids| patch(&ids[0], json!({ "attributeId": "dept", "value": "d-foh" })),
+        check: |peer, ids| {
+            strings(
+                peer,
+                "SELECT json_extract(value, '$') FROM worker_attribute_values \
+                 WHERE worker_id = ?1 AND attribute_id = 'dept'",
+                &ids[0],
+            )
+        },
+        before: json!([""]),
+        after: json!(["d-foh"]),
     },
     import_reviewed_rows: Case {
         setup: |_| Vec::new(),
@@ -157,6 +248,98 @@ cases! {
             ["Dee Example, dee@example.test, (555) 010-0103"],
         ]),
     },
+}
+
+#[test]
+fn an_edit_in_a_local_only_worksite_queues_nothing() {
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let ws = first_worksite(&db);
+    let identity = DeviceIdentity::generate("dev-a".to_owned()).unwrap();
+    let local = Peer { db, ws, identity };
+
+    let worker = local.add_worker("Ada Example");
+    local.patch(&worker, "assessment", json!("Leader"));
+
+    assert_eq!(local.worker(&worker, "assessment").unwrap(), "Leader");
+    assert_eq!(rows(&local, "sync_outbox"), 0);
+    // The Sync document is a column of this table, so no row means no document.
+    assert_eq!(rows(&local, "sync_worksite_state"), 0);
+}
+
+#[test]
+fn an_edit_whose_capture_fails_is_not_saved() {
+    let (a, _) = pair();
+    let worker = a.add_worker("Ada Example");
+    a.drain();
+    a.db.conn()
+        .execute(
+            "UPDATE sync_worksite_state SET crdt_doc_blob = X'00' WHERE worksite_id = ?1",
+            params![a.ws],
+        )
+        .unwrap();
+
+    let body = json!({ "field": "assessment", "value": "Leader" });
+    let response = dispatch(
+        &a.db,
+        &request(
+            "PATCH",
+            &format!("/api/workers/{worker}"),
+            &a.ws,
+            Some(body),
+        ),
+        &RandomId,
+    );
+
+    assert_eq!(response.status, 500, "{}", response.body);
+    assert_eq!(a.worker(&worker, "assessment").unwrap(), "Unassessed");
+    let document: Vec<u8> =
+        a.db.conn()
+            .query_row(
+                "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+                params![a.ws],
+                |r| r.get(0),
+            )
+            .unwrap();
+    assert_eq!(document, [0]);
+    assert_eq!(rows(&a, "sync_outbox"), 0);
+}
+
+fn rows(peer: &Peer, table: &str) -> i64 {
+    peer.db
+        .conn()
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+/// One Worker's whole record as the peer holds it, without its id: the body of a create or
+/// a replace.
+fn record(peer: &Peer, id: &str) -> Value {
+    let mut record = peer.call("GET", "/api/dataset", None)["workers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|worker| worker["id"] == id)
+        .unwrap()
+        .clone();
+    record.as_object_mut().unwrap().remove("id");
+    record
+}
+
+/// A Worker and an Agitation not yet linked to them.
+fn worker_and_agitation(a: &Peer) -> Vec<String> {
+    let worker = a.add_worker("Ada Example");
+    let agitation = a.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
+    let agitation = agitation["agitation"]["id"].as_str().unwrap().to_owned();
+    vec![worker, agitation]
+}
+
+fn agitations(peer: &Peer, worker: &str) -> Value {
+    strings(
+        peer,
+        "SELECT text FROM worker_agitations JOIN agitations ON id = agitation_id \
+         WHERE worker_id = ?1",
+        worker,
+    )
 }
 
 fn patch(worker: &str, body: Value) -> (&'static str, String, Value) {
