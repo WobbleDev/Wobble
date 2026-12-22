@@ -461,6 +461,16 @@ test('support paging keeps keyboard focus reachable, refits on resize, and reset
 }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
+	// WebKit reports a resize notice that could not be delivered as a page error. Chromium
+	// only raises it on the window, so listen there too and fail on either engine.
+	page.on('console', (message) => {
+		if (message.text().startsWith('ResizeObserver loop')) errors.push(message.text());
+	});
+	await page.addInitScript(() => {
+		window.addEventListener('error', (event) => {
+			if (event.message.startsWith('ResizeObserver loop')) console.warn(event.message);
+		});
+	});
 	await seedWide(request, 11);
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await page.goto('/overview');
