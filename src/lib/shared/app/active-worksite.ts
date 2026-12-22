@@ -28,7 +28,8 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 	let asked = 0;
 	let answered = 0;
 	let era = 0;
-	let showing = 0;
+	/** Reloads this owner started whose layout load has not run yet. */
+	const handOffs = new Set<symbol>();
 	let reading: { covers: number; done: Promise<void> } | undefined;
 
 	const wanted = () => opening ?? host.remembered();
@@ -64,15 +65,21 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 		}
 	}
 
-	async function show(href?: string): Promise<void> {
-		showing += 1;
+	/** Reruns the page loads and hands their one layout load the accepted snapshot. */
+	async function reload(href?: string): Promise<void> {
+		const handOff = Symbol();
+		handOffs.add(handOff);
 		try {
 			await host.show(href);
-			// A cancelled navigation takes its reload with it.
-			if (accepted && !host.isShown(accepted)) await host.show();
 		} finally {
-			showing -= 1;
+			handOffs.delete(handOff);
 		}
+	}
+
+	async function show(href?: string): Promise<void> {
+		await reload(href);
+		// A cancelled navigation takes its reload with it.
+		if (accepted && !host.isShown(accepted)) await reload();
 	}
 
 	async function refresh(options: { goto?: string } = {}): Promise<void> {
@@ -99,7 +106,11 @@ export function createActiveWorksite(host: ActiveWorksiteHost) {
 		},
 		/** For the root layout load only: the snapshot being shown, or a new one. */
 		async load(): Promise<WorksiteDataset> {
-			if (showing === 0 || !accepted) await readFor(++asked);
+			// Any other reload may follow a write or a switch, so it reads again.
+			const [handOff] = handOffs;
+			if (handOff) handOffs.delete(handOff);
+			const current = accepted && (accepted.worksite?.id ?? null) === wanted();
+			if (!handOff || !current) await readFor(++asked);
 			if (!accepted) throw new Error('The Worksite closed while it was being read.');
 			return accepted;
 		},

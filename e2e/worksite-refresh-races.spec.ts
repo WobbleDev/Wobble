@@ -144,3 +144,46 @@ test('a save that lands during a navigation reaches the next page', async ({
 	await expect(page.locator('[data-support-figure]')).toHaveText('100%');
 	await page.context().close();
 });
+
+test('a switch chosen while a refresh is being shown takes effect', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const before = await makeWorksite(request, testId('Before'));
+	const after = await makeWorksite(request, testId('After'));
+	const page = await openWorkers(browser, baseURL!, before.id);
+
+	// Showing a refresh and showing a switch each start by asking for the boot status. Hold
+	// the first until the switch has asked too, then answer them in the order they were sent.
+	const switchAsked = gate();
+	const firstAnswered = gate();
+	let asked = 0;
+	await page.route('**/api/boot-status', async (route) => {
+		asked += 1;
+		if (asked === 1) {
+			await switchAsked.opened;
+			await route.fulfill({ response: await route.fetch() });
+			firstAnswered.open();
+			return;
+		}
+		switchAsked.open();
+		await firstAnswered.opened;
+		await route.continue();
+	});
+
+	await makeLeader(page);
+	await expect.poll(() => asked).toBe(1);
+	await page.getByRole('button', { name: `Active Worksite: ${before.name}` }).click();
+	await page.getByRole('menuitem', { name: after.name, exact: true }).click();
+	await firstAnswered.opened;
+
+	await expect(page).toHaveURL('/overview');
+	await expect(page.getByRole('button', { name: /^Active Worksite: / })).toHaveAccessibleName(
+		`Active Worksite: ${after.name}`
+	);
+	expect(await page.evaluate((key) => localStorage.getItem(key), activeWorksiteStorageKey)).toBe(
+		after.id
+	);
+	await page.context().close();
+});

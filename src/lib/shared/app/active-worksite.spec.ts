@@ -16,6 +16,8 @@ function setup(first: string | null = 'a') {
 	}[] = [];
 	let page: WorksiteDataset | undefined;
 	let dropped = 0;
+	let holding = false;
+	const held: (() => void)[] = [];
 	const host = {
 		remembered: () => stored,
 		remember: vi.fn((id: string | null) => void (stored = id)),
@@ -25,6 +27,7 @@ function setup(first: string | null = 'a') {
 				new Promise<WorksiteDataset>((resolve, reject) => reads.push({ id, resolve, reject }))
 		),
 		show: vi.fn<(href?: string) => Promise<void>>(async () => {
+			if (holding) await new Promise<void>((done) => held.push(done));
 			const next = await owner.load();
 			if (dropped > 0) dropped -= 1;
 			else page = next;
@@ -40,7 +43,21 @@ function setup(first: string | null = 'a') {
 		stored: () => stored,
 		store: (id: string) => (stored = id),
 		showOlder: (s: WorksiteDataset) => (page = s),
-		drop: (n: number) => (dropped = n)
+		drop: (n: number) => (dropped = n),
+		/** Makes every reload from now on wait until the test lets it run. */
+		hold: () => (holding = true),
+		held,
+		/** Runs the held reloads, oldest first, then answers reads and reloads until none is left. */
+		async settle() {
+			let answeredReads = 1;
+			do {
+				for (const run of held.splice(0)) run();
+				await flush();
+				for (const read of reads.slice(answeredReads)) read.resolve(snapshot(read.id, 'later'));
+				answeredReads = reads.length;
+				await flush();
+			} while (held.length > 0 || reads.length > answeredReads);
+		}
 	};
 }
 
@@ -193,5 +210,97 @@ describe('the Active Worksite', () => {
 		const fresh = snapshot('a');
 		t.reads[1].resolve(fresh);
 		await expect(load).resolves.toBe(fresh);
+	});
+
+	it('reads again for a reload that no refresh is showing', async () => {
+		const t = setup();
+		const first = t.owner.load();
+		await flush();
+		t.reads[0].resolve(snapshot('a', '1'));
+		await first;
+		const second = t.owner.load();
+		await flush();
+		const newer = snapshot('a', '2');
+		t.reads[1].resolve(newer);
+		await expect(second).resolves.toBe(newer);
+	});
+
+	it('follows a switch made by other code while a refresh is shown', async () => {
+		const t = setup();
+		const refresh = t.owner.refresh();
+		await flush();
+		t.hold();
+		t.reads[0].resolve(snapshot('a'));
+		await flush();
+		t.store('b');
+		const other = t.host.show();
+		await flush();
+		await t.settle();
+		await Promise.all([refresh, other]);
+		expect(t.page()?.worksite?.id).toBe('b');
+	});
+
+	it('never hands a reload the snapshot of a Worksite that is no longer wanted', async () => {
+		const t = setup();
+		const refresh = t.owner.refresh();
+		await flush();
+		t.hold();
+		t.reads[0].resolve(snapshot('a'));
+		await flush();
+		t.store('b');
+		// The switch's layout load gets there before the refresh's own.
+		const other = t.owner.load();
+		await flush();
+		expect(t.reads).toHaveLength(2);
+		const b = snapshot('b');
+		t.reads[1].resolve(b);
+		await expect(other).resolves.toBe(b);
+		await t.settle();
+		await refresh;
+		expect(t.page()?.worksite?.id).toBe('b');
+	});
+
+	it('reads again for a reload that follows a write while a refresh is shown', async () => {
+		const t = setup();
+		const refresh = t.owner.refresh();
+		await flush();
+		t.hold();
+		t.reads[0].resolve(snapshot('a', 'before'));
+		await flush();
+		const other = t.host.show();
+		await flush();
+		await t.settle();
+		await Promise.all([refresh, other]);
+		expect(t.reads).toHaveLength(2);
+		expect(t.page()).toMatchObject({ name: 'later' });
+	});
+
+	it('shows nothing after a reset', async () => {
+		const t = setup();
+		const refresh = t.owner.refresh();
+		await flush();
+		t.reads[0].resolve(snapshot('a'));
+		await refresh;
+		t.owner.reset();
+		t.showOlder(snapshot('a'));
+		await t.owner.afterNavigation();
+		expect(t.host.show).toHaveBeenCalledTimes(1);
+	});
+
+	it('forgets a pending switch on reset', async () => {
+		const t = setup();
+		const open = t.owner.open('b');
+		await flush();
+		t.owner.reset();
+		const load = t.owner.load();
+		await flush();
+		t.reads[0].resolve(snapshot('b'));
+		await flush();
+		expect(t.reads[1].id).toBe('a');
+		const fresh = snapshot('a');
+		t.reads[1].resolve(fresh);
+		await expect(load).resolves.toBe(fresh);
+		await open;
+		expect(t.stored()).toBe('a');
 	});
 });
