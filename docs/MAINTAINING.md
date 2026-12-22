@@ -59,39 +59,91 @@ Each recipe is: what you want → the files to open → what to change.
 
 ### 1. Add a field to a Worker
 
-A Worker field has to be added everywhere that carries it, in this order:
+A Worker field has to be added everywhere that carries it. The steps below add a free-text field,
+like Phone. Searching for `phone` shows the places in each file. Several of them are lists that
+nothing checks for you: miss one and the app still builds, but the value is lost on a save, a merge
+or a sync.
 
-TypeScript side:
+Saving it, in the Rust core:
 
-1. `src/lib/domain-vocabulary.ts` — the field's type.
-2. `src/lib/client/worker-writes-api.ts` (and `api-decode.ts` if the response shape changes) — carrying
-   it to and from the backend.
-3. `src/lib/features/workers/data-table/columns/columns.ts` — showing it in the Workers table.
-4. `src/lib/features/workers/worker-form/` — letting someone edit it.
+1. **Request type:** `crates/wobble-core/src/service.rs`. Add the field to `WorkerUpdate`, marked
+   `#[serde(default)]` so that unsaved drafts from before the field existed still open. Add it to the
+   statement in `update_worker`.
+2. **Validation:** `crates/wobble-core/src/serialization.rs`. Add it to `WorkerTextField`, which
+   covers both the whole-record save and the single-field save. A format rule goes in
+   `crates/wobble-core/src/worker_request.rs`.
+3. **Database column and migration:** `crates/wobble-core/src/schema.rs`. Add the column after the
+   last one in `CREATE TABLE workers`, with `DEFAULT ''`. Add a step to `MIGRATIONS` that adds it to
+   older databases, raise `CURRENT_SCHEMA_VERSION` and add the old version to
+   `UPGRADABLE_SCHEMA_VERSIONS` and to the versions named in the message in `refuse_unsupported`.
+   Add the column to the insert statement in `crates/wobble-core/src/persistence/worker.rs`, and
+   update [Data storage](../README.md#data-storage).
+   - A test compares the table's SQL text in upgraded and new databases, so write the new line the
+     way SQLite writes an added column: `, nickname TEXT NOT NULL DEFAULT '');` on its own line after
+     `notes`, with no comma ending the `notes` line.
+   - Some tests in `crates/wobble-core/src/schema_tests.rs` make an "old" database by relabelling a
+     new one, and then fail with "duplicate column name". Drop the column in those tests; the
+     migration is not wrong.
+4. **Dataset assembly:** `crates/wobble-core/src/assembly.rs`. Add it to `Worker` and read it in
+   `to_worker`. Columns are read by position, so `relationships` and everything after it moves up by
+   one.
+5. **Merging two Workers:** `crates/wobble-core/src/worker_merge.rs`, everywhere `phone` appears,
+   and the field labels in `src/lib/features/workers/merge/merge-dialog.svelte`.
 
-Rust side, in `crates/wobble-core/src/`:
+Showing and editing it, in TypeScript:
 
-5. `schema.rs` and `migration/attribute.rs` — the database column. The schema starts from a
-   **v31** baseline and upgrades v28, v29 and v30 databases in place (the v12→v27 migrations were
-   squashed). Follow the supported schema versions, migration behavior and backup requirements in
-   [README.md](../README.md#data-storage); a schema change needs a compatible migration.
-6. `serialization.rs` and `assembly.rs` — reading it out of the database and assembling a Worker.
-7. `worker_request.rs` and `service.rs` — decoding and validating the request, and saving it.
-8. `router.rs` only if the field needs a new route.
+6. **Generated types:** run `npm run gen:types`. It rewrites
+   `src/lib/client/generated/Worker.ts` and `src/lib/client/generated/WorkerUpdate.ts`; do not edit
+   them by hand.
+7. **Client decoding:** `src/lib/client/dataset-api.ts` passes each Worker through as sent, so a
+   text field needs nothing there. `createWorker` in `src/lib/client/worker-writes-api.ts` has to
+   send an empty value.
+8. **Vocabulary:** `src/lib/domain-vocabulary.ts`. Add it to `workerTextFields`. `npm run check`
+   then lists other places that build a Worker, such as
+   `src/lib/features/workers/worker-update.ts`.
+9. **Table column**, only if the table should show it:
+   `src/lib/features/workers/data-table/columns/columns.ts`. Add the column's id to
+   `workersColumnIds` in `src/lib/features/saved-views/saved-view-references.ts` and to
+   `BUILTIN_WORKER_COLUMNS` in `crates/wobble-core/src/sync/canonicalize.rs`, or saved views drop it.
+10. **Record panel:** `src/lib/features/workers/record-panel/record-panel-contact.svelte` is where
+    Email and Phone are edited. Also extend `fieldKind` in
+    `src/lib/features/workers/record-panel/record-panel-field.svelte` and `fieldLabel` in
+    `src/lib/features/workers/record-panel/record-panel.svelte`. Its words go in `messages/en.json`
+    and `messages/es-419.json`.
 
-Then update `contract/fixtures/responses.json` (via
-`crates/wobble-core/tests/core/contract_responses.rs`) and `contract/vocabulary.json` to match,
-and run `npm run test:rust` and `src/lib/contract/scenario-decode.spec.ts`.
+Getting it to other devices:
+
+11. **Sync document:** `crates/wobble-core/src/sync/crdt.rs`. Add it to `RawWorker`, to the two
+    places that read it back, to `seed_into`, to `upsert_worker` and to the list in
+    `apply_worker_changes`. Without that last one, an edit never leaves this device.
+12. **Capture:** `crates/wobble-core/src/sync/capture/hooks.rs`, in `worker_to_update`.
+13. **Projection:** `crates/wobble-core/src/sync/canonicalize.rs`, which writes synced Workers back
+    to the database. Add it to `CanonicalWorker`, `canonicalize`, `project_to_sqlite` and
+    `project_workers_incremental`.
+    In `canonicalize`, include the block that fills a surviving Worker's empty fields from the
+    absorbed one (look for `w.phone.is_empty()`). The compiler does not flag it, and without it the
+    value is lost when two devices merge the same pair in opposite directions.
+14. **Two-device test:** `crates/wobble-core/tests/sync/edits.rs`. Add the field to the
+    `update_worker` case.
+
+A whole-record save must contain every text field, so many existing Rust tests answer 400 until
+their Worker bodies include the new one.
+
+Then run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
+to rewrite `contract/fixtures/responses.json`, make `e2e/mock-api.ts` reply the same way, and run
+`npm run verify`. `contract/vocabulary.json` changes only for a field with a fixed set of choices.
+A new route is needed only if the existing Worker routes cannot carry the field. CSV import does not
+pick the field up by itself; see `src/lib/features/workers/contact-import/`.
 
 ### 2. Change an Assessment colour
 
-The six Assessment colours are set in two places that must stay in step:
+The six Assessment colours are the `--assess-*` tokens, set in two files:
 
-- `src/lib/shared/workers/assessment.ts` — the hex values the drawing code uses.
-- `src/routes/styles/assessment-palette.css` — the `--assess-*` tokens.
+- `src/routes/styles/design-system.css` — the light and dark themes.
+- `src/routes/styles/assessment-palette.css` — the colour-blind palette.
 
-The `--assessment-*` tokens further down point at those, so they follow automatically. Change a
-token's value, never its name.
+The `--assessment-*` tokens point at those, so they follow automatically, and so does the drawing
+code in `src/lib/shared/workers/assessment.ts`. Change a token's value, never its name.
 
 ### 3. Add a default Attribute or Agitation
 
@@ -154,13 +206,13 @@ source; do not copy it here, because two copies drift.
 ### 7. Delete a Worksite
 
 `src/lib/features/configuration/worksite-danger-zone.svelte` is the control, and
-`src/lib/client/worker-writes-api.ts` sends the deletion. Deleting is a hard cascade — read
+`src/lib/client/configuration-api.ts` sends the deletion. Deleting is a hard cascade — read
 the local decision record on Worksite deletion before touching it.
 
 ### 8. Switch the Active Worksite
 
 Three files: `src/lib/shell/navigation-rail.svelte` (the control),
-`src/lib/client/worksite-api.ts` (the request), and `crates/wobble-core/src/worksite_persistence.rs`
+`src/lib/client/worksite-api.ts` (the request), and `crates/wobble-core/src/persistence/worksite.rs`
 (what the core does with it).
 
 ## Where to look when you are stuck
