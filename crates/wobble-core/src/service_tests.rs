@@ -2,8 +2,10 @@ use super::*;
 
 use crate::agitation_persistence::{create_agitation, get_agitations};
 use crate::db::{open_seeded, Db};
+use crate::domain::assessment::AssessmentOption;
 use crate::id::{counter_id, CounterId};
 use crate::language_persistence::{create_language, get_languages};
+use crate::operations::workers::edit::{edit_worker, WorkerEdit};
 use crate::worksite_persistence::resolve_active_worksite;
 use serde_json::json;
 
@@ -597,19 +599,23 @@ fn updates_the_assessment_or_reports_nothing_for_an_unknown_worker() {
         .unwrap(),
     );
 
-    let updated = update_worker_assessment(db.conn(), Some(&worksite), &worker.id, "Supporter")
+    let supporter = WorkerEdit::Assessment(AssessmentOption::Supporter);
+
+    let updated = edit_worker(db.conn(), &worksite, &worker.id, &supporter)
         .unwrap()
         .unwrap();
     assert_eq!(updated.assessment, "Supporter");
 
     assert_eq!(
-        update_worker_assessment(db.conn(), Some(&worksite), "nobody", "Supporter").unwrap(),
+        edit_worker(db.conn(), &worksite, "nobody", &supporter).unwrap(),
         None
     );
-    assert_eq!(
-        update_worker_assessment(db.conn(), None, &worker.id, "Supporter").unwrap(),
-        None
-    );
+    // With no Worksite there is nothing to edit, which the patch dispatch answers.
+    let patch = json!({ "field": "assessment", "value": "Supporter" });
+    assert!(matches!(
+        patch_worker_from_payload(db.conn(), None, &worker.id, &patch, &ids).unwrap(),
+        PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+    ));
 }
 
 #[test]

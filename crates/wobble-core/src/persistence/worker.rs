@@ -7,6 +7,7 @@ use rusqlite::{params, Connection};
 use crate::agitation_persistence::save_worker_agitations;
 use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::attribute_persistence::insert_worker_attribute_values;
+use crate::domain::assessment::AssessmentOption;
 use crate::error::Result;
 use crate::language_persistence::save_worker_languages;
 use crate::schema::Worksite;
@@ -46,6 +47,20 @@ pub(crate) fn insert_worker_record_with_attributes(
     save_worker_languages(conn, worksite, id, &worker.languages)?;
 
     Ok(())
+}
+
+/// Sets one Worker's Assessment. False when this Worksite has no such Worker.
+pub(crate) fn set_worker_assessment(
+    conn: &Connection,
+    worksite: &Worksite,
+    id: &str,
+    assessment: AssessmentOption,
+) -> Result<bool> {
+    let updated = conn.execute(
+        "UPDATE workers SET assessment = ?1 WHERE id = ?2 AND worksite_id = ?3",
+        params![assessment.as_str(), id, worksite.id],
+    )?;
+    Ok(updated > 0)
 }
 
 /// Test fixture: a bare Unassessed worker row with no phone, notes, or children, through

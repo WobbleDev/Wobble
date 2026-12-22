@@ -42,7 +42,8 @@ fn run(case: Case) {
     assert_eq!((case.check)(&b, &ids), case.after, "B after the edit");
 }
 
-/// One test per row, named for the function in `service.rs` whose edit it protects.
+/// One test per row, named for the function in `service.rs` whose edit it protects. The
+/// Assessment row keeps its name, although `operations/workers/edit.rs` now makes that edit.
 macro_rules! cases {
     ($($name:ident: $case:expr,)*) => {$(
         #[test]
@@ -322,6 +323,24 @@ fn an_unknown_assessment_from_a_peer_is_stored_as_unassessed() {
 
     assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");
     b.call("GET", "/api/dataset", None);
+}
+
+/// A Worker the other peer has never held takes the whole-document projection, which has a
+/// check of its own.
+#[test]
+fn a_new_worker_with_an_unknown_assessment_from_a_peer_is_stored_as_unassessed() {
+    let (a, b) = pair();
+    let existing = a.add_worker("Ada Example");
+    exchange(&a, &b);
+
+    let mut update: WorkerUpdate = serde_json::from_value(record(&a, &existing)).unwrap();
+    update.name = "Bea Example".to_owned();
+    update.assessment = "Champion".to_owned();
+    a.capture(|crdt| crdt.upsert_worker("w-new", &update));
+    exchange(&a, &b);
+
+    assert_eq!(b.worker("w-new", "name").unwrap(), "Bea Example");
+    assert_eq!(b.worker("w-new", "assessment").unwrap(), "Unassessed");
 }
 
 fn rows(peer: &Peer, table: &str) -> i64 {

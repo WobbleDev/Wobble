@@ -109,7 +109,7 @@ fn decode_worker_patch_accepts_an_assessment_patch_with_only_the_field_and_value
         ),
         WorkerPatchDecode::Ok {
             patch: WorkerPatch::Assessment {
-                value: "Supporter".to_owned()
+                value: AssessmentOption::Supporter
             }
         }
     );

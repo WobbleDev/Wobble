@@ -2,10 +2,11 @@
 
 use serde_json::Value;
 
+use crate::domain::assessment::AssessmentOption;
 use crate::phone::{normalize_phone, phone_for_whole_record_update};
 use crate::serialization::{
-    is_agitation_ids, is_assessment_option, is_language_ids, is_note_timestamp,
-    is_worker_attribute_value, is_worker_email, is_worker_update,
+    is_agitation_ids, is_language_ids, is_note_timestamp, is_worker_attribute_value,
+    is_worker_email, is_worker_update,
 };
 
 /// `invalidWorkerUpdateMessage`: shared by the create and update routes.
@@ -85,7 +86,7 @@ impl WorkerAgitationAction {
 #[derive(Debug, PartialEq)]
 pub enum WorkerPatch {
     Assessment {
-        value: String,
+        value: AssessmentOption,
     },
     Agitations {
         value: Vec<String>,
@@ -532,13 +533,12 @@ pub fn decode_worker_patch(value: &Value, attributes: &[Value]) -> WorkerPatchDe
                 };
             }
 
-            match value.get("value") {
-                Some(assessment) if is_assessment_option(assessment) => WorkerPatchDecode::Ok {
-                    patch: WorkerPatch::Assessment {
-                        value: assessment.as_str().unwrap_or_default().to_owned(),
-                    },
+            let assessment = value.get("value").and_then(Value::as_str);
+            match assessment.and_then(AssessmentOption::parse) {
+                Some(assessment) => WorkerPatchDecode::Ok {
+                    patch: WorkerPatch::Assessment { value: assessment },
                 },
-                _ => WorkerPatchDecode::Invalid {
+                None => WorkerPatchDecode::Invalid {
                     message: "Invalid assessment value.".to_owned(),
                 },
             }
