@@ -32,9 +32,13 @@ test('the map fades in already in place and never slides after it appears', asyn
 	request
 }) => {
 	await openWorkersTable(page, request);
+	// A busy machine can go 100 ms between frames, and by then most of the 200 ms fade is over.
+	// Stretched to 2 s, the fade is still partway at whichever frame comes first.
+	await page.addStyleTag({ content: ':root { --motion-base: 2s; }' });
 	await watchCanvas(page);
 	await page.getByRole('link', { name: 'Mapping', exact: true }).first().click();
 	await waitForMapReady(page);
+	await expect(page.locator('[data-slot="chart"]')).toHaveCSS('opacity', '1');
 	await page.waitForTimeout(300);
 
 	const seen = (await frames(page)).filter((frame) => frame.opacity > 0.01);

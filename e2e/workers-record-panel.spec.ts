@@ -45,6 +45,13 @@ const panel = (page: Page) => page.getByTestId('record-panel');
 const inspector = (page: Page, name: string) =>
 	page.getByRole('complementary', { name: `Worker details: ${name}` });
 
+/**
+ * Waits for the card to finish sliding in. It is visible from the first frame, and a busy machine
+ * can hold it there, off to the right, long enough for two position reads to agree.
+ */
+const cardLanded = (page: Page) =>
+	expect(page.getByTestId('record-card')).toHaveCSS('transform', 'none');
+
 /** The panel while it shows any Worker (absent when it is empty). */
 const anyInspector = (page: Page) => page.getByRole('complementary', { name: /^Worker details: / });
 
@@ -179,9 +186,9 @@ test('the open card leaves the last column filter and bulk actions reachable', a
 	await selectWorker(page, 'Ada Lovelace');
 	const card = inspector(page, 'Ada Lovelace');
 	await expect(card).toBeVisible();
-	// The card is visible from the first frame of its slide in. A filter clicked before the card
-	// lands is not scrolled out from under it, and is covered afterwards.
-	await expect(page.getByTestId('record-card')).toHaveCSS('transform', 'none');
+	// A filter clicked before the card lands is not scrolled out from under it, and is covered
+	// afterwards.
+	await cardLanded(page);
 	for (const width of [1440, 1280, 1024]) {
 		await page.setViewportSize({ width, height: 720 });
 		const filter = page.getByRole('button', { name: 'Filter Shifts', exact: true });
@@ -2451,16 +2458,7 @@ test('editing an Email in place keeps the row, its icon and the rows around it w
 	const row = ada.getByRole('group', { name: 'Contact' }).getByRole('definition').first();
 	const phone = ada.getByRole('button', { name: 'Edit phone' });
 	const icon = row.locator('svg').first();
-	// The panel slides in from the right; measure once it has stopped.
-	let last = -1;
-	await expect
-		.poll(async () => {
-			const x = (await row.boundingBox())?.x ?? -2;
-			const settled = x === last;
-			last = x;
-			return settled;
-		})
-		.toBe(true);
+	await cardLanded(page);
 	const before = {
 		row: await row.boundingBox(),
 		icon: await icon.boundingBox(),
@@ -2507,6 +2505,8 @@ test('the Email row highlights as one box, icon included, and its copy button ke
 		row.locator('> div').evaluate((node) => getComputedStyle(node).backgroundColor);
 	const resting = await background();
 	await expect(copy).toHaveCSS('opacity', '0');
+	// The boxes below are read one at a time, so the card must not move between them.
+	await cardLanded(page);
 
 	await value.hover();
 	await expect(copy).toHaveCSS('opacity', '1');
