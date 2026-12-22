@@ -188,12 +188,7 @@ jobs:
       # the runner: the JSON report with its attachment lists removed.
       - name: Collect text reports
         if: failure()
-        run: |
-          mkdir -p e2e-reports
-          for f in test-results/run/*/results.json; do
-            [ -e "$f" ] || continue
-            jq 'walk(if type == "object" and has("attachments") then .attachments = [] else . end)' "$f" > "e2e-reports/$(basename "$(dirname "$f")").json" || true
-          done
+        run: scripts/e2e-reports.sh
       - name: Scan reports for non-synthetic emails
         if: failure()
         # Redact first: a report that trips the scan keeps explaining the failure, and the log names
