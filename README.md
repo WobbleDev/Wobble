@@ -69,6 +69,8 @@ If `npm run dev` serves a blank page with a hydration error (`Cannot read proper
 
 Changing a Worker's Assessment? Start with `npm run context -- workers.assessment`, which lists the files, screens, rules and tests.
 
+Taking over unfinished work? Start with `npm run handoff`, which shows where the branch and its last checks stand.
+
 | I want to change or find...                            | Look in                                                                                                          |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | A page's route and its layout                          | `src/routes/<view>/` (global styles: `src/routes/layout.css` imports the per-area files in `src/routes/styles/`) |
