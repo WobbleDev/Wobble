@@ -1,20 +1,7 @@
-import { goto } from '$app/navigation';
-import { resolve } from '$app/paths';
-import { createWorksite } from '#lib/client/worksite-api.ts';
-import { appliedLocale } from '#lib/i18n/locale.ts';
-import { m } from '#lib/paraglide/messages.js';
-import { withQuery } from '#lib/shared/app/navigation.ts';
-
 export type FirstWorksiteHost = {
 	create: () => Promise<void>;
 	navigate: () => Promise<void>;
 	createFailedText: () => string;
-};
-
-const defaultHost: FirstWorksiteHost = {
-	create: async () => void (await createWorksite(appliedLocale())),
-	navigate: () => goto(withQuery(resolve('/overview'), { setup: '1' }), { invalidateAll: true }),
-	createFailedText: () => m.onboarding_create_failed()
 };
 
 /**
@@ -23,7 +10,7 @@ const defaultHost: FirstWorksiteHost = {
  * navigation failure after creation offers "Continue setup" without calling
  * create a second time.
  */
-export function createFirstWorksiteSetup(host: FirstWorksiteHost = defaultHost) {
+export function createFirstWorksiteSetup(host: FirstWorksiteHost) {
 	let creating = $state(false);
 	let navigating = $state(false);
 	let created = $state(false);
