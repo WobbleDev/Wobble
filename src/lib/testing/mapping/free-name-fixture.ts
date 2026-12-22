@@ -26,7 +26,7 @@ import {
 	type PlacedName
 } from '#lib/features/mapping/labels/map-name-placement.ts';
 import { fitCamera } from '#lib/features/mapping/canvas/map-pan-zoom.svelte.ts';
-import { nodeRadius } from '#lib/features/mapping/engine/geometry.ts';
+import { framingPadding, nodeRadius } from '#lib/features/mapping/engine/geometry.ts';
 import {
 	isolateDrawnLinkIds,
 	isolateFitPositions,
@@ -151,7 +151,6 @@ export function freeNamedMap(
 		visibleNodes: nodes,
 		positions,
 		baseRadiusFor: radiusFor,
-		labelGap: 8,
 		grouped: false,
 		composedFrame: undefined,
 		regions: arrangement.regions
@@ -159,9 +158,9 @@ export function freeNamedMap(
 	const named = frameWithNames({
 		dots,
 		namesAt: (zoom, frame) => restingNameBoxes(sceneAt({ zoom, panX: 0, panY: 0 }), zoom, frame),
-		zoomFor: (box) => fitCamera(box, view, 28, fitCap).zoom
+		zoomFor: (box) => fitCamera(box, view, framingPadding, fitCap).zoom
 	});
-	const camera: Camera = fitCamera(named.frame, view, 28, named.zoom ?? fitCap);
+	const camera: Camera = fitCamera(named.frame, view, framingPadding, named.zoom ?? fitCap);
 
 	/** Names at rest at the framing: the kept sides, the placement and the freeze. */
 	const rest = sceneAt(camera);

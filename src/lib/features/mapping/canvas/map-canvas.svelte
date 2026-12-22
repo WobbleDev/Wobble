@@ -24,6 +24,7 @@
 	} from '../layout/graph-free-canvas.ts';
 	import { cameraForSize, referenceFromCamera, noAnswerWords } from '../map-view-model.ts';
 	import { smallNetworkLimit } from '../engine/types.ts';
+	import { framingPadding, labelGap } from '../engine/geometry.ts';
 	import { createSceneEngine, sceneFrame, sceneText, type SceneInput } from '../engine/scene.ts';
 	import {
 		applyManual,
@@ -292,7 +293,7 @@
 			}
 			if (clipped) clearFrames = 0;
 			if (svg && clipped && attempts++ < 24) {
-				const camera = panZoom.targetFor(bounds, 28, undefined, panZoom.zoom * 0.97);
+				const camera = panZoom.targetFor(bounds, framingPadding, undefined, panZoom.zoom * 0.97);
 				if (camera) {
 					panZoom.framedZoom = camera.zoom;
 					panZoom.setView(camera);
@@ -371,7 +372,7 @@
 				return;
 			}
 			const zoomFor = (frame: Rect) => {
-				const fit = panZoom.targetFor(frame, 28)?.zoom;
+				const fit = panZoom.targetFor(frame, framingPadding)?.zoom;
 				return fit === undefined ? undefined : Math.min(panZoom.framedZoom, fit);
 			};
 			const { frame, zoom } = frameWithNames({ dots, namesAt: restingNameBoxes, zoomFor });
@@ -384,7 +385,7 @@
 		// A composed drawing resets to its initial frame: its packet's own fit, with no name-fit
 		// pass, so the screen-fixed labels keep the map space the packet evaluated.
 		if (hasPacket && !viewModel.isolated && settledFrame) {
-			const camera = panZoom.fitTo(settledFrame, 28, groupedFitCap);
+			const camera = panZoom.fitTo(settledFrame, framingPadding, groupedFitCap);
 			if (camera) {
 				panZoom.framedZoom = camera.zoom;
 				wholeMapFramedZoom = camera.zoom;
@@ -437,8 +438,6 @@
 		return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 	}
 
-	const labelGap = 8;
-
 	let width = $state(720);
 	let height = $state(520);
 
@@ -452,7 +451,7 @@
 	const surface = $derived({ width, height });
 	// Grouped compositions already reserve the two key rectangles. On a Free
 	// map even an unlabelled dot needs to clear the taller key. The camera's
-	// 28px fit padding covers the 12px gutter just as it does above the strip.
+	// framing padding covers the 12px gutter just as it does above the strip.
 	const barHeight = $derived(
 		groupingAttribute ? 0 : Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0)
 	);
@@ -591,11 +590,14 @@
 						composed: scene.composed,
 						grouped: groupingAttribute !== undefined,
 						visibleNodes: viewModel.layoutNodes,
-						radiusFor: baseRadiusFor,
-						labelGap
+						radiusFor: baseRadiusFor
 					});
 					const wholeCamera = wholeBox
-						? panZoom.targetFor(wholeBox, 28, groupingAttribute === undefined ? 1.2 : undefined)
+						? panZoom.targetFor(
+								wholeBox,
+								framingPadding,
+								groupingAttribute === undefined ? 1.2 : undefined
+							)
 						: undefined;
 					if (wholeCamera) wholeMapFramedZoom = wholeCamera.zoom;
 				}
@@ -630,7 +632,7 @@
 			frameWithNames({
 				dots,
 				namesAt: restingNameBoxes,
-				zoomFor: (box) => panZoom.targetFor(box, 28, fitCap)?.zoom
+				zoomFor: (box) => panZoom.targetFor(box, framingPadding, fitCap)?.zoom
 			});
 		const frame = () => {
 			fittedKey = key;
@@ -685,7 +687,7 @@
 			} else if (isInitial || (staticFrame && framed && hasPacket && target)) {
 				const named = target && !framed ? withNames(target) : undefined;
 				const camera = target
-					? panZoom.fitTo(named?.frame ?? target, 28, named?.zoom ?? fitCap)
+					? panZoom.fitTo(named?.frame ?? target, framingPadding, named?.zoom ?? fitCap)
 					: undefined;
 				if (camera) {
 					panZoom.framedZoom = camera.zoom;
@@ -695,7 +697,11 @@
 			} else if (staticFrame) {
 				const box = panZoom.layer?.getBBox();
 				const camera = box
-					? panZoom.fitTo({ x: box.x, y: box.y, width: box.width, height: box.height }, 28, fitCap)
+					? panZoom.fitTo(
+							{ x: box.x, y: box.y, width: box.width, height: box.height },
+							framingPadding,
+							fitCap
+						)
 					: undefined;
 				if (camera) {
 					panZoom.framedZoom = camera.zoom;
@@ -705,7 +711,11 @@
 			} else {
 				if (target) {
 					const named = !framed ? withNames(target) : undefined;
-					const camera = panZoom.targetFor(named?.frame ?? target, 28, named?.zoom ?? fitCap);
+					const camera = panZoom.targetFor(
+						named?.frame ?? target,
+						framingPadding,
+						named?.zoom ?? fitCap
+					);
 					if (camera) {
 						panZoom.framedZoom = camera.zoom;
 						wholeMapFramedZoom = camera.zoom;
@@ -1223,7 +1233,9 @@
 		viewport: nameViewport,
 		chrome: nameChrome,
 		chromeAtFit: (zoom, frame) =>
-			nameChrome(panZoom.targetFor(frame, 28, undefined, zoom) ?? { zoom, panX: 0, panY: 0 }),
+			nameChrome(
+				panZoom.targetFor(frame, framingPadding, undefined, zoom) ?? { zoom, panX: 0, panY: 0 }
+			),
 		get routeSegments() {
 			return routeSegments;
 		},
@@ -1814,8 +1826,7 @@
 			composed: scene.composed,
 			grouped: groupingAttribute !== undefined,
 			visibleNodes: viewModel.visibleNodes,
-			radiusFor: baseRadiusFor,
-			labelGap
+			radiusFor: baseRadiusFor
 		})
 	);
 
@@ -1848,7 +1859,6 @@
 				drawn,
 				visibleNodes: viewModel.visibleNodes,
 				radiusFor: (node) => drawnNodeRadius(baseRadiusFor(node), cam.zoom, targetWholeZoom),
-				labelGap,
 				isolated: viewModel.isolated,
 				ghostedIds: viewModel.ghostedIds,
 				composed,
@@ -1868,7 +1878,6 @@
 			drawn,
 			visibleNodes: viewModel.visibleNodes,
 			radiusFor,
-			labelGap,
 			isolated: viewModel.isolated,
 			ghostedIds: viewModel.ghostedIds,
 			composed,

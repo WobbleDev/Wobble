@@ -1,4 +1,5 @@
 import { regionsExtent, type Point } from '../layout/graph-layout.ts';
+import { headingHeight, labelGap } from './geometry.ts';
 import type { WorkerGraphNode } from './graph.ts';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -12,7 +13,6 @@ export function settledFrameOf(input: {
 	visibleNodes: readonly WorkerGraphNode[];
 	positions: ReadonlyMap<string, Point>;
 	baseRadiusFor: (node: WorkerGraphNode) => number;
-	labelGap: number;
 	grouped: boolean;
 	composedFrame: Rect | undefined;
 	regions: Parameters<typeof regionsExtent>[0];
@@ -21,7 +21,7 @@ export function settledFrameOf(input: {
 	if (visibleNodes.length === 0) return undefined;
 
 	const widest = Math.max(...visibleNodes.map((node) => input.baseRadiusFor(node)));
-	const margin = widest + input.labelGap;
+	const margin = widest + labelGap;
 
 	// The extent of the drawn Workers only: leaving Isolate, or a change of
 	// filters, frames what is drawn rather than the whole arrangement.
@@ -49,7 +49,7 @@ export function settledFrameOf(input: {
 
 	// A composition frames the extent it built its clearances at.
 	if (input.composedFrame) return input.composedFrame;
-	const regions = regionsExtent(input.regions, 15);
+	const regions = regionsExtent(input.regions, headingHeight);
 	if (!regions) return dots;
 	const left = Math.min(dots.x, regions.x);
 	const top = Math.min(dots.y, regions.y);

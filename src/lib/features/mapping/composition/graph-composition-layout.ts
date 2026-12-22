@@ -20,6 +20,7 @@ import {
 	simplifyConvex,
 	type Box
 } from '../layout/graph-shapes.ts';
+import { framingPadding, headingHeight, labelGap } from '../engine/geometry.ts';
 import type { TextSize } from '../engine/text.ts';
 import type { ComposerContext, Layout } from './graph-composition-context.ts';
 import { sizeOfHeading } from './graph-composition-text.ts';
@@ -29,16 +30,13 @@ import { sizeOfHeading } from './graph-composition-text.ts';
  * practice every map fits its canvas; the camera shares it.
  */
 const fitFloor = 0.02;
-const fitPadding = 28;
-const labelGap = 8;
-const regionLabelHeightEstimate = 15;
 
 function fitScale(extent: Box, free: { width: number; height: number }): number {
 	const width = Math.max(1e-6, extent.right - extent.left);
 	const height = Math.max(1e-6, extent.bottom - extent.top);
 	const fit = Math.min(
-		(free.width - fitPadding * 2) / width,
-		(free.height - fitPadding * 2) / height
+		(free.width - framingPadding * 2) / width,
+		(free.height - framingPadding * 2) / height
 	);
 	return Math.max(fitFloor, fit);
 }
@@ -73,8 +71,8 @@ function fitScaleWithHeadings(
 	const width = Math.max(1e-6, hull.right - hull.left);
 	const height = Math.max(1e-6, hull.bottom - hull.top);
 	const fit = Math.min(
-		(free.width - fitPadding * 2 - (reach.left + reach.right) * scale) / width,
-		(free.height - fitPadding * 2 - (reach.top + reach.bottom) * scale) / height
+		(free.width - framingPadding * 2 - (reach.left + reach.right) * scale) / width,
+		(free.height - framingPadding * 2 - (reach.top + reach.bottom) * scale) / height
 	);
 	return Math.max(fitFloor, Math.min(scale, fit));
 }
@@ -114,7 +112,7 @@ function frameOf(
 	for (const node of ctx.nodes) widest = Math.max(widest, ctx.params.radiusFor(node.id));
 	const margin = widest + labelGap;
 	const dots = boundsOf([...positions.values()]);
-	const extent = regionsExtent(regions, regionLabelHeightEstimate);
+	const extent = regionsExtent(regions, headingHeight);
 	const left = Math.min(dots.left - margin, extent?.x ?? Infinity);
 	const top = Math.min(dots.top - margin, extent?.y ?? Infinity);
 	const right = Math.max(dots.right + margin, extent ? extent.x + extent.width : -Infinity);

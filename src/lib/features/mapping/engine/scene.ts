@@ -134,13 +134,11 @@ export function sceneFrame(input: {
 	grouped: boolean;
 	visibleNodes: readonly WorkerGraphNode[];
 	radiusFor: (node: WorkerGraphNode) => number;
-	labelGap: number;
 }): Rect | undefined {
 	return settledFrameOf({
 		visibleNodes: input.visibleNodes,
 		positions: input.arrangement.positions,
 		baseRadiusFor: input.radiusFor,
-		labelGap: input.labelGap,
 		grouped: input.grouped,
 		composedFrame: input.composed === 'full' ? input.arrangement.composition?.frame : undefined,
 		regions: input.arrangement.regions

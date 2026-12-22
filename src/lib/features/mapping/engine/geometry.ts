@@ -1,5 +1,14 @@
 /** The sizes the layout and the drawing must agree on. */
 
+/** Map units a frame leaves past the widest dot, for the names beside the dots. */
+export const labelGap = 8;
+
+/** Screen pixels the camera leaves clear inside the free canvas when it frames the map. */
+export const framingPadding = 28;
+
+/** The room a group heading takes, where its text has not been measured. */
+export const headingHeight = 15;
+
 /**
  * A Worker's dot radius from its recorded Relationship count and base scoped
  * scene population (before highlighting or Isolate).
