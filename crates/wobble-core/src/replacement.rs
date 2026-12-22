@@ -48,7 +48,7 @@ fn records_connection_filtered(
     let mut result = Sha256::new();
     for name in names {
         if strip_device_private
-            && crate::sync::lifecycle::DEVICE_PRIVATE_SYNC_TABLES.contains(&name.as_str())
+            && crate::storage_policy::sync_private_tables().any(|table| table == name)
         {
             continue;
         }
@@ -65,9 +65,8 @@ fn records_connection_filtered(
                         // Rewritten by stripping; `assert_device_private_sync_data_stripped`
                         // checks the exact value of each on the copy.
                         col == "lifecycle_state"
-                            || crate::sync::lifecycle::CLEARED_WORKSITE_COLUMNS
-                                .iter()
-                                .any(|(cleared, _)| *cleared == col)
+                            || crate::storage_policy::reset_columns()
+                                .any(|(cleared, _)| cleared == col)
                     })
             })
             .collect();

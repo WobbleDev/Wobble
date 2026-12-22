@@ -28,6 +28,7 @@ pub mod schema;
 pub mod select_mode;
 pub mod serialization;
 pub mod service;
+pub(crate) mod storage_policy;
 pub(crate) mod store_validation;
 pub mod sync;
 #[cfg(test)]
