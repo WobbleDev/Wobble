@@ -429,7 +429,12 @@ export function createMockBackend(): MockBackend {
 							? worker.relationships.filter((rel) => rel !== targetId)
 							: [...worker.relationships, targetId];
 					syncRelationships(workers, worker, next);
-				} else if (payload.field === 'attribute' && typeof payload.attributeId === 'string') {
+				} else if (typeof payload.attributeId === 'string' && 'value' in payload) {
+					// The core takes exactly `{ attributeId, value }`, and refuses `field` beside them.
+					if (Object.keys(payload).some((key) => key !== 'attributeId' && key !== 'value')) {
+						const message = 'Request must include an attribute ID and value.';
+						return { status: 400, body: { message, code: 'invalid_worker' } };
+					}
 					worker.attributes[payload.attributeId] = payload.value as string | string[];
 				} else {
 					return unhandled(`${method} ${path} for field ${String(payload.field)}`);

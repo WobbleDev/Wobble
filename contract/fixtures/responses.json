@@ -472,6 +472,60 @@
     }
   },
   {
+    "method": "PATCH",
+    "path": "/api/workers/00000000-0000-4000-8000-000000000009",
+    "requestBody": {
+      "attributeId": "00000000-0000-4000-8000-000000000002",
+      "value": "department-nursing"
+    },
+    "status": 200,
+    "body": {
+      "worker": {
+        "agitations": [],
+        "assessment": "Unassessed",
+        "attributes": {
+          "00000000-0000-4000-8000-000000000002": "department-nursing",
+          "00000000-0000-4000-8000-000000000003": "",
+          "00000000-0000-4000-8000-000000000004": []
+        },
+        "email": "",
+        "id": "00000000-0000-4000-8000-000000000009",
+        "languages": [],
+        "name": "Ada Lovelace",
+        "notes": [],
+        "phone": "",
+        "relationships": []
+      }
+    }
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/workers/00000000-0000-4000-8000-000000000009",
+    "requestBody": {
+      "field": "assessment",
+      "value": "Supporter"
+    },
+    "status": 200,
+    "body": {
+      "worker": {
+        "agitations": [],
+        "assessment": "Supporter",
+        "attributes": {
+          "00000000-0000-4000-8000-000000000002": "department-nursing",
+          "00000000-0000-4000-8000-000000000003": "",
+          "00000000-0000-4000-8000-000000000004": []
+        },
+        "email": "",
+        "id": "00000000-0000-4000-8000-000000000009",
+        "languages": [],
+        "name": "Ada Lovelace",
+        "notes": [],
+        "phone": "",
+        "relationships": []
+      }
+    }
+  },
+  {
     "method": "POST",
     "path": "/api/erase",
     "requestBody": {
