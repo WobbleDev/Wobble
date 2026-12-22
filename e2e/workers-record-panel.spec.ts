@@ -179,12 +179,20 @@ test('the open card leaves the last column filter and bulk actions reachable', a
 	await selectWorker(page, 'Ada Lovelace');
 	const card = inspector(page, 'Ada Lovelace');
 	await expect(card).toBeVisible();
+	// The card is visible from the first frame of its slide in. A filter clicked before the card
+	// lands is not scrolled out from under it, and is covered afterwards.
+	await expect(page.getByTestId('record-card')).toHaveCSS('transform', 'none');
 	for (const width of [1440, 1280, 1024]) {
 		await page.setViewportSize({ width, height: 720 });
 		const filter = page.getByRole('button', { name: 'Filter Shifts', exact: true });
 		await filter.click();
 		await expect(page.getByRole('menuitemcheckbox', { name: /Dinner/ })).toBeVisible();
+		// The menu takes focus a frame after it shows. An earlier Escape reaches the table
+		// instead, which clears the checked row and leaves the menu open.
+		const menu = page.getByRole('menu');
+		await expect(menu).toBeFocused();
 		await page.keyboard.press('Escape');
+		await expect(menu).toHaveCount(0);
 		await expect(card).toBeVisible();
 		const box = (await filter.boundingBox())!;
 		expect(box.x + box.width).toBeLessThanOrEqual((await card.boundingBox())!.x + 1);
@@ -938,6 +946,10 @@ test('a refused Name keeps the selection when the Down arrow moves it', async ({
 
 	await ada.getByRole('button', { name: 'Edit name' }).click();
 	const input = editor(page).getByLabel('Name');
+	// The popover focuses its input as it opens, and again a frame later when its opening state
+	// ends. Focus moved off before then is taken back, and the arrow key lands in the input.
+	await expect(input).toBeFocused();
+	await expect(editor(page)).not.toHaveAttribute('data-starting-style');
 	await input.fill('');
 
 	await nameCell(page, 'Ada Lovelace').focus();
