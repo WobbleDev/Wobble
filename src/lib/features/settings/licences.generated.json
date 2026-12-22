@@ -3991,7 +3991,7 @@
 		},
 		{
 			"name": "papaparse",
-			"version": "5.7.0",
+			"version": "5.7.1",
 			"ecosystem": "npm",
 			"license": "MIT",
 			"texts": [
