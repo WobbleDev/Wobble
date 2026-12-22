@@ -113,6 +113,16 @@ describe('the fingerprint', { timeout: 30_000 }, () => {
 		expect(tree(root)).not.toBe(before);
 	});
 
+	it('is still given when a tracked file has become a folder', () => {
+		const root = repository();
+		rmSync(join(root, 'tracked.txt'));
+		write(root, 'tracked.txt/inner.txt', 'one\n');
+		const before = tree(root);
+		expect(before).toMatch(/^[0-9a-f]{40}$/);
+		write(root, 'tracked.txt/inner.txt', 'two\n');
+		expect(tree(root)).not.toBe(before);
+	});
+
 	it('leaves the real index alone', () => {
 		const root = repository();
 		write(root, 'added.txt', 'new\n');

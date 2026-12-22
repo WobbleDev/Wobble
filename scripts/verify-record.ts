@@ -108,8 +108,9 @@ export function snapshot(cwd: string): Snapshot | null {
 		git(root, ['read-tree', 'HEAD'], env);
 		git(root, ['add', '-A'], env);
 		// A file staged with `add -f` is tracked, though `add -A` passes over it as ignored.
-		const tracked = git(root, ['ls-files', '-z']);
-		git(root, ['update-index', '--add', '--remove', '-z', '--stdin'], env, tracked);
+		// Only those: `update-index` fails on a tracked file that has become a folder.
+		const forced = git(root, ['ls-files', '-ci', '--exclude-standard', '-z']);
+		git(root, ['update-index', '--add', '--remove', '-z', '--stdin'], env, forced);
 		const tree = git(root, ['write-tree'], env).trim();
 		const entries = git(root, ['ls-files', '-s', '-z'], env).split('\0').filter(Boolean);
 		// A nested repository is one entry: edits inside it would not change the tree.
