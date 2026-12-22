@@ -187,9 +187,13 @@ function routePath(path: string, config: RouteInput): Route {
 	}
 	// Anything else outside src/ selects no browser work: the nightly run covers it.
 	if (!path.startsWith('src/')) return {};
-	if (path.startsWith('src/routes/styles/')) {
-		return { smoke: true, specs: config.specFiles.filter((file) => matchesAny(file, styleSpecs)) };
-	}
+	const styles = (): Route => ({
+		smoke: true,
+		specs: config.specFiles.filter((file) => matchesAny(file, styleSpecs))
+	});
+	if (path.startsWith('src/routes/styles/')) return styles();
+	// The app stylesheet that imports them is also a shell file.
+	if (path === 'src/routes/layout.css') return { ...styles(), areas: ['shared-shell'] };
 	const feature = /^src\/(?:lib\/features|routes)\/([^/]+)\//.exec(path)?.[1];
 	if (feature && Object.hasOwn(featureAreas, feature)) {
 		const sync = /^src\/lib\/features\/configuration\/(?:.*\/)?configuration-sync-/.test(path);

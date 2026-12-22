@@ -10,12 +10,13 @@ import {
 } from '../layout/graph-analysis.ts';
 import { regionKey, subRegionKey, type Point } from '../layout/graph-layout.ts';
 import { mapLabelText } from '../labels/graph-label-placement.ts';
-import { estimateTextSnapshot, type TextSnapshot } from '../labels/graph-text-metrics.ts';
+import { estimateTextSnapshot, type TextSnapshot } from '../engine/text.ts';
 import type { Box } from '../layout/graph-shapes.ts';
 import type { WorkBudget } from '../layout/graph-work-budget.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import { frameOf, fitScale, keyOf, regionsOf } from './graph-composition-layout.ts';
+import type { NoAnswerWords } from '../engine/types.ts';
 
 /** The reading rules, in reference CSS pixels. Revise the revision with any change. */
 export const spacingPolicy = {
@@ -52,6 +53,7 @@ export type ComposeParams = {
 	groupingAttribute: WorkerAttributeDefinition;
 	/** A second Category: each group then holds contained sub-regions. */
 	subGroupingAttribute?: WorkerAttributeDefinition;
+	noAnswer: NoAnswerWords;
 	/** The shipped arrangement: positions and each group's centre. */
 	positions: ReadonlyMap<string, Point>;
 	centres: ReadonlyMap<string, Point>;
@@ -114,7 +116,7 @@ export function createComposerContext(params: ComposeParams): ComposerContext {
 	const { nodes, links, groupingAttribute, budget } = params;
 	const free = params.composition.freeCanvas;
 	const subAttribute = params.subGroupingAttribute;
-	const buckets = buildBucketTree(nodes, groupingAttribute, subAttribute);
+	const buckets = buildBucketTree(nodes, groupingAttribute, subAttribute, params.noAnswer);
 	const groupOf = new Map(nodes.map((node) => [node.id, groupValue(node, groupingAttribute)]));
 	const groupLabel = answerPositionLabel(groupingAttribute);
 	const subLabel = answerPositionLabel(subAttribute);

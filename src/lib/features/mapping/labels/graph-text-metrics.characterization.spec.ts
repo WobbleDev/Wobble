@@ -5,15 +5,14 @@
  */
 // @module-tag mapping
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { measureTextSnapshot, textFontRequests } from './graph-text-metrics.ts';
 import {
 	estimateTextSnapshot,
 	headingFontPx,
-	measureTextSnapshot,
 	nameFontPx,
-	textFontRequests,
 	type HeadingText,
 	type NameText
-} from './graph-text-metrics.ts';
+} from '../engine/text.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
