@@ -19,10 +19,8 @@
  */
 import type { AttributeAnswer, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
+import { isRemainderIdentity, REMAINDER_PREFIX } from '#lib/shared/workers/region-identity.ts';
 import { m } from '#lib/paraglide/messages.js';
-
-/** The prefix that makes a direct-parent remainder a system identity. */
-const REMAINDER_PREFIX = '#self:';
 
 /**
  * One region of a reading at the current detail.
@@ -211,11 +209,6 @@ export function frontier(
 /** The exact direct-parent system identity for one branch. */
 export function remainderIdentity(attributeId: string, answerId: string): string {
 	return `${REMAINDER_PREFIX}${attributeId}:${answerId}`;
-}
-
-/** Whether a value is a direct-parent remainder identity, never an answer id. */
-export function isRemainderIdentity(identity: string): boolean {
-	return identity.startsWith(REMAINDER_PREFIX);
 }
 
 /** Reads a remainder identity back into its Attribute and answer. */
