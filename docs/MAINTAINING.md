@@ -75,9 +75,15 @@ Saving it, in the Rust core:
 3. **Database column and migration:** `crates/wobble-core/src/schema.rs`. Add the column after the
    last one in `CREATE TABLE workers`, with `DEFAULT ''`. Add a step to `MIGRATIONS` that adds it to
    older databases, raise `CURRENT_SCHEMA_VERSION` and add the old version to
-   `UPGRADABLE_SCHEMA_VERSIONS`. Add the column to the insert statement in
-   `crates/wobble-core/src/persistence/worker.rs`, and update
-   [Data storage](../README.md#data-storage).
+   `UPGRADABLE_SCHEMA_VERSIONS` and to the versions named in the message in `refuse_unsupported`.
+   Add the column to the insert statement in `crates/wobble-core/src/persistence/worker.rs`, and
+   update [Data storage](../README.md#data-storage).
+   - A test compares the table's SQL text in upgraded and new databases, so write the new line the
+     way SQLite writes an added column: `, nickname TEXT NOT NULL DEFAULT '');` on its own line after
+     `notes`, with no comma ending the `notes` line.
+   - Some tests in `crates/wobble-core/src/schema_tests.rs` make an "old" database by relabelling a
+     new one, and then fail with "duplicate column name". Drop the column in those tests; the
+     migration is not wrong.
 4. **Dataset assembly:** `crates/wobble-core/src/assembly.rs`. Add it to `Worker` and read it in
    `to_worker`. Columns are read by position, so `relationships` and everything after it moves up by
    one.
@@ -114,8 +120,14 @@ Getting it to other devices:
 13. **Projection:** `crates/wobble-core/src/sync/canonicalize.rs`, which writes synced Workers back
     to the database. Add it to `CanonicalWorker`, `canonicalize`, `project_to_sqlite` and
     `project_workers_incremental`.
+    In `canonicalize`, include the block that fills a surviving Worker's empty fields from the
+    absorbed one (look for `w.phone.is_empty()`). The compiler does not flag it, and without it the
+    value is lost when two devices merge the same pair in opposite directions.
 14. **Two-device test:** `crates/wobble-core/tests/sync/edits.rs`. Add the field to the
     `update_worker` case.
+
+A whole-record save must contain every text field, so many existing Rust tests answer 400 until
+their Worker bodies include the new one.
 
 Then run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
 to rewrite `contract/fixtures/responses.json`, make `e2e/mock-api.ts` reply the same way, and run
