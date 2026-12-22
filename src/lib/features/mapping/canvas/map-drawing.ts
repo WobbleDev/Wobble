@@ -17,7 +17,7 @@ import {
 } from '../layout/graph-layout.ts';
 import { mapLabelText, type TieSegment } from '../labels/graph-label-placement.ts';
 import { flattenPath } from '../layout/graph-shapes.ts';
-import type { TextSnapshot } from '../labels/graph-text-metrics.ts';
+import type { TextSnapshot } from '../engine/text.ts';
 import { screenFixed } from '../map-style.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';

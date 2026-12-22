@@ -10,7 +10,7 @@ import {
 } from '../layout/graph-analysis.ts';
 import { regionKey, subRegionKey, type Point } from '../layout/graph-layout.ts';
 import { mapLabelText } from '../labels/graph-label-placement.ts';
-import { estimateTextSnapshot, type TextSnapshot } from '../labels/graph-text-metrics.ts';
+import { estimateTextSnapshot, type TextSnapshot } from '../engine/text.ts';
 import type { Box } from '../layout/graph-shapes.ts';
 import type { WorkBudget } from '../layout/graph-work-budget.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
