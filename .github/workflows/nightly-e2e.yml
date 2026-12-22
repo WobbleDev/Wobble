@@ -41,12 +41,13 @@ jobs:
             jq 'walk(if type == "object" and has("attachments") then .attachments = [] else . end)' "$f" > "e2e-reports/$(basename "$(dirname "$f")").json" || true
           done
       - name: Scan reports for non-synthetic emails
+        id: scan
         if: failure()
         run: |
           scripts/data-safety.sh redact e2e-reports
           scripts/data-safety.sh emails e2e-reports || { rm -rf e2e-reports; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
+        if: failure() && steps.scan.outcome == 'success'
         with:
           name: e2e-report
           path: e2e-reports
@@ -97,12 +98,13 @@ jobs:
             jq 'walk(if type == "object" and has("attachments") then .attachments = [] else . end)' "$f" > "e2e-reports/$(basename "$(dirname "$f")").json" || true
           done
       - name: Scan reports for non-synthetic emails
+        id: scan
         if: failure()
         run: |
           scripts/data-safety.sh redact e2e-reports
           scripts/data-safety.sh emails e2e-reports || { rm -rf e2e-reports; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
+        if: failure() && steps.scan.outcome == 'success'
         with:
           name: e2e-report-webkit
           path: e2e-reports
