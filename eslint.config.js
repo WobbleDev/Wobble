@@ -8,6 +8,14 @@ import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
+// A later config object replaces a rule's options rather than adding to them, so every
+// `no-restricted-imports` block below repeats this pattern.
+const relativeImportsNameTheirExtension = {
+	// SvelteKit's generated ./$types is virtual and has no extension.
+	regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
+	message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
+};
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	{
@@ -62,18 +70,7 @@ export default defineConfig(
 	{
 		files: ['src/**/*.{ts,js,svelte}', 'e2e/**/*.{ts,js}'],
 		rules: {
-			'no-restricted-imports': [
-				'error',
-				{
-					patterns: [
-						{
-							// SvelteKit's generated ./$types is virtual and has no extension.
-							regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
-							message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
-						}
-					]
-				}
-			]
+			'no-restricted-imports': ['error', { patterns: [relativeImportsNameTheirExtension] }]
 		}
 	},
 	{
@@ -85,8 +82,9 @@ export default defineConfig(
 				'error',
 				{
 					patterns: [
+						relativeImportsNameTheirExtension,
 						{
-							regex: '^#lib/(features|shell|client)/(?!generated/)(?!.*motion)',
+							regex: '^(#lib|(\\.\\./)+)/?(features|shell|client)/(?!generated/)(?!.*motion)',
 							message: 'src/lib/shared/ must not import from features/, shell/, or client/.'
 						}
 					]
@@ -101,8 +99,9 @@ export default defineConfig(
 				'error',
 				{
 					patterns: [
+						relativeImportsNameTheirExtension,
 						{
-							regex: '^#lib/(features|shell)/',
+							regex: '^(#lib|(\\.\\./)+)/?(features|shell)/',
 							message: 'src/lib/client/ must not import from features/ or shell/.'
 						}
 					]
@@ -117,8 +116,9 @@ export default defineConfig(
 				'error',
 				{
 					patterns: [
+						relativeImportsNameTheirExtension,
 						{
-							regex: '^#lib/shell/(?!.*motion)',
+							regex: '^(#lib|(\\.\\./)+)/?shell/(?!.*motion)',
 							message: 'src/lib/features/ must not import from shell/ (other than motion tokens).'
 						}
 					]
