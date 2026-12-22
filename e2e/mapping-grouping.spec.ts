@@ -752,10 +752,13 @@ test('Isolate spreads a small neighbourhood, and gives the whole map back', asyn
 	// part of a map that fills the canvas.
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
+	// The size at 100%, before the dossier opens. Isolate's growth is capped against this one.
+	const radiusFramed = await radiusOf(page, 'W01');
 	await selectOnMap(page, hubId);
 	await expect(page.locator('svg g[role="button"]')).toHaveCount(18);
 
-	// Start at the whole-map fit, which the zoom controls call 100%.
+	// Start at the whole-map fit. The open dossier narrows the canvas, so some arrangements fit
+	// below 100% here.
 	await page.getByRole('button', { name: 'Reset zoom' }).click();
 	const before = await workerOffsetsFromSelection(page);
 	const radiusBefore = await radiusOf(page, 'W01');
@@ -770,7 +773,7 @@ test('Isolate spreads a small neighbourhood, and gives the whole map back', asyn
 	await expect
 		.poll(() => radiusOf(page, 'W01'), { message: 'Isolate draws the dot larger' })
 		.toBeGreaterThan(radiusBefore);
-	expect(await radiusOf(page, 'W01')).toBeLessThanOrEqual(radiusBefore * 1.25 + 0.001);
+	expect(await radiusOf(page, 'W01')).toBeLessThanOrEqual(radiusFramed * 1.25 + 0.01);
 
 	// Leaving Isolate gives the whole map back, with the arrangement it had and the
 	// base dot radius.
