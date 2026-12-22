@@ -4,6 +4,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
+use crate::storage_policy::{reset_columns, sync_private_tables};
 use crate::sync::{LifecycleState, SyncMode};
 
 /// Schema v29 addition: sync tables encrypted at rest inside SQLCipher.
@@ -129,41 +130,6 @@ BEGIN
 END;
 "#;
 
-/// Tables holding keys, credentials or transport state. They are emptied in every exported copy
-/// (`Export backup`, `.pre-auto-*`, `.pre-erase-*`), on Restore and on `Erase all data`.
-pub(crate) const DEVICE_PRIVATE_SYNC_TABLES: [&str; 11] = [
-    "sync_delivery",
-    "sync_device_identity",
-    "sync_dropbox_account",
-    "sync_outbox",
-    "sync_key_rotations",
-    "sync_envelopes_seen",
-    "sync_pending_approvals",
-    "sync_pending_invites",
-    "sync_join_attempts",
-    "sync_pending_envelopes",
-    "sync_peer_activity",
-];
-
-/// `sync_worksite_state` columns reset in an exported or restored copy, with the SQL value
-/// each is reset to. Only `worksite_id`, `sync_mode` and `lifecycle_state` travel.
-pub(crate) const CLEARED_WORKSITE_COLUMNS: [(&str, &str); 14] = [
-    ("crdt_doc_blob", "X''"),
-    ("current_epoch", "0"),
-    ("current_epoch_id", "X''"),
-    ("epoch_keys_blob", "X''"),
-    ("member_registry_blob", "X''"),
-    ("dropbox_shared_folder_id", "NULL"),
-    ("dropbox_cursor", "NULL"),
-    ("arti_hs_nickname", "NULL"),
-    ("arti_onion_secret_key", "NULL"),
-    ("arti_client_auth_secret_key", "NULL"),
-    ("peer_ack_frontiers_blob", "X''"),
-    ("last_compacted_frontier", "X''"),
-    ("enrollment_id", "X''"),
-    ("last_synced_at", "NULL"),
-];
-
 /// A synced Worksite in a copy is disconnected; an unsynced one is simply active.
 const COPIED_LIFECYCLE: &str =
     "CASE WHEN sync_mode <> 'off' THEN 'disconnected_after_restore' ELSE 'active' END";
@@ -180,10 +146,7 @@ fn has_table(conn: &Connection, name: &str) -> bool {
 /// v29 and the two incompatible v30 layouts were experimental. Retain the relational projection and local drafts.
 pub(crate) fn retire_experimental_groups(conn: &Connection) -> Result<()> {
     conn.execute_batch("CREATE TEMP TABLE retired_groups AS SELECT worksite_id,sync_mode FROM sync_worksite_state WHERE sync_mode!='off'")?;
-    for table in DEVICE_PRIVATE_SYNC_TABLES
-        .iter()
-        .chain(&["sync_worksite_state"])
-    {
+    for table in sync_private_tables().chain(["sync_worksite_state"]) {
         conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
     }
     conn.execute_batch(SYNC_DDL)?;
@@ -198,7 +161,7 @@ pub(crate) fn retire_experimental_groups(conn: &Connection) -> Result<()> {
 /// Deletes the private rows and resets the private columns. Returns whether anything changed.
 fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
     let mut changed = 0;
-    for table in DEVICE_PRIVATE_SYNC_TABLES {
+    for table in sync_private_tables() {
         if has_table(conn, table) {
             changed += conn.execute(&format!("DELETE FROM {table}"), [])?;
         }
@@ -212,7 +175,7 @@ fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
         let present = columns
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (column, value) in CLEARED_WORKSITE_COLUMNS {
+        for (column, value) in reset_columns() {
             if !present.iter().any(|name| name == column) {
                 continue;
             }
@@ -271,7 +234,7 @@ pub(crate) fn assert_device_private_sync_data_stripped(conn: &Connection) -> Res
             )))
         }
     };
-    for table in DEVICE_PRIVATE_SYNC_TABLES {
+    for table in sync_private_tables() {
         if has_table(conn, table) {
             remaining(format!("SELECT COUNT(*) FROM {table}"))?;
         }
@@ -283,7 +246,7 @@ pub(crate) fn assert_device_private_sync_data_stripped(conn: &Connection) -> Res
         let present = columns
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (column, value) in CLEARED_WORKSITE_COLUMNS {
+        for (column, value) in reset_columns() {
             if !present.iter().any(|name| name == column) {
                 continue;
             }
@@ -308,10 +271,7 @@ pub(crate) fn sanitize_restored_database(conn: &Connection) -> Result<()> {
 /// Wipes all sync tables during `POST /api/erase`. The caller turns `secure_delete` on before
 /// opening the erase transaction.
 pub(crate) fn wipe_all_sync_tables(conn: &Connection) -> Result<()> {
-    for table in DEVICE_PRIVATE_SYNC_TABLES
-        .iter()
-        .chain(&["sync_worksite_state"])
-    {
+    for table in sync_private_tables().chain(["sync_worksite_state"]) {
         if has_table(conn, table) {
             conn.execute(&format!("DELETE FROM {table}"), [])?;
         }
@@ -321,20 +281,7 @@ pub(crate) fn wipe_all_sync_tables(conn: &Connection) -> Result<()> {
 
 /// Validates sync tables inside `store_validation::validate`.
 pub(crate) fn validate_sync_tables(conn: &Connection) -> Result<()> {
-    for table in [
-        "sync_delivery",
-        "sync_device_identity",
-        "sync_dropbox_account",
-        "sync_worksite_state",
-        "sync_key_rotations",
-        "sync_envelopes_seen",
-        "sync_outbox",
-        "sync_pending_approvals",
-        "sync_pending_invites",
-        "sync_join_attempts",
-        "sync_pending_envelopes",
-        "sync_peer_activity",
-    ] {
+    for table in sync_private_tables().chain(["sync_worksite_state"]) {
         if !has_table(conn, table) {
             return Err(Error::Message(format!(
                 "The staged database is missing sync table \"{table}\"."
