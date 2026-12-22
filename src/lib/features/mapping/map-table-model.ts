@@ -3,7 +3,7 @@ import type { Language, WorkerAttributeDefinition } from '#lib/domain-vocabulary
 import { noValueReading } from '#lib/shared/text/no-value-reading.ts';
 import { bucketLabel, groupValue, linkEndId } from './layout/graph-analysis.ts';
 import type { GroupingReading } from './grouping/grouping-types.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from './canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
 
 export type MapTableRow = {
 	id: string;

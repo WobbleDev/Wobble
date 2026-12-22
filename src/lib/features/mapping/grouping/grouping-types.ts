@@ -3,7 +3,7 @@ import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.t
 import type { HierarchyRegion } from '#lib/shared/workers/answer-hierarchy.ts';
 import type { RegionIdentity } from '#lib/shared/workers/region-identity.ts';
 import type { PopulationFilters } from '#lib/shared/workers/worker-population.ts';
-import type { WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 export type DisplayedRegion = {
 	/** The region's typed key: an answer id or a system identity. */

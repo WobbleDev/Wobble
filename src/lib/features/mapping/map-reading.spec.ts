@@ -1,7 +1,7 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
 import { assessmentCounts, regionCounts } from './map-reading.ts';
-import type { WorkerGraphNode } from './canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from './engine/graph.ts';
 import {
 	answerIdOf,
 	answerIdsFixture,

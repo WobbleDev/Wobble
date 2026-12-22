@@ -3,7 +3,7 @@
  * does not flash a card per node; once one is up it follows the pointer without waiting
  * again. A finger has no hover, so a touch tap shows the card instead.
  */
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 /** How long the pointer must rest on a node before its card appears. */
 export const hoverIntentMs = 120;

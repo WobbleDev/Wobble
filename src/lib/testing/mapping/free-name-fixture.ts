@@ -34,10 +34,7 @@ import {
 	labelledWorkerIds,
 	type MapViewModel
 } from '#lib/features/mapping/map-view-model.ts';
-import type {
-	WorkerGraphLink,
-	WorkerGraphNode
-} from '#lib/features/mapping/canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
 
 /** What the pointer or the card is on; the rest of the view model follows from it as it does in the map. */
 export type FreeFocus = { hoveredId?: string; selectedId?: string; isolated?: boolean };

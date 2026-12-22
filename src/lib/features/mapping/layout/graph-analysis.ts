@@ -6,7 +6,7 @@ import type { WorkerAttributeDefinition, WorkerAttributeValues } from '#lib/doma
 import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 import { heldIds, heldIdsOf, storesList } from '#lib/shared/workers/select-mode.ts';
 import { m } from '#lib/paraglide/messages.js';
-import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 
 export type WorkerGraph = {
 	nodes: readonly WorkerGraphNode[];

@@ -18,7 +18,7 @@ import type {
 import { attemptExpansion, projectLayoutInput, readGrouping } from '../grouping/map-grouping.ts';
 import type { MapViewState } from '../map-view-state.svelte.ts';
 import { resolveEffectiveLayout } from '../map-view-model.ts';
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 
 /** What the Grouping reads from the map. Each is read lazily, so every derivation tracks it. */
 export type MapGroupingHost = {

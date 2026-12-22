@@ -53,7 +53,7 @@
 		canonicalPairKey,
 		recentRelationship
 	} from '#lib/shared/workers/recent-relationship.svelte.ts';
-	import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+	import type { WorkerGraphNode } from '../engine/graph.ts';
 	import type { MapViewModel } from '../map-view-model.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
 	import { afterMeasuredMapSurface } from '../map-readiness.ts';
