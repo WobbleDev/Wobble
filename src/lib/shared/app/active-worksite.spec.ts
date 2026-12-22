@@ -336,4 +336,22 @@ describe('the Active Worksite', () => {
 		expect(t.stored()).toBe('c');
 		expect(t.page()).toBe(c);
 	});
+
+	it('reads the new Worksite even when the read already on its way fails', async () => {
+		const t = setup();
+		const failing = expect(t.owner.refresh()).rejects.toThrow('offline');
+		await flush();
+		const open = t.owner.open('b', { goto: '/overview' });
+		await flush();
+		expect(t.reads).toHaveLength(1);
+		t.reads[0].reject(new Error('offline'));
+		await failing;
+		await flush();
+		expect(t.reads[1].id).toBe('b');
+		const b = snapshot('b');
+		t.reads[1].resolve(b);
+		await open;
+		expect(t.page()).toBe(b);
+		expect(t.stored()).toBe('b');
+	});
 });
