@@ -75,6 +75,14 @@ describe('npm run context', () => {
 		expect(at).toEqual([...at].sort((a, b) => a - b));
 	});
 
+	it('says which rule specs `verify` skips for a change to the owners', () => {
+		const { stdout } = context('workers.assessment');
+		const skipped = stdout.split('\n').filter((line) => line.startsWith('It skips '));
+		expect(skipped).toEqual([
+			expect.stringContaining('e2e/operation-feedback.spec.ts (persistence area)')
+		]);
+	});
+
 	it.each<[string, string[]]>([
 		['no name', []],
 		['an unknown name', ['workers.made-up']],

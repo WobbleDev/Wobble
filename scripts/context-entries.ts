@@ -59,11 +59,19 @@ export const entries: Record<string, ContextEntry> = {
 				test: 'e2e/workers-record-panel.spec.ts'
 			},
 			{ rule: 'one bulk Undo restores the whole batch', test: 'e2e/bulk-actions.spec.ts' },
-			{ rule: 'unknown values are refused', test: 'crates/wobble-core/src/worker_request_tests.rs' }
+			{
+				rule: 'unknown values are refused',
+				test: 'crates/wobble-core/src/worker_request_tests.rs'
+			},
+			{
+				rule: 'a failed save keeps the value, and a failed Undo can be retried',
+				test: 'e2e/operation-feedback.spec.ts'
+			},
+			{ rule: 'the save message reads in Spanish', test: 'e2e/i18n-workers.spec.ts' }
 		],
 		tests: [
 			'npm run test:unit -- --run src/lib/features/workers/data-table/columns/columns.spec.ts src/lib/features/workers/data-table/columns/columns.characterization.spec.ts src/lib/features/workers/data-table/bulk-actions/bulk-actions.spec.ts src/lib/client/workers-api.characterization.spec.ts',
-			'npm run test:e2e:regular -- e2e/workers-write-requests.spec.ts e2e/workers-record-panel.spec.ts e2e/bulk-actions.spec.ts',
+			'npm run test:e2e:regular -- e2e/workers-write-requests.spec.ts e2e/workers-record-panel.spec.ts e2e/bulk-actions.spec.ts e2e/operation-feedback.spec.ts e2e/i18n-workers.spec.ts',
 			'cargo test -p wobble-core --lib -- worker_request::tests service::tests'
 		]
 	}
