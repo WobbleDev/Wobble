@@ -10,7 +10,7 @@
 -->
 <script lang="ts">
 	import SectionCard from '#lib/shared/ui/section-card.svelte';
-	import { goto } from '$app/navigation';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { resolve } from '$app/paths';
 	import { getContext } from 'svelte';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
@@ -40,6 +40,7 @@
 			sync.status.lifecycleState === 'active'
 	);
 
+	const activeWorksite = getActiveWorksite();
 	let confirmOpen = $state(false);
 	let pending = $state(false);
 	let errorMessage = $state('');
@@ -97,7 +98,12 @@
 		confirmOpen = false;
 		// Navigate only after a successful delete and outside the delete error path, so a failed
 		// navigation can never be reported as a failed deletion.
-		await goto(resolve('/overview'), { invalidateAll: true });
+		try {
+			await activeWorksite.refresh({ goto: resolve('/overview') });
+		} catch {
+			// The Worksite on screen no longer exists, so start again rather than leave it there.
+			window.location.assign(resolve('/overview'));
+		}
 	}
 </script>
 

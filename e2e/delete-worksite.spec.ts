@@ -1,6 +1,6 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { appReady } from './page-ready.ts';
-import { expect, test } from './fixtures.ts';
+import { expect, test, testId } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { activeWorksiteHeaderName } from './api.ts';
 
@@ -33,6 +33,20 @@ async function createWorksite(context: BrowserContext): Promise<TestWorksite> {
 	expect(created.status()).toBe(201);
 
 	return ((await created.json()) as { worksite: TestWorksite }).worksite;
+}
+
+async function nameWorksite(
+	context: BrowserContext,
+	worksite: TestWorksite,
+	name: string
+): Promise<TestWorksite> {
+	const named = await context.request.put('/api/worksite', {
+		headers: { [activeWorksiteHeaderName]: worksite.id },
+		data: { name }
+	});
+	expect(named.ok()).toBeTruthy();
+
+	return { id: worksite.id, name };
 }
 
 /** Selects the Worksite on the server, then makes every later request name it. */
@@ -212,8 +226,8 @@ test.describe('Worksite deletion', () => {
 		context
 	}) => {
 		await removeEveryWorksite(context);
-		const doomed = await createWorksite(context);
-		const survivor = await createWorksite(context);
+		const doomed = await nameWorksite(context, await createWorksite(context), testId('Doomed'));
+		const survivor = await nameWorksite(context, await createWorksite(context), testId('Survivor'));
 		await activateWorksite(context, doomed.id);
 		await seedWorkerWithNote(context, 'Doomed Worker');
 
@@ -237,6 +251,40 @@ test.describe('Worksite deletion', () => {
 
 		await page.getByRole('button', { name: `Active Worksite: ${survivor.name}` }).click();
 		await expect(page.getByRole('menuitem', { name: doomed.name, exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+
+		// Nothing of the deleted Worksite is left, here or on a page reached without a reload.
+		await expect(page.getByText(doomed.name)).toHaveCount(0);
+		await page.getByRole('link', { name: 'Workers', exact: true }).click();
+		await expect(page).toHaveURL(/\/workers$/);
+		await expect(page.getByRole('heading', { name: 'Workers', level: 1 })).toBeVisible();
+		await expect(page.getByText('Doomed Worker')).toHaveCount(0);
+		await expect(page.getByText(doomed.name)).toHaveCount(0);
+	});
+
+	test('a failed read right after a delete does not leave the deleted Worksite on screen', async ({
+		page,
+		context
+	}) => {
+		await removeEveryWorksite(context);
+		const doomed = await nameWorksite(context, await createWorksite(context), testId('Doomed'));
+		const survivor = await nameWorksite(context, await createWorksite(context), testId('Survivor'));
+		await activateWorksite(context, doomed.id);
+		const dialog = await openConfirmation(page, doomed);
+
+		let reads = 0;
+		await page.route('**/api/dataset', (route) =>
+			reads++ === 0 ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()
+		);
+		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
+
+		await expect(page).toHaveURL(/\/overview$/);
+		await expect(
+			page.getByRole('button', { name: `Active Worksite: ${survivor.name}` })
+		).toBeVisible();
+		await expect(page.getByText(doomed.name)).toHaveCount(0);
+		// The failed one, then the fresh start's.
+		expect(reads).toBeGreaterThan(1);
 	});
 
 	test('warns it is the only Worksite and returns to the create-a-worksite state', async ({

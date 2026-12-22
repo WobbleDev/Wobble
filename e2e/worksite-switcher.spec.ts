@@ -1,4 +1,10 @@
-import { expect, test } from './fixtures.ts';
+import type { APIRequestContext, Browser } from '@playwright/test';
+import {
+	activeWorksiteHeaderName,
+	activeWorksiteStorageKey,
+	readStoredActiveWorksiteId
+} from './api.ts';
+import { expect, test, testId } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 
 test('the navigation rail creates and switches Worksites without carrying prior URL state', async ({
@@ -63,6 +69,92 @@ test('the navigation rail creates and switches Worksites without carrying prior 
 	await expect(
 		page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` })
 	).toBeVisible();
+});
+
+/**
+ * Two named Worksites, the first with a Worker, and a page on its Workers table. The context
+ * is built by hand: the fixture's pins every request to one Worksite in a header, which would
+ * hide where the app's own requests go.
+ */
+async function openFirstOfTwo(browser: Browser, baseURL: string, request: APIRequestContext) {
+	const make = async (name: string) => {
+		const created = await request.post('/api/worksite');
+		expect(created.status()).toBe(201);
+		const { worksite } = (await created.json()) as { worksite: { id: string } };
+		const headers = { [activeWorksiteHeaderName]: worksite.id };
+		expect((await request.put('/api/worksite', { headers, data: { name } })).ok()).toBe(true);
+		return { id: worksite.id, name, headers };
+	};
+	const previous = await make(testId('Previous'));
+	const other = await make(testId('Other'));
+	const worker = testId('Worker');
+	const added = await request.post('/api/workers', {
+		headers: previous.headers,
+		data: [{ name: worker }]
+	});
+	expect(added.ok()).toBe(true);
+
+	const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
+	await context.addInitScript(
+		([key, value]) => {
+			window.wobbleSkipSplash = true;
+			// Seeded once: afterwards the stored id is whatever the app made it.
+			if (!localStorage.getItem(key)) localStorage.setItem(key, value);
+		},
+		[activeWorksiteStorageKey, previous.id] as const
+	);
+	const page = await context.newPage();
+	await page.goto('/workers');
+	await appReady(page);
+	await expect(page.getByRole('row', { name: new RegExp(worker) })).toBeVisible();
+	return { context, page, previous, other, worker };
+}
+
+test('a switch leaves nothing of the previous Worksite on the page', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const { context, page, previous, other, worker } = await openFirstOfTwo(
+		browser,
+		baseURL!,
+		request
+	);
+
+	await page.getByRole('button', { name: `Active Worksite: ${previous.name}` }).click();
+	await page.getByRole('menuitem', { name: other.name, exact: true }).click();
+
+	await expect(page).toHaveURL(/\/overview$/);
+	await expect(page.getByRole('button', { name: `Active Worksite: ${other.name}` })).toBeVisible();
+	await expect(page.getByText(previous.name)).toHaveCount(0);
+	await expect(page.getByText(worker)).toHaveCount(0);
+	await page.getByRole('link', { name: 'Workers', exact: true }).click();
+	await expect(page).toHaveURL(/\/workers$/);
+	await expect(page.getByRole('heading', { name: 'Workers', level: 1 })).toBeVisible();
+	await expect(page.getByText(worker)).toHaveCount(0);
+	await expect(page.getByText(previous.name)).toHaveCount(0);
+	await context.close();
+});
+
+test('a new Worksite that cannot be read is not switched to', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const { context, page, previous } = await openFirstOfTwo(browser, baseURL!, request);
+	await page.route('**/api/dataset', (route) => route.fulfill({ status: 500, body: '{}' }));
+
+	await page.getByRole('button', { name: `Active Worksite: ${previous.name}` }).click();
+	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
+
+	await expect(page.getByRole('alert')).toHaveText('Could not switch the worksite.');
+	await expect(page).toHaveURL(/\/workers$/);
+	await expect(
+		page.getByRole('button', { name: `Active Worksite: ${previous.name}` })
+	).toBeVisible();
+	// Edits to the Worksite still on screen must keep going to it.
+	expect(await readStoredActiveWorksiteId(page)).toBe(previous.id);
+	await context.close();
 });
 
 test('the Settings breadcrumb omits the Worksite while other routes keep it', async ({

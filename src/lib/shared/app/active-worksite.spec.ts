@@ -303,4 +303,37 @@ describe('the Active Worksite', () => {
 		await open;
 		expect(t.stored()).toBe('a');
 	});
+
+	it('reads again after a page change it started was cancelled', async () => {
+		const t = setup();
+		// Both of its reloads are cancelled before the layout load runs.
+		t.host.show.mockResolvedValueOnce().mockResolvedValueOnce();
+		const refresh = t.owner.refresh();
+		await flush();
+		t.reads[0].resolve(snapshot('a', '1'));
+		await refresh;
+		const load = t.owner.load();
+		await flush();
+		expect(t.reads).toHaveLength(2);
+		const newer = snapshot('a', '2');
+		t.reads[1].resolve(newer);
+		await expect(load).resolves.toBe(newer);
+	});
+
+	it('keeps a switch made before an earlier switch has read', async () => {
+		const t = setup();
+		const joined = t.owner.open('b');
+		await flush();
+		const chosen = t.owner.open('c', { goto: '/overview' });
+		await flush();
+		t.reads[0].resolve(snapshot('b'));
+		await flush();
+		expect(t.reads[1].id).toBe('c');
+		expect(t.page()).toBeUndefined();
+		const c = snapshot('c');
+		t.reads[1].resolve(c);
+		await Promise.all([joined, chosen]);
+		expect(t.stored()).toBe('c');
+		expect(t.page()).toBe(c);
+	});
 });

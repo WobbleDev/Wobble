@@ -1,14 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// The only seams mocked are system boundaries: SvelteKit's navigation refresh and
-// Svelte's onDestroy, which needs a rendering component. The client encoding is real;
-// the scripted fetch adapter answers it and records what the Rust core would receive.
+// The only seam mocked is Svelte's onDestroy. The client encoding is real; the scripted
+// fetch adapter answers it and records what the Rust core would receive.
 // onDestroy needs a rendering component; the draft is built outside one here.
 vi.mock('svelte', async (importOriginal) => ({
 	...(await importOriginal<typeof import('svelte')>()),
 	onDestroy: vi.fn()
 }));
-vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(async () => {}) }));
 
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -16,8 +14,9 @@ import { UnsavedChanges } from '#lib/shared/app/unsaved-changes.svelte.ts';
 import { scriptFetch } from '#lib/testing/http.ts';
 import { ConfigurationDraftState } from './configuration-draft-state.svelte.ts';
 
-function openDraft() {
+function openDraft(refresh: () => Promise<void> = async () => {}) {
 	return new ConfigurationDraftState({
+		refresh,
 		attributes: [],
 		agitations: [{ id: 'ag-1', text: 'Parking fees' }],
 		languages: [{ id: 'lang-1', name: 'Spanish' }],
@@ -193,6 +192,7 @@ describe('ConfigurationDraftState', () => {
 describe('ConfigurationDraftState Attribute moves', () => {
 	function openDraftWithAttributes(attributes: WorkerAttributeDefinition[]) {
 		return new ConfigurationDraftState({
+			refresh: async () => {},
 			attributes,
 			agitations: [],
 			languages: [],
@@ -371,6 +371,7 @@ describe('ConfigurationDraftState five-level Attribute answers', () => {
 
 	function openDeep() {
 		return new ConfigurationDraftState({
+			refresh: async () => {},
 			attributes: [deepRegion],
 			agitations: [],
 			languages: [],
@@ -485,6 +486,7 @@ describe('ConfigurationDraftState five-level Attribute answers', () => {
 describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 	function openWith(answers: WorkerAttributeDefinition['answers']) {
 		return new ConfigurationDraftState({
+			refresh: async () => {},
 			attributes: [{ id: 'dept', name: 'Department', kind: 'category', answers }],
 			agitations: [],
 			languages: [],
@@ -620,5 +622,60 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 		expect(calls[0].path).toBe('/api/configuration/abbreviations');
 		expect(draft.answers.abbreviationShown(draft.draftAttributes[0].answers[0])).toBe('Night Svc.');
 		expect([...draft.answers.suggestedAbbreviations.keys()]).toEqual(['a']);
+	});
+});
+
+describe('ConfigurationDraftState refresh after a save', () => {
+	it('asks for one refresh after a save of several parts', async () => {
+		scriptFetch({
+			'PUT /api/worksite': () => ({}),
+			'PUT /api/agitations': () => ({})
+		});
+		const refresh = vi.fn(async () => {});
+		const draft = openDraft(refresh);
+		draft.worksiteName = 'Warehouse';
+		draft.agitations.input = 'Short breaks';
+		draft.agitations.add();
+
+		await draft.saveAll();
+
+		expect(refresh).toHaveBeenCalledTimes(1);
+		expect(draft.refreshErrorMessage).toBe('');
+	});
+
+	it('also refreshes when only part of a save succeeds', async () => {
+		scriptFetch({
+			'PUT /api/worksite': () => ({}),
+			'PUT /api/agitations': () => {
+				throw new Error('disk full');
+			}
+		});
+		const refresh = vi.fn(async () => {});
+		const draft = openDraft(refresh);
+		draft.worksiteName = 'Warehouse';
+		draft.agitations.input = 'Short breaks';
+		draft.agitations.add();
+
+		await draft.saveAll();
+
+		expect(refresh).toHaveBeenCalledTimes(1);
+		expect(draft.errorMessage).not.toBe('');
+	});
+
+	it('says when the refresh fails, and a retry clears the message', async () => {
+		scriptFetch({ 'PUT /api/worksite': () => ({}) });
+		const refresh = vi.fn(async () => {}).mockRejectedValueOnce(new Error('offline'));
+		const draft = openDraft(refresh);
+		draft.worksiteName = 'Warehouse';
+
+		await draft.saveAll();
+
+		expect(draft.refreshErrorMessage).toBe(String(m.configuration_refresh_failed()));
+		expect(draft.saving).toBe(false);
+
+		await draft.retryRefresh();
+
+		expect(refresh).toHaveBeenCalledTimes(2);
+		expect(draft.refreshErrorMessage).toBe('');
 	});
 });

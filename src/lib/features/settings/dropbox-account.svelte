@@ -6,7 +6,7 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { syncAction, syncAccount } from '#lib/client/sync-api.ts';
-	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { createSyncControls } from '#lib/shared/sync/sync-controls.svelte.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
@@ -47,15 +47,18 @@
 	);
 	const linkedLabel = $derived(account?.email ?? account?.accountId ?? null);
 
+	const activeWorksite = getActiveWorksite();
+
 	async function openWorksiteSync(worksiteId: string) {
 		if (switching) return;
 		switching = true;
 		try {
 			const activeId = (page.data.worksite as Worksite | null)?.id;
 			if (worksiteId !== activeId) {
-				await setActiveWorksite(worksiteId);
+				await activeWorksite.open(worksiteId, { goto: resolve('/configuration#sync') });
+			} else {
+				await goto(resolve('/configuration#sync'));
 			}
-			await goto(resolve('/configuration#sync'), { invalidateAll: true });
 		} finally {
 			switching = false;
 		}

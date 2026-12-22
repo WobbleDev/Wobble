@@ -5,13 +5,12 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { page } from '$app/state';
 	import { getContext, onMount, tick } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { resolve } from '$app/paths';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { syncAction, syncAccount } from '#lib/client/sync-api.ts';
-	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
 	import type { SyncPeer } from '#lib/client/generated/SyncPeer.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -49,14 +48,12 @@
 	const status = $derived(sync.status);
 	let evidence = $state('');
 	let syncSectionEl = $state<HTMLElement | null>(null);
+	const activeWorksite = getActiveWorksite();
 	const form = createSyncControls({
 		account: syncAccount,
 		action: syncAction,
 		reload: sync.load,
-		activate: async (id) => {
-			await setActiveWorksite(id);
-			await invalidateAll();
-		}
+		activate: (id) => activeWorksite.open(id)
 	});
 	const account = $derived(sync.account ?? form.account);
 	const ui = createConfigurationSyncState({
