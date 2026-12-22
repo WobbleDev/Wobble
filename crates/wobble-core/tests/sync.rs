@@ -11,5 +11,7 @@ mod crdt;
 mod lifecycle;
 #[path = "sync/rotation.rs"]
 mod rotation;
+#[path = "sync/storage_operations.rs"]
+mod storage_operations;
 #[path = "sync/transport.rs"]
 mod transport;
