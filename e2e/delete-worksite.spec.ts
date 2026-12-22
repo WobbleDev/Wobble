@@ -104,6 +104,14 @@ async function openConfirmation(page: Page, worksite: TestWorksite): Promise<Loc
 	return dialog;
 }
 
+/** Leaves an unsaved Worksite name in the Configuration draft. */
+async function typeWorksiteName(page: Page, name: string): Promise<void> {
+	await page.getByRole('button', { name: 'Edit worksite name' }).click();
+	const input = page.getByRole('textbox', { name: 'Worksite name' });
+	await input.fill(name);
+	await input.press('Enter');
+}
+
 /** Fills the typed confirmation the dialog asks for when the Worksite has Workers. */
 async function typeConfirmation(dialog: Locator, worksite: TestWorksite): Promise<void> {
 	await dialog
@@ -285,6 +293,80 @@ test.describe('Worksite deletion', () => {
 		await expect(page.getByText(doomed.name)).toHaveCount(0);
 		// The failed one, then the fresh start's.
 		expect(reads).toBeGreaterThan(1);
+	});
+
+	for (const { when, failFirstRead } of [
+		{ when: 'the read after it works', failFirstRead: false },
+		{ when: 'the read after it fails', failFirstRead: true }
+	]) {
+		test(`deleting with unsaved changes asks nothing more and drops them when ${when}`, async ({
+			page,
+			context
+		}) => {
+			await removeEveryWorksite(context);
+			const doomed = await nameWorksite(context, await createWorksite(context), testId('Doomed'));
+			const survivor = await nameWorksite(
+				context,
+				await createWorksite(context),
+				testId('Survivor')
+			);
+			await activateWorksite(context, doomed.id);
+			const dialog = await openConfirmation(page, doomed);
+			await dialog.getByRole('button', { name: 'Cancel' }).click();
+			await typeWorksiteName(page, 'Draft of the deleted one');
+			const prompts: string[] = [];
+			page.on('dialog', (prompt) => {
+				prompts.push(prompt.type());
+				void prompt.dismiss();
+			});
+			if (failFirstRead) {
+				let reads = 0;
+				await page.route('**/api/dataset', (route) =>
+					reads++ === 0 ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()
+				);
+			}
+
+			await page.getByRole('button', { name: deleteWorksiteButton }).click();
+			await page
+				.getByRole('alertdialog')
+				.getByRole('button', { name: deleteWorksiteButton })
+				.click();
+
+			await expect(page).toHaveURL(/\/overview$/);
+			await expect(
+				page.getByRole('button', { name: `Active Worksite: ${survivor.name}` })
+			).toBeVisible();
+			await expect(page.getByRole('alertdialog')).toHaveCount(0);
+			expect(prompts).toEqual([]);
+		});
+	}
+
+	test('a draft typed while the read after a delete is slow never reaches the next Worksite', async ({
+		page,
+		context
+	}) => {
+		await removeEveryWorksite(context);
+		const doomed = await nameWorksite(context, await createWorksite(context), testId('Doomed'));
+		const survivor = await nameWorksite(context, await createWorksite(context), testId('Survivor'));
+		await activateWorksite(context, doomed.id);
+		const dialog = await openConfirmation(page, doomed);
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let reads = 0;
+		await page.route('**/api/dataset', async (route) => {
+			if (reads++ === 0) await gate;
+			await route.fallback();
+		});
+
+		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
+		await expect.poll(() => reads).toBe(1);
+		await typeWorksiteName(page, 'Typed after the delete');
+		release();
+
+		await expect(
+			page.getByRole('button', { name: `Active Worksite: ${survivor.name}` })
+		).toBeVisible();
+		await expect(page.getByText('Typed after the delete')).toHaveCount(0);
 	});
 
 	test('warns it is the only Worksite and returns to the create-a-worksite state', async ({

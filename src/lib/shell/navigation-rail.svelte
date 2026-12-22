@@ -216,16 +216,14 @@
 		let created: string | undefined;
 		try {
 			created = await createWorksiteRequest(appliedLocale());
+			// Creating remembers the new Worksite at once. Until it can be shown, edits belong to
+			// the one still on screen: `open` remembers the new one when its data arrives.
+			storeActiveWorksiteId(shown);
 			await activeWorksite.open(created, {
 				goto: withQuery(resolve('/overview'), { setup: '1' })
 			});
 		} catch {
 			errorMessage = created === undefined ? m.nav_create_failed() : m.nav_switch_failed();
-			// Creating remembers the new Worksite at once. If it could not be shown, edits to the
-			// one still on screen must keep going to that one.
-			if (created !== undefined && readStoredActiveWorksiteId() === created) {
-				storeActiveWorksiteId(shown);
-			}
 		} finally {
 			isPending = false;
 		}

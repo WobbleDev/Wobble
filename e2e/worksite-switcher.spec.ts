@@ -157,6 +157,83 @@ test('a new Worksite that cannot be read is not switched to', async ({
 	await context.close();
 });
 
+test('edits made while a new Worksite is being read go to the one still on screen', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const { context, page, previous, worker } = await openFirstOfTwo(browser, baseURL!, request);
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	let reads = 0;
+	await page.route('**/api/dataset', async (route) => {
+		if (reads++ === 0) await gate;
+		await route.continue();
+	});
+
+	await page.getByRole('button', { name: `Active Worksite: ${previous.name}` }).click();
+	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
+	await expect.poll(() => reads).toBe(1);
+
+	const edit = page.waitForRequest((sent) => sent.method() === 'PATCH');
+	await page.getByRole('button', { name: `Edit assessment for ${worker}` }).click();
+	await page.getByRole('menuitemradio', { name: 'Leader' }).click();
+	const sent = await edit;
+	expect(sent.headers()[activeWorksiteHeaderName]).toBe(previous.id);
+	expect((await sent.response())?.ok()).toBe(true);
+
+	release();
+	await expect(page).toHaveURL(/\/overview\?setup=1$/);
+	expect(await readStoredActiveWorksiteId(page)).not.toBe(previous.id);
+	await context.close();
+});
+
+test('a new Worksite that gets shown stays remembered when a later read fails', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const { context, page, previous, worker } = await openFirstOfTwo(browser, baseURL!, request);
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	let reads = 0;
+	await page.route('**/api/dataset', async (route) => {
+		reads += 1;
+		if (reads === 1) {
+			const response = await route.fetch();
+			await gate;
+			return route.fulfill({ response });
+		}
+		if (reads === 2) return route.continue();
+		return route.fulfill({ status: 500, body: '{}' });
+	});
+	// Lets the save's held reply land before the switch is accepted.
+	await page.route('**/api/worksite/active', async (route) => {
+		release();
+		await new Promise((done) => setTimeout(done, 500));
+		await route.continue();
+	});
+
+	await page.getByRole('button', { name: `Edit assessment for ${worker}` }).click();
+	await page.getByRole('menuitemradio', { name: 'Leader' }).click();
+	await expect.poll(() => reads).toBe(1);
+	const created = page.waitForResponse(
+		(response) => response.url().endsWith('/api/worksite') && response.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: `Active Worksite: ${previous.name}` }).click();
+	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
+	const { worksite } = (await (await created).json()) as {
+		worksite: { id: string; name: string };
+	};
+
+	await expect(
+		page.getByRole('button', { name: `Active Worksite: ${worksite.name}` })
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Active Worksite: / })).toBeEnabled();
+	expect(await readStoredActiveWorksiteId(page)).toBe(worksite.id);
+	await context.close();
+});
+
 test('the Settings breadcrumb omits the Worksite while other routes keep it', async ({
 	page,
 	activeWorksite

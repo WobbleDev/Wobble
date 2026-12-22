@@ -96,6 +96,8 @@
 
 		pending = false;
 		confirmOpen = false;
+		// The dialog said the draft goes with the Worksite, so nothing is left to ask about.
+		configurationDraft.hasUnsavedChanges = false;
 		// Navigate only after a successful delete and outside the delete error path, so a failed
 		// navigation can never be reported as a failed deletion.
 		try {
