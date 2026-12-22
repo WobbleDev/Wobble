@@ -3,14 +3,21 @@
  * and ties, which Workers carry labels, and which region each tie belongs to.
  */
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { groupValue, isolatedDegrees, linkEndId } from './layout/graph-analysis.ts';
 import type { Point } from './layout/graph-layout.ts';
 import { separateOverlappingDots } from './layout/isolate-separation.ts';
-import { smallNetworkLimit, type MapLayoutMode } from './engine/types.ts';
+import { smallNetworkLimit, type MapLayoutMode, type NoAnswerWords } from './engine/types.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
 
 /** A box in one coordinate space: the free canvas, or a set of drawn positions. */
 type Box = { x: number; y: number; width: number; height: number };
+
+/** The no-answer words in the page's language, for the layout, which looks none up itself. */
+export const noAnswerWords: NoAnswerWords = {
+	label: (attribute) => m.mapping_no_answer_attribute({ attribute }),
+	description: 'No selection'
+};
 
 /** The derived view the canvas draws: what is visible, and what is emphasised. */
 export type MapViewModel = {

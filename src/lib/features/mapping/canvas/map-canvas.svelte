@@ -22,7 +22,7 @@
 		freeCanvasInMap,
 		freeCanvasInsets as readFreeCanvasInsets
 	} from '../layout/graph-free-canvas.ts';
-	import { cameraForSize, referenceFromCamera } from '../map-view-model.ts';
+	import { cameraForSize, referenceFromCamera, noAnswerWords } from '../map-view-model.ts';
 	import { smallNetworkLimit } from '../engine/types.ts';
 	import { createArranger, type ArrangeInput } from '../layout/graph-arrangement.ts';
 	import {
@@ -870,7 +870,8 @@
 			restingLabelIds: viewModel.restingLabelIds,
 			composes,
 			groupingAttribute,
-			subGroupingAttribute
+			subGroupingAttribute,
+			noAnswer: noAnswerWords
 		})
 	);
 
@@ -1017,6 +1018,7 @@
 		links: viewModel.layoutLinks,
 		groupingAttribute,
 		subGroupingAttribute,
+		noAnswer: noAnswerWords,
 		canvas: { width: layoutCanvas.width, height: layoutCanvas.height },
 		gap: groupGap,
 		composition

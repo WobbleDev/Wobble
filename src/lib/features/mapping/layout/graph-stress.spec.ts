@@ -16,6 +16,7 @@ import {
 	type StressNode
 } from './graph-stress.ts';
 import { answerIdsFixture, attributeFixture } from '#lib/testing/mapping/answer-fixtures.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 const N = (id: string): StressNode => ({ id });
 const L = (source: string, target: string): StressLink => ({ source, target });
@@ -133,7 +134,8 @@ describe('solver cost', () => {
 			groupingAttribute: attr('team', teams),
 			subGroupingAttribute: attr('shift', shifts),
 			canvas: { width: 1600, height: 1000 },
-			gap: 80
+			gap: 80,
+			noAnswer: noAnswerWords
 		});
 		const work = stressPairVisits() - before;
 

@@ -21,6 +21,7 @@ import {
 	attributeFixture
 } from '#lib/testing/mapping/answer-fixtures.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 const department = attributeFixture({
 	id: 'dept',
@@ -66,6 +67,7 @@ function input(overrides: Partial<ArrangeInput> & Pick<ArrangeInput, 'mode' | 'n
 		groupingAttribute: undefined,
 		canvas: { width: 800, height: 600 },
 		gap: 80,
+		noAnswer: noAnswerWords,
 		...overrides
 	} satisfies ArrangeInput;
 }
@@ -362,7 +364,8 @@ describe('arrange', () => {
 				links,
 				groupingAttribute: attributeFixture({ ...department, options: groups }),
 				canvas: { width: 1800, height: 1200 },
-				gap: 20
+				gap: 20,
+				noAnswer: noAnswerWords
 			})
 		);
 		const distance = (a: string, b: string) => {
@@ -401,7 +404,8 @@ describe('arrange', () => {
 				links,
 				groupingAttribute: attributeFixture({ ...department, options: groups }),
 				canvas: { width: 2400, height: 1600 },
-				gap: 30
+				gap: 30,
+				noAnswer: noAnswerWords
 			})
 		);
 		const distance = (a: string, b: string) => {
@@ -442,7 +446,8 @@ describe('arrange', () => {
 				links,
 				groupingAttribute: attributeFixture({ ...department, options: groups }),
 				canvas: { width: 2400, height: 1600 },
-				gap: 30
+				gap: 30,
+				noAnswer: noAnswerWords
 			})
 		);
 		const distance = (a: string, b: string) => {

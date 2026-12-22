@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { textStringsOf } from './map-drawing.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 const department: WorkerAttributeDefinition = {
 	id: 'dept',
@@ -44,7 +45,8 @@ const base = {
 	restingLabelIds: ['w1', 'w3'],
 	composes: true,
 	groupingAttribute: department,
-	subGroupingAttribute: undefined
+	subGroupingAttribute: undefined,
+	noAnswer: noAnswerWords
 };
 
 describe('textStringsOf', () => {

@@ -7,6 +7,7 @@ import collisionDotGrouped from '#lib/testing/mapping/mapping-label-collision-do
 import collisionSeed11 from '../../../../../e2e/fixtures/mapping-label-collision-seed-11.json' with { type: 'json' };
 import { attributeFixture, answerIdsFixture } from '#lib/testing/mapping/answer-fixtures.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 /**
  * A tie is drawn heavier when it joins two different groups (map-canvas draws
@@ -38,7 +39,8 @@ describe('cross-group ties on the captured fixtures', () => {
 				links,
 				groupingAttribute: department,
 				canvas: { width: 1280, height: 800 },
-				gap: 24
+				gap: 24,
+				noAnswer: noAnswerWords
 			});
 
 			expect([...crossLinkIds].sort()).toEqual(expected);
@@ -75,7 +77,8 @@ describe('cross-group ties on a literal graph', () => {
 			links,
 			groupingAttribute: department,
 			canvas: { width: 800, height: 600 },
-			gap: 24
+			gap: 24,
+			noAnswer: noAnswerWords
 		});
 
 		expect(crossLinkIds.has(links[0].id)).toBe(false);

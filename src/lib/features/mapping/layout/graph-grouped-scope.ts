@@ -388,6 +388,7 @@ function composeGroupedRoutes(
 				links,
 				groupingAttribute: grouping,
 				subGroupingAttribute: input.subGroupingAttribute,
+				noAnswer: input.noAnswer,
 				positions,
 				centres,
 				radiusFor: (id) => radiusById.get(id) ?? 0,

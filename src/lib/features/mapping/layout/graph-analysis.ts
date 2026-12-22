@@ -5,7 +5,7 @@
 import type { WorkerAttributeDefinition, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
 import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 import { heldIds, heldIdsOf, storesList } from '#lib/shared/workers/select-mode.ts';
-import { m } from '#lib/paraglide/messages.js';
+import type { NoAnswerWords } from '../engine/types.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 
 export type WorkerGraph = {
@@ -136,26 +136,38 @@ export type GraphBucketTree = GraphBucket & {
  * A bucket holding the workers with no answer is still a bucket, and reads by the
  * shared no-value rule: No followed by the Attribute's current configured name.
  */
-export function bucketLabel(value: string, attribute: WorkerAttributeDefinition): string {
+export function bucketLabel(
+	value: string,
+	attribute: WorkerAttributeDefinition,
+	noAnswer: NoAnswerWords
+): string {
 	const configured = answerText(attribute, value);
 	if (configured) return configured;
 
-	// The localized no-answer reading; the collision description follows the text
+	// The page's no-answer reading; the collision description follows the text
 	// that is actually displayed, so a renamed Attribute still reads correctly.
-	return m.mapping_no_answer_attribute({ attribute: attribute.name });
+	return noAnswer.label(attribute.name);
 }
 
 /** The secondary description the no-value bucket adds when a real answer collides. */
-function bucketDescription(value: string, attribute: WorkerAttributeDefinition): string {
+function bucketDescription(
+	value: string,
+	attribute: WorkerAttributeDefinition,
+	noAnswer: NoAnswerWords
+): string {
 	if (answerText(attribute, value)) return '';
-	const label = m.mapping_no_answer_attribute({ attribute: attribute.name });
-	return attribute.answers.some((answer) => answer.value === label) ? 'No selection' : '';
+	const label = noAnswer.label(attribute.name);
+	return attribute.answers.some((answer) => answer.value === label) ? noAnswer.description : '';
 }
 
 /** The bucket's full reading: the label, and the collision description when it has one. */
-function bucketReading(value: string, attribute: WorkerAttributeDefinition): string {
-	const label = bucketLabel(value, attribute);
-	const description = bucketDescription(value, attribute);
+function bucketReading(
+	value: string,
+	attribute: WorkerAttributeDefinition,
+	noAnswer: NoAnswerWords
+): string {
+	const label = bucketLabel(value, attribute, noAnswer);
+	const description = bucketDescription(value, attribute, noAnswer);
 	return description ? `${label} (${description})` : label;
 }
 
@@ -167,7 +179,8 @@ function bucketReading(value: string, attribute: WorkerAttributeDefinition): str
 export function buildBucketTree(
 	nodes: readonly WorkerGraphNode[],
 	groupAttribute: WorkerAttributeDefinition | undefined,
-	subGroupAttribute: WorkerAttributeDefinition | undefined
+	subGroupAttribute: WorkerAttributeDefinition | undefined,
+	noAnswer: NoAnswerWords
 ): GraphBucketTree[] {
 	if (!groupAttribute) return [];
 
@@ -183,7 +196,7 @@ export function buildBucketTree(
 			group = {
 				bucket: {
 					value: groupKey,
-					label: bucketReading(groupKey, groupAttribute),
+					label: bucketReading(groupKey, groupAttribute, noAnswer),
 					count: 0,
 					subGroups: []
 				},
@@ -202,7 +215,7 @@ export function buildBucketTree(
 		} else {
 			group.subGroups.set(childKey, {
 				value: childKey,
-				label: bucketReading(childKey, subGroupAttribute),
+				label: bucketReading(childKey, subGroupAttribute, noAnswer),
 				count: 1
 			});
 		}

@@ -18,6 +18,7 @@ import {
 	answerText,
 	attributeFixture
 } from '#lib/testing/mapping/answer-fixtures.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 const variants = ['free', 'grouped', 'nested'] as const;
 const canvas = { width: 1280, height: 800 };
@@ -200,7 +201,8 @@ function captureBaseline() {
 							})
 						: undefined,
 				canvas: { width: 1600, height: 1000 },
-				gap: 80
+				gap: 80,
+				noAnswer: noAnswerWords
 			};
 			const start = performance.now();
 			const result = arrange(input);
