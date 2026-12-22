@@ -10,11 +10,11 @@
 // jobs) and keeps only the selected Playwright runs.
 // Usage: npm run verify [-- --base <ref>] [--dry-run] [--e2e-only] [--out <file>]
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
-import { planChecks, routeChanges } from './verify-routing.ts';
+import { hasSmokeTag, planChecks, routeChanges } from './verify-routing.ts';
 
 const args = process.argv.slice(2);
 const option = (name) => {
@@ -35,7 +35,10 @@ const changed = [
 ].sort();
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+const specFiles = readdirSync('e2e').filter((file) => file.endsWith('.spec.ts'));
 const selection = routeChanges(changed, {
+	specFiles,
+	smokeSpecs: specFiles.filter((file) => hasSmokeTag(readFileSync(join('e2e', file), 'utf8'))),
 	areas: readJson('e2e/areas.json'),
 	suites: readJson('e2e/suites.json'),
 	uiSpecs: (await import('../e2e/ui-specs.ts')).uiSpecs

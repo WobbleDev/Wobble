@@ -1,7 +1,7 @@
 // `npm run context -- <name>`: where to start on a change. The entries are in
 // context-entries.ts; the areas come from the routing `npm run verify` uses.
 // Needs a Node that strips TypeScript types (22.18+ or 24), like verify.mjs.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { uiSpecs } from '../e2e/ui-specs.ts';
 import { entries } from './context-entries.ts';
 import { areasOfSpec, routeChanges } from './verify-routing.ts';
@@ -20,16 +20,22 @@ const readJson = (file: string) =>
 const areas = readJson('e2e/areas.json');
 const selection = routeChanges(
 	entry.owners.map((owner) => owner.file),
-	{ areas, suites: readJson('e2e/suites.json'), uiSpecs }
+	{
+		areas,
+		suites: readJson('e2e/suites.json'),
+		uiSpecs,
+		specFiles: readdirSync(new URL('../e2e', import.meta.url)),
+		// A `@smoke` run is only a few of a spec's tests, so it never counts as running a rule.
+		smokeSpecs: []
+	}
 );
-// A rule's browser spec can sit in an area the owner files do not select, so `verify`
-// would pass without running it.
+// A rule's browser spec can sit outside what the owner files select, so `verify` would pass
+// without running it.
+const run = new Set(Object.values(selection.files).flat());
 const skipped = entry.rules.flatMap(({ test }) => {
 	if (!test.startsWith('e2e/')) return [];
-	const owning = areasOfSpec(test.slice('e2e/'.length), areas);
-	return owning.some((area) => selection.areas.includes(area))
-		? []
-		: [`${test} (${owning.join(', ')} area)`];
+	const file = test.slice('e2e/'.length);
+	return run.has(file) ? [] : [`${test} (${areasOfSpec(file, areas).join(', ')} area)`];
 });
 const also = [
 	...selection.isolatedSuites.map((suite) => `the ${suite} suite`),
