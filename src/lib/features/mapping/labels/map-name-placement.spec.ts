@@ -28,6 +28,7 @@ import {
 } from './map-name-placement.ts';
 import type { MapViewModel } from '../map-view-model.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
+import { screenFixed, showsLabel } from '../map-style.ts';
 
 const node = (id: string, name: string, relationshipCount = 0) =>
 	({ id, name, relationshipCount, attributes: {}, assessment: 'Unassessed' }) as WorkerGraphNode;
@@ -64,6 +65,8 @@ function freeScene(overrides: Partial<NameScene> = {}, view: Partial<MapViewMode
 		grouped: false,
 		composed: false,
 		radiusFor: () => 8,
+		screenFixed,
+		showsLabel: (id) => showsLabel(id, scene.viewModel),
 		textSnapshot: undefined,
 		regions: [],
 		counts: new Map(),

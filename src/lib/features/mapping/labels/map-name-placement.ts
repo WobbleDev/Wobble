@@ -27,7 +27,6 @@ import {
 } from './graph-label-placement.ts';
 import { nameFontPx, type TextSnapshot } from '../engine/text.ts';
 import type { Rect } from './map-name-framing.ts';
-import { screenFixed, showsLabel } from '../map-style.ts';
 import type { MapViewModel } from '../map-view-model.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
 
@@ -51,6 +50,10 @@ export type NameScene = {
 	/** True when a composition that moved something is the drawing. */
 	readonly composed: boolean;
 	readonly radiusFor: (node: WorkerGraphNode) => number;
+	/** A screen size in map units at a zoom: the map's own rule, handed in by the page. */
+	readonly screenFixed: (size: number, zoom: number) => number;
+	/** Whether this Worker's name is drawn: the map's visibility rule, handed in by the page. */
+	readonly showsLabel: (nodeId: string) => boolean;
 	readonly textSnapshot: TextSnapshot | undefined;
 	readonly regions: readonly GroupRegion[];
 	readonly counts: ReadonlyMap<string, number>;
@@ -145,13 +148,13 @@ function regionLabelBox(
 		return { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
 	}
 	const zoom = scene.camera().zoom;
-	const fontSize = screenFixed(px, zoom);
+	const fontSize = scene.screenFixed(px, zoom);
 	const text = region.displayLabel ?? region.label;
 	const suffix = count !== undefined && region.displayCount !== false ? `  · ${count}` : '';
 	const width = [...(text + suffix)].length * fontSize * 0.72;
 	const { x, y, textAnchor } = region.labelAt;
 	const left = textAnchor === 'start' ? x : textAnchor === 'end' ? x - width : x - width / 2;
-	const pad = screenFixed(3, zoom);
+	const pad = scene.screenFixed(3, zoom);
 	return {
 		left: left - pad,
 		right: left + width + pad,
@@ -191,25 +194,32 @@ function placeNames(
 			// The heuristic intentionally leaves room for the proportional font's
 			// wider glyphs and the outline used to keep text readable on hulls.
 			width:
-				screenFixed(
+				scene.screenFixed(
 					textSnapshot?.names.get(node.id)?.width ??
 						estimateLabelWidth(text, nameFontPx) + text.length * nameFontPx * 0.12,
 					zoom
-				) + screenFixed(3, zoom),
-			height: screenFixed(Math.max(16, textSnapshot?.names.get(node.id)?.height ?? 16), zoom)
+				) + scene.screenFixed(3, zoom),
+			height: scene.screenFixed(Math.max(16, textSnapshot?.names.get(node.id)?.height ?? 16), zoom)
 		};
 	});
 	const ties: TieSegment[] = tiesAt(viewModel, positions);
-	const placements = placeLabels(requests, obstacles, screenFixed(8, zoom), input.reserved, ties, {
-		// Free keeps its names close: denser rings and a ring cost, so a name accepts a
-		// Relationship under it rather than travel. Grouped keeps the shipped cost model.
-		...(scene.grouped ? {} : freeNamePlacement),
-		kept: input.kept,
-		within: scene.nameBounds,
-		viewport: scene.grouped ? scene.viewport() : undefined,
-		dropOnNameCollision: input.dropIds,
-		dropMode: scene.narrow ? 'narrow' : 'after-search'
-	});
+	const placements = placeLabels(
+		requests,
+		obstacles,
+		scene.screenFixed(8, zoom),
+		input.reserved,
+		ties,
+		{
+			// Free keeps its names close: denser rings and a ring cost, so a name accepts a
+			// Relationship under it rather than travel. Grouped keeps the shipped cost model.
+			...(scene.grouped ? {} : freeNamePlacement),
+			kept: input.kept,
+			within: scene.nameBounds,
+			viewport: scene.grouped ? scene.viewport() : undefined,
+			dropOnNameCollision: input.dropIds,
+			dropMode: scene.narrow ? 'narrow' : 'after-search'
+		}
+	);
 	return { requests, placements };
 }
 
@@ -305,7 +315,7 @@ export function legacyPlacements(
 	const labelNodes = [...viewModel.labelIds]
 		.map((id) => visibleById.get(id))
 		.filter((node): node is WorkerGraphNode => node !== undefined)
-		.filter((node) => showsLabel(node.id, viewModel))
+		.filter((node) => scene.showsLabel(node.id))
 		.sort((a, b) =>
 			free
 				? freeRank(a.id) - freeRank(b.id) || (freeRank(a.id) === 0 ? restingNameOrder(a, b) : 0)
@@ -339,7 +349,7 @@ export function legacyPlacements(
 			named.set(request.id, {
 				...placement,
 				box,
-				leader: nameLeader(request, box, screenFixed(12, camera.zoom))
+				leader: nameLeader(request, box, scene.screenFixed(12, camera.zoom))
 			});
 		}
 	}
@@ -399,8 +409,8 @@ function composedPlacements(
 			x: point.x,
 			y: point.y,
 			radius: radiusFor(node),
-			width: screenFixed(size.width + 3, zoom),
-			height: screenFixed(size.height, zoom)
+			width: scene.screenFixed(size.width + 3, zoom),
+			height: scene.screenFixed(size.height, zoom)
 		};
 	};
 	const reserved: LabelBox[] = reservedNameBoxes(scene, scene.camera());
@@ -486,7 +496,7 @@ function composedPlacements(
 		return [{ id: node.id, x: point.x, y: point.y, radius: radiusFor(node) }];
 	});
 	const ties: TieSegment[] = scene.routeSegments ?? tiesAt(viewModel, drawn);
-	const found = placeLabels(requests, obstacles, screenFixed(8, zoom), reserved, ties, {
+	const found = placeLabels(requests, obstacles, scene.screenFixed(8, zoom), reserved, ties, {
 		rings: [1, 2, 3, 4, 5, 6],
 		tieWeight: 6,
 		viewport: scene.viewport(),
@@ -500,7 +510,7 @@ function composedPlacements(
 		placed.set(asked.id, {
 			...placement,
 			box,
-			leader: nameLeader(asked, box, screenFixed(12, zoom))
+			leader: nameLeader(asked, box, scene.screenFixed(12, zoom))
 		});
 	}
 	return placed;
@@ -515,5 +525,5 @@ export function placeAllNames(
 	if (!composedPacket) return legacyPlacements(scene, freeKept);
 	const placed = composedPlacements(scene, composedPacket);
 	// Only the names the visibility policy shows draw, wherever the rest were placed.
-	return new Map([...placed].filter(([id]) => showsLabel(id, scene.viewModel)));
+	return new Map([...placed].filter(([id]) => scene.showsLabel(id)));
 }

@@ -6,10 +6,10 @@ import {
 	isEgoLink,
 	linkOpacity,
 	nodeOpacity,
-	nodeRadius,
 	screenFixed,
 	showsLabel
 } from './map-style.ts';
+import { nodeRadius } from './engine/geometry.ts';
 import type { MapViewModel } from './map-view-model.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
 

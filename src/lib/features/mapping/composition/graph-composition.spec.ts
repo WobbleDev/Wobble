@@ -12,7 +12,7 @@ import {
 import { evaluateDrawing } from '../layout/graph-layout-quality.ts';
 import { flattenPath, pointInPolygon, polygonRelation } from '../layout/graph-shapes.ts';
 import { labelledWorkerIds } from '../map-view-model.ts';
-import { nodeRadius } from '../map-style.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import { compositionWorkLimits } from '../layout/graph-work-budget.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import {

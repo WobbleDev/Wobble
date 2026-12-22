@@ -21,7 +21,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { buildAdjacency } from '../layout/graph-analysis.ts';
 	import { assessmentCounts } from '../map-reading.ts';
-	import { nodeRadius } from '../map-style.ts';
+	import { nodeRadius } from '../engine/geometry.ts';
 	import { dotSizeKeyGeometry } from '../dot-size-key.ts';
 	import { evaluateHighlightQuery } from '../map-highlight-query.ts';
 	import {

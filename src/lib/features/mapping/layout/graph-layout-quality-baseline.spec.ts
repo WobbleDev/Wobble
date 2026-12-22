@@ -11,7 +11,7 @@ import {
 	qualityArrangeInput
 } from '#lib/testing/mapping/graph-layout-quality-fixture.ts';
 import { scoreLayoutQuality } from '#lib/testing/mapping/layout-quality-scorer.ts';
-import { nodeRadius } from '../map-style.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import type { Point } from './graph-layout.ts';
 import {
 	answerIdsFixture,

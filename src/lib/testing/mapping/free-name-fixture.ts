@@ -26,7 +26,7 @@ import {
 	type PlacedName
 } from '#lib/features/mapping/labels/map-name-placement.ts';
 import { fitCamera } from '#lib/features/mapping/canvas/map-pan-zoom.svelte.ts';
-import { nodeRadius } from '#lib/features/mapping/map-style.ts';
+import { nodeRadius } from '#lib/features/mapping/engine/geometry.ts';
 import {
 	isolateDrawnLinkIds,
 	isolateFitPositions,
@@ -35,6 +35,7 @@ import {
 	type MapViewModel
 } from '#lib/features/mapping/map-view-model.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
+import { screenFixed, showsLabel } from '#lib/features/mapping/map-style.ts';
 
 /** What the pointer or the card is on; the rest of the view model follows from it as it does in the map. */
 export type FreeFocus = { hoveredId?: string; selectedId?: string; isolated?: boolean };
@@ -102,8 +103,11 @@ export function freeNamedMap(
 
 	/** The name scene at a camera. `framedZoom` is where whole-map framing holds. */
 	function sceneAt(camera: Camera, focus: FreeFocus = {}, framedZoom = camera.zoom): NameScene {
+		const viewModel = viewModelFor(focus);
 		return {
-			viewModel: viewModelFor(focus),
+			viewModel,
+			screenFixed,
+			showsLabel: (id) => showsLabel(id, viewModel),
 			grouped: false,
 			composed: false,
 			radiusFor,
@@ -220,7 +224,9 @@ export function isolatedNames(
 	function sceneFor(hoveredId = ''): NameScene {
 		const read = hoveredId || anchor;
 		const spotlightIds = new Set([read, ...(map.neighbours.get(read) ?? [])]);
-		return {
+		const scene: NameScene = {
+			screenFixed,
+			showsLabel: (id) => showsLabel(id, scene.viewModel),
 			viewModel: {
 				effectiveLayout: 'free',
 				isolated: true,
@@ -254,6 +260,7 @@ export function isolatedNames(
 			atReference: false,
 			narrow: surface.width < NARROW_BREAKPOINT
 		};
+		return scene;
 	}
 	return { neighbours: map.neighbours, visibleNodes, sceneFor };
 }
