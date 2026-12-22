@@ -10,7 +10,6 @@ vi.mock('svelte', async (importOriginal) => ({
 	...(await importOriginal<typeof import('svelte')>()),
 	onDestroy: vi.fn()
 }));
-vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(async () => {}) }));
 
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { scriptFetch } from '#lib/testing/http.ts';
@@ -34,6 +33,7 @@ const attributes: WorkerAttributeDefinition[] = [
 
 function open(initial: WorkerAttributeDefinition[] = attributes) {
 	return new ConfigurationDraftState({
+		refresh: async () => {},
 		attributes: initial,
 		agitations: [
 			{ id: 'pay', text: 'Pay' },

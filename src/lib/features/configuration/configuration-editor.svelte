@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
 	import { getContext, tick, untrack } from 'svelte';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
@@ -55,13 +56,15 @@
 	} = $props();
 
 	const configurationDraft = getContext<ConfigurationDraftContext>(configurationDraftContextKey);
+	const activeWorksite = getActiveWorksite();
 	const draftState = new ConfigurationDraftState(
 		untrack(() => ({
 			attributes,
 			agitations,
 			languages,
 			worksite,
-			configurationDraft
+			configurationDraft,
+			refresh: () => activeWorksite.refresh()
 		}))
 	);
 	const attributeColumnTitle = m.configuration_worker_column_title();

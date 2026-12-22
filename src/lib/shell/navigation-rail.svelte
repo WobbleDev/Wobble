@@ -4,7 +4,6 @@
 	 * unsaved Configuration changes.
 	 */
 	import { getContext } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { withQuery } from '#lib/shared/app/navigation.ts';
@@ -37,13 +36,18 @@
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import {
 		createWorksite as createWorksiteRequest,
-		getWorksiteCounts,
-		setActiveWorksite
+		getWorksiteCounts
 	} from '#lib/client/worksite-api.ts';
+	import {
+		readStoredActiveWorksiteId,
+		storeActiveWorksiteId
+	} from '#lib/client/active-worksite-storage.ts';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 
 	let { worksite, worksites }: { worksite: Worksite | null; worksites: readonly Worksite[] } =
 		$props();
 	const unsavedChanges = getUnsavedChanges();
+	const activeWorksite = getActiveWorksite();
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const joinHost = getContext<JoinDialogHost>(joinDialogHostKey);
 	const rail = Sidebar.useSidebar();
@@ -119,8 +123,7 @@
 		errorMessage = '';
 
 		try {
-			await setActiveWorksite(id);
-			await goto(resolve('/overview'), { invalidateAll: true });
+			await activeWorksite.open(id, { goto: resolve('/overview') });
 		} catch {
 			errorMessage = m.nav_switch_failed();
 		} finally {
@@ -209,11 +212,18 @@
 		isPending = true;
 		errorMessage = '';
 
+		const shown = readStoredActiveWorksiteId();
+		let created: string | undefined;
 		try {
-			await createWorksiteRequest(appliedLocale());
-			await goto(withQuery(resolve('/overview'), { setup: '1' }), { invalidateAll: true });
+			created = await createWorksiteRequest(appliedLocale());
+			// Creating remembers the new Worksite at once. Until it can be shown, edits belong to
+			// the one still on screen: `open` remembers the new one when its data arrives.
+			storeActiveWorksiteId(shown);
+			await activeWorksite.open(created, {
+				goto: withQuery(resolve('/overview'), { setup: '1' })
+			});
 		} catch {
-			errorMessage = m.nav_create_failed();
+			errorMessage = created === undefined ? m.nav_create_failed() : m.nav_switch_failed();
 		} finally {
 			isPending = false;
 		}

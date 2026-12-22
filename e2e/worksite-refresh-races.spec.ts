@@ -70,14 +70,12 @@ test('a late reply for the old Worksite cannot undo a switch', async ({
 		await route.fulfill({ response });
 		landed.open();
 	});
-	// The switch reloads the app's data, starting with this read. Hold it until the old
-	// Worksite's reply has arrived, after the switch was accepted.
-	await page.route('**/api/boot-status', async (route) => {
-		if (held) {
-			reply.open();
-			await landed.opened;
-		}
-		await route.continue();
+	// Let it go once the switch has been accepted: the switch waits for this read before it
+	// reads the new Worksite.
+	await page.route('**/api/worksite/active', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response });
+		reply.open();
 	});
 
 	await makeLeader(page);

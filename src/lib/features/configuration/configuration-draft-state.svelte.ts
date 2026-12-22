@@ -2,7 +2,6 @@
  * The live Configuration draft for the current visit. It owns the unsaved edits, so
  * the navigation rail can warn before you switch Worksite.
  */
-import { invalidateAll } from '$app/navigation';
 import { onDestroy, tick, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { m } from '#lib/paraglide/messages.js';
@@ -173,13 +172,18 @@ export class ConfigurationDraftState {
 		this.addAttempted ? getAttributeNameError(this.addAttributeName, this.draftAttributes) : ''
 	);
 
+	private readonly refresh: () => Promise<void>;
+
 	constructor(options: {
 		attributes: readonly WorkerAttributeDefinition[];
 		agitations: readonly Agitation[];
 		languages: readonly Language[];
 		worksite: Worksite;
 		configurationDraft: ConfigurationDraftContext;
+		/** Reads the saved data again and shows it. Rejects when it cannot. */
+		refresh: () => Promise<void>;
 	}) {
+		this.refresh = options.refresh;
 		const { attributes, agitations, languages, worksite, configurationDraft } = options;
 
 		this.worksiteName = untrack(() => worksite.name);
@@ -428,7 +432,7 @@ export class ConfigurationDraftState {
 			if (savedAny) {
 				this.refreshingData = true;
 				try {
-					await invalidateAll();
+					await this.refresh();
 				} catch {
 					this.refreshErrorMessage = m.configuration_refresh_failed();
 				} finally {
@@ -441,7 +445,7 @@ export class ConfigurationDraftState {
 
 		this.refreshingData = true;
 		try {
-			await invalidateAll();
+			await this.refresh();
 		} catch {
 			this.refreshErrorMessage = m.configuration_refresh_failed();
 		} finally {
@@ -458,7 +462,7 @@ export class ConfigurationDraftState {
 		this.saving = true;
 		this.refreshingData = true;
 		try {
-			await invalidateAll();
+			await this.refresh();
 			this.refreshErrorMessage = '';
 		} catch {
 			this.refreshErrorMessage = m.configuration_refresh_failed();

@@ -131,3 +131,23 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 	await createRequest;
 	await expect(page).toHaveURL(/\/overview\?setup=1$/);
 });
+
+test('a saved Worksite name reaches the navigation rail without a reload', async ({
+	page,
+	activeWorksite
+}) => {
+	await page.goto('/configuration');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Edit worksite name' }).click();
+	const input = page.getByRole('textbox', { name: 'Worksite name' });
+	await input.fill('Renamed Worksite');
+	await input.press('Enter');
+	await page.getByRole('button', { name: 'Save all' }).click();
+
+	await expect(
+		page.getByRole('button', { name: 'Active Worksite: Renamed Worksite' })
+	).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` })
+	).toHaveCount(0);
+});
