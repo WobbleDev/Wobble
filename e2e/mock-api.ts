@@ -7,6 +7,7 @@ import type { Agitation } from '../src/lib/client/generated/Agitation.ts';
 import { assessmentOptions } from '../src/lib/domain-vocabulary.ts';
 import type { DatasetReply } from '../src/lib/client/generated/DatasetReply.ts';
 import type { Language } from '../src/lib/client/generated/Language.ts';
+import type { RuntimeReply } from '../src/lib/client/generated/RuntimeReply.ts';
 import type { SavedView } from '../src/lib/client/generated/SavedView.ts';
 import type { StoredAnswer } from '../src/lib/client/generated/StoredAnswer.ts';
 import type { Worker } from '../src/lib/client/generated/Worker.ts';
@@ -109,6 +110,11 @@ function syncRelationships(workers: Worker[], subject: Worker, nextIds: string[]
 	}
 }
 
+/** A request the mock does not model. The `ui` fixtures fail any test that makes one. */
+function unhandled(request: string): MockResponse {
+	return { status: 599, body: { message: `Unhandled mock API request: ${request}` } };
+}
+
 /**
  * Stateful in-memory backend for the fast `ui` Playwright suite. Replaces `e2e/recordings/`
  * without starting Rust or `wobble-dev-shim`.
@@ -191,7 +197,10 @@ export function createMockBackend(): MockBackend {
 			return { status: 200, body: { settings } };
 		}
 		if (method === 'PUT' && path === '/api/settings') {
-			if (payload) settings = { ...settings, ...(payload as Partial<AppSettings>) };
+			if (!payload || Object.keys(payload).some((key) => !(key in defaultAppSettings))) {
+				return unhandled(`${method} ${path} with an unknown setting`);
+			}
+			settings = { ...settings, ...(payload as Partial<AppSettings>) };
 			return { status: 200, body: { settings } };
 		}
 		if (method === 'DELETE' && path === '/api/settings') {
@@ -257,7 +266,12 @@ export function createMockBackend(): MockBackend {
 		if (method === 'GET' && path === '/api/runtime') {
 			return {
 				status: 200,
-				body: { version: '0.0.1', dataFile: '/mock/wobble.sqlite', schemaVersion: 31 }
+				body: {
+					appVersion: '0.0.1',
+					build: 'wobble-core 0.0.1 (mock)',
+					platform: 'macOS · Apple silicon',
+					schemaVersion: 31
+				} satisfies RuntimeReply
 			};
 		}
 		if (method === 'GET' && path === '/api/data-file') {
@@ -319,7 +333,7 @@ export function createMockBackend(): MockBackend {
 			const text = typeof payload?.text === 'string' ? payload.text.trim() : 'Agitation';
 			const agitation: Agitation = { id: randomUUID(), text };
 			agitations.push(agitation);
-			return { status: 201, body: { agitation } };
+			return { status: 200, body: { agitation, created: true } };
 		}
 		if (method === 'PUT' && path === '/api/agitations') {
 			if (Array.isArray(body)) {
@@ -337,7 +351,7 @@ export function createMockBackend(): MockBackend {
 			const name = typeof payload?.name === 'string' ? payload.name.trim() : 'Language';
 			const language: Language = { id: randomUUID(), name };
 			languages.push(language);
-			return { status: 201, body: { language } };
+			return { status: 200, body: { language, created: true } };
 		}
 		if (method === 'POST' && path === '/api/workers') {
 			if (Array.isArray(body)) {
@@ -417,6 +431,8 @@ export function createMockBackend(): MockBackend {
 					syncRelationships(workers, worker, next);
 				} else if (payload.field === 'attribute' && typeof payload.attributeId === 'string') {
 					worker.attributes[payload.attributeId] = payload.value as string | string[];
+				} else {
+					return unhandled(`${method} ${path} for field ${String(payload.field)}`);
 				}
 				return { status: 200, body: { worker } };
 			}
@@ -430,10 +446,14 @@ export function createMockBackend(): MockBackend {
 			}
 		}
 
-		return { status: 599, body: { message: `Unhandled mock API request: ${method} ${path}` } };
+		return unhandled(`${method} ${path}`);
 	};
 
-	return { worksite, handle };
+	return {
+		worksite,
+		// A reply is a copy, as it is over HTTP, so later writes never change one a spec still holds.
+		handle: (...args) => structuredClone(handle(...args))
+	};
 }
 
 /** Playwright `APIRequestContext` adapter backed by `createMockBackend()`. */

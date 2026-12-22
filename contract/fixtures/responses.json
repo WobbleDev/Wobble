@@ -216,7 +216,7 @@
         "enabled": true,
         "failure": null,
         "frequency": "daily",
-        "lastBackupAt": "2026-12-20T23:07:19Z"
+        "lastBackupAt": "2026-01-02T03:04:05Z"
       },
       "ran": true
     }
@@ -239,8 +239,8 @@
     "requestBody": null,
     "status": 200,
     "body": {
-      "modifiedAt": "2026-12-20T23:07:19.934Z",
-      "path": "/private/var/folders/kg/kch9kks11ps4xl8w3_w75m6w0000gn/T/wobble-core-test-16286/contract-responses.sqlite",
+      "modifiedAt": "2026-01-02T03:04:05Z",
+      "path": "/fixture/workers.sqlite",
       "sizeBytes": 4096
     }
   },
@@ -479,7 +479,7 @@
     },
     "status": 200,
     "body": {
-      "safetyCopyPath": "/private/var/folders/kg/kch9kks11ps4xl8w3_w75m6w0000gn/T/wobble-core-test-16286/contract-responses.sqlite.pre-erase-20261220T230720.sqlite"
+      "safetyCopyPath": "/fixture/workers.sqlite.pre-erase.sqlite"
     }
   }
 ]

@@ -28,6 +28,34 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract/fixtures/responses.json")
 }
 
+/// Replaces what differs between machines and runs (paths, clocks, build details), so the
+/// committed fixture can be compared with a fresh capture.
+fn settle(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(settle),
+        Value::Object(fields) => {
+            for (key, field) in fields {
+                let settled = match key.as_str() {
+                    "path" => json!("/fixture/workers.sqlite"),
+                    "safetyCopyPath" => json!("/fixture/workers.sqlite.pre-erase.sqlite"),
+                    "modifiedAt" | "lastBackupAt" => json!("2026-01-02T03:04:05Z"),
+                    "sizeBytes" => json!(4096),
+                    "build" => json!("wobble-core 0.0.1 (debug)"),
+                    "platform" => json!("macOS · Apple silicon"),
+                    _ => {
+                        settle(field);
+                        continue;
+                    }
+                };
+                if !field.is_null() {
+                    *field = settled;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn capture_canonical_responses() -> Vec<ResponseFixture> {
     let db_path = temp_db_path("contract-responses.sqlite");
     remove_database(&db_path);
@@ -53,12 +81,14 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
             resp.status,
             resp.body
         );
+        let mut reply = resp.body;
+        settle(&mut reply);
         fixtures.push(ResponseFixture {
             method: method.to_owned(),
             path: path.to_owned(),
             request_body: body.unwrap_or(Value::Null),
             status: resp.status,
-            body: resp.body,
+            body: reply,
         });
     };
 
@@ -152,7 +182,19 @@ fn regenerate_responses_fixture() {
 }
 
 #[test]
-fn canonical_routes_return_2xx() {
-    let fixtures = capture_canonical_responses();
-    assert!(!fixtures.is_empty());
+fn the_committed_fixture_matches_what_the_core_replies() {
+    let committed: Vec<ResponseFixture> =
+        serde_json::from_str(&std::fs::read_to_string(fixture_path()).expect("reads the fixture"))
+            .expect("parses the fixture");
+    let current = capture_canonical_responses();
+    assert_eq!(committed.len(), current.len(), "regenerate responses.json");
+    for (committed, current) in committed.iter().zip(&current) {
+        assert_eq!(
+            serde_json::to_value(committed).unwrap(),
+            serde_json::to_value(current).unwrap(),
+            "{} {} changed; regenerate responses.json if that is intended",
+            current.method,
+            current.path
+        );
+    }
 }
