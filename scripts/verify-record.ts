@@ -4,8 +4,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
 	closeSync,
-	copyFileSync,
-	existsSync,
 	lstatSync,
 	mkdtempSync,
 	openSync,
@@ -14,11 +12,10 @@ import {
 	renameSync,
 	rmSync,
 	statSync,
-	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import type { CheckPlan, Selection, SuiteFiles } from './verify-routing.ts';
 
 export interface Snapshot {
@@ -83,48 +80,36 @@ export interface VerifyRecord {
 	writtenDuringRun: string[];
 	results: CheckRecord[];
 	firstFailure: Failure | null;
-	/** What the checks said. Whether that still holds is `recordState`. */
-	verdict: 'unfinished' | 'passed' | 'failed';
+	/** `out of date` when files changed during the run. Whether it still holds is `recordState`. */
+	verdict: 'unfinished' | 'passed' | 'failed' | 'out of date';
 }
 
 /**
- * The tree of the working copy at `cwd`, built in a temporary copy of the index so the real one
- * is left alone. `null` when it cannot be trusted to show every change.
+ * The tree of the working copy at `cwd`, built in a temporary index so the real one is left
+ * alone. `null` when it cannot be trusted to show every change.
  */
 export function snapshot(cwd: string): Snapshot | null {
 	const temp = mkdtempSync(join(tmpdir(), 'wobble-index-'));
 	const index = join(temp, 'index');
-	const git = (dir: string, args: string[], env: NodeJS.ProcessEnv = process.env) => {
+	const git = (dir: string, args: string[], env = process.env, input?: string) => {
 		const run = spawnSync(
 			'git',
 			['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', ...args],
-			{ cwd: dir, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+			{ cwd: dir, env, input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
 		);
 		if (run.status !== 0) throw new Error(run.stderr);
 		return run.stdout;
 	};
 	try {
 		const root = git(cwd, ['rev-parse', '--show-toplevel']).trim();
-		const source = resolve(root, git(root, ['rev-parse', '--git-path', 'index']).trim());
 		const env = { ...process.env, GIT_INDEX_FILE: index };
-		// Git trusts its cached file stats for files older than the index. A very old index makes
-		// it read every file, so a same-size edit with the same time stamp is still seen.
-		const age = () => utimesSync(index, 1, 1);
-		if (existsSync(source)) {
-			copyFileSync(source, index);
-			age();
-		}
-		// `git add` passes over files marked assume-unchanged or skip-worktree.
-		const marked = git(root, ['ls-files', '-v', '-z'], env)
-			.split('\0')
-			.filter((line) => /^[a-zS] /.test(line))
-			.map((line) => line.slice(2));
-		if (marked.length > 0) {
-			git(root, ['update-index', '--no-assume-unchanged', '--', ...marked], env);
-			git(root, ['update-index', '--no-skip-worktree', '--', ...marked], env);
-			age();
-		}
+		// A fresh index holds no cached file stats and no assume-unchanged or skip-worktree marks,
+		// so `git add` reads every file.
+		git(root, ['read-tree', 'HEAD'], env);
 		git(root, ['add', '-A'], env);
+		// A file staged with `add -f` is tracked, though `add -A` passes over it as ignored.
+		const tracked = git(root, ['ls-files', '-z']);
+		git(root, ['update-index', '--add', '--remove', '-z', '--stdin'], env, tracked);
 		const tree = git(root, ['write-tree'], env).trim();
 		const entries = git(root, ['ls-files', '-s', '-z'], env).split('\0').filter(Boolean);
 		// A nested repository is one entry: edits inside it would not change the tree.
@@ -153,10 +138,7 @@ export function writtenSince(root: string, files: string[], marker: string): str
 }
 
 /** How a record reads now. `present` is the tree of the working copy at this moment. */
-export function recordState(
-	record: VerifyRecord,
-	present: string | null
-): 'unfinished' | 'out of date' | 'passed' | 'failed' {
+export function recordState(record: VerifyRecord, present: string | null): VerifyRecord['verdict'] {
 	if (record.verdict === 'unfinished') return 'unfinished';
 	const { start, end } = record.fingerprint;
 	const current =
@@ -187,7 +169,12 @@ export function runCheck(
 		}
 	};
 	const timer = echo ? setInterval(copy, 100) : undefined;
-	const child = spawn(check.command, check.args, { stdio: ['inherit', output, output], env });
+	// Its own process group, so a signal can stop everything the check started.
+	const child = spawn(check.command, check.args, {
+		stdio: ['ignore', output, output],
+		env,
+		detached: true
+	});
 	const done = new Promise<{ status: number | null; signal: string | null }>((settle) => {
 		const finish = (status: number | null, signal: string | null) => {
 			clearInterval(timer);
@@ -291,7 +278,7 @@ export function summaryLines(
 	const { start, end } = record.fingerprint;
 	const why =
 		state === 'out of date'
-			? ` (the checks ${record.verdict}, but the result does not match the files)`
+			? ` (the checks ${record.firstFailure ? 'failed' : 'passed'}, but the files changed)`
 			: '';
 	const lines = [`Verify: ${state}${why}`];
 	if (!start || (record.verdict !== 'unfinished' && !end)) {

@@ -26,6 +26,7 @@ import { createServer } from 'node:net';
 import { join, relative, resolve } from 'node:path';
 import {
 	browserResult,
+	recordState,
 	rerunCommand,
 	runCheck,
 	snapshot,
@@ -75,14 +76,28 @@ if (!dryRun) {
 	process.env.WOBBLE_HEAVY_LOCK_HELD = '1';
 	process.on('exit', () => rmSync(heavyLock, { recursive: true, force: true }));
 }
-// A signal is passed to the running check and leaves the record unfinished; a second one exits at once.
+// A signal interrupts everything the running check started and leaves the record unfinished; a
+// second one kills it all and exits at once. The check gets SIGINT whichever signal came:
+// Playwright stops its web server on that one, and leaves it running on SIGTERM.
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'];
 let running;
 let interrupted = false;
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+const stop = (signal) => {
+	try {
+		process.kill(-running.pid, signal);
+	} catch {
+		// Nothing of it is left.
+	}
+};
+for (const signal of signals) {
 	process.on(signal, () => {
-		if (!running || interrupted) process.exit(130);
+		if (!running) process.exit(130);
+		if (interrupted) {
+			stop('SIGKILL');
+			process.exit(130);
+		}
 		interrupted = true;
-		running.kill(signal);
+		stop('SIGINT');
 	});
 }
 
@@ -198,9 +213,10 @@ for (const [index, check] of plan.entries()) {
 	});
 	running = child;
 	const run = await done;
+	interrupted ||= signals.includes(run.signal) || [130, 143].includes(run.status);
+	// Before the lock goes: a process that ignored the signal may have outlived the check.
+	if (interrupted) stop('SIGKILL');
 	running = undefined;
-	interrupted ||=
-		['SIGINT', 'SIGTERM', 'SIGHUP'].includes(run.signal) || [130, 143].includes(run.status);
 	if (interrupted) break;
 	entry.status = run.status === 0 ? 'passed' : 'failed';
 	entry.exitCode = run.status;
@@ -235,6 +251,7 @@ if (!interrupted) {
 		marker
 	);
 	record.verdict = record.results.every((entry) => entry.status === 'passed') ? 'passed' : 'failed';
+	record.verdict = recordState(record, present);
 }
 save();
 

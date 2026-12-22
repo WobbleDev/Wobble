@@ -69,7 +69,10 @@ stop_shim() {
 		shim_pid=
 	fi
 }
-trap 'stop_shim; heavy_release' EXIT INT TERM
+trap 'stop_shim; heavy_release' EXIT
+# A signal ends the run; without the exit the shell would go on to the next suite.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 start_shim() {
 	db=$1

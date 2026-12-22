@@ -38,6 +38,8 @@ afterEach(() => {
 	}
 });
 afterAll(() => {
+	// A test that failed early may have left a held check behind.
+	for (const pid of temps.flatMap(held).filter(alive)) process.kill(pid, 'SIGKILL');
 	vi.unstubAllEnvs();
 	for (const temp of temps) rmSync(temp, { recursive: true, force: true });
 });
@@ -100,6 +102,15 @@ describe('the fingerprint', { timeout: 30_000 }, () => {
 		git(root, 'add', '-A');
 		git(root, 'commit', '--quiet', '-m', 'same content');
 		expect(tree(root)).toBe(before);
+	});
+
+	it('covers an ignored file that was staged anyway', () => {
+		const root = repository();
+		write(root, 'ignored/kept.txt', 'one\n');
+		git(root, 'add', '-f', 'ignored/kept.txt');
+		const before = tree(root);
+		write(root, 'ignored/kept.txt', 'two\n');
+		expect(tree(root)).not.toBe(before);
 	});
 
 	it('leaves the real index alone', () => {
@@ -223,12 +234,21 @@ describe('how a record reads', () => {
 
 // Each stand-in check prints a line, then does what the environment asks of it by name.
 const checkScript = `
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const name = process.argv[2];
 console.log('output of ' + name);
 console.error('errors of ' + name);
 if (process.env.HOLD === name) {
+	// A child of the check's own, which shrugs off the gentler signals.
+	const stubborn = "for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => {}); setInterval(() => {}, 1000);";
+	const child = spawn(process.execPath, ['-e', stubborn], { stdio: 'ignore' });
+	child.unref();
+	mkdirSync('ignored', { recursive: true });
+	writeFileSync('ignored/pids', process.pid + ' ' + child.pid);
+	console.log('holding ' + name);
 	while (!existsSync('ignored/go')) await new Promise((done) => setTimeout(done, 20));
+	child.kill('SIGKILL');
 }
 if (process.env.REWRITE === name) writeFileSync('tracked.txt', readFileSync('tracked.txt'));
 if (process.env.ADD === name) writeFileSync('added.txt', 'new');
@@ -271,6 +291,16 @@ function project() {
 	return root;
 }
 
+// A process nothing has reaped yet (state Z) has stopped.
+const alive = (pid: number) =>
+	/^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout);
+
+/** The held check and its child, which are in a group of their own. */
+const held = (root: string) =>
+	existsSync(join(root, 'ignored/pids'))
+		? readFileSync(join(root, 'ignored/pids'), 'utf8').split(' ').map(Number)
+		: [];
+
 /** Start verify in `root`, with a lock of its own and none of the caller's settings. */
 function start(root: string, args: string[] = [], env: Record<string, string> = {}, lock?: string) {
 	const inherited = Object.entries(process.env).filter(
@@ -305,6 +335,37 @@ function readRecord(root: string): VerifyRecord {
 	expect(others).toEqual([]);
 	return JSON.parse(readFileSync(join(dir, file), 'utf8'));
 }
+
+describe('e2e-all.sh', { timeout: 60_000 }, () => {
+	it('ends on a signal instead of going on to the next suite', async () => {
+		// Stand-ins on PATH: the build does nothing, and each Playwright run waits to be stopped.
+		const bin = temporary();
+		const calls = join(bin, 'calls');
+		write(bin, 'npm', '#!/bin/sh\n');
+		write(bin, 'npx', `#!/bin/sh\necho run >>'${calls}'\nexec sleep 30\n`);
+		for (const name of ['npm', 'npx']) chmodSync(join(bin, name), 0o755);
+		const child = spawn(resolve('scripts/e2e-all.sh'), ['ui', 'ui'], {
+			env: {
+				...process.env,
+				PATH: `${bin}:${process.env.PATH}`,
+				TMPDIR: bin,
+				WOBBLE_E2E_RUN_DIR: join(bin, 'run'),
+				// The script only checks that nothing listens here.
+				WOBBLE_E2E_PORT: '1',
+				WOBBLE_HEAVY_LOCK_HELD: '1'
+			},
+			stdio: 'ignore',
+			detached: true
+		});
+		running.push(child);
+		const done = new Promise<number | null>((settle) => child.once('close', settle));
+		await vi.waitFor(() => expect(existsSync(calls)).toBe(true), { timeout: 20_000 });
+		process.kill(-child.pid!, 'SIGINT');
+
+		expect(await done).toBe(130);
+		expect(readFileSync(calls, 'utf8')).toBe('run\n');
+	});
+});
 
 describe('a run', { timeout: 60_000 }, () => {
 	it('prints one short summary when quiet, and keeps the output in logs', async () => {
@@ -356,33 +417,52 @@ describe('a run', { timeout: 60_000 }, () => {
 		expect(output()).toContain('Verify: passed');
 	});
 
-	it.each(['SIGINT', 'SIGTERM', 'SIGKILL'] as const)(
-		'reads as unfinished after %s',
-		async (signal) => {
-			const root = project();
-			const { child, done, output } = start(root, [], { HOLD: 'check' });
-			await vi.waitFor(() => expect(output()).toContain('errors of check'), { timeout: 20_000 });
-			// The whole group, as Ctrl-C does.
-			process.kill(-child.pid!, signal);
-			await done;
+	// A terminal signals verify's whole group; a timeout may signal only verify.
+	it.each([
+		['SIGINT', 'group'],
+		['SIGINT', 'verify alone'],
+		['SIGTERM', 'verify alone']
+	] as const)('stops the checks and reads as unfinished after %s to %s', async (signal, target) => {
+		const root = project();
+		const { child, done, output } = start(root, [], { HOLD: 'check' });
+		await vi.waitFor(() => expect(output()).toContain('holding check'), { timeout: 20_000 });
+		process.kill(target === 'group' ? -child.pid! : child.pid!, signal);
 
-			const record = readRecord(root);
-			expect(record.verdict).toBe('unfinished');
-			expect(record.results.map(({ status }) => status)).toEqual(['passed', 'running', 'pending']);
-			expect(recordState(record, tree(root)!)).toBe('unfinished');
-			expect(output()).not.toContain('Verify: passed');
-		}
-	);
+		expect(await done).toBe(130);
+		await vi.waitFor(() => expect(held(root).filter(alive)).toEqual([]));
+		const record = readRecord(root);
+		expect(record.verdict).toBe('unfinished');
+		expect(record.results.map(({ status }) => status)).toEqual(['passed', 'running', 'pending']);
+		expect(recordState(record, tree(root)!)).toBe('unfinished');
+		expect(output()).not.toContain('Verify: passed');
+	});
+
+	it('reads as unfinished when killed outright', async () => {
+		const root = project();
+		const { child, done, output } = start(root, [], { HOLD: 'check' });
+		await vi.waitFor(() => expect(output()).toContain('holding check'), { timeout: 20_000 });
+		child.kill('SIGKILL');
+		await done;
+		// Nothing could pass the signal on.
+		for (const pid of held(root).filter(alive)) process.kill(pid, 'SIGKILL');
+
+		const record = readRecord(root);
+		expect(record.verdict).toBe('unfinished');
+		expect(recordState(record, tree(root)!)).toBe('unfinished');
+	});
 
 	it.each([
 		['added', { ADD: 'check' }, 'added.txt'],
 		['written and put back', { REWRITE: 'check' }, 'tracked.txt']
-	])('is out of date when a file is %s during it', async (_, env, file) => {
+	])('fails as out of date when a file is %s during it', async (_, env, file) => {
 		const root = project();
 		await pause();
-		const { lines, record } = await run(root, ['--quiet'], env);
+		const { code, lines, record } = await run(root, ['--quiet'], env);
 
-		expect(lines[0]).toMatch(/^Verify: out of date/);
+		expect(code).toBe(1);
+		expect(record.verdict).toBe('out of date');
+		expect(record.results.map(({ status }) => status)).toEqual(['passed', 'passed', 'passed']);
+		expect(lines[0]).toMatch(/^Verify: out of date \(the checks passed/);
 		expect(record.writtenDuringRun).toEqual([file]);
 		expect(recordState(record, tree(root)!)).toBe('out of date');
 	});
