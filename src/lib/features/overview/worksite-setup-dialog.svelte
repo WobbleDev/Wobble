@@ -3,7 +3,6 @@
 	 * The dialog Overview shows when a Worksite has nothing in it yet: the first steps,
 	 * including a contact import.
 	 */
-	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -13,10 +12,12 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { saveWorksiteName } from '#lib/client/configuration-api.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { replaceCurrentUrl } from '#lib/shared/app/navigation.ts';
 	import ContactCsvImportDialog from '../workers/contact-import/contact-csv-import-dialog.svelte';
 
 	let { worksite }: { worksite: Worksite } = $props();
+	const activeWorksite = getActiveWorksite();
 
 	let setupOpen = $state(true);
 	let importerOpen = $state(false);
@@ -36,7 +37,7 @@
 		const name = worksiteName.trim();
 		if (name) {
 			await saveWorksiteName(name);
-			await invalidateAll();
+			await activeWorksite.refresh();
 		}
 	}
 
