@@ -61,6 +61,8 @@
 	import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 	import { activeWorksite } from '#lib/shell/active-worksite.ts';
 	import { setActiveWorksiteContext } from '#lib/shared/app/active-worksite.ts';
+	import { createWorksite } from '#lib/client/worksite-api.ts';
+	import { withQuery } from '#lib/shared/app/navigation.ts';
 
 	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import {
@@ -176,7 +178,17 @@
 	setContext(unsavedChangesContextKey, unsaved);
 	// One report bar for the whole install view, so every edit path reports in it.
 	const editModel = setEditModel();
-	const firstWorksite = createFirstWorksiteSetup();
+	let createdWorksiteId = '';
+	const firstWorksite = createFirstWorksiteSetup({
+		create: async () => {
+			createdWorksiteId = await createWorksite(appliedLocale());
+		},
+		navigate: () =>
+			activeWorksite.open(createdWorksiteId, {
+				goto: withQuery(resolve('/overview'), { setup: '1' })
+			}),
+		createFailedText: () => m.onboarding_create_failed()
+	});
 	/* /workers is the one route whose panel is the Workers table itself, running
 	   full-bleed to its own edge. It shares every route's page gutter, so the
 	   breadcrumbs, title and content do not shift when switching views. */
