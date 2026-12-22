@@ -14,13 +14,12 @@
 		removeWorkerRelationship as removeWorkerRelationshipRequest,
 		restoreWorkerNote as restoreWorkerNoteRequest,
 		unassignWorkerAgitation as unassignWorkerAgitationRequest,
-		updateWorkerAssessment as updateWorkerAssessmentRequest,
+		updateWorkerAssessment,
 		updateWorkerAttribute as updateWorkerAttributeRequest,
 		updateWorkerField as updateWorkerFieldRequest,
 		updateWorkerLanguages as updateWorkerLanguagesRequest
 	} from '#lib/client/worker-writes-api.ts';
 	import type {
-		AssessmentOption,
 		Agitation,
 		WorkerAttributeValue,
 		WorkerAttributeValues,
@@ -33,6 +32,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { createFirstWorkerLink } from '#lib/shared/workers/first-worker-link.svelte.ts';
 	import { replaceCurrentUrl } from '#lib/shared/app/navigation.ts';
+	import { createWorkerEdits, setWorkerEdits } from '#lib/features/workers/worker-edits.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import { personState } from '#lib/shared/workers/person-state.svelte.ts';
 	import { parseWorkerFilters, toColumnFilters } from '#lib/shared/workers/worker-filters.ts';
@@ -41,6 +41,12 @@
 	let { data }: PageProps = $props();
 	const edits = getEditModel();
 	const activeWorksite = getActiveWorksite();
+	setWorkerEdits(
+		createWorkerEdits({
+			writeAssessment: updateWorkerAssessment,
+			refresh: () => activeWorksite.refresh()
+		})
+	);
 
 	// Consume the link after the table has mounted and can answer the request.
 	afterNavigate(
@@ -76,10 +82,6 @@
 
 	function updateAttribute(workerId: string, attributeId: string, value: WorkerAttributeValue) {
 		return updateWorkerAttributeRequest(workerId, attributeId, value);
-	}
-
-	function updateAssessment(workerId: string, assessment: AssessmentOption) {
-		return updateWorkerAssessmentRequest(workerId, assessment);
 	}
 
 	function updateLanguages(workerId: string, languageIds: string[]) {
@@ -145,7 +147,6 @@
 		{initialFilters}
 		{person}
 		onUpdateAttribute={updateAttribute}
-		onUpdateAssessment={updateAssessment}
 		onUpdateLanguages={updateLanguages}
 		onUpdateField={updateField}
 		onAddNote={addNote}

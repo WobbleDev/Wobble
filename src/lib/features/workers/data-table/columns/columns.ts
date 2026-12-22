@@ -151,17 +151,17 @@ function updateAttribute(
 	return update(workerId, attribute.id, answerIds);
 }
 
-function updateAssessment(
+function setAssessment(
 	table: Table<DataTableFeatures, Worker>,
-	workerId: string,
+	worker: Worker,
 	assessment: AssessmentOption
 ) {
-	const update = table.options.meta?.updateAssessment;
-	if (!update) {
-		throw new Error('Assessment update handler is not configured.');
+	const set = table.options.meta?.setAssessment;
+	if (!set) {
+		throw new Error('Assessment edit is not configured.');
 	}
 
-	return update(workerId, assessment);
+	return set(worker, assessment);
 }
 
 function refreshWorkers(table: Table<DataTableFeatures, Worker>) {
@@ -340,11 +340,9 @@ export function createColumns(
 					swatchFor: (option: string) => assessmentColorFor(option as AssessmentOption),
 					onSaved: (report) => table.options.meta?.reportEdit(report),
 					onFailed: (message) => table.options.meta?.reportFailure(message),
-					refresh: () => refreshWorkers(table),
 					fallbackMessage: m.workers_assessment_save_failed(),
 					invalidMessage: m.workers_assessment_invalid(),
-					onUpdate: (assessment) =>
-						updateAssessment(table, row.original.id, assessment as AssessmentOption)
+					onEdit: (assessment) => setAssessment(table, row.original, assessment as AssessmentOption)
 				}),
 			filterFn: matchesSelectedValues,
 			sortFn: emptiesLastSortFn(

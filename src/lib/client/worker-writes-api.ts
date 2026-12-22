@@ -41,8 +41,8 @@ export function updateWorkerAttribute(
 export function updateWorkerAssessment(
 	workerId: string,
 	assessment: AssessmentOption
-): Promise<void> {
-	return patchWorker(
+): Promise<Worker> {
+	return patchWorkerForRecord(
 		workerId,
 		{ field: 'assessment', value: assessment },
 		(status) => `Could not save assessment (HTTP ${status}).`

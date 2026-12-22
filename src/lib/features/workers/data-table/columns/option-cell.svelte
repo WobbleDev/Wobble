@@ -34,9 +34,25 @@
 		onSaved?: (report: DataTableEditReport) => void;
 		/** Called with a plain-words message when the write did not save. */
 		onFailed?: (message: string) => void;
-		/** Reloads the Workers table; kept apart from `onUpdate` so a reload failure is not a write failure. */
-		refresh: () => Promise<void>;
 		fallbackMessage?: string;
+	};
+
+	/** The cell runs the edit itself, from a write and a refresh. */
+	type WriteProps<T> = {
+		/**
+		 * Saves the choice. It may answer its own way back (an edit that restores a
+		 * stored snapshot); without one, Undo re-saves the previous value.
+		 */
+		onUpdate: (value: T) => Promise<void | (() => Promise<void>)>;
+		/** Kept apart from `onUpdate` so a reload failure is not a write failure. */
+		refresh: () => Promise<void>;
+		onEdit?: undefined;
+	};
+	/** The edit runs elsewhere and answers its report. */
+	type EditProps = {
+		onEdit: (value: string) => Promise<DataTableEditReport>;
+		onUpdate?: undefined;
+		refresh?: undefined;
 	};
 
 	type SingleProps = BaseProps & {
@@ -45,18 +61,12 @@
 		allowNone?: boolean;
 		showBadge?: boolean;
 		invalidMessage?: string;
-		/**
-		 * Saves the choice. It may answer its own way back (an edit that restores a
-		 * stored snapshot); without one, Undo re-saves the previous value.
-		 */
-		onUpdate: (value: string) => Promise<void | (() => Promise<void>)>;
-	};
+	} & (WriteProps<string> | EditProps);
 
 	type MultiProps = BaseProps & {
 		type: 'multi';
 		selected: readonly string[];
-		onUpdate: (values: string[]) => Promise<void>;
-	};
+	} & WriteProps<string[]>;
 
 	let props: SingleProps | MultiProps = $props();
 
@@ -94,19 +104,13 @@
 		return props.options.find((candidate) => candidate.value === value)?.label ?? '';
 	}
 
-	async function commit(apply: () => Promise<void>, revert: () => Promise<void>, summary: string) {
+	/** Runs one edit, then confirms it here and hands its report on. */
+	async function run(edit: () => Promise<DataTableEditReport>) {
 		if (updateState.pending) return;
 
 		let report: DataTableEditReport | null = null;
 		const saved = await updateState.run(async () => {
-			const result = await runSingleEdit({
-				workerId: props.workerId,
-				apply,
-				restore: revert,
-				refresh: props.refresh,
-				summary,
-				fallback: fallbackMessage
-			});
+			const result = await edit();
 			// Only a write failure is the cell's own error; a failed reload is reported.
 			if (result.error) throw new Error(result.error);
 			report = result;
@@ -122,6 +126,23 @@
 		else if (!saved) props.onFailed?.(fallbackMessage);
 	}
 
+	function commit(
+		apply: () => Promise<void>,
+		restore: () => Promise<void>,
+		refresh: () => Promise<void>
+	) {
+		return run(() =>
+			runSingleEdit({
+				workerId: props.workerId,
+				apply,
+				restore,
+				refresh,
+				summary: savedMessage,
+				fallback: fallbackMessage
+			})
+		);
+	}
+
 	async function updateSingle(value: string) {
 		if (props.type !== 'single' || updateState.pending) return;
 
@@ -129,6 +150,12 @@
 			value === '' ? '' : props.options.find((candidate) => candidate.value === value)?.value;
 		if (option === undefined) {
 			props.onFailed?.(invalidMessage);
+			return;
+		}
+
+		if (props.onEdit) {
+			const edit = props.onEdit;
+			await run(() => edit(option));
 			return;
 		}
 
@@ -143,7 +170,7 @@
 				if (typeof way === 'function') undo = way;
 			},
 			() => (undo ? undo() : update(previous).then(() => undefined)),
-			savedMessage
+			props.refresh
 		);
 	}
 
@@ -157,9 +184,9 @@
 			: props.selected.filter((value) => value !== option);
 
 		await commit(
-			() => update(values),
-			() => update(previous),
-			savedMessage
+			() => update(values).then(() => undefined),
+			() => update(previous).then(() => undefined),
+			props.refresh
 		);
 	}
 </script>

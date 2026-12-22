@@ -12,7 +12,8 @@ import {
 	rowSortingFeature,
 	tableFeatures
 } from '@tanstack/svelte-table';
-import type { AssessmentOption, WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
+import type { WorkerEdits } from '../worker-edits.ts';
+import type { WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
 import type { WorkersSelection } from './selection/selection.svelte.ts';
 
 /**
@@ -85,7 +86,7 @@ export type DataTableMeta = {
 		attributeId: string,
 		value: WorkerAttributeValue
 	) => Promise<void>;
-	updateAssessment: (workerId: string, assessment: AssessmentOption) => Promise<void>;
+	setAssessment: WorkerEdits['setAssessment'];
 	updateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
 	reportEdit: (report: DataTableEditReport) => void;
 	/** Shows a write that did not save, in plain words. */
