@@ -64,12 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let worksite: String =
                     db.conn()
                         .query_row("SELECT id FROM worksites LIMIT 1", [], |row| row.get(0))?;
-                enable_worksite_sync_on_db(
-                    db,
-                    &worksite,
-                    SyncMode::AlwaysAvailableDropbox,
-                    None,
-                )?;
+                enable_worksite_sync_on_db(db, &worksite, SyncMode::AlwaysAvailableDropbox, None)?;
                 Ok(())
             })?;
             println!("{}", json!({ "sync": "on" }));
@@ -80,11 +75,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let worker = format!("/api/workers/{}", text(&dataset["workers"][0]["id"]));
             let queued = || {
                 app.with_sync_db(|db| {
-                    Ok(db.conn().query_row(
-                        "SELECT count(*) FROM sync_outbox",
-                        [],
-                        |row| row.get::<_, i64>(0),
-                    )?)
+                    Ok(db
+                        .conn()
+                        .query_row("SELECT count(*) FROM sync_outbox", [], |row| {
+                            row.get::<_, i64>(0)
+                        })?)
                 })
             };
             let queued_before = queued()?;
