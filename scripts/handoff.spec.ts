@@ -187,21 +187,57 @@ describe('handoff', { timeout: 30_000 }, () => {
 		expect(printed.join('\n')).not.toContain('current');
 	});
 
-	it('shows how far an unfinished run got', () => {
-		const root = repository();
+	/** The record of a run stopped while `test` ran: it has no end tree. */
+	function unfinished(root: string) {
 		record(root, {
 			verdict: 'unfinished',
 			finishedAt: null,
+			fingerprint: { start: snapshot(root)!.tree, end: null },
 			results: [
 				{ check: 'lint', status: 'passed', durationMs: 1, log: 'lint.log' },
 				{ check: 'test', status: 'running', durationMs: 0, log: failure.log }
 			]
 		});
+	}
+
+	it('shows how far an unfinished run got', () => {
+		const root = repository();
+		unfinished(root);
 		const printed = lines(root);
 
 		expect(printed).toContain('Last result: unfinished, started 2026-01-01 10:00:00 UTC');
 		expect(printed).toContain('  Checks: lint passed, test running');
 		expect(printed).toContain('First failure: none recorded, the run did not finish');
+		expect(printed.join('\n')).not.toContain('Changed since');
+	});
+
+	it('lists what changed after an unfinished run started', () => {
+		const root = repository();
+		unfinished(root);
+		write(root, 'tracked.txt', 'two\n');
+		const printed = lines(root);
+
+		const from = printed.indexOf('  Changed since (1):');
+		expect(from).toBeGreaterThan(0);
+		expect(printed[from + 1]).toBe('    tracked.txt');
+	});
+
+	it('reads a record from before fingerprints as none', () => {
+		const root = repository();
+		// As verify.mjs wrote it before it dated a run by its tree.
+		write(
+			root,
+			'test-results/verify/verify-old.json',
+			JSON.stringify({
+				startedAt: '2026-01-01T10:00:00.000Z',
+				results: [{ check: 'lint', status: 'passed' }],
+				verdict: 'passed'
+			})
+		);
+		const printed = lines(root);
+
+		expect(printed).toContain('Last result: none, there is no record in test-results/verify/');
+		expect(printed.join('\n')).not.toContain('passed');
 	});
 
 	it('reads the run that started last, whatever its file is called', () => {

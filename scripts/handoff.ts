@@ -38,25 +38,32 @@ const listed = (files: string[], most: number, indent: string) => [
 ];
 const time = (iso: string) => `${iso.slice(0, 19).replace('T', ' ')} UTC`;
 
-/** The record of the run that started last. */
+/** The record of the run that started last. Older records, with no fingerprint, date nothing. */
 function newestRecord(): VerifyRecord | undefined {
 	const names = attempt(() => readdirSync(recordDir)) ?? [];
 	return names
 		.filter((name) => name.startsWith('verify-') && name.endsWith('.json'))
 		.map((name) => JSON.parse(readFileSync(join(recordDir, name), 'utf8')) as VerifyRecord)
+		.filter((record) => record.fingerprint)
 		.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
 }
 
-/** Every file that differs from what an out-of-date run checked, or `null` if Git cannot say. */
+/**
+ * Every file that differs from what a run checked, or `null` if Git cannot say. An unfinished
+ * run has no end tree, so it is compared from its start.
+ */
 function changedSince(record: VerifyRecord, present: string | null): string[] | null {
 	const { start, end } = record.fingerprint;
-	if (!start || !end || !present) return null;
+	if (!start || !present) return null;
 	const between = (from: string, to: string) =>
 		paths('diff', '--name-only', '--no-renames', from, to);
 	// Git may have pruned the run's trees since.
 	return attempt(() =>
 		[
-			...new Set([...record.writtenDuringRun, ...between(start, end), ...between(end, present)])
+			...new Set([
+				...record.writtenDuringRun,
+				...(end ? [...between(start, end), ...between(end, present)] : between(start, present))
+			])
 		].sort()
 	);
 }
@@ -85,12 +92,12 @@ function resultLines(record: VerifyRecord | undefined): string[] {
 		`Last result: ${headline}, ${when}`,
 		`  Checks: ${checks.join(', ') || 'none selected'}`
 	];
-	if (state === 'out of date') {
+	if (state === 'out of date' || state === 'unfinished') {
 		const files = changedSince(record, present);
-		lines.push(
-			files ? `  Changed since (${files.length}):` : '  Changed since: Git cannot say which files'
-		);
-		lines.push(...listed(files ?? [], 8, '    '));
+		if (!files) lines.push('  Changed since: Git cannot say which files');
+		else if (files.length > 0) {
+			lines.push(`  Changed since (${files.length}):`, ...listed(files, 8, '    '));
+		}
 	}
 	if (!failure) {
 		lines.push(
