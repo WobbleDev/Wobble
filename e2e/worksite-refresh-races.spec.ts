@@ -248,6 +248,10 @@ test('a click on the open page’s link keeps an unsaved Configuration draft', a
 	await page.getByRole('textbox', { name: 'Worksite name' }).press('Enter');
 	const save = page.getByRole('button', { name: 'Save all', exact: true });
 	await expect(save).toBeVisible();
+	// Typed and not yet added, so only the field holds it.
+	await page.getByRole('button', { name: 'Add an agitation' }).click();
+	const agitation = page.getByRole('textbox', { name: 'Add an agitation' });
+	await agitation.fill('Half an agitation');
 
 	const read = page.waitForResponse('**/api/dataset');
 	await link.click();
@@ -257,5 +261,38 @@ test('a click on the open page’s link keeps an unsaved Configuration draft', a
 		page.getByRole('button', { name: 'Edit worksite name: Unsaved name' })
 	).toBeVisible();
 	await expect(save).toBeVisible();
+	await expect(agitation).toHaveValue('Half an agitation');
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
+	await page.context().close();
+});
+
+test('a click on the open page’s link keeps text being typed in a Worker’s record', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const worksite = await makeWorksite(request, testId('Site'));
+	const page = await openWorkers(browser, baseURL!, worksite.id);
+	await page
+		.getByRole('gridcell', { name: 'Name for Ada Example: Ada Example', exact: true })
+		.click();
+	const record = page.getByRole('complementary', { name: 'Worker details: Ada Example' });
+	const note = record.getByRole('textbox', { name: 'Note' });
+	await note.fill('Half a note');
+	await record.getByRole('button', { name: 'Edit email' }).click();
+	const email = record.getByLabel('Email', { exact: true });
+	// Not yet an address, so leaving the field cannot save it.
+	await email.fill('half-typed');
+	await addWorker(request, worksite.id, 'Grace Example');
+
+	await railLink(page, 'Workers').click();
+
+	// The new Worker shows that the data was read and applied under the typing.
+	await expect(
+		page.getByRole('button', { name: 'Edit assessment for Grace Example' })
+	).toBeVisible();
+	await expect(note).toHaveValue('Half a note');
+	await expect(email).toHaveValue('half-typed');
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
 	await page.context().close();
 });
