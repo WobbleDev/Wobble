@@ -6,6 +6,8 @@ use serde_json::Value;
 
 use crate::assembly::Worker;
 use crate::db::Db;
+#[cfg(feature = "ts")]
+use crate::domain::assessment::AssessmentOption;
 use crate::error::Result;
 use crate::handle::{Request, Response};
 use crate::id::IdSource;
@@ -30,6 +32,7 @@ const INVALID_UPDATED_RELATIONSHIPS_MESSAGE: &str =
 /// actions. The route's error copy belongs to the UI (ADR-0024), so these are diagnostic.
 const RELATIONSHIP_EXISTS_MESSAGE: &str = "These workers are already related.";
 const RELATIONSHIP_NOT_FOUND_MESSAGE: &str = "These workers are not related.";
+const ASSESSMENT_CHANGED_MESSAGE: &str = "The assessment is not the expected one.";
 const WORKER_NOT_FOUND_MESSAGE: &str = "Worker not found.";
 
 /// The 400 a refused Worker body answers.
@@ -43,6 +46,17 @@ fn invalid_worker_response(message: &str) -> Response {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct WorkerReply {
     worker: Worker,
+}
+
+/// `{worker, previousAssessment}` for a saved Assessment. The page may show an older value
+/// than the one the save replaced, so Undo puts back this one.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+struct AssessmentReply {
+    worker: Worker,
+    #[cfg_attr(feature = "ts", ts(as = "AssessmentOption"))]
+    previous_assessment: String,
 }
 
 /// `{workerId}` for a Worker that was just deleted.
@@ -271,6 +285,16 @@ pub(crate) fn patch_worker(
 
     Ok(match outcome {
         WorkerPatchOutcome::Updated { worker } => worker_response(200, *worker)?,
+        WorkerPatchOutcome::AssessmentSaved { worker, previous } => json_response(
+            200,
+            serde_json::to_value(AssessmentReply {
+                worker: *worker,
+                previous_assessment: previous,
+            })?,
+        ),
+        WorkerPatchOutcome::AssessmentChanged => {
+            coded_message_response(409, "assessment_changed", ASSESSMENT_CHANGED_MESSAGE)
+        }
         WorkerPatchOutcome::NotFound => worker_not_found_response(),
         WorkerPatchOutcome::InvalidVocabulary { message } => {
             coded_message_response(400, "vocabulary_other_worksite", &message)

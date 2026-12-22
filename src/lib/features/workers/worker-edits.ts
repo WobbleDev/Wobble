@@ -4,15 +4,23 @@
  * back to the edit model, which shows it.
  */
 import { getContext, setContext } from 'svelte';
+import { ApiError } from '#lib/client/api-error.ts';
 import type { AssessmentOption, Worker } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { bulkCopy } from './copy.ts';
+import { assessmentsKept, bulkCopy } from './copy.ts';
 import { runBatchEdit, runSingleEdit } from './data-table/bulk-actions/bulk-actions.ts';
 import type { DataTableEditReport } from './data-table/features.ts';
 
 export type WorkerEditsHost = {
-	/** Saves the Assessment and answers the stored Worker. */
-	writeAssessment: (workerId: string, assessment: AssessmentOption) => Promise<Worker>;
+	/**
+	 * Saves the Assessment and answers the value it replaced. With `expected`, it is refused
+	 * with `assessment_changed` when something else is stored.
+	 */
+	writeAssessment: (
+		workerId: string,
+		assessment: AssessmentOption,
+		expected?: AssessmentOption
+	) => Promise<{ previousAssessment: AssessmentOption }>;
 	/** Reads the Worksite again. Runs once per edit or batch, after the writes. */
 	refresh: () => Promise<void>;
 };
@@ -20,21 +28,35 @@ export type WorkerEditsHost = {
 export type WorkerEdits = ReturnType<typeof createWorkerEdits>;
 
 export function createWorkerEdits(host: WorkerEditsHost) {
-	const write = async (workerId: string, assessment: AssessmentOption) => {
-		await host.writeAssessment(workerId, assessment);
-	};
+	/** One Worker's change and its way back, which never writes over a later Assessment. */
+	function change(workerId: string, assessment: AssessmentOption) {
+		let replaced: AssessmentOption;
+		return {
+			workerId,
+			apply: async () => {
+				replaced = (await host.writeAssessment(workerId, assessment)).previousAssessment;
+			},
+			restore: async () => {
+				try {
+					await host.writeAssessment(workerId, replaced, assessment);
+				} catch (error) {
+					if (error instanceof ApiError && error.code === 'assessment_changed') return 'kept';
+					throw error;
+				}
+			}
+		};
+	}
 
 	return {
-		/** Sets one Worker's Assessment. The Worker is the one shown when the choice was made. */
+		/** Sets one Worker's Assessment. */
 		setAssessment(
-			worker: Pick<Worker, 'id' | 'name' | 'assessment'>,
+			worker: Pick<Worker, 'id' | 'name'>,
 			assessment: AssessmentOption
 		): Promise<DataTableEditReport> {
-			const { id, name, assessment: previous } = worker;
+			const { id, name } = worker;
 			return runSingleEdit({
-				workerId: id,
-				apply: () => write(id, assessment),
-				restore: () => write(id, previous),
+				...change(id, assessment),
+				keptMessage: () => m.workers_undo_assessment_kept({ worker: name }),
 				refresh: host.refresh,
 				summary: m.workers_field_saved({ worker: name, field: m.workers_field_assessment() }),
 				fallback: m.workers_assessment_save_failed()
@@ -47,20 +69,16 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 			assessment: AssessmentOption
 		): Promise<DataTableEditReport> {
 			const copy = bulkCopy();
-			return runBatchEdit(
-				workers,
-				(worker) => ({
-					workerId: worker.id,
-					apply: () => write(worker.id, assessment),
-					restore: () => write(worker.id, worker.assessment)
-				}),
-				{
-					field: copy.assessmentField,
-					fallback: copy.assessmentFailed(workers.length),
-					refresh: host.refresh,
-					copy
-				}
-			);
+			return runBatchEdit(workers, (worker) => change(worker.id, assessment), {
+				field: copy.assessmentField,
+				fallback: copy.assessmentFailed(workers.length),
+				refresh: host.refresh,
+				copy,
+				keptMessage: (kept, total) =>
+					total === 1
+						? m.workers_undo_assessment_kept({ worker: workers[0].name })
+						: assessmentsKept(kept, total)
+			});
 		}
 	};
 }

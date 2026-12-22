@@ -15,7 +15,7 @@ use crate::attribute_persistence::{
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 use crate::language_persistence::{find_unknown_language_ids, save_worker_languages};
-use crate::operations::workers::edit::{edit_worker, WorkerEdit};
+use crate::operations::workers::edit::{edit_worker, WorkerEdit, WorkerEditResult};
 use crate::phone::clean_import_phone;
 use crate::relationship_persistence::{
     add_relationship_pair, has_invalid_relationship, relationship_exists, remove_relationship_pair,
@@ -1192,6 +1192,12 @@ pub enum WorkerPatchOutcome {
     Updated {
         worker: Box<Worker>,
     },
+    AssessmentSaved {
+        worker: Box<Worker>,
+        previous: String,
+    },
+    /// The stored Assessment is not the one the request expected. Nothing was written.
+    AssessmentChanged,
     NotFound,
     /// An Agitation or Language id the Worksite does not have.
     InvalidVocabulary {
@@ -1210,6 +1216,19 @@ impl From<Option<Worker>> for WorkerPatchOutcome {
                 worker: Box::new(worker),
             },
             None => Self::NotFound,
+        }
+    }
+}
+
+impl From<WorkerEditResult> for WorkerPatchOutcome {
+    fn from(result: WorkerEditResult) -> Self {
+        match result {
+            WorkerEditResult::Saved { before, after } => Self::AssessmentSaved {
+                worker: after,
+                previous: before.assessment,
+            },
+            WorkerEditResult::NotFound => Self::NotFound,
+            WorkerEditResult::Changed => Self::AssessmentChanged,
         }
     }
 }
@@ -1270,9 +1289,10 @@ pub fn patch_worker_from_payload(
     };
 
     let outcome: WorkerPatchOutcome = match patch {
-        WorkerPatch::Assessment { value } => match worksite {
+        WorkerPatch::Assessment { value, expected } => match worksite {
             Some(worksite) => {
-                edit_worker(conn, worksite, worker_id, &WorkerEdit::Assessment(value))?.into()
+                let edit = WorkerEdit::Assessment { value, expected };
+                edit_worker(conn, worksite, worker_id, &edit)?.into()
             }
             None => WorkerPatchOutcome::NotFound,
         },

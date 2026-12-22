@@ -1,16 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/client/api-error.ts';
 import type { AssessmentOption } from '#lib/domain-vocabulary.ts';
 import { worker } from '#lib/testing/builders.ts';
 import { createWorkerEdits } from './worker-edits.ts';
 
-function setup() {
-	const writeAssessment = vi.fn(async (id: string, assessment: AssessmentOption) =>
-		worker({ id, assessment })
+/** A core holding these Assessments, which another device may change with `stored.set`. */
+function setup(initial: Record<string, AssessmentOption> = { a: 'Supporter' }) {
+	const stored = new Map(Object.entries(initial));
+	const writeAssessment = vi.fn(
+		async (id: string, assessment: AssessmentOption, expected?: AssessmentOption) => {
+			const previousAssessment = stored.get(id);
+			if (!previousAssessment) throw new ApiError(404, 'gone', 'worker_not_found');
+			if (expected && expected !== previousAssessment) {
+				throw new ApiError(409, 'changed', 'assessment_changed');
+			}
+			stored.set(id, assessment);
+			return { previousAssessment };
+		}
 	);
 	const refresh = vi.fn(async () => {});
-	return { writeAssessment, refresh, edits: createWorkerEdits({ writeAssessment, refresh }) };
+	return {
+		stored,
+		writeAssessment,
+		refresh,
+		edits: createWorkerEdits({ writeAssessment, refresh })
+	};
 }
 const ada = worker({ id: 'a', name: 'Ada Example', assessment: 'Supporter' });
+const bea = worker({ id: 'b', name: 'Bea Example', assessment: 'Activist' });
+const cam = worker({ id: 'c', name: 'Cam Example', assessment: 'Hostile' });
 
 describe('one Assessment edit', () => {
 	it('writes once, refreshes once, and Undo puts the previous value back', async () => {
@@ -23,8 +41,41 @@ describe('one Assessment edit', () => {
 
 		const undone = await report.undo!();
 		expect(undone).toMatchObject({ restored: 1, remaining: 0, error: null, refreshError: null });
-		expect(writeAssessment.mock.calls[1]).toEqual(['a', 'Supporter']);
+		expect(undone.keptMessage).toBeUndefined();
+		expect(writeAssessment.mock.calls[1]).toEqual(['a', 'Supporter', 'Leader']);
 		expect(refresh).toHaveBeenCalledTimes(2);
+	});
+
+	it('puts back the value the core replaced, not the older one on the page', async () => {
+		const { stored, edits } = setup({ a: 'Hostile' });
+		const report = await edits.setAssessment(ada, 'Leader');
+		await report.undo!();
+		expect(stored.get('a')).toBe('Hostile');
+	});
+
+	it('leaves a later edit in place, says so, and has nothing left to retry', async () => {
+		const { stored, writeAssessment, refresh, edits } = setup();
+		const report = await edits.setAssessment(ada, 'Leader');
+		stored.set('a', 'Activist');
+
+		const undone = await report.undo!();
+		expect(undone).toMatchObject({ restored: 0, remaining: 0, error: null });
+		expect(undone.restoredWorkerIds).toBeUndefined();
+		expect(undone.keptMessage).toBe(
+			"Ada Example's Assessment was changed again since, so it was left as it is."
+		);
+		expect(stored.get('a')).toBe('Activist');
+		expect(refresh).toHaveBeenCalledTimes(2);
+
+		await report.undo!();
+		expect(writeAssessment).toHaveBeenCalledTimes(2);
+	});
+
+	it('reports a Worker who is gone as a failed Undo, as before', async () => {
+		const { stored, edits } = setup();
+		const report = await edits.setAssessment(ada, 'Leader');
+		stored.delete('a');
+		expect(await report.undo!()).toMatchObject({ restored: 0, remaining: 1, error: 'gone' });
 	});
 
 	it('reads again, and never writes again, when only the refresh failed', async () => {
@@ -45,5 +96,45 @@ describe('one Assessment edit', () => {
 		expect(report.error).toBe('refused');
 		expect(report.undo).toBeUndefined();
 		expect(refresh).not.toHaveBeenCalled();
+	});
+});
+
+describe('an Assessment for several Workers', () => {
+	const held = { a: 'Supporter', b: 'Activist', c: 'Hostile' } as const;
+
+	it('undoes the rest around a later edit, and counts both', async () => {
+		const { stored, edits } = setup(held);
+		const report = await edits.setAssessmentForAll([ada, bea, cam], 'Leader');
+		stored.set('b', 'Disengaged');
+
+		const undone = await report.undo!();
+		expect(undone).toMatchObject({ restored: 2, total: 3, remaining: 0, error: null });
+		expect(undone.restoredWorkerIds).toEqual(['a', 'c']);
+		expect(undone.keptMessage).toBe(
+			'Undone for 2 of 3 workers. The rest had a newer Assessment, which was left as it is.'
+		);
+		expect(Object.fromEntries(stored)).toEqual({ a: 'Supporter', b: 'Disengaged', c: 'Hostile' });
+	});
+
+	it('still counts a kept edit after a failure in the same Undo is retried', async () => {
+		const { stored, writeAssessment, edits } = setup(held);
+		const report = await edits.setAssessmentForAll([ada, bea, cam], 'Leader');
+		stored.set('a', 'Disengaged');
+		writeAssessment.mockImplementationOnce(writeAssessment.getMockImplementation()!);
+		writeAssessment.mockRejectedValueOnce(new Error('busy'));
+
+		expect(await report.undo!()).toMatchObject({ restored: 0, remaining: 2, error: 'busy' });
+		const undone = await report.undo!();
+		expect(undone).toMatchObject({ restored: 2, remaining: 0, error: null });
+		expect(undone.keptMessage).toContain('Undone for 2 of 3 workers.');
+	});
+
+	it('says that nothing was undone when every Assessment changed since', async () => {
+		const { stored, edits } = setup(held);
+		const report = await edits.setAssessmentForAll([ada, bea], 'Leader');
+		stored.set('a', 'Hostile').set('b', 'Hostile');
+		expect((await report.undo!()).keptMessage).toBe(
+			'Every Assessment was changed again since, so nothing was undone.'
+		);
 	});
 });

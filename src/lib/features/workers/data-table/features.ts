@@ -29,6 +29,8 @@ export type DataTableUndoResult = {
 	remaining: number;
 	/** The restore that stopped the Undo, if it stopped early. */
 	error: string | null;
+	/** What to show instead of "Undone" when later edits were found and left in place. */
+	keptMessage?: string;
 	/** The reload after the Undo failed, if it did. */
 	refreshError: string | null;
 	/** Unique worker IDs whose restoration succeeded during this attempt. */

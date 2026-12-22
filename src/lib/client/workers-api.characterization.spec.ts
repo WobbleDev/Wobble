@@ -75,6 +75,14 @@ const cases: Case[] = [
 		refused: 'Could not save assessment (HTTP 500).'
 	},
 	{
+		name: 'updateWorkerAssessment with the value an Undo expects',
+		call: () => updateWorkerAssessment('w1', 'Unassessed', 'Leader'),
+		method: 'PATCH',
+		path: '/api/workers/w1',
+		body: { field: 'assessment', value: 'Unassessed', expected: 'Leader' },
+		refused: 'Could not save assessment (HTTP 500).'
+	},
+	{
 		name: 'updateWorkerLanguages',
 		call: () => updateWorkerLanguages('w1', ['greek']),
 		method: 'PATCH',

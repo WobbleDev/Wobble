@@ -42,6 +42,12 @@ export function blankPhoneSummary(count: number): string {
 		: m.workers_import_blank_phone_many({ count });
 }
 
+/** What an Undo says when some of its Workers were assessed again since, and left alone. */
+export function assessmentsKept(kept: number, total: number): string {
+	if (kept === total) return m.workers_undo_assessments_kept_all();
+	return m.workers_undo_assessments_kept_some({ restored: total - kept, total });
+}
+
 /** The complete copy one bulk run needs, selected by count at call time. */
 export function bulkCopy(): BulkCopy {
 	return {

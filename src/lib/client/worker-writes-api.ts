@@ -1,3 +1,4 @@
+import type { AssessmentReply } from '#lib/client/generated/AssessmentReply.ts';
 import type { WorkerReply } from '#lib/client/generated/WorkerReply.ts';
 import type {
 	AssessmentOption,
@@ -38,14 +39,20 @@ export function updateWorkerAttribute(
 	);
 }
 
+/**
+ * Saves an Assessment, and answers the value it replaced. With `expected`, which is what an
+ * Undo sends, the core refuses with `assessment_changed` when something else is stored.
+ */
 export function updateWorkerAssessment(
 	workerId: string,
-	assessment: AssessmentOption
-): Promise<Worker> {
-	return patchWorkerForRecord(
-		workerId,
-		{ field: 'assessment', value: assessment },
-		(status) => `Could not save assessment (HTTP ${status}).`
+	assessment: AssessmentOption,
+	expected?: AssessmentOption
+): Promise<AssessmentReply> {
+	return requestJson(
+		`/api/workers/${encodeURIComponent(workerId)}`,
+		jsonInit('PATCH', { field: 'assessment', value: assessment, expected }),
+		(status) => `Could not save assessment (HTTP ${status}).`,
+		(value) => value as AssessmentReply
 	);
 }
 

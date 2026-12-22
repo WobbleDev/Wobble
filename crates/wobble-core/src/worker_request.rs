@@ -85,8 +85,10 @@ impl WorkerAgitationAction {
 /// `WorkerPatch`: the one shape `dispatchWorkerPatch` expects.
 #[derive(Debug, PartialEq)]
 pub enum WorkerPatch {
+    /// `expected` is what an Undo believes is stored; the edit is refused when it is not.
     Assessment {
         value: AssessmentOption,
+        expected: Option<AssessmentOption>,
     },
     Agitations {
         value: Vec<String>,
@@ -527,16 +529,25 @@ pub fn decode_worker_patch(value: &Value, attributes: &[Value]) -> WorkerPatchDe
         Some("notes") => decode_worker_note_patch(value),
         Some("relationships") => decode_worker_relationship_patch(value),
         Some("assessment") => {
-            if !has_only_keys(value, &["field", "value"]) {
+            if !has_only_keys(value, &["field", "value", "expected"]) {
                 return WorkerPatchDecode::Invalid {
                     message: "Assessment patch must contain only the field and value.".to_owned(),
                 };
             }
+            let parse = |assessment: &Value| assessment.as_str().and_then(AssessmentOption::parse);
+            let expected = value.get("expected").map(parse);
+            if expected == Some(None) {
+                return WorkerPatchDecode::Invalid {
+                    message: "Invalid expected assessment.".to_owned(),
+                };
+            }
 
-            let assessment = value.get("value").and_then(Value::as_str);
-            match assessment.and_then(AssessmentOption::parse) {
+            match value.get("value").and_then(parse) {
                 Some(assessment) => WorkerPatchDecode::Ok {
-                    patch: WorkerPatch::Assessment { value: assessment },
+                    patch: WorkerPatch::Assessment {
+                        value: assessment,
+                        expected: expected.flatten(),
+                    },
                 },
                 None => WorkerPatchDecode::Invalid {
                     message: "Invalid assessment value.".to_owned(),

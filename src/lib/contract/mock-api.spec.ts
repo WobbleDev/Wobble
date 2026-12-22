@@ -95,7 +95,7 @@ function recordedAttributes() {
 function arrange(example: ResponseFixture) {
 	const backend = createMockBackend();
 	if (example.method !== 'PATCH') return { backend, path: example.path, core: example.body };
-	const { worker: recorded } = example.body as { worker: { id: string; name: string } };
+	const { worker: recorded, ...rest } = example.body as { worker: { id: string; name: string } };
 	backend.handle('PUT', '/api/attributes', recordedAttributes());
 	const { worker } = backend.handle('POST', '/api/workers', { name: recorded.name }).body as {
 		worker: { id: string };
@@ -104,7 +104,7 @@ function arrange(example: ResponseFixture) {
 	for (const earlier of edits.slice(0, edits.indexOf(example))) {
 		backend.handle('PATCH', path, earlier.requestBody);
 	}
-	return { backend, path, core: { worker: { ...recorded, id: worker.id } } };
+	return { backend, path, core: { ...rest, worker: { ...recorded, id: worker.id } } };
 }
 
 describe('the ui suite mock backend', () => {
@@ -156,7 +156,7 @@ describe('the ui suite mock backend', () => {
 			compared.push(code);
 			expect(reply, code).toEqual({ status: example.status, body: example.body });
 		}
-		expect(compared).toEqual(['invalid_worker', 'worker_not_found']);
+		expect(compared).toEqual(['invalid_worker', 'assessment_changed', 'worker_not_found']);
 	});
 
 	it('refuses an Attribute edit that also names a field, as the core does', () => {

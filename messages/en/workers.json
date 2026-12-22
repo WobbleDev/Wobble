@@ -377,5 +377,8 @@
 	"workers_bulk_preview_add": "Add {n}",
 	"workers_bulk_preview_remove": "Remove {n}",
 	"workers_bulk_preview_apply": "Apply",
-	"workers_show_edited_worker": "Show edited worker"
+	"workers_show_edited_worker": "Show edited worker",
+	"workers_undo_assessment_kept": "{worker}'s Assessment was changed again since, so it was left as it is.",
+	"workers_undo_assessments_kept_all": "Every Assessment was changed again since, so nothing was undone.",
+	"workers_undo_assessments_kept_some": "Undone for {restored} of {total} workers. The rest had a newer Assessment, which was left as it is."
 }

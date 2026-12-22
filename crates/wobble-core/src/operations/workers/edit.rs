@@ -11,32 +11,58 @@ use crate::worker_persistence::set_worker_assessment;
 
 /// The change one edit makes.
 pub(crate) enum WorkerEdit {
-    Assessment(AssessmentOption),
+    Assessment {
+        value: AssessmentOption,
+        /// What an Undo believes is stored. The edit is refused when something else is.
+        expected: Option<AssessmentOption>,
+    },
 }
 
-/// The Worker as stored after the edit, or `None` when this Worksite has no such Worker.
+/// What an edit did.
+#[derive(Debug, PartialEq)]
+pub(crate) enum WorkerEditResult {
+    /// The Worker as stored before and after the edit.
+    Saved {
+        before: Box<Worker>,
+        after: Box<Worker>,
+    },
+    /// This Worksite has no such Worker.
+    NotFound,
+    /// The stored value is not the expected one. Nothing was written.
+    Changed,
+}
+
+/// Reads the Worker, checks what the edit expects, writes and captures.
 pub(crate) fn edit_worker(
     conn: &Connection,
     worksite: &Worksite,
     worker_id: &str,
     edit: &WorkerEdit,
-) -> Result<Option<Worker>> {
+) -> Result<WorkerEditResult> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
     let scope = Some(worksite.clone());
-    let before = read_worker(&tx, &scope, worker_id)?;
+    let Some(before) = read_worker(&tx, &scope, worker_id)? else {
+        return Ok(WorkerEditResult::NotFound);
+    };
     let found = match edit {
-        WorkerEdit::Assessment(assessment) => {
-            set_worker_assessment(&tx, worksite, worker_id, *assessment)?
+        WorkerEdit::Assessment { value, expected } => {
+            if expected.is_some_and(|expected| expected.as_str() != before.assessment) {
+                return Ok(WorkerEditResult::Changed);
+            }
+            set_worker_assessment(&tx, worksite, worker_id, *value)?
         }
     };
     if !found {
-        return Ok(None);
+        return Ok(WorkerEditResult::NotFound);
     }
+    let Some(after) = read_worker(&tx, &scope, worker_id)? else {
+        return Ok(WorkerEditResult::NotFound);
+    };
 
-    let worker = read_worker(&tx, &scope, worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
+    crate::sync::capture::capture_worker_change(&tx, &worksite.id, &before, &after)?;
     tx.commit()?;
-    Ok(worker)
+    Ok(WorkerEditResult::Saved {
+        before: Box::new(before),
+        after: Box::new(after),
+    })
 }
