@@ -7,8 +7,12 @@ mod common;
 mod convergence;
 #[path = "sync/crdt.rs"]
 mod crdt;
+#[path = "sync/edits.rs"]
+mod edits;
 #[path = "sync/lifecycle.rs"]
 mod lifecycle;
+#[path = "sync/peers.rs"]
+mod peers;
 #[path = "sync/rotation.rs"]
 mod rotation;
 #[path = "sync/transport.rs"]
