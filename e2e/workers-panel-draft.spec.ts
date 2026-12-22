@@ -433,11 +433,22 @@ test('leaving the Workers page within the autosave window still stores the draft
 	await openWorkers(page);
 
 	await typeEmail(page, 'leaving@example.test');
-	await page.getByRole('link', { name: 'Overview' }).first().click();
 
-	// Leaving cancels the autosave timer, so only the save made on the way out can store this,
-	// however long a busy machine takes over it.
-	await waitForDraft(request, draftKeeper);
+	// Pressing the link also saves the Email to the Worker. If that save returns before the panel
+	// is gone, nothing is left unsaved and no draft is written, so it is held until the draft is seen.
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/api/workers/*', async (route) => {
+		if (route.request().method() === 'PATCH') await held;
+		await route.continue();
+	});
+	try {
+		await page.getByRole('link', { name: 'Overview' }).first().click();
+		// Leaving cancels the autosave timer, so the save made on the way out stores this.
+		await waitForDraft(request, draftKeeper);
+	} finally {
+		release();
+	}
 });
 
 test('a draft the core refuses is not reported as stored', async ({ page, request }) => {
