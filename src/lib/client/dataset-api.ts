@@ -11,7 +11,8 @@ import type {
 	WorkerAttributeDefinition,
 	Worksite
 } from '#lib/domain-vocabulary.ts';
-import { isAppSettings, type AppSettings } from '#lib/shared/app/app-settings.ts';
+import { isAppSettings } from '#lib/shared/app/app-settings.ts';
+import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 import {
 	isAbbreviation,
 	isAbbreviationOrigin,
@@ -20,16 +21,6 @@ import {
 import { isRecord } from './api-decode.ts';
 import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { requestJson } from './request-json.ts';
-
-export type WorksiteDataset = {
-	workers: Worker[];
-	attributes: WorkerAttributeDefinition[];
-	agitations: Agitation[];
-	languages: Language[];
-	worksite: Worksite | null;
-	worksites: Worksite[];
-	settings: AppSettings;
-};
 
 let primedDataset: { dataset: WorksiteDataset; at: number } | undefined;
 
