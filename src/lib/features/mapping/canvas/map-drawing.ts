@@ -1,85 +1,23 @@
 /**
- * Pure readings of the drawing the canvas keeps: the frame the camera travels to, the
- * regions with their headings stepped around the names, which regions a spotlight or
- * Highlight keeps lit, the halo clip, the flattened final paths and the floating-key
- * rectangles a layout reserves. Every input is passed in; nothing here holds state.
+ * Pure readings of the drawing the canvas keeps: the regions with their headings stepped
+ * around the names, which regions a spotlight or Highlight keeps lit, the halo clip, the
+ * flattened final paths and the floating-key rectangles a layout reserves. Every input is
+ * passed in; nothing here holds state.
  */
 import { arrange, type ArrangeInput } from '../layout/graph-arrangement.ts';
-import { buildBucketTree, groupValue } from '../layout/graph-analysis.ts';
+import { groupValue } from '../layout/graph-analysis.ts';
 import type { CompositionPacket } from '../composition/graph-composition.ts';
 import { floatingGutter } from '../layout/graph-free-canvas.ts';
-import {
-	regionKey,
-	regionsExtent,
-	subRegionKey,
-	type Point,
-	type Region
-} from '../layout/graph-layout.ts';
-import { mapLabelText, type TieSegment } from '../labels/graph-label-placement.ts';
+import type { Point, Region } from '../layout/graph-layout.ts';
+import type { TieSegment } from '../labels/graph-label-placement.ts';
 import { flattenPath } from '../layout/graph-shapes.ts';
 import type { TextSnapshot } from '../engine/text.ts';
 import { screenFixed } from '../map-style.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
-import type { NoAnswerWords } from '../engine/types.ts';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Size = { width: number; height: number };
-
-/**
- * The resting arrangement's extent in map coordinates, which the framing travels to:
- * the drawn Workers padded for their names, joined with the region outlines when grouped,
- * or the composition's own frame when it moved something.
- */
-export function settledFrameOf(input: {
-	visibleNodes: readonly WorkerGraphNode[];
-	positions: ReadonlyMap<string, Point>;
-	baseRadiusFor: (node: WorkerGraphNode) => number;
-	labelGap: number;
-	grouped: boolean;
-	composedFrame: Rect | undefined;
-	regions: Parameters<typeof regionsExtent>[0];
-}): Rect | undefined {
-	const { visibleNodes } = input;
-	if (visibleNodes.length === 0) return undefined;
-
-	const widest = Math.max(...visibleNodes.map((node) => input.baseRadiusFor(node)));
-	const margin = widest + input.labelGap;
-
-	// The extent of the drawn Workers only: leaving Isolate, or a change of
-	// filters, frames what is drawn rather than the whole arrangement.
-	let minX = Infinity;
-	let minY = Infinity;
-	let maxX = -Infinity;
-	let maxY = -Infinity;
-	for (const node of visibleNodes) {
-		const point = input.positions.get(node.id);
-		if (!point) continue;
-		minX = Math.min(minX, point.x);
-		minY = Math.min(minY, point.y);
-		maxX = Math.max(maxX, point.x);
-		maxY = Math.max(maxY, point.y);
-	}
-	if (minX === Infinity) return undefined;
-
-	const dots = {
-		x: minX - margin,
-		y: minY - margin,
-		width: maxX - minX + margin * 2,
-		height: maxY - minY + margin * 2
-	};
-	if (!input.grouped) return dots;
-
-	// A composition frames the extent it built its clearances at.
-	if (input.composedFrame) return input.composedFrame;
-	const regions = regionsExtent(input.regions, 15);
-	if (!regions) return dots;
-	const left = Math.min(dots.x, regions.x);
-	const top = Math.min(dots.y, regions.y);
-	const right = Math.max(dots.x + dots.width, regions.x + regions.width);
-	const bottom = Math.max(dots.y + dots.height, regions.y + regions.height);
-	return { x: left, y: top, width: right - left, height: bottom - top };
-}
 
 /** The floating keys, in pixels from the free canvas's top-left: text steps around them. */
 export function layoutReservedRects(input: {
@@ -311,45 +249,4 @@ export function flattenedRoutes(
 		}
 	}
 	return segments;
-}
-
-/**
- * The strings the composition reserves room for: the names that stand at rest
- * and the group headings with their counts. Selection, hover and search are
- * not in it.
- */
-export function textStringsOf(input: {
-	layoutNodes: readonly WorkerGraphNode[];
-	restingLabelIds: Iterable<string>;
-	composes: boolean;
-	groupingAttribute: WorkerAttributeDefinition | undefined;
-	subGroupingAttribute: WorkerAttributeDefinition | undefined;
-	noAnswer: NoAnswerWords;
-}) {
-	const { layoutNodes, groupingAttribute, subGroupingAttribute, noAnswer } = input;
-	const byId = new Map(layoutNodes.map((node) => [node.id, node]));
-	const names = [...input.restingLabelIds].flatMap((id) => {
-		const node = byId.get(id);
-		return node ? [{ id, text: mapLabelText(node.name) }] : [];
-	});
-	const headings =
-		input.composes && groupingAttribute
-			? buildBucketTree(layoutNodes, groupingAttribute, subGroupingAttribute, noAnswer).flatMap(
-					(bucket) => [
-						{
-							key: regionKey(bucket.value),
-							label: bucket.label,
-							count: bucket.count,
-							child: false
-						},
-						...bucket.subGroups.map((sub) => ({
-							key: subRegionKey(bucket.value, sub.value),
-							label: sub.label,
-							count: sub.count,
-							child: true
-						}))
-					]
-				)
-			: [];
-	return { names, headings, key: JSON.stringify([names, headings]) };
 }

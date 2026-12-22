@@ -6,7 +6,7 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { textStringsOf } from './map-drawing.ts';
+import { textStringsOf } from './text-strings.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
 import { noAnswerWords } from '../map-view-model.ts';
 

@@ -14,7 +14,7 @@ import { groupGapDefault } from '#lib/features/mapping/layout/graph-group-physic
 import type { Point } from '#lib/features/mapping/layout/graph-layout.ts';
 import type { Box } from '#lib/features/mapping/labels/graph-label-placement.ts';
 import { freezeName, type FrozenName } from '#lib/features/mapping/map-frozen-names.ts';
-import { settledFrameOf } from '#lib/features/mapping/canvas/map-drawing.ts';
+import { settledFrameOf } from '#lib/features/mapping/engine/settled-frame.ts';
 import { frameWithNames } from '#lib/features/mapping/labels/map-name-framing.ts';
 import {
 	keptNames,

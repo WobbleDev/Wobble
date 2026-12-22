@@ -83,10 +83,10 @@
 		haloClipPathOf,
 		labelViewRegions,
 		layoutReservedRects,
-		regionKeysOf,
-		settledFrameOf,
-		textStringsOf
+		regionKeysOf
 	} from './map-drawing.ts';
+	import { settledFrameOf } from '../engine/settled-frame.ts';
+	import { textStringsOf } from '../engine/text-strings.ts';
 	import { createMapDrag } from './map-drag.svelte.ts';
 	import { createHoverIntent } from './map-hover-intent.svelte.ts';
 	import { createPublishedReport } from './map-canvas-published-report.svelte.ts';

@@ -27,7 +27,7 @@ Branch detail is the same shared hierarchy frontier Overview reads (`#lib/shared
 
 The view's files are named `map-*`; the `graph-*` files are the algorithms over the graph of Workers and Relationships and keep their names.
 The arrangement, physics, stress, manual-geometry and layout-quality files (and `isolate-separation`) live in `layout/`.
-`engine/` holds what the layout needs that has no view code or translations: the graph builder and its types, the layout mode, text sizes and the dot radius. Words reach the layout from the page (`noAnswerWords` in `map-view-model.ts`).
+`engine/` holds what the layout needs that has no view code or translations: the graph builder and its types, the layout mode, text sizes, the dot radius, the strings to measure, the framed extent and `scene.ts`, which prepares a whole automatic drawing from plain values. Words reach the layout from the page (`noAnswerWords` in `map-view-model.ts`).
 `graph-arrangement.ts` decides the automatic positions before manual geometry is applied: ungrouped (Free) runs
 `graph-free-physics.ts` force-directed physics over the relationships alone, grouped lays each
 group out with `graph-group-layout.ts` (which uses the `graph-stress.ts` stress layout inside each group) and runs the rigid bodies against each other with
@@ -43,7 +43,7 @@ The canvas, its toolbar, the camera and gestures (`map-drag`, `map-hover-intent`
 - `map-drag.svelte.ts` (`createMapDrag(host)`) is the drag gesture: a Worker's dot in Free and a group's body in Grouped. A press is armed and becomes a drag only past 4 screen pixels; the release of a drag that moved suppresses the click that follows it, and a surface press that travelled more than 4 pixels is a pan, not a dismissal. The host supplies `isolated`, `grouped`, `spaceHeld`, the `settled` arrangement, `panZoom` (a getter, for `toMapPoint`) and `commitWorker`/`commitGroup`; a drag is a delta from the press, which the canvas lays over its manual geometry while it travels and keeps on release.
 - `map-hover-intent.svelte.ts` (`createHoverIntent(host)`) holds a node's tooltip back until the pointer has rested 120 ms, lets a shown card follow the pointer, and shows it 30 ms after a touch tap. The canvas calls `cancel` on destroy.
 - `labels/map-name-placement.ts` chooses initial names from the prepared scene facts, using packet names whenever a packet exists. Initial framing can call its bounded placement helpers. After preparation, `map-frozen-names.ts` replays stored attachments using arithmetic; ordinary camera and manual movement never calls the placement search. `floatingKeyBoxes` and `wholeMapViewport` describe reserved keys and usable canvas for initial preparation.
-- `map-drawing.ts` is pure readings of the drawing: the settled frame the camera travels to, the regions with their headings (`labelViewRegions`), which regions a spotlight or Highlight keeps lit, the halo clip path, the flattened final paths, the reserved key rectangles and the strings a composition reserves room for.
+- `map-drawing.ts` is pure readings of the drawing: the regions with their headings (`labelViewRegions`), which regions a spotlight or Highlight keeps lit, the halo clip path, the flattened final paths and the reserved key rectangles.
 
 Check the local project glossary before naming anything here — Mapping's vocabulary is deliberately narrow.
 
