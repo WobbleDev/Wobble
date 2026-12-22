@@ -576,3 +576,252 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         assert!(!copied.contains(secret));
     }
 }
+
+/// One Worker to assess, in a Worksite that either stays on this device or is synced.
+struct Assessed {
+    app: App,
+    ids: CounterId,
+    worksite: String,
+    worker: String,
+}
+
+/// Everything an Assessment edit may write.
+#[derive(Debug, PartialEq)]
+struct Stored {
+    assessment: String,
+    /// Changes waiting to be sent to other devices.
+    queued: i64,
+    /// The Sync document; a local-only Worksite has none.
+    document: Option<Vec<u8>>,
+}
+
+impl Stored {
+    fn document_assessment(&self, worker: &str) -> Option<String> {
+        let document = crate::sync::crdt::WorksiteCrdt::from_bytes(self.document.as_ref()?);
+        Some(document.unwrap().extract_raw_worker(worker)?.assessment)
+    }
+}
+
+impl Assessed {
+    fn new(synced: bool) -> Self {
+        let app = App::open(":memory:");
+        let ids = CounterId::new();
+        let worksite = new_worksite(&app, &ids);
+        let created = app.handle(
+            &in_worksite(
+                "POST",
+                "/api/workers",
+                &worksite,
+                json!({ "name": "Ada Example" }),
+            ),
+            &ids,
+        );
+        let worker = created.body["worker"]["id"].as_str().unwrap().to_owned();
+        let assessed = Self {
+            app,
+            ids,
+            worksite,
+            worker,
+        };
+        if synced {
+            assessed.with_db(|db| {
+                let identity =
+                    crate::sync::crypto::DeviceIdentity::generate("dev-a".to_owned()).unwrap();
+                crate::sync::capture::save_device_identity(db.conn(), &identity).unwrap();
+                crate::sync::capture::enable_worksite_sync(
+                    db.conn(),
+                    &assessed.worksite,
+                    crate::sync::SyncMode::AlwaysAvailableDropbox,
+                    None,
+                )
+                .unwrap();
+                // Turning Sync on queues the whole Worksite; only the edits are counted here.
+                db.conn().execute("DELETE FROM sync_outbox", []).unwrap();
+            });
+        }
+        assessed
+    }
+
+    fn with_db<T>(&self, work: impl FnOnce(&Db) -> T) -> T {
+        match &*self.app.state.borrow() {
+            AppState::Legacy(Ok(db)) => work(db),
+            _ => panic!("an in-memory app has an open database"),
+        }
+    }
+
+    fn patch(&self, worksite: &str, worker: &str, body: Value) -> Response {
+        let path = format!("/api/workers/{worker}");
+        self.app
+            .handle(&in_worksite("PATCH", &path, worksite, body), &self.ids)
+    }
+
+    fn assess(&self, value: &str) -> Response {
+        let body = json!({ "field": "assessment", "value": value });
+        self.patch(&self.worksite, &self.worker, body)
+    }
+
+    fn stored(&self) -> Stored {
+        self.with_db(|db| {
+            let conn = db.conn();
+            Stored {
+                assessment: conn
+                    .query_row(
+                        "SELECT assessment FROM workers WHERE id = ?1",
+                        [&self.worker],
+                        |row| row.get(0),
+                    )
+                    .unwrap(),
+                queued: conn
+                    .query_row("SELECT count(*) FROM sync_outbox", [], |row| row.get(0))
+                    .unwrap(),
+                document: conn
+                    .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |row| {
+                        row.get(0)
+                    })
+                    .ok(),
+            }
+        })
+    }
+}
+
+fn new_worksite(app: &App, ids: &CounterId) -> String {
+    let created = app.handle(&req("POST", "/api/worksite"), ids);
+    assert_eq!(created.status, 201, "{}", created.body);
+    created.body["worksite"]["id"].as_str().unwrap().to_owned()
+}
+
+fn in_worksite(method: &str, path: &str, worksite: &str, body: Value) -> Request {
+    Request {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        query: String::new(),
+        headers: vec![("x-wobble-worksite".to_owned(), worksite.to_owned())],
+        body: Some(body.to_string()),
+    }
+}
+
+#[test]
+fn an_assessment_change_is_saved_and_so_is_changing_it_back() {
+    for synced in [false, true] {
+        let assessed = Assessed::new(synced);
+        assert_eq!(assessed.stored().assessment, "Unassessed");
+        assert_eq!(assessed.stored().document.is_some(), synced);
+
+        for (edits, value) in [(1, "Leader"), (2, "Unassessed")] {
+            let reply = assessed.assess(value);
+            assert_eq!(reply.status, 200, "{}", reply.body);
+            assert_eq!(reply.body["worker"]["id"], json!(assessed.worker));
+            assert_eq!(reply.body["worker"]["assessment"], json!(value));
+
+            let stored = assessed.stored();
+            assert_eq!(stored.assessment, value);
+            assert_eq!(stored.queued, if synced { edits } else { 0 });
+            assert_eq!(
+                stored.document_assessment(&assessed.worker),
+                synced.then(|| value.to_owned())
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unchanged_assessment_is_answered_and_queues_nothing() {
+    for synced in [false, true] {
+        let assessed = Assessed::new(synced);
+        let before = assessed.stored();
+
+        let reply = assessed.assess("Unassessed");
+
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.body["worker"]["assessment"], json!("Unassessed"));
+        assert_eq!(assessed.stored(), before);
+    }
+}
+
+#[test]
+fn an_invalid_assessment_is_refused_and_nothing_is_written() {
+    let invalid = "Invalid assessment value.";
+    let shape = "Assessment patch must contain only the field and value.";
+    let assessed = Assessed::new(true);
+    let before = assessed.stored();
+
+    for (body, message) in [
+        (json!({ "field": "assessment", "value": "leader" }), invalid),
+        (
+            json!({ "field": "assessment", "value": "Leader " }),
+            invalid,
+        ),
+        (json!({ "field": "assessment", "value": "" }), invalid),
+        (json!({ "field": "assessment", "value": 42 }), invalid),
+        (json!({ "field": "assessment", "value": null }), invalid),
+        (json!({ "field": "assessment" }), invalid),
+        (
+            json!({ "field": "assessment", "value": "Leader", "note": "" }),
+            shape,
+        ),
+    ] {
+        let reply = assessed.patch(&assessed.worksite, &assessed.worker, body.clone());
+
+        assert_eq!(reply.status, 400, "{body}");
+        assert_eq!(
+            reply.body,
+            json!({ "message": message, "code": "invalid_worker" }),
+            "{body}"
+        );
+        assert_eq!(assessed.stored(), before, "{body}");
+    }
+}
+
+#[test]
+fn an_assessment_for_a_missing_worker_or_another_worksite_is_not_found() {
+    let assessed = Assessed::new(true);
+    let other = new_worksite(&assessed.app, &assessed.ids);
+    let before = assessed.stored();
+    let body = json!({ "field": "assessment", "value": "Leader" });
+
+    for (worksite, worker) in [
+        (assessed.worksite.as_str(), "nobody"),
+        (other.as_str(), assessed.worker.as_str()),
+    ] {
+        let reply = assessed.patch(worksite, worker, body.clone());
+
+        assert_eq!(reply.status, 404, "{worksite} {worker}");
+        assert_eq!(
+            reply.body,
+            json!({ "message": "Worker not found.", "code": "worker_not_found" })
+        );
+        assert_eq!(assessed.stored(), before);
+    }
+}
+
+#[test]
+fn a_failed_sync_capture_refuses_the_assessment_only_where_the_worksite_is_synced() {
+    for synced in [false, true] {
+        let assessed = Assessed::new(synced);
+        let before = assessed.stored();
+        // Every attempt to queue a change for other devices now fails.
+        assessed.with_db(|db| {
+            db.conn()
+                .execute_batch(
+                    "CREATE TRIGGER refuse_capture BEFORE INSERT ON sync_outbox \
+                     BEGIN SELECT RAISE(ABORT, 'capture refused'); END",
+                )
+                .unwrap();
+        });
+
+        let reply = assessed.assess("Leader");
+
+        if synced {
+            assert_eq!(reply.status, 500, "{}", reply.body);
+            assert_eq!(
+                reply.body,
+                json!({ "message": "capture refused", "code": "database" })
+            );
+            assert_eq!(assessed.stored(), before);
+        } else {
+            // A local-only Worksite captures nothing, so the same fault cannot stop its save.
+            assert_eq!(reply.status, 200, "{}", reply.body);
+            assert_eq!(assessed.stored().assessment, "Leader");
+        }
+    }
+}
