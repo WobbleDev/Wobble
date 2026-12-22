@@ -1,6 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { areasOfSpec, planChecks, routeChanges, type RoutingConfig } from './verify-routing.ts';
+import {
+	areasOfSpec,
+	compareAreaListings,
+	planChecks,
+	routeChanges,
+	suiteSpecFiles,
+	type ListedTest,
+	type RoutingConfig
+} from './verify-routing.ts';
 
 const config: RoutingConfig = {
 	areas: JSON.parse(readFileSync('e2e/areas.json', 'utf8')),
@@ -23,6 +31,82 @@ describe('e2e area assignment', () => {
 				expect(areasOfSpec(glob.replace('**/', ''), config.areas)).toHaveLength(1);
 			}
 		}
+	});
+});
+
+describe('suiteSpecFiles', () => {
+	const small: RoutingConfig = {
+		areas: { mapping: ['**/mapping-*.spec.ts'], workers: ['**/workers-*.spec.ts'] },
+		suites: { isolated: ['**/workers-fresh.spec.ts'] },
+		uiSpecs: ['**/mapping-grouping.spec.ts']
+	};
+	const files = [
+		'fixtures.ts',
+		'mapping-grouping.spec.ts',
+		'mapping-scene.spec.ts',
+		'workers-fresh.spec.ts'
+	];
+	const select = (suite: string, ...areas: string[]) => suiteSpecFiles(suite, areas, files, small);
+
+	it('narrows ui by what an area glob matches, not by how it is written', () => {
+		expect(select('ui', 'mapping')).toEqual(['mapping-grouping.spec.ts']);
+		expect(select('ui', 'workers')).toEqual([]);
+		expect(select('ui')).toEqual(['mapping-grouping.spec.ts']);
+	});
+
+	it('narrows regular by area and leaves the ignoring to the config', () => {
+		expect(select('regular', 'mapping')).toEqual([
+			'mapping-grouping.spec.ts',
+			'mapping-scene.spec.ts'
+		]);
+		expect(select('regular')).toEqual(files.slice(1));
+	});
+
+	it('runs a state-owning suite whole whatever the areas', () => {
+		expect(select('isolated', 'mapping')).toEqual(['workers-fresh.spec.ts']);
+	});
+});
+
+describe('compareAreaListings', () => {
+	const areas = { mapping: ['mapping-*.spec.ts'], workers: ['workers-*.spec.ts'], empty: [] };
+	const listed = (file: string, title = 'works'): ListedTest => ({ project: 'ui', file, title });
+	const mapping = listed('mapping-a.spec.ts');
+	const workers = listed('workers-a.spec.ts');
+	const full = [mapping, workers];
+
+	it('accepts lists that add up, skipping an area with no tests', () => {
+		expect(compareAreaListings(full, { mapping: [mapping], workers: [workers] }, areas)).toEqual(
+			[]
+		);
+	});
+
+	it('fails on a missing test', () => {
+		const second = listed('mapping-a.spec.ts', 'also works');
+		const byArea = { mapping: [mapping], workers: [workers] };
+		expect(compareAreaListings([...full, second], byArea, areas)).toEqual([
+			'mapping: missing [ui] mapping-a.spec.ts › also works'
+		]);
+	});
+
+	it('fails on an extra test, including one that belongs to another area', () => {
+		const byArea = { mapping: [mapping, workers], workers: [workers] };
+		expect(compareAreaListings(full, byArea, areas)).toEqual([
+			'mapping: extra [ui] workers-a.spec.ts › works'
+		]);
+	});
+
+	it('fails on a file with two owners', () => {
+		const shared = { ...areas, workers: ['workers-*.spec.ts', 'mapping-*.spec.ts'] };
+		const byArea = { mapping: [mapping], workers: [mapping, workers] };
+		expect(compareAreaListings(full, byArea, shared)).toEqual([
+			'mapping-a.spec.ts: 2 areas (mapping, workers), expected one'
+		]);
+	});
+
+	it('fails on zero tests where some were expected', () => {
+		expect(compareAreaListings(full, { mapping: [], workers: [workers] }, areas)).toEqual([
+			'mapping: no tests listed, 1 expected'
+		]);
 	});
 });
 

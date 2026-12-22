@@ -108,7 +108,15 @@ for suite in $suites; do
 		echo "== e2e suite: $suite"
 		suite_started=$(date +%s)
 		status=0
-		isolated_specs=$(node -e 'const s=JSON.parse(require("fs").readFileSync("e2e/suites.json","utf8")).isolated;process.stdout.write(s.map(g=>g.replace(/^\*\*\//,"e2e/")).join(" "))')
+		isolated_specs=$(node --input-type=module -e '
+			import { readdirSync, readFileSync } from "node:fs";
+			import { uiSpecs } from "./e2e/ui-specs.ts";
+			import { suiteSpecFiles } from "./scripts/verify-routing.ts";
+			const json = (file) => JSON.parse(readFileSync(file, "utf8"));
+			const config = { areas: json("e2e/areas.json"), suites: json("e2e/suites.json"), uiSpecs };
+			const specs = suiteSpecFiles("isolated", [], readdirSync("e2e"), config);
+			process.stdout.write(specs.map((spec) => `e2e/${spec}`).join(" "));
+		')
 		printf '{"mode":"per-spec"}\n' >"$suite_dir/database.json"
 		: >"$suite_dir/server.log"
 		for spec in $isolated_specs; do

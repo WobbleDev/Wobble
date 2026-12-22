@@ -48,6 +48,65 @@ export function areasOfSpec(file: string, areas: AreaMap): string[] {
 		.map(([area]) => area);
 }
 
+/**
+ * The `e2e/` spec files a suite picks out of `files`. `areas` narrows `ui` and `regular`
+ * (none means all); the state-owning suites always run whole. `regular` returns every spec
+ * of the areas: which of them it then ignores is playwright.config.ts's business, and
+ * differs with WebKit.
+ */
+export function suiteSpecFiles(
+	suite: string,
+	areas: string[],
+	files: string[],
+	config: RoutingConfig
+): string[] {
+	const specs = files.filter((file) => file.endsWith('.spec.ts'));
+	const matching = (globs: string[]) =>
+		globs.flatMap((glob) => specs.filter((file) => globToRegExp(glob).test(file)));
+	if (suite !== 'ui' && suite !== 'regular') return matching(config.suites[suite] ?? []);
+	const candidates = suite === 'ui' ? [...new Set(matching(config.uiSpecs))] : specs;
+	if (areas.length === 0) return candidates;
+	return candidates.filter((file) =>
+		areasOfSpec(file, config.areas).some((area) => areas.includes(area))
+	);
+}
+
+/** A test in a Playwright `--list`: project, `e2e/` file and full title identify it. */
+export interface ListedTest {
+	project: string;
+	file: string;
+	title: string;
+}
+
+/** How a suite's per-area listings differ from its full listing; empty when they add up. */
+export function compareAreaListings(
+	full: ListedTest[],
+	byArea: Record<string, ListedTest[]>,
+	areas: AreaMap
+): string[] {
+	const key = ({ project, file, title }: ListedTest) => `[${project}] ${file} › ${title}`;
+	const problems: string[] = [];
+	for (const file of new Set(full.map((test) => test.file))) {
+		const owners = areasOfSpec(file, areas);
+		if (owners.length !== 1) {
+			problems.push(`${file}: ${owners.length} areas (${owners.join(', ')}), expected one`);
+		}
+	}
+	for (const area of new Set([...Object.keys(areas), ...Object.keys(byArea)])) {
+		const expected = new Set(
+			full.filter((test) => areasOfSpec(test.file, areas).includes(area)).map(key)
+		);
+		const actual = new Set((byArea[area] ?? []).map(key));
+		if (expected.size > 0 && actual.size === 0) {
+			problems.push(`${area}: no tests listed, ${expected.size} expected`);
+			continue;
+		}
+		for (const test of expected) if (!actual.has(test)) problems.push(`${area}: missing ${test}`);
+		for (const test of actual) if (!expected.has(test)) problems.push(`${area}: extra ${test}`);
+	}
+	return problems;
+}
+
 type Route = { kind: 'none' } | { kind: 'area'; area: string };
 
 const featureDirs: Record<string, string> = {
