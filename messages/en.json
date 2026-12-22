@@ -131,6 +131,8 @@
 	"boot_error_wrong": "This passphrase did not unlock the database. Try again; if it is correct, the file may be damaged.",
 	"boot_error_recovery": "Recovery could not finish. Keep the database and its recovery files, then try the previous passphrase.",
 	"boot_error_failed": "Storage could not open. Try again.",
+	"boot_error_too_old": "An older version of Wobble saved this data, and this version can't open it. Nothing was changed. Open it once in a version from between the two, then try again here.",
+	"boot_error_too_new": "A newer version of Wobble saved this data. Nothing was changed. Update Wobble, then try again.",
 	"boot_recovery_failed": "The database needs recovery before it can open.",
 	"boot_conversion_done": "Existing data encrypted",
 	"boot_database_copy": "Encrypted database",

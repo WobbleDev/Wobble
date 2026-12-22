@@ -25,6 +25,7 @@ describe('dataErrorCopy', () => {
 		'restore_integrity',
 		'restore_not_wobble',
 		'restore_unsupported_schema',
+		'restore_version_too_old',
 		'restore_failed',
 		'erase_confirmation_required',
 		'erase_failed'

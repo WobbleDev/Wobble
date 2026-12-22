@@ -277,19 +277,37 @@ pub fn apply_migrations(conn: &Connection) -> Result<()> {
         return Ok(());
     }
 
+    refuse_unsupported(conn)?;
+    bootstrap(conn)
+}
+
+/// Refuses a database this app can neither open nor upgrade. It only reads, so callers run it
+/// before anything that writes and the app that owns the file can still open it.
+pub(crate) fn refuse_unsupported(conn: &Connection) -> Result<()> {
+    let version = read_schema_version(conn)?;
+    if version.is_some_and(|v| v == CURRENT_SCHEMA_VERSION || is_upgradable_source(v)) {
+        return Ok(());
+    }
     let worker_tables_exist = has_table(conn, "workers")
         || has_table(conn, "worker_relationships")
         || has_table(conn, "worker_attributes");
-    if worker_tables_exist || version.is_some() {
-        let version_text = version
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| "unknown".to_owned());
-        return Err(Error::UnsupportedSchema(format!(
-            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29 and version 30 databases."
-        )));
+    if !worker_tables_exist && version.is_none() {
+        return Ok(());
     }
-
-    bootstrap(conn)
+    let version_text = version
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "unknown".to_owned());
+    let code = if version.is_some_and(|v| v > CURRENT_SCHEMA_VERSION) {
+        "database_version_too_new"
+    } else {
+        "database_version_too_old"
+    };
+    Err(Error::coded(
+        code,
+        format!(
+            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29 and version 30 databases."
+        ),
+    ))
 }
 
 /// Inserts a Worksite with the default committee goal and returns it.

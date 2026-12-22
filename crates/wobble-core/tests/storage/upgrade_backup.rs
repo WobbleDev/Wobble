@@ -3,6 +3,7 @@
 //!
 //! The source is `contract/fixtures/workplace-v28.sql`, a database a v28 build wrote.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::common::http::request;
@@ -303,7 +304,7 @@ fn restore(app: &App, source: &str) -> wobble_core::handle::Response {
 }
 
 #[test]
-fn restoring_a_v28_backup_upgrades_it_and_an_older_one_is_refused_untouched() {
+fn restoring_a_v28_backup_upgrades_it() {
     let folder = Folder::new("restore");
     let (live, source) = (folder.file("workers.sqlite"), folder.file("backup.sqlite"));
     let before = write_v28(&source);
@@ -325,17 +326,117 @@ fn restoring_a_v28_backup_upgrades_it_and_an_older_one_is_refused_untouched() {
     assert_eq!(v28_rows(db.conn()), before);
     drop(db);
     assert!(folder.names().iter().all(|n| !n.contains(".pre-upgrade-")));
+}
 
-    // v27 is no longer an upgrade source: the refusal says so before anything is replaced.
-    let old = key::open_keyed(Path::new(&source), Some(&installation_key())).unwrap();
-    old.execute_batch("UPDATE schema_migrations SET version = 27;")
+/// Every file in the folder with its bytes, so a refusal can be shown to have left no trace.
+fn contents(folder: &Folder) -> BTreeMap<String, Vec<u8>> {
+    folder
+        .names()
+        .into_iter()
+        .map(|name| {
+            let bytes = std::fs::read(folder.file(&name)).expect("reads a file");
+            (name, bytes)
+        })
+        .collect()
+}
+
+/// Rewrites the recorded version of the v28 fixture. The refusal reads nothing else.
+fn set_version(path: &str, secret: Option<&key::Secret>, version: i64) {
+    let conn = key::open_keyed(Path::new(path), secret).unwrap();
+    conn.execute_batch("DELETE FROM schema_migrations WHERE version > 11;")
         .unwrap();
-    drop(old);
-    let app = App::open_keyed(&live, Some(&installation_key()));
-    let reply = restore(&app, &source);
-    assert_eq!(reply.status, 400, "{}", reply.body);
-    assert_eq!(reply.body["code"], json!("restore_unsupported_schema"));
-    drop(app);
-    let db = current_db(&live).expect("the live database still opens");
-    assert_eq!(v28_rows(db.conn()), before);
+    conn.execute(
+        "INSERT INTO schema_migrations (version, name) VALUES (?1, 'fixture')",
+        [version],
+    )
+    .unwrap();
+}
+
+/// A database this app cannot open must stay exactly as the older or newer app left it, with
+/// nothing beside it, or that app could no longer open it either.
+#[test]
+fn an_unsupported_database_is_named_as_such_and_left_byte_for_byte() {
+    let phrase = "upgrade backup installation fixture";
+    for (version, code) in [
+        (12, "database_version_too_old"),
+        (27, "database_version_too_old"),
+        (CURRENT_SCHEMA_VERSION + 1, "database_version_too_new"),
+    ] {
+        for plaintext in [false, true] {
+            let case = format!("v{version}, plaintext {plaintext}");
+            let folder = Folder::new(&format!("refused-{version}-{plaintext}"));
+            let path = folder.file("workers.sqlite");
+            write_v28(&path);
+            set_version(&path, Some(&installation_key()), version);
+            if plaintext {
+                // LEGACY-PLAINTEXT-FIXTURE: a synthetic database from before encryption.
+                let keyed = folder.file("keyed.sqlite");
+                std::fs::rename(&path, &keyed).unwrap();
+                key::copy_db_keyed(
+                    Path::new(&keyed),
+                    Some(&installation_key()),
+                    Path::new(&path),
+                    None,
+                )
+                .unwrap();
+                remove_database(&keyed);
+            }
+            let before = contents(&folder);
+
+            let app = App::locked(&path);
+            let body = if plaintext {
+                json!({ "passphrase": phrase, "confirm": phrase })
+            } else {
+                json!({ "passphrase": phrase })
+            };
+            // A second try gets the same answer: the first one left nothing half done.
+            for _ in 0..2 {
+                let reply = app.handle(
+                    &request("POST", "/api/boot-unlock", None, Some(body.clone())),
+                    &RandomId,
+                );
+                assert_eq!(reply.status, 409, "{case}: {}", reply.body);
+                assert_eq!(reply.body["code"], json!(code), "{case}: {}", reply.body);
+                assert_eq!(reply.body.get("recoveryPath"), None, "{case}");
+                let status = app.handle(&request("GET", "/api/boot-status", None, None), &RandomId);
+                assert_eq!(status.body["state"], json!("locked"), "{case}");
+                assert_eq!(status.body["markerPending"], json!(false), "{case}");
+            }
+            drop(app);
+            let after = contents(&folder);
+            assert_eq!(
+                after.keys().collect::<Vec<_>>(),
+                before.keys().collect::<Vec<_>>(),
+                "{case}"
+            );
+            assert!(after == before, "{case}: the database bytes changed");
+        }
+    }
+}
+
+#[test]
+fn an_unsupported_backup_is_named_as_such_and_changes_nothing() {
+    for (version, code) in [
+        (12, "restore_version_too_old"),
+        (27, "restore_version_too_old"),
+        (CURRENT_SCHEMA_VERSION + 1, "restore_unsupported_schema"),
+    ] {
+        let folder = Folder::new(&format!("refused-backup-{version}"));
+        let (live, source) = (folder.file("workers.sqlite"), folder.file("backup.sqlite"));
+        write_v28(&source);
+        set_version(&source, Some(&installation_key()), version);
+        drop(
+            wobble_core::db::open_seeded_keyed(&live, Some(&installation_key()), &RandomId)
+                .expect("a current live database"),
+        );
+        let before = contents(&folder);
+
+        let app = App::open_keyed(&live, Some(&installation_key()));
+        let reply = restore(&app, &source);
+        assert_eq!(reply.status, 400, "v{version}: {}", reply.body);
+        assert_eq!(reply.body["code"], json!(code), "v{version}");
+        get(&app, "/api/dataset");
+        drop(app);
+        assert!(contents(&folder) == before, "v{version}: a file changed");
+    }
 }

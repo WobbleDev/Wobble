@@ -131,6 +131,8 @@
 	"boot_error_wrong": "Esta frase de contraseña no desbloqueó la base de datos. Inténtalo de nuevo; si es correcta, el archivo puede estar dañado.",
 	"boot_error_recovery": "No se pudo completar la recuperación. Conserva la base de datos y sus archivos de recuperación, y prueba la frase de contraseña anterior.",
 	"boot_error_failed": "No se pudieron abrir los datos. Inténtalo de nuevo.",
+	"boot_error_too_old": "Una versión anterior de Wobble guardó estos datos y esta versión no puede abrirlos. No se cambió nada. Ábrelos una vez con una versión intermedia y vuelve a intentarlo aquí.",
+	"boot_error_too_new": "Una versión más reciente de Wobble guardó estos datos. No se cambió nada. Actualiza Wobble e inténtalo de nuevo.",
 	"boot_recovery_failed": "Se debe recuperar la base de datos antes de abrirla.",
 	"boot_conversion_done": "Se cifraron los datos existentes",
 	"boot_database_copy": "Base de datos cifrada",

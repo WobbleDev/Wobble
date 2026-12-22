@@ -242,6 +242,7 @@
 	"settings_data_error_restore_integrity": "Ese respaldo está dañado y no se puede restaurar. Prueba con otro.",
 	"settings_data_error_restore_not_wobble": "Ese archivo es una base de datos, pero no de Wobble. Elige un respaldo creado por Wobble.",
 	"settings_data_error_restore_unsupported_schema": "Ese respaldo lo creó una versión de Wobble que esta aplicación no puede abrir. Actualiza Wobble e inténtalo de nuevo.",
+	"settings_data_error_restore_too_old": "Una versión anterior de Wobble creó ese respaldo y esta versión no puede restaurarlo. No se cambió nada. Restáuralo con una versión intermedia y crea ahí un respaldo nuevo.",
 	"settings_data_error_restore_failed": "No se pudo restaurar el respaldo. Wobble guardó una copia de los datos de antes de la restauración.",
 	"settings_data_error_erase_confirmation_required": "Escribe erase para confirmar.",
 	"settings_data_error_erase_failed": "No se pudieron borrar los datos. Wobble guardó una copia de los datos de antes del borrado.",

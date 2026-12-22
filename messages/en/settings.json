@@ -242,6 +242,7 @@
 	"settings_data_error_restore_integrity": "That backup is damaged and cannot be restored. Try another backup.",
 	"settings_data_error_restore_not_wobble": "That file is a database, but not a Wobble one. Choose a backup file Wobble made.",
 	"settings_data_error_restore_unsupported_schema": "That backup was made by a version of Wobble this app cannot open. Update Wobble, then try again.",
+	"settings_data_error_restore_too_old": "An older version of Wobble made that backup, and this version can't restore it. Nothing was changed. Restore it in a version from between the two and make a new backup there.",
 	"settings_data_error_restore_failed": "The backup could not be restored. Wobble saved a copy of the data from before the restore.",
 	"settings_data_error_erase_confirmation_required": "Type erase to confirm.",
 	"settings_data_error_erase_failed": "The data could not be erased. Wobble saved a copy of the data from before the erase.",

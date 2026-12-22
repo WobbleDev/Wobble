@@ -86,6 +86,21 @@ describe('boot credential submission', () => {
 		expect(JSON.stringify(form)).not.toContain('private');
 		expect(events.opened).not.toHaveBeenCalled();
 	});
+	it.each([
+		['database_version_too_old', 'too-old'],
+		['database_version_too_new', 'too-new'],
+		['database_recovery_required', 'recovery'],
+		['some_future_code', 'failed']
+	])('names a %s refusal as %s and stays on the form', async (code, failure) => {
+		const events = host();
+		events.unlock.mockRejectedValue(new ApiError(409, 'diagnostic', code));
+		const form = createBootForm(locked, events);
+		form.passphrase = 'accepted';
+		await form.submit();
+		expect(form.failure).toBe(failure);
+		expect(form.status).toEqual(locked);
+		expect(events.opened).not.toHaveBeenCalled();
+	});
 	it('keeps confirmed open state when the subsequent dataset load fails', async () => {
 		const events = host();
 		events.opened.mockRejectedValue(new Error('Dataset unavailable'));

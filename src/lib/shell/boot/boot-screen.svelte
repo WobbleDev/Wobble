@@ -77,7 +77,11 @@
 							? m.boot_error_wrong()
 							: form.failure === 'recovery'
 								? m.boot_error_recovery()
-								: m.boot_error_failed(),
+								: form.failure === 'too-old'
+									? m.boot_error_too_old()
+									: form.failure === 'too-new'
+										? m.boot_error_too_new()
+										: m.boot_error_failed(),
 			recovery: form.status.state === 'open' ? m.error_start_title() : m.boot_recovery_failed(),
 			loadBody: m.error_start_body(),
 			retry: m.error_start_retry(),
@@ -208,7 +212,8 @@
 						bind:ref={passwordInput}
 						bind:value={form.passphrase}
 						disabled={form.busy}
-						aria-invalid={form.failure !== null && form.failure !== 'confirm'}
+						aria-invalid={form.failure !== null &&
+							!['confirm', 'too-old', 'too-new'].includes(form.failure)}
 						aria-describedby={`boot-consequence${newCredential ? ' boot-spaces' : ''}${form.failure ? ' boot-error' : ''}`}
 					/>
 					{#if newCredential}<p id="boot-spaces" class="text-sm text-ink-2">

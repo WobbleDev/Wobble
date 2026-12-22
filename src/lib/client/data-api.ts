@@ -37,6 +37,7 @@ const DATA_ERROR_COPY: Record<string, () => string> = {
 	restore_integrity: m.settings_data_error_restore_integrity,
 	restore_not_wobble: m.settings_data_error_restore_not_wobble,
 	restore_unsupported_schema: m.settings_data_error_restore_unsupported_schema,
+	restore_version_too_old: m.settings_data_error_restore_too_old,
 	restore_failed: m.settings_data_error_restore_failed,
 	erase_confirmation_required: m.settings_data_error_erase_confirmation_required,
 	erase_failed: m.settings_data_error_erase_failed,

@@ -121,7 +121,9 @@ fn lifecycle_error(error: &Error) -> Response {
             | "restore_legacy_required",
         ) => 400,
         Some("database_locked") => 423,
-        Some("boot_state_conflict") => 409,
+        Some("boot_state_conflict" | "database_version_too_old" | "database_version_too_new") => {
+            409
+        }
         Some(code) if code.starts_with("restore_") && code != "restore_failed" => 400,
         _ => 500,
     };
@@ -414,9 +416,7 @@ impl App {
             let result = self.boot(&mut state, request);
             if let Err(error) = &result {
                 if matches!(&*state, AppState::Unavailable(_)) {
-                    let status = if matches!(error, Error::UnsupportedSchema(_))
-                        || error.code() == Some("database_recovery_required")
-                    {
+                    let status = if error.code() == Some("database_recovery_required") {
                         let marker = crate::key::marker_path(std::path::Path::new(&self.path));
                         crate::key::BootState::Failed {
                             reason: "Database recovery is required.".to_owned(),
