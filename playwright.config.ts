@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 // The suite-to-spec map is shared with scripts/check-e2e-settings-writes.mjs, so the two
@@ -7,6 +8,7 @@ import suiteSpecs from './e2e/suites.json' with { type: 'json' };
 
 import { uiSpecs } from './e2e/ui-specs.ts';
 import areaSpecs from './e2e/areas.json' with { type: 'json' };
+import { suiteSpecFiles } from './scripts/verify-routing.ts';
 
 const suite = process.env.WOBBLE_E2E_SUITE ?? 'regular';
 const knownSuites = ['regular', 'ui', ...Object.keys(suiteSpecs)] as const;
@@ -28,7 +30,13 @@ for (const area of areas) {
 const grep = process.env.WOBBLE_E2E_GREP ? new RegExp(process.env.WOBBLE_E2E_GREP) : undefined;
 // `@flaky` tests are out of the gate; WOBBLE_E2E_FLAKY=1 runs only them (`npm run test:e2e:flaky`).
 const flakyOnly = process.env.WOBBLE_E2E_FLAKY === '1';
-const areaMatch = areas.flatMap((area) => areaSpecs[area as keyof typeof areaSpecs]);
+// The files `ui`, or `regular` narrowed to areas, runs (the rule is in verify-routing.ts).
+const specsFor = (name: 'regular' | 'ui') =>
+	suiteSpecFiles(name, areas, readdirSync(new URL('./e2e', import.meta.url)), {
+		areas: areaSpecs,
+		suites: suiteSpecs,
+		uiSpecs
+	}).map((file) => `**/${file}`);
 // WebKit is opt-in (`npm run test:e2e:webkit`): it doubles the `regular` suite, so it runs
 // before merging rather than after every change.
 const includeWebkit = process.env.WOBBLE_E2E_WEBKIT === '1';
@@ -64,10 +72,8 @@ export default defineConfig({
 	// 4 specs at one worker and 15 s each fit in 10 min.
 	...(suite === 'mapping' ? { timeout: 15_000, globalTimeout: 600_000 } : {}),
 	testMatch: isUi
-		? areaMatch.length > 0
-			? uiSpecs.filter((spec) => areaMatch.includes(spec))
-			: uiSpecs
-		: (selectedSpec ?? (areaMatch.length > 0 ? areaMatch : '**/*.spec.ts')),
+		? specsFor('ui')
+		: (selectedSpec ?? (areas.length > 0 ? specsFor('regular') : '**/*.spec.ts')),
 	...(isRegular ? { testIgnore: [...regularIgnored, ...uiSpecs] } : {}),
 	...(flakyOnly ? { grep: /@flaky/ } : { ...(grep ? { grep } : {}), grepInvert: /@flaky/ }),
 	fullyParallel: true,
