@@ -39,7 +39,7 @@
 		actions: surfaceActions
 	}: {
 		worker: Worker;
-		/** Writes one of the Worker's free-text fields; the core validates it. */
+		/** Writes the Worker's Email or Phone, passed on to Contact; the core validates it. */
 		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
 		cohort?: CohortNav | null;
 		refresh: () => Promise<void>;
@@ -52,9 +52,9 @@
 	const editModel = getEditModel();
 	const edits = getWorkerEdits();
 
-	/** The field's write, bound to this Worker by value (see ticket 25). */
-	function saveField(workerId: string, field: WorkerTextField) {
-		return (value: string) => onUpdateField(workerId, field, value);
+	/** The Name edit, bound to this Worker by value (see ticket 25). */
+	function saveName({ id, name }: Worker) {
+		return (value: string) => edits.setName({ id, name }, value);
 	}
 </script>
 
@@ -73,8 +73,7 @@
 					placeholder={m.workers_add_name()}
 					workerName={worker.name}
 					draftKey="name"
-					onSave={saveField(worker.id, 'name')}
-					{refresh}
+					onEdit={saveName(worker)}
 					{onSaved}
 				/>
 			{/snippet}

@@ -18,12 +18,14 @@ function setup(initial: Record<string, AssessmentOption> = { a: 'Supporter' }) {
 			return { previousAssessment };
 		}
 	);
+	const writeName = vi.fn<(id: string, name: string) => Promise<void>>(async () => {});
 	const refresh = vi.fn(async () => {});
 	return {
 		stored,
 		writeAssessment,
+		writeName,
 		refresh,
-		edits: createWorkerEdits({ writeAssessment, refresh })
+		edits: createWorkerEdits({ writeAssessment, writeName, refresh })
 	};
 }
 const ada = worker({ id: 'a', name: 'Ada Example', assessment: 'Supporter' });
@@ -94,6 +96,30 @@ describe('one Assessment edit', () => {
 		writeAssessment.mockRejectedValueOnce(new Error('refused'));
 		const report = await edits.setAssessment(ada, 'Leader');
 		expect(report.error).toBe('refused');
+		expect(report.undo).toBeUndefined();
+		expect(refresh).not.toHaveBeenCalled();
+	});
+});
+
+describe('one Name edit', () => {
+	it('writes once, refreshes once, and Undo puts the previous Name back', async () => {
+		const { writeName, refresh, edits } = setup();
+		const report = await edits.setName(ada, 'Ada Renamed');
+		expect(report.message).toBe("Saved Ada Example's Name");
+		expect(report.changedWorkerIds).toBeUndefined();
+		expect(writeName.mock.calls).toEqual([['a', 'Ada Renamed']]);
+		expect(refresh).toHaveBeenCalledTimes(1);
+
+		expect(await report.undo!()).toMatchObject({ restored: 1, remaining: 0, error: null });
+		expect(writeName.mock.calls[1]).toEqual(['a', 'Ada Example']);
+		expect(refresh).toHaveBeenCalledTimes(2);
+	});
+
+	it('neither refreshes nor offers Undo when the write was refused, and keeps the code', async () => {
+		const { writeName, refresh, edits } = setup();
+		writeName.mockRejectedValueOnce(new ApiError(404, 'gone', 'worker_not_found'));
+		const report = await edits.setName(ada, 'Ada Renamed');
+		expect(report).toMatchObject({ error: 'gone', errorCode: 'worker_not_found' });
 		expect(report.undo).toBeUndefined();
 		expect(refresh).not.toHaveBeenCalled();
 	});

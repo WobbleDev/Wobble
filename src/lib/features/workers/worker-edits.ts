@@ -21,6 +21,8 @@ export type WorkerEditsHost = {
 		assessment: AssessmentOption,
 		expected?: AssessmentOption
 	) => Promise<{ previousAssessment: AssessmentOption }>;
+	/** Saves the Name. */
+	writeName: (workerId: string, name: string) => Promise<unknown>;
 	/** Reads the Worksite again. Runs once per edit or batch, after the writes. */
 	refresh: () => Promise<void>;
 };
@@ -60,6 +62,23 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 				refresh: host.refresh,
 				summary: m.workers_field_saved({ worker: name, field: m.workers_field_assessment() }),
 				fallback: m.workers_assessment_save_failed()
+			});
+		},
+
+		/** Sets one Worker's Name. Its Undo writes back the Name the page held. */
+		setName(worker: Pick<Worker, 'id' | 'name'>, name: string): Promise<DataTableEditReport> {
+			const { id, name: previous } = worker;
+			const field = m.workers_field_name();
+			return runSingleEdit({
+				apply: async () => {
+					await host.writeName(id, name);
+				},
+				restore: async () => {
+					await host.writeName(id, previous);
+				},
+				refresh: host.refresh,
+				summary: m.workers_field_saved({ worker: previous, field }),
+				fallback: m.workers_field_save_fallback({ field })
 			});
 		},
 

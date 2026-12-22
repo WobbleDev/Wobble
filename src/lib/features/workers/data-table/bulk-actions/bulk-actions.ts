@@ -7,9 +7,9 @@
  * without a browser or a running core; `bulk-bar.svelte` wires them
  * to `#lib/client/worker-writes-api.ts` and the Active Worksite's `refresh`.
  *
- * Every previous value is read before the first call is made, because the
- * Workers table reloads once the batch lands and the Worker objects handed in are
- * replaced by fresh ones.
+ * A previous value never comes from the reloaded table, which replaces the Worker
+ * objects handed in once the batch lands. It is the value those objects held, or, for
+ * the Assessment, the one the core's reply to the write named.
  *
  * A batch is sequential, not atomic: a rejected call stops the loop, never runs
  * the calls behind it, and is reported as a partial result. The one reload after
@@ -257,8 +257,9 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 
 /**
  * Runs one change for every Worker and hands back the report for it. Both
- * directions are built before the first call, so the undo closes over the
- * values the Workers table held when the operator pressed the control.
+ * directions are built before the first call. What a restore puts back is the
+ * value the Workers table held when the operator pressed the control, or, for the
+ * Assessment, the one the core's reply to the write named.
  */
 export async function runBatchEdit(
 	workers: readonly Worker[],
