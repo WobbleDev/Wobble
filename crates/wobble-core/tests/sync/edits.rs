@@ -1,7 +1,7 @@
 //! Every Worker edit that is captured for Sync. Each case creates its data on peer A,
 //! shares it, makes one edit through the router, shares again and reads what both peers
-//! stored. The last two tests cover an edit that must queue nothing and one whose capture
-//! fails.
+//! stored. The tests after the table cover an edit that must queue nothing, one whose capture
+//! fails and a value from a peer that a request would be refused for.
 
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use wobble_core::db::open_seeded;
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::router::dispatch;
+use wobble_core::service::WorkerUpdate;
 use wobble_core::sync::crypto::DeviceIdentity;
 
 use crate::peers::{exchange, first_worksite, pair, request, Peer};
@@ -302,6 +303,25 @@ fn an_edit_whose_capture_fails_is_not_saved() {
             .unwrap();
     assert_eq!(document, [0]);
     assert_eq!(rows(&a, "sync_outbox"), 0);
+}
+
+/// Merged Sync data is not refused as a request is: the Assessment is read as Unassessed.
+#[test]
+fn an_unknown_assessment_from_a_peer_is_stored_as_unassessed() {
+    let (a, b) = pair();
+    let worker = a.add_worker("Ada Example");
+    a.patch(&worker, "assessment", json!("Leader"));
+    exchange(&a, &b);
+    assert_eq!(b.worker(&worker, "assessment").unwrap(), "Leader");
+
+    let before: WorkerUpdate = serde_json::from_value(record(&a, &worker)).unwrap();
+    let mut after = before.clone();
+    after.assessment = "Champion".to_owned();
+    a.capture(|crdt| crdt.apply_worker_changes(&worker, &before, &after));
+    exchange(&a, &b);
+
+    assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");
+    b.call("GET", "/api/dataset", None);
 }
 
 fn rows(peer: &Peer, table: &str) -> i64 {
