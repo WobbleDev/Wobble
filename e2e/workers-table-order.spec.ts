@@ -7,6 +7,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { answerId, wireDefinitions } from './answer-wire.ts';
 import { attributeDefs, scenario } from './scenarios/workers-filtered.ts';
+import { scenario as mappingGrouped } from './scenarios/mapping-grouped.ts';
 import { openScenario, runCheck } from '../scripts/preview-scenario.ts';
 
 test('the Workers table reads Name, Assessment, Languages, Attributes', async ({
@@ -547,6 +548,8 @@ const listen = (server: Server, port: number) =>
 		});
 	});
 
+const scenarioNames = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
+
 const preview = (...args: string[]) =>
 	spawnSync(process.execPath, ['scripts/preview-scenario.ts', ...args], {
 		encoding: 'utf8',
@@ -622,6 +625,90 @@ test.describe('npm run preview:scenario', () => {
 	test('an unknown scenario name lists the available ones and exits 1', () => {
 		const run = preview('no-such-screen');
 		expect(run.status).toBe(1);
-		expect(run.stderr).toContain('Available scenarios: workers-filtered');
+		expect(run.stderr).toContain(`Available scenarios: ${scenarioNames.join(', ')}`);
+	});
+
+	for (const name of scenarioNames) {
+		test(`${name} passes --check with every screen option`, () => {
+			const run = preview(
+				name,
+				'--check',
+				'--density=compact',
+				'--language=es-419',
+				'--theme=dark',
+				'--reduced-motion=reduce',
+				'--viewport=1024x640'
+			);
+			expect(run.status, run.stderr).toBe(0);
+		});
+	}
+
+	test('the screen options reach the app and survive a reset', async () => {
+		const opened = await openScenario(scenario, {
+			headless: true,
+			density: 'compact',
+			language: 'es-419',
+			theme: 'dark',
+			reducedMotion: 'reduce',
+			viewport: { width: 1024, height: 640 }
+		});
+		const applied = async () => {
+			const root = opened.page.locator('html');
+			await expect(root).toHaveAttribute('data-density', 'compact');
+			await expect(root).toHaveAttribute('data-theme', 'dark');
+			await expect(root).toHaveAttribute('data-motion', 'reduce');
+			await expect(root).toHaveAttribute('lang', 'es-419');
+			expect(opened.page.viewportSize()).toEqual({ width: 1024, height: 640 });
+		};
+		try {
+			await opened.open();
+			await applied();
+			await opened.reset();
+			await applied();
+			expect([...opened.misses]).toEqual([]);
+		} finally {
+			await opened.close();
+		}
+	});
+
+	test('a screen option with an unknown value lists the allowed ones and exits 1', () => {
+		for (const [flag, allowed] of [
+			['--density', 'compact, standard, comfortable'],
+			['--language', 'system, en, es-419'],
+			['--theme', 'system, light, dark'],
+			['--reduced-motion', 'system, reduce, full'],
+			['--viewport', 'WIDTHxHEIGHT']
+		]) {
+			const run = preview('workers-filtered', '--check', `${flag}=nope`);
+			expect(run.status, flag).toBe(1);
+			expect(run.stderr, flag).toContain(allowed);
+		}
+	});
+
+	test('mapping-grouped opens twice with the same dot positions', async () => {
+		const positions = async () => {
+			const opened = await openScenario(mappingGrouped, {
+				headless: true,
+				reducedMotion: 'reduce'
+			});
+			try {
+				await opened.open();
+				return await opened.page.locator('circle[data-hit-for]').evaluateAll((circles) =>
+					circles
+						.map((circle) => ({
+							id: circle.getAttribute('data-hit-for')!,
+							x: circle.getAttribute('cx'),
+							y: circle.getAttribute('cy')
+						}))
+						.sort((a, b) => a.id.localeCompare(b.id))
+				);
+			} finally {
+				await opened.close();
+			}
+		};
+		const first = await positions();
+		expect(first).toHaveLength(36);
+		expect(new Set(first.map(({ x, y }) => `${x},${y}`)).size).toBe(36);
+		expect(await positions()).toEqual(first);
 	});
 });

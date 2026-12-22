@@ -2,6 +2,8 @@
 // e2e/scenarios/ on Vite with hot reload, every `/api` request answered by the browser
 // mock (no Rust core, no database). Enter resets the data and reloads the screen.
 // `--check` does it without a window: open, reset once, time a stylesheet edit, exit 0 or 1.
+// `--density`, `--language`, `--theme` and `--reduced-motion` save that app setting with the
+// scenario's data; `--viewport 1024x640` sizes the page.
 // Needs a Node that strips TypeScript types (22.18+ or 24), like verify.mjs.
 import {
 	mkdtempSync,
@@ -16,22 +18,81 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { chromium, type Page } from '@playwright/test';
 import { createServer, type Plugin } from 'vite';
 import { activateWorksite } from '../e2e/api.ts';
 import { createMockBackend, createMockRequest, type MockBackend } from '../e2e/mock-api.ts';
 import { installMockRoutes } from '../e2e/mock-routes.ts';
 import type { Scenario } from '../e2e/scenarios/workers-filtered.ts';
+import {
+	densityPreferences,
+	languagePreferences,
+	reduceMotionPreferences,
+	themePreferences,
+	type AppSettings
+} from '../src/lib/shared/app/app-settings.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const scenarioDir = new URL('../e2e/scenarios/', import.meta.url);
 const stylesheet = fileURLToPath(new URL('../src/routes/layout.css', import.meta.url));
 
+/** What any scenario can be opened with. Anything left out keeps the app's default. */
+export type ScreenOptions = {
+	density?: AppSettings['density'];
+	language?: AppSettings['language'];
+	theme?: AppSettings['theme'];
+	reducedMotion?: AppSettings['reduceMotion'];
+	viewport?: { width: number; height: number };
+};
+
+/** The flags that save an app setting, and the values the app accepts for each. */
+const settingFlags = [
+	{ flag: 'density', option: 'density', setting: 'density', allowed: densityPreferences },
+	{ flag: 'language', option: 'language', setting: 'language', allowed: languagePreferences },
+	{ flag: 'theme', option: 'theme', setting: 'theme', allowed: themePreferences },
+	{
+		flag: 'reduced-motion',
+		option: 'reducedMotion',
+		setting: 'reduceMotion',
+		allowed: reduceMotionPreferences
+	}
+] as const;
+
+/** The flags' text as options. Throws, naming what is allowed, on a value that is not. */
+function screenOptions(values: Record<string, unknown>): ScreenOptions {
+	const options: Record<string, unknown> = {};
+	for (const { flag, option, allowed } of settingFlags) {
+		const value = values[flag];
+		if (value === undefined) continue;
+		if (!(allowed as readonly unknown[]).includes(value)) {
+			throw new Error(`--${flag} must be one of: ${allowed.join(', ')}.`);
+		}
+		options[option] = value;
+	}
+	const { viewport } = values;
+	if (viewport !== undefined) {
+		const size = /^([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(String(viewport));
+		if (!size) {
+			throw new Error('--viewport must be WIDTHxHEIGHT, each from 100 to 9999, such as 1024x640.');
+		}
+		options.viewport = { width: Number(size[1]), height: Number(size[2]) };
+	}
+	return options;
+}
+
 /** A backend holding the scenario's data. Ids count up, so every build is identical. */
-async function seededBackend(scenario: Scenario): Promise<MockBackend> {
+async function seededBackend(scenario: Scenario, options: ScreenOptions): Promise<MockBackend> {
 	let count = 0;
 	const backend = createMockBackend(() => `preview-${++count}`);
-	await scenario.build(createMockRequest(backend));
+	const request = createMockRequest(backend);
+	await scenario.build(request);
+	// One setting per write, as the core accepts them.
+	for (const { option, setting } of settingFlags) {
+		if (options[option] === undefined) continue;
+		const saved = await request.put('/api/settings', { data: { [setting]: options[option] } });
+		if (!saved.ok()) throw new Error(`Could not save ${setting}: ${await saved.text()}`);
+	}
 	return backend;
 }
 
@@ -76,8 +137,11 @@ function stylesheetProbe() {
 }
 
 /** Starts Vite and Chromium with the mock in front of `/api`. `open()` shows the screen. */
-export async function openScenario(scenario: Scenario, { headless }: { headless: boolean }) {
-	let backend = await seededBackend(scenario);
+export async function openScenario(
+	scenario: Scenario,
+	{ headless, ...options }: ScreenOptions & { headless: boolean }
+) {
+	let backend = await seededBackend(scenario, options);
 	const port = await freePort();
 	const probe = stylesheetProbe();
 	const server = await createServer({
@@ -107,7 +171,7 @@ export async function openScenario(scenario: Scenario, { headless }: { headless:
 	const context = await browser.newContext({
 		baseURL: url,
 		// A window a person can resize; a fixed desktop size without one.
-		viewport: headless ? { width: 1440, height: 900 } : null
+		viewport: options.viewport ?? (headless ? { width: 1440, height: 900 } : null)
 	});
 	await context.addInitScript(() => {
 		window.wobbleSkipSplash = true;
@@ -144,7 +208,7 @@ export async function openScenario(scenario: Scenario, { headless }: { headless:
 		async reset() {
 			// Leave the screen first, so a save still on its way cannot land in the fresh data.
 			await page.goto('about:blank');
-			backend = await seededBackend(scenario);
+			backend = await seededBackend(scenario, options);
 			await open();
 		},
 		async close() {
@@ -180,10 +244,14 @@ async function timeStylesheetEdit(page: Page, probe: string): Promise<number> {
 }
 
 /** The `--check` run: 0 when the screen shows, resets and takes a stylesheet edit, else 1. */
-export async function runCheck(scenario: Scenario, timeout?: number): Promise<0 | 1> {
+export async function runCheck(
+	scenario: Scenario,
+	timeout?: number,
+	options: ScreenOptions = {}
+): Promise<0 | 1> {
 	let preview: Awaited<ReturnType<typeof openScenario>> | undefined;
 	try {
-		preview = await openScenario(scenario, { headless: true });
+		preview = await openScenario(scenario, { ...options, headless: true });
 		await preview.open(timeout);
 		await preview.reset();
 		const took = await timeStylesheetEdit(preview.page, preview.probe);
@@ -200,8 +268,8 @@ export async function runCheck(scenario: Scenario, timeout?: number): Promise<0 
 }
 
 /** Keeps the window open until it is closed; Enter starts the screen over. */
-async function runWindow(scenario: Scenario): Promise<0> {
-	const preview = await openScenario(scenario, { headless: false });
+async function runWindow(scenario: Scenario, options: ScreenOptions): Promise<0> {
+	const preview = await openScenario(scenario, { ...options, headless: false });
 	const closed = new Promise((resolve) => preview.page.once('close', resolve));
 	// A screen that does not show stays open: hot reload is how it gets fixed.
 	const report = (error: Error) => console.error(error.message);
@@ -227,22 +295,44 @@ async function runWindow(scenario: Scenario): Promise<0> {
 }
 
 async function main(args: string[]): Promise<number> {
-	const check = args.includes('--check');
-	const [name, ...rest] = args.filter((arg) => arg !== '--check');
 	const names = readdirSync(scenarioDir)
 		.filter((file) => file.endsWith('.ts'))
 		.map((file) => file.slice(0, -'.ts'.length))
 		.sort();
-	if (!names.includes(name) || rest.length > 0) {
-		console.error(
-			`Usage: npm run preview:scenario -- <name> [--check]\nAvailable scenarios: ${names.join(', ')}`
-		);
+	const usage = [
+		'Usage: npm run preview:scenario -- <name> [--check]',
+		...settingFlags.map(({ flag, allowed }) => `  [--${flag} ${allowed.join('|')}]`),
+		'  [--viewport WIDTHxHEIGHT]',
+		`Available scenarios: ${names.join(', ')}`
+	].join('\n');
+
+	let name: string;
+	let check: boolean;
+	let options: ScreenOptions;
+	try {
+		const text = { type: 'string' } as const;
+		const { values, positionals } = parseArgs({
+			args,
+			allowPositionals: true,
+			options: {
+				check: { type: 'boolean' },
+				viewport: text,
+				...Object.fromEntries(settingFlags.map(({ flag }) => [flag, text]))
+			}
+		});
+		options = screenOptions(values);
+		if (positionals.length !== 1 || !names.includes(positionals[0]!)) throw new Error();
+		name = positionals[0]!;
+		check = values.check === true;
+	} catch (error) {
+		const reason = error instanceof Error && error.message ? `${error.message}\n` : '';
+		console.error(`${reason}${usage}`);
 		return 1;
 	}
 	const { scenario } = (await import(new URL(`${name}.ts`, scenarioDir).href)) as {
 		scenario: Scenario;
 	};
-	return check ? runCheck(scenario) : runWindow(scenario);
+	return check ? runCheck(scenario, undefined, options) : runWindow(scenario, options);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
