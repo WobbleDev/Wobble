@@ -548,7 +548,16 @@ const listen = (server: Server, port: number) =>
 		});
 	});
 
-const scenarioNames = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
+/** The scenarios the browser mock answers. This suite has no Rust core to run the others on. */
+const mockScenarios = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
+/** Every scenario; configuration-preview-scenarios.spec.ts runs the two on a real core. */
+const scenarioNames = [
+	'configuration-hierarchy',
+	'mapping-grouped',
+	'overview-crowded',
+	'sync-review',
+	'workers-filtered'
+];
 
 const preview = (...args: string[]) =>
 	spawnSync(process.execPath, ['scripts/preview-scenario.ts', ...args], {
@@ -628,7 +637,7 @@ test.describe('npm run preview:scenario', () => {
 		expect(run.stderr).toContain(`Available scenarios: ${scenarioNames.join(', ')}`);
 	});
 
-	for (const name of scenarioNames) {
+	for (const name of mockScenarios) {
 		test(`${name} passes --check with every screen option`, () => {
 			const run = preview(
 				name,
