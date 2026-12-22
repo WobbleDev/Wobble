@@ -91,12 +91,13 @@ jobs:
             jq 'walk(if type == "object" and has("attachments") then .attachments = [] else . end)' hunt-report.json > e2e-reports/hunt-report.json || true
           fi
       - name: Scan report for non-synthetic emails
+        id: scan
         if: always()
         run: |
           scripts/data-safety.sh redact e2e-reports
           scripts/data-safety.sh emails e2e-reports || { rm -rf e2e-reports; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: always() && steps.scan.outcome == 'success'
         with:
           name: flake-hunt-results
           path: e2e-reports

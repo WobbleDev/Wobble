@@ -338,6 +338,13 @@ describe('routeChanges, row by row', () => {
 		});
 	});
 
+	it('adds them to the shell for the stylesheet that imports the others', () => {
+		expect(select('src/routes/layout.css')).toEqual(
+			select('src/routes/styles/glass.css', 'src/routes/+layout.svelte')
+		);
+		expect(select('src/routes/layout.css').areas).toEqual(['shared-shell']);
+	});
+
 	it('runs workers and mapping for saved views', () => {
 		const selection = select('src/lib/features/saved-views/x.ts');
 		expect(selection).toEqual(

@@ -113,6 +113,16 @@ describe('the fingerprint', { timeout: 30_000 }, () => {
 		expect(tree(root)).not.toBe(before);
 	});
 
+	it('is still given when a tracked file has become a folder', () => {
+		const root = repository();
+		rmSync(join(root, 'tracked.txt'));
+		write(root, 'tracked.txt/inner.txt', 'one\n');
+		const before = tree(root);
+		expect(before).toMatch(/^[0-9a-f]{40}$/);
+		write(root, 'tracked.txt/inner.txt', 'two\n');
+		expect(tree(root)).not.toBe(before);
+	});
+
 	it('leaves the real index alone', () => {
 		const root = repository();
 		write(root, 'added.txt', 'new\n');
@@ -264,7 +274,7 @@ const suites = process.argv.slice(2).map((suite) => ({
 }));
 const report = { suites: [{ title: 'x.spec.ts', specs: [], suites: [{ title: 'a group', specs: [
 	{ title: 'passes', file: 'x.spec.ts', ok: true },
-	{ title: 'breaks', file: 'x.spec.ts', ok: false }
+	{ title: 'breaks', file: 'x.spec.ts', ok: false, attachments: [{ path: 'trace.zip' }] }
 ] }] }] };
 for (const { suite } of suites) {
 	fs.mkdirSync(dir + '/' + suite, { recursive: true });
@@ -507,5 +517,24 @@ describe('a run', { timeout: 60_000 }, () => {
 		expect(summary).toContain('Test: a group › breaks');
 		expect(summary).toContain('regular 2/3');
 		expect(summary).not.toContain('secret page text');
+	});
+
+	it("leaves a failed browser run's report where CI collects it, without attachments", async () => {
+		const root = project();
+		write(root, 'src/lib/features/workers/new.svelte', '');
+		// What CI's e2e job sets, though verify gives each browser check a run directory of its own.
+		await run(root, ['--e2e-only', '--quiet'], { WOBBLE_E2E_RUN_DIR: 'test-results/run' });
+		// A full run writes here instead (e2e-all.sh).
+		write(root, 'test-results/run/ui/results.json', '{"suites":[]}');
+		const collect = spawnSync(resolve('scripts/e2e-reports.sh'), { cwd: root, encoding: 'utf8' });
+
+		expect(collect.status, collect.stderr).toBe(0);
+		expect(readdirSync(join(root, 'e2e-reports')).sort()).toEqual([
+			'e2e-workers-regular.json',
+			'ui.json'
+		]);
+		const report = readFileSync(join(root, 'e2e-reports/e2e-workers-regular.json'), 'utf8');
+		expect(report).toContain('breaks');
+		expect(report).not.toContain('trace.zip');
 	});
 });
