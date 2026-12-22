@@ -125,8 +125,44 @@ fn reopening_a_v31_database_is_a_no_op() {
 }
 
 #[test]
+fn both_experimental_v30_schemas_upgrade_without_rejoining() {
+    for partial in [
+           "DROP TABLE sync_peer_activity; ALTER TABLE sync_worksite_state DROP COLUMN last_synced_at; ALTER TABLE sync_device_identity DROP COLUMN device_name; ALTER TABLE sync_dropbox_account DROP COLUMN email; ALTER TABLE sync_pending_invites DROP COLUMN ticket_text;",
+           "DROP TABLE sync_delivery; ALTER TABLE sync_join_attempts DROP COLUMN consent_hash;",
+       ] {
+           let c=Connection::open_in_memory().unwrap();
+           apply_migrations(&c).unwrap();
+           c.execute_batch("UPDATE schema_migrations SET version=30;
+               INSERT INTO worksites(id,name,committee_goal) VALUES('experimental','Local',5);
+               INSERT INTO sync_worksite_state(worksite_id,sync_mode,epoch_keys_blob) VALUES('experimental','direct_arti',X'01');").unwrap();
+           c.execute_batch(partial).unwrap();
+           apply_migrations(&c).unwrap();
+           apply_migrations(&c).unwrap();
+           assert_eq!(read_schema_version(&c).unwrap(),Some(31));
+           crate::sync::lifecycle::validate_sync_tables(&c).unwrap();
+           assert_eq!(c.query_row("SELECT name FROM worksites JOIN sync_worksite_state ON id=worksite_id WHERE lifecycle_state='disconnected_after_restore' AND length(epoch_keys_blob)=0 AND last_synced_at IS NULL",[],|r|r.get::<_,String>(0)).unwrap(),"Local");
+           c.prepare("SELECT consent_hash FROM sync_join_attempts").unwrap();
+       }
+}
+#[test]
+fn experimental_upgrade_disconnects_without_losing_local_records() {
+    let conn = Connection::open_in_memory().unwrap();
+    apply_migrations(&conn).unwrap();
+    conn.execute_batch("UPDATE schema_migrations SET version=29;
+INSERT INTO worksites(id,name,committee_goal) VALUES('experimental','Local',5);
+INSERT INTO sync_worksite_state(worksite_id,sync_mode,epoch_keys_blob) VALUES('experimental','direct_arti',X'01');
+DROP TABLE sync_delivery; DROP TABLE sync_join_attempts;").unwrap();
+    apply_migrations(&conn).unwrap();
+    let state:(String,String,i64)=conn.query_row("SELECT name,lifecycle_state,length(epoch_keys_blob) FROM worksites JOIN sync_worksite_state ON id=worksite_id WHERE id='experimental'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(
+        state,
+        ("Local".into(), "disconnected_after_restore".into(), 0)
+    );
+}
+
+#[test]
 fn refuses_a_version_it_does_not_upgrade_and_names_it() {
-    for unsupported in [11_i64, 12, 20, 30, 32] {
+    for unsupported in [11_i64, 12, 20, 27, 32] {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(DDL).unwrap();
         record_migration(&conn, unsupported, "unsupported").unwrap();
@@ -138,7 +174,7 @@ fn refuses_a_version_it_does_not_upgrade_and_names_it() {
             "{message}"
         );
         assert!(
-            message.contains("This app supports schema version 31."),
+            message.contains("This app supports schema version 31 and upgrades version 28, version 29 and version 30 databases."),
             "{message}"
         );
     }

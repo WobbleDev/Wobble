@@ -177,6 +177,24 @@ fn has_table(conn: &Connection, name: &str) -> bool {
     .is_ok()
 }
 
+/// v29 and the two incompatible v30 layouts were experimental. Retain the relational projection and local drafts.
+pub(crate) fn retire_experimental_groups(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TEMP TABLE retired_groups AS SELECT worksite_id,sync_mode FROM sync_worksite_state WHERE sync_mode!='off'")?;
+    for table in DEVICE_PRIVATE_SYNC_TABLES
+        .iter()
+        .chain(&["sync_worksite_state"])
+    {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+    }
+    conn.execute_batch(SYNC_DDL)?;
+    conn.execute_batch(
+        "INSERT INTO sync_worksite_state(worksite_id,sync_mode,lifecycle_state)
+        SELECT worksite_id,sync_mode,'disconnected_after_restore' FROM retired_groups;
+        DROP TABLE temp.retired_groups",
+    )?;
+    Ok(())
+}
+
 /// Deletes the private rows and resets the private columns. Returns whether anything changed.
 fn clear_device_private_rows(conn: &Connection) -> Result<bool> {
     let mut changed = 0;

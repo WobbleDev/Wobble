@@ -71,9 +71,9 @@ TypeScript side:
 
 Rust side, in `crates/wobble-core/src/`:
 
-5. `schema.rs` and `migration/attribute.rs` — the database column. The schema starts from a clean
-   **v31** baseline (pre-release v12→v30 migrations were squashed; `upgrade_backup.rs` is preserved
-   for v32+). Follow the supported schema versions, migration behavior and backup requirements in
+5. `schema.rs` and `migration/attribute.rs` — the database column. The schema starts from a
+   **v31** baseline and upgrades v28, v29 and v30 databases in place (the v12→v27 migrations were
+   squashed). Follow the supported schema versions, migration behavior and backup requirements in
    [README.md](../README.md#data-storage); a schema change needs a compatible migration.
 6. `serialization.rs` and `assembly.rs` — reading it out of the database and assembling a Worker.
 7. `worker_request.rs` and `service.rs` — decoding and validating the request, and saving it.

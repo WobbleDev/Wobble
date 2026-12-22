@@ -8,9 +8,10 @@ use crate::error::{Error, Result};
 use crate::id::IdSource;
 
 pub const CURRENT_SCHEMA_VERSION: i64 = 31;
-/// The versions this app upgrades from. Pre-release v12 through v30 migrations were squashed
-/// into the v31 bootstrap; future v32+ upgrade sources are added here.
-const UPGRADABLE_SCHEMA_VERSIONS: [i64; 0] = [];
+/// The versions this app upgrades from. v28 is the last version without the sync tables. v29
+/// and the two v30 layouts were experimental sync versions. Migrations from v12 through v27
+/// were squashed into the bootstrap, so databases at those versions are refused.
+const UPGRADABLE_SCHEMA_VERSIONS: [i64; 3] = [28, 29, 30];
 
 /// Whether an existing database at this version is upgraded in place. The upgrade entry point
 /// backs a file-backed database up before handing it to `apply_migrations`; adding a version
@@ -258,10 +259,20 @@ pub fn apply_migrations(conn: &Connection) -> Result<()> {
         return Ok(());
     }
 
-    if let Some(_version) = version.filter(|version| is_upgradable_source(*version)) {
-        // Future v32+ upgrade steps run inside this transaction.
+    if let Some(version) = version.filter(|version| is_upgradable_source(*version)) {
         let tx = conn.unchecked_transaction()?;
-        record_migration(&tx, CURRENT_SCHEMA_VERSION, "current-schema-upgrade")?;
+        // v29 adds the encrypted-at-rest worksite sync tables. v31 unifies both experimental
+        // v30 layouts.
+        if version <= 28 {
+            tx.execute_batch(crate::sync::lifecycle::SYNC_DDL)?;
+            record_migration(&tx, 29, "worksite-sync-tables")?;
+        } else {
+            crate::sync::lifecycle::retire_experimental_groups(&tx)?;
+        }
+        if version <= 29 {
+            record_migration(&tx, 30, "worksite-sync-metadata")?;
+        }
+        record_migration(&tx, 31, "sync-reconciliation")?;
         tx.commit()?;
         return Ok(());
     }
@@ -274,7 +285,7 @@ pub fn apply_migrations(conn: &Connection) -> Result<()> {
             .map(|v| v.to_string())
             .unwrap_or_else(|| "unknown".to_owned());
         return Err(Error::UnsupportedSchema(format!(
-            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION}."
+            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29 and version 30 databases."
         )));
     }
 
