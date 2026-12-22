@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { createGroupPaging } from './navigation.svelte.ts';
 
 /**
@@ -28,8 +29,8 @@ export type AgitationsPagingHost = {
 
 /**
  * The card's page behaviour, specced through its factory with a literal host.
- * The route wires observe() from a single measure effect and handleKeydown
- * from the card section element; syncGrouping() from a single reset effect.
+ * The route wires observe() and refresh() from one measure effect each, handleKeydown
+ * from the card section element and syncGrouping() from a single reset effect.
  */
 export function createAgitationsPaging(host: AgitationsPagingHost) {
 	const navigation = createGroupPaging(host);
@@ -87,9 +88,14 @@ export function createAgitationsPaging(host: AgitationsPagingHost) {
 	 * layout-fixed (flex fill under a rem max-height), so scroller-only
 	 * observation cannot loop. Data-driven width changes re-settle through the
 	 * grouping-key effect and through route remounts instead.
+	 *
+	 * The first measurement is untracked, so an effect that calls this keeps one
+	 * observer for the life of the scroller. A fit write often happens inside the
+	 * observer's own notification, and replacing the observer there leaves the new
+	 * one's first report undelivered, which WebKit raises as a page error.
 	 */
 	function observe(scroller: HTMLElement | undefined): () => void {
-		refresh(scroller);
+		untrack(() => refresh(scroller));
 		if (!scroller || typeof ResizeObserver === 'undefined') return () => {};
 		const update = () => refresh(scroller);
 		const observer = new ResizeObserver(update);

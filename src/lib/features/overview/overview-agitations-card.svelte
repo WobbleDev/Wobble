@@ -39,9 +39,11 @@
 
 	$effect(() => card.observeHeaders(agitationScroller));
 
-	/* Refit when font measurement changes the column minimum. Both observers
-	   watch the fixed scroller, never the table that paging itself renders. */
+	/* Both observers watch the fixed scroller, never the table that paging itself renders. */
 	$effect(() => card.observeFit(agitationScroller));
+
+	// Refit when the grouping or font measurement changes the column minimum.
+	$effect(() => card.refit(agitationScroller));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

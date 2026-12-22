@@ -113,12 +113,14 @@ export function createOverviewAgitationsCard(host: OverviewAgitationsCardHost) {
 		syncGrouping: () => paging.syncGrouping(),
 		/** Font measurement for the column labels; watches the fixed scroller. */
 		observeHeaders: (scroller: HTMLElement | undefined) => headers.observe(scroller),
-		/** Refit when font measurement changes the column minimum. */
-		observeFit: (scroller: HTMLElement | undefined) => {
+		/** Refit when the card resizes; watches the fixed scroller. */
+		observeFit: (scroller: HTMLElement | undefined) => paging.observe(scroller),
+		/** Refit when the grouping or font measurement changes the column minimum. */
+		refit: (scroller: HTMLElement | undefined) => {
 			void groupingKey;
 			void headers.width;
 			void headers.availableWidth;
-			return paging.observe(scroller);
+			paging.refresh(scroller);
 		}
 	};
 }
