@@ -88,8 +88,9 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
             path: path.to_owned(),
             request_body: body.unwrap_or(Value::Null),
             status: resp.status,
-            body: reply,
+            body: reply.clone(),
         });
+        reply
     };
 
     record("GET", "/api/worksite/counts", None, None);
@@ -122,7 +123,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     record("GET", "/api/data-file", None, None);
     record("GET", "/api/sync/status", Some(&worksite_id), None);
     record("GET", "/api/sync/account", None, None);
-    record(
+    let added = record(
         "POST",
         "/api/workers",
         Some(&worksite_id),
@@ -160,6 +161,46 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
             "agitations": [],
             "languages": []
         })),
+    );
+    // The Attribute edit needs an answer to choose. Adding one is setup, not an example:
+    // the frontend spec makes its own.
+    let answer_id = "department-nursing";
+    let mut attributes = dispatch(
+        &db,
+        &request("GET", "/api/dataset", Some(&worksite_id), None),
+        &ids,
+    )
+    .body["attributes"]
+        .take();
+    attributes[0]["options"] = json!([{ "id": answer_id, "value": "Nursing" }]);
+    let attribute_id = attributes[0]["id"].clone();
+    let saved = dispatch(
+        &db,
+        &request(
+            "PUT",
+            "/api/attributes",
+            Some(&worksite_id),
+            Some(attributes),
+        ),
+        &ids,
+    );
+    assert_eq!(saved.status, 200, "{}", saved.body);
+
+    let worker_path = format!(
+        "/api/workers/{}",
+        added["worker"]["id"].as_str().expect("the added Worker")
+    );
+    record(
+        "PATCH",
+        &worker_path,
+        Some(&worksite_id),
+        Some(json!({ "attributeId": attribute_id, "value": answer_id })),
+    );
+    record(
+        "PATCH",
+        &worker_path,
+        Some(&worksite_id),
+        Some(json!({ "field": "assessment", "value": "Supporter" })),
     );
     record(
         "POST",

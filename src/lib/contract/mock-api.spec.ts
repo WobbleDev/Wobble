@@ -37,21 +37,108 @@ function shapeDifferences(core: unknown, mock: unknown, at: string): string[] {
 	return same ? [] : [`${at} has another type`];
 }
 
+/** `PATCH /api/workers/{id}` names one route for every edit, so its field tells them apart. */
+function exampleName({ method, path, requestBody }: ResponseFixture): string {
+	if (method !== 'PATCH') return `${method} ${path}`;
+	const { field = 'attributeId' } = requestBody as { field?: string };
+	return `PATCH /api/workers/{id} ${field}`;
+}
+
+/** The examples the mock must answer. It may answer 599 to any other. */
+const supported = [
+	'GET /api/worksite/counts',
+	'GET /api/worksite',
+	'GET /api/views',
+	'GET /api/dataset',
+	'GET /api/settings',
+	'PUT /api/settings',
+	'DELETE /api/settings',
+	'GET /api/auto-backup',
+	'GET /api/runtime',
+	'GET /api/data-file',
+	'GET /api/sync/status',
+	'GET /api/sync/account',
+	'POST /api/workers',
+	'GET /api/worker-drafts/new',
+	'POST /api/agitations',
+	'POST /api/languages',
+	'POST /api/configuration/abbreviations',
+	'PATCH /api/workers/{id} attributeId',
+	'PATCH /api/workers/{id} assessment'
+];
+
+const edits = responses.filter((example) => example.method === 'PATCH');
+
+/** An Attribute as the core held it when it recorded the edits, with the answer they choose. */
+function recordedAttributes() {
+	const dataset = responses.find((example) => example.path === '/api/dataset');
+	const { attributes } = dataset!.body as { attributes: { id: string; options: unknown[] }[] };
+	return attributes.map((attribute) => {
+		const chosen = edits
+			.map((edit) => edit.requestBody as { attributeId?: string; value: string })
+			.find((body) => body.attributeId === attribute.id);
+		if (!chosen) return attribute;
+		return { ...attribute, options: [{ id: chosen.value, value: 'Nursing' }] };
+	});
+}
+
+/**
+ * A mock holding what the core held when it recorded `example`, with the example's path and
+ * reply in the mock's own Worker id.
+ */
+function arrange(example: ResponseFixture) {
+	const backend = createMockBackend();
+	if (example.method !== 'PATCH') return { backend, path: example.path, core: example.body };
+	const { worker: recorded } = example.body as { worker: { id: string; name: string } };
+	backend.handle('PUT', '/api/attributes', recordedAttributes());
+	const { worker } = backend.handle('POST', '/api/workers', { name: recorded.name }).body as {
+		worker: { id: string };
+	};
+	const path = `/api/workers/${worker.id}`;
+	for (const earlier of edits.slice(0, edits.indexOf(example))) {
+		backend.handle('PATCH', path, earlier.requestBody);
+	}
+	return { backend, path, core: { worker: { ...recorded, id: worker.id } } };
+}
+
 describe('the ui suite mock backend', () => {
 	it('answers every request it models with the status and shape of the Rust core', () => {
 		const modelled: string[] = [];
 		const differences: string[] = [];
-		for (const { method, path, requestBody, status, body } of responses) {
-			const reply = createMockBackend().handle(method, path, requestBody);
+		for (const example of responses) {
+			const { backend, path, core } = arrange(example);
+			const reply = backend.handle(example.method, path, example.requestBody);
 			if (reply.status === 599) continue;
-			const name = `${method} ${path}`;
+			const name = exampleName(example);
 			modelled.push(name);
-			if (reply.status !== status) differences.push(`${name} is ${reply.status}, not ${status}`);
-			differences.push(...shapeDifferences(body, reply.body, name));
+			if (reply.status !== example.status) {
+				differences.push(`${name} is ${reply.status}, not ${example.status}`);
+			}
+			differences.push(...shapeDifferences(core, reply.body, name));
 		}
 		expect(differences).toEqual([]);
-		expect(modelled).toContain('GET /api/dataset');
-		expect(modelled).toContain('POST /api/workers');
+		expect(supported.filter((name) => !modelled.includes(name))).toEqual([]);
+	});
+
+	it('saves Worker edits as the core does', () => {
+		for (const example of edits) {
+			const { backend, path, core } = arrange(example);
+			const reply = backend.handle('PATCH', path, example.requestBody);
+			expect(reply).toEqual({ status: example.status, body: core });
+			const { workers } = backend.handle('GET', '/api/dataset').body as { workers: unknown[] };
+			expect(workers).toEqual([(core as { worker: unknown }).worker]);
+		}
+		expect(edits.map(exampleName)).toEqual(supported.filter((name) => name.startsWith('PATCH')));
+	});
+
+	it('refuses an Attribute edit that also names a field, as the core does', () => {
+		const attribute = edits.find((edit) => exampleName(edit).endsWith('attributeId'))!;
+		const { backend, path } = arrange(attribute);
+		const body = { field: 'attribute', ...(attribute.requestBody as object) };
+		expect(backend.handle('PATCH', path, body)).toEqual({
+			status: 400,
+			body: { code: 'invalid_worker', message: 'Request must include an attribute ID and value.' }
+		});
 	});
 
 	it('refuses writes it does not model instead of reporting success', () => {

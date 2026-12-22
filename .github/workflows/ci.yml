@@ -132,6 +132,11 @@ jobs:
           workspaces: . -> target
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev build-essential
       - run: npm run test:rust
+      # The committed TypeScript types must be what the Rust types generate now. `add -N` makes a
+      # new, never committed file show in the diff too.
+      - uses: ./.github/actions/node-deps
+      - run: npm run gen:types
+      - run: git add -N src/lib/client/generated && git diff --exit-code src/lib/client/generated
   verify:
     needs: [changes, lint, types-and-unit, guards, rust]
     if: always()
