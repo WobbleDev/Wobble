@@ -1,6 +1,14 @@
 use super::*;
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::atomic::AtomicUsize};
+use std::{
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    sync::{
+        atomic::AtomicUsize,
+        mpsc::{channel, Sender},
+    },
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -34,8 +42,15 @@ impl Drop for Temp {
     }
 }
 
+#[derive(Default)]
+struct Server {
+    /// Connections a client still holds open, stalled requests included.
+    open: AtomicUsize,
+    /// Answer uploads from now on, where by default they stall.
+    accept_uploads: AtomicBool,
+}
 #[derive(Clone, Default)]
-struct Mock(Arc<Mutex<Vec<String>>>);
+struct Mock(Arc<Mutex<Vec<String>>>, Arc<Server>);
 impl Mock {
     fn count(&self, path: &str) -> usize {
         self.0
@@ -52,7 +67,9 @@ impl Mock {
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
                 let calls = calls.clone();
-                tokio::spawn(async move {
+                let server = calls.1.clone();
+                server.open.fetch_add(1, Ordering::SeqCst);
+                let serve = async move {
                     let mut request = Zeroizing::new(Vec::new());
                     let mut buf = Zeroizing::new([0; 4096]);
                     loop {
@@ -89,7 +106,7 @@ impl Mock {
                             .push(arg["path"].as_str().unwrap().to_owned());
                     }
                     calls.0.lock().unwrap().push(path.clone());
-                    // Leave all uploads and subscriptions stalled until the client drops them.
+                    // Leave uploads and subscriptions stalled until the client drops them.
                     let body = match path.as_str() {
                         "/oauth2/token" => r#"{"access_token":"fixture"}"#,
                         "/2/users/get_current_account" => r#"{"email":"fixture@example.test"}"#,
@@ -98,6 +115,7 @@ impl Mock {
                             r#"{"entries":[],"cursor":"0","has_more":false}"#
                         }
                         "/2/sharing/list_mountable_folders" => r#"{"entries":[]}"#,
+                        "/2/files/upload" if calls.1.accept_uploads.load(Ordering::SeqCst) => "{}",
                         _ => {
                             while matches!(socket.read(&mut *buf).await,Ok(n) if n>0) {}
                             return;
@@ -108,6 +126,10 @@ impl Mock {
                         body.len()
                     );
                     let _ = socket.write_all(reply.as_bytes()).await;
+                };
+                tokio::spawn(async move {
+                    serve.await;
+                    server.open.fetch_sub(1, Ordering::SeqCst);
                 });
             }
         });
@@ -514,4 +536,358 @@ async fn pending_direct_join_keeps_arti_state_until_cleared() {
     })
     .await
     .unwrap();
+}
+
+// Storage operations. Restore, passphrase change, Worksite deletion and Erase pause Sync;
+// export does not. Each is tried with an edit still queued for delivery.
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Operation {
+    Export,
+    Restore,
+    PassphraseChange,
+    DeleteWorksite,
+    Erase,
+}
+
+struct Synced {
+    temp: Temp,
+    desktop: Arc<Desktop>,
+    mock: Mock,
+    ws: String,
+    /// The upload path of every queued envelope, oldest first.
+    queued: Vec<String>,
+}
+
+/// An unlocked, synced Desktop whose first upload is stalled, with a new Worker queued behind it.
+async fn synced() -> Synced {
+    let temp = Temp::new();
+    let (desktop, mock, ws) = fixture(&temp, true).await;
+    dispatch(&desktop, unlock()).await;
+    wait_for(|| {
+        mock.count("/2/files/upload") == 1 && mock.count("/2/files/list_folder/longpoll") == 1
+    })
+    .await;
+    let mut add = post("/api/workers", json!({"name":"Synthetic Queued"}));
+    add.headers.push(("x-wobble-worksite".into(), ws.clone()));
+    let (reply, _) = desktop.dispatch(add).await.unwrap();
+    assert!(reply.status < 300, "{:?}", reply.body);
+    let queued = outbox(&desktop, &ws);
+    assert!(queued.len() > 1, "the Worker is not queued");
+    Synced {
+        temp,
+        desktop,
+        mock,
+        ws,
+        queued,
+    }
+}
+
+fn outbox(desktop: &Desktop, ws: &str) -> Vec<String> {
+    desktop
+        .core
+        .with_db(|db| list_pending_outbox(db.conn(), ws, 64))
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let hash: String = row.envelope_id.iter().map(|b| format!("{b:02x}")).collect();
+            format!("/{hash}.wbld")
+        })
+        .collect()
+}
+
+fn worker_names(desktop: &Desktop) -> Vec<String> {
+    desktop
+        .core
+        .with_db(|db| {
+            let mut statement = db
+                .conn()
+                .prepare("SELECT name FROM workers ORDER BY name")?;
+            let names = statement
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(names)
+        })
+        .unwrap()
+}
+
+impl Operation {
+    /// A request this operation accepts.
+    fn request(self, s: &Synced) -> Request {
+        match self {
+            Self::Export => post(
+                "/api/backup",
+                json!({"path":s.temp.0.join("export.sqlite")}),
+            ),
+            Self::Restore => {
+                let backup = s.temp.0.join("source.sqlite");
+                drop(
+                    OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap())
+                        .unwrap(),
+                );
+                post(
+                    "/api/restore",
+                    json!({"path":backup,"sourcePassphrase":"backup"}),
+                )
+            }
+            Self::PassphraseChange => post(
+                "/api/boot-change-passphrase",
+                json!({"current":"local","next":"next","confirm":"next"}),
+            ),
+            Self::DeleteWorksite => {
+                let mut delete = post("/api/worksite", Value::Null);
+                delete.method = "DELETE".into();
+                delete
+                    .headers
+                    .push(("x-wobble-worksite".into(), s.ws.clone()));
+                delete
+            }
+            Self::Erase => post("/api/erase", json!({"confirm":"erase"})),
+        }
+    }
+
+    /// A request that fails inside the operation itself, and the status it fails with.
+    fn failing_request(self, s: &Synced) -> (Request, u16) {
+        let mut request = self.request(s);
+        let status = match self {
+            Self::Export => {
+                let missing = s.temp.0.join("missing").join("export.sqlite");
+                request.body = Some(json!({ "path": missing }).to_string());
+                400
+            }
+            // The backup passes the first checks, so this fails with the live database closed.
+            Self::Restore => {
+                let backup = s.temp.0.join("source.sqlite");
+                OpenDatabase::open(&backup, Secret::from_passphrase("backup").unwrap())
+                    .unwrap()
+                    .db()
+                    .unwrap()
+                    .conn()
+                    .execute_batch("DROP TABLE app_settings;")
+                    .unwrap();
+                500
+            }
+            Self::PassphraseChange => {
+                request.body =
+                    Some(json!({"current":"wrong","next":"next","confirm":"next"}).to_string());
+                401
+            }
+            // Both delete the Worksite's row, which the database is made to refuse.
+            Self::DeleteWorksite | Self::Erase => {
+                s.desktop
+                    .core
+                    .with_db(|db| {
+                        db.conn().execute_batch(
+                            "CREATE TEMP TRIGGER refuse_delete BEFORE DELETE ON worksites \
+                             BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+                        )?;
+                        Ok(())
+                    })
+                    .unwrap();
+                500
+            }
+        };
+        (request, status)
+    }
+}
+
+/// Dispatches a request and stops inside its handler, which holds the database lock. Send
+/// `true` to run the real operation, or `false` to leave the database untouched. The returned
+/// future is not polled again until the caller awaits it, so dropping it instead abandons the
+/// operation with nothing after the handler done.
+async fn hold(
+    desktop: &Desktop,
+    request: Request,
+) -> (
+    Pin<Box<impl Future<Output = Result<(Response, Option<bool>), &'static str>> + '_>>,
+    Sender<bool>,
+) {
+    let (entered, inside) = tokio::sync::oneshot::channel();
+    let (release, run) = channel();
+    let mut dispatched = Box::pin(desktop.dispatch_with(request, move |app, request| {
+        entered.send(()).unwrap();
+        if run.recv().unwrap() {
+            app.handle(request, &RandomId)
+        } else {
+            Response {
+                status: 503,
+                headers: vec![],
+                body: Value::Null,
+            }
+        }
+    }));
+    tokio::select! {
+        biased;
+        _ = &mut dispatched => panic!("the request finished without reaching its handler"),
+        entered = inside => entered.unwrap(),
+    }
+    (dispatched, release)
+}
+
+async fn holds_sync_still(operation: Operation) {
+    let s = synced().await;
+    let (dispatched, release) = hold(&s.desktop, operation.request(&s)).await;
+
+    // The stalled upload and subscription are dropped, and nothing replaces them.
+    wait_for(|| s.mock.1.open.load(Ordering::SeqCst) == 0).await;
+    let seen = s.mock.0.lock().unwrap().len();
+    // Longer than a Sync worker's 1.5 s flush tick.
+    sleep(Duration::from_secs(2)).await;
+    assert_eq!(s.mock.0.lock().unwrap().len(), seen);
+    assert_eq!(s.mock.1.open.load(Ordering::SeqCst), 0);
+    // The handler has the database lock, and the pause still has the coordinator's.
+    assert!(s.desktop.core.app.try_lock().is_err());
+    assert!(timeout(
+        Duration::from_millis(50),
+        s.desktop.coordinator.worker_count()
+    )
+    .await
+    .is_err());
+
+    s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
+    release.send(true).unwrap();
+    let (reply, _) = dispatched.await.unwrap();
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+
+    if operation == Operation::PassphraseChange {
+        wait_for(|| s.queued.iter().all(|path| s.mock.count(path) > 0)).await;
+        assert_eq!(s.desktop.coordinator.worker_count().await, 1);
+    } else {
+        // Nothing is left to sync.
+        assert_eq!(s.desktop.coordinator.worker_count().await, 0);
+        assert!(worker_names(&s.desktop).is_empty());
+    }
+}
+
+async fn resumes_after_failure(operation: Operation) {
+    let s = synced().await;
+    let (request, status) = operation.failing_request(&s);
+    s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
+    let (reply, _) = s.desktop.dispatch(request).await.unwrap();
+    assert_eq!(reply.status, status, "{:?}", reply.body);
+    if operation == Operation::Restore {
+        // It got as far as taking a safety copy.
+        assert!(reply.body["recoveryPath"].is_string(), "{:?}", reply.body);
+    }
+
+    assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
+    // The stalled first envelope is sent again, then everything queued behind it.
+    wait_for(|| {
+        s.mock.count(&s.queued[0]) >= 2 && s.queued.iter().all(|path| s.mock.count(path) > 0)
+    })
+    .await;
+    assert_eq!(s.desktop.coordinator.worker_count().await, 1);
+}
+
+/// Export leaves Sync running: it only locks the database while it copies.
+async fn export_while_syncing(request: impl FnOnce(&Synced) -> (Request, u16)) {
+    let s = synced().await;
+    let (request, status) = request(&s);
+    let (dispatched, release) = hold(&s.desktop, request).await;
+
+    assert!(s.desktop.core.app.try_lock().is_err());
+    assert!(s.mock.1.open.load(Ordering::SeqCst) > 0);
+    assert_eq!(s.desktop.coordinator.worker_count().await, 1);
+
+    release.send(true).unwrap();
+    let (reply, _) = dispatched.await.unwrap();
+    assert_eq!(reply.status, status, "{:?}", reply.body);
+    assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
+    assert_eq!(outbox(&s.desktop, &s.ws), s.queued);
+    assert_eq!(s.desktop.coordinator.worker_count().await, 1);
+}
+
+/// Drops the operation while its handler is open, closes the database, and opens the same file
+/// in a new `Desktop`. `written` says whether the handler had done its work by then.
+async fn quit_partway(operation: Operation, written: bool) {
+    let s = synced().await;
+    let (dispatched, release) = hold(&s.desktop, operation.request(&s)).await;
+    release.send(written).unwrap();
+    // Dropping the pause restarts Sync, which waits here for the handler to release the database.
+    drop(dispatched);
+    s.desktop.coordinator.quiesce().await.stop();
+    drop(s.desktop.core.app.lock().unwrap().take());
+
+    let (desktop, mock) = shell_fixture(s.temp.0.join("workers.sqlite")).await;
+    mock.1.accept_uploads.store(true, Ordering::SeqCst);
+    let passphrase = if written && operation == Operation::PassphraseChange {
+        "next"
+    } else {
+        "local"
+    };
+    dispatch(
+        &desktop,
+        post("/api/boot-unlock", json!({ "passphrase": passphrase })),
+    )
+    .await;
+
+    let removed = written
+        && matches!(
+            operation,
+            Operation::Restore | Operation::DeleteWorksite | Operation::Erase
+        );
+    if removed {
+        assert!(worker_names(&desktop).is_empty());
+        assert_eq!(desktop.coordinator.worker_count().await, 0);
+        assert!(mock.0.lock().unwrap().is_empty());
+    } else {
+        assert_eq!(worker_names(&desktop), ["Synthetic Queued"]);
+        wait_for(|| s.queued.iter().all(|path| mock.count(path) > 0)).await;
+        assert_eq!(desktop.coordinator.worker_count().await, 1);
+    }
+}
+
+async fn quit_before_and_after_writing(operation: Operation) {
+    for written in [false, true] {
+        timeout(HANG, quit_partway(operation, written))
+            .await
+            .expect("test timed out");
+    }
+}
+
+macro_rules! storage_tests {
+    ($($name:ident => $body:expr;)*) => {$(
+        #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+        async fn $name() {
+            timeout(HANG, $body).await.expect("test timed out");
+        }
+    )*};
+}
+storage_tests! {
+    restore_holds_sync_still => holds_sync_still(Operation::Restore);
+    passphrase_change_holds_sync_still => holds_sync_still(Operation::PassphraseChange);
+    worksite_deletion_holds_sync_still => holds_sync_still(Operation::DeleteWorksite);
+    erase_holds_sync_still => holds_sync_still(Operation::Erase);
+    failed_restore_resumes_sync => resumes_after_failure(Operation::Restore);
+    failed_passphrase_change_resumes_sync => resumes_after_failure(Operation::PassphraseChange);
+    failed_worksite_deletion_resumes_sync => resumes_after_failure(Operation::DeleteWorksite);
+    failed_erase_resumes_sync => resumes_after_failure(Operation::Erase);
+    export_leaves_sync_running => export_while_syncing(|s| (Operation::Export.request(s), 200));
+    failed_export_leaves_sync_running =>
+        export_while_syncing(|s| Operation::Export.failing_request(s));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn quit_during_export_keeps_queued_edits() {
+    quit_before_and_after_writing(Operation::Export).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn quit_during_restore_keeps_one_whole_database() {
+    quit_before_and_after_writing(Operation::Restore).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn quit_during_passphrase_change_keeps_queued_edits() {
+    quit_before_and_after_writing(Operation::PassphraseChange).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn quit_during_worksite_deletion_keeps_one_whole_database() {
+    quit_before_and_after_writing(Operation::DeleteWorksite).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn quit_during_erase_keeps_one_whole_database() {
+    quit_before_and_after_writing(Operation::Erase).await;
 }

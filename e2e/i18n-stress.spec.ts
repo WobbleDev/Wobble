@@ -2,6 +2,7 @@ import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 /**
  * The development-only expanded pseudo-locale stress pass.
@@ -54,9 +55,7 @@ test('expanded messages stay readable at the viewport floor and larger text', as
 	expect(await documentOverflow(page)).toBeLessThanOrEqual(1);
 
 	// The existing larger-text accommodation, on top of the expanded prose.
-	await page.evaluate(() => {
-		document.documentElement.dataset.textSize = '150';
-	});
+	await holdRootAppearance(page, { textSize: '150' });
 	await expect(page.getByRole('button', { name: /New Worker/ })).toBeVisible();
 	expect(await documentOverflow(page)).toBeLessThanOrEqual(1);
 });

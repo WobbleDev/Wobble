@@ -1,4 +1,4 @@
-import { nodeRadius } from './map-style.ts';
+import { nodeRadius } from './engine/geometry.ts';
 
 /**
  * The dot-size key's largest circle, in screen pixels. The key keeps the map's relative dot

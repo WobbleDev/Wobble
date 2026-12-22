@@ -22,7 +22,8 @@
 		freeCanvasInMap,
 		freeCanvasInsets as readFreeCanvasInsets
 	} from '../layout/graph-free-canvas.ts';
-	import { cameraForSize, referenceFromCamera, smallNetworkLimit } from '../map-view-model.ts';
+	import { cameraForSize, referenceFromCamera, noAnswerWords } from '../map-view-model.ts';
+	import { smallNetworkLimit } from '../engine/types.ts';
 	import { createArranger, type ArrangeInput } from '../layout/graph-arrangement.ts';
 	import {
 		applyManual,
@@ -35,14 +36,12 @@
 	import { mapLabelText, type Box as LabelBox } from '../labels/graph-label-placement.ts';
 	import type { CompositionInput } from '../composition/graph-composition.ts';
 	import {
-		estimateTextSnapshot,
 		fontsLoadedFor,
 		loadFonts,
 		measureTextSnapshot,
-		nameFontPx,
-		textFontRequests,
-		type TextSnapshot
+		textFontRequests
 	} from '../labels/graph-text-metrics.ts';
+	import { estimateTextSnapshot, nameFontPx, type TextSnapshot } from '../engine/text.ts';
 	import { boundsOf, frameWithNames, type Rect } from '../labels/map-name-framing.ts';
 	import { regionCounts } from '../map-reading.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
@@ -53,7 +52,7 @@
 		canonicalPairKey,
 		recentRelationship
 	} from '#lib/shared/workers/recent-relationship.svelte.ts';
-	import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+	import type { WorkerGraphNode } from '../engine/graph.ts';
 	import type { MapViewModel } from '../map-view-model.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
 	import { afterMeasuredMapSurface } from '../map-readiness.ts';
@@ -871,7 +870,8 @@
 			restingLabelIds: viewModel.restingLabelIds,
 			composes,
 			groupingAttribute,
-			subGroupingAttribute
+			subGroupingAttribute,
+			noAnswer: noAnswerWords
 		})
 	);
 
@@ -1018,6 +1018,7 @@
 		links: viewModel.layoutLinks,
 		groupingAttribute,
 		subGroupingAttribute,
+		noAnswer: noAnswerWords,
 		canvas: { width: layoutCanvas.width, height: layoutCanvas.height },
 		gap: groupGap,
 		composition
@@ -1222,6 +1223,8 @@
 			return composed;
 		},
 		radiusFor: (node) => radiusFor(node),
+		screenFixed,
+		showsLabel: (id) => showsLabel(id, viewModel),
 		get textSnapshot() {
 			return textSnapshot;
 		},

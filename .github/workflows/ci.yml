@@ -132,11 +132,13 @@ jobs:
           workspaces: . -> target
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev build-essential
       - run: npm run test:rust
-      # The committed TypeScript types must be what the Rust types generate now. `add -N` makes a
-      # new, never committed file show in the diff too.
+      # The committed TypeScript types must be what the Rust types generate now. Generation only
+      # writes files, so the folder is emptied first: a removed type's file then shows as deleted.
+      # `add -N` makes a new, never committed file show in the diff too. It also stages deletions,
+      # so the diff is against HEAD.
       - uses: ./.github/actions/node-deps
-      - run: npm run gen:types
-      - run: git add -N src/lib/client/generated && git diff --exit-code src/lib/client/generated
+      - run: rm -rf src/lib/client/generated && npm run gen:types
+      - run: git add -N src/lib/client/generated && git diff --exit-code HEAD -- src/lib/client/generated
   verify:
     needs: [changes, lint, types-and-unit, guards, rust]
     if: always()
@@ -188,13 +190,9 @@ jobs:
       # the runner: the JSON report with its attachment lists removed.
       - name: Collect text reports
         if: failure()
-        run: |
-          mkdir -p e2e-reports
-          for f in test-results/run/*/results.json; do
-            [ -e "$f" ] || continue
-            jq 'walk(if type == "object" and has("attachments") then .attachments = [] else . end)' "$f" > "e2e-reports/$(basename "$(dirname "$f")").json" || true
-          done
+        run: scripts/e2e-reports.sh
       - name: Scan reports for non-synthetic emails
+        id: scan
         if: failure()
         # Redact first: a report that trips the scan keeps explaining the failure, and the log names
         # the key paths (never the values) so the source of the address can be found and fixed.
@@ -202,7 +200,7 @@ jobs:
           scripts/data-safety.sh redact e2e-reports
           scripts/data-safety.sh emails e2e-reports || { rm -rf e2e-reports; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
+        if: failure() && steps.scan.outcome == 'success'
         with:
           name: e2e-report
           path: e2e-reports

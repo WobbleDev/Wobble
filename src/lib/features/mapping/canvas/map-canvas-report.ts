@@ -14,8 +14,8 @@ import { outlineProxy } from '../composition/graph-composition-layout.ts';
 import type { Box as LabelBox } from '../labels/graph-label-placement.ts';
 import { regionKey, subRegionKey, type GroupRegion, type Point } from '../layout/graph-layout.ts';
 import type { DrawingInput } from '../layout/graph-layout-quality.ts';
-import type { TextSnapshot } from '../labels/graph-text-metrics.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { TextSnapshot } from '../engine/text.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 
 /** Everything the renderer holds at rest, passed in so this module stays pure. */
 export type ReportDrawingSource = {

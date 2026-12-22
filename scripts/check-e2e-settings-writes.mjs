@@ -26,7 +26,7 @@ for (const file of readdirSync('e2e')) {
 	// specs emulate appearance per page.
 	if (/api\/(settings|restore|erase)/.test(source)) {
 		console.error(
-			`e2e/${file}: settings, Restore and Erase requests belong in isolated suites; use page.emulateMedia for themes or set the root attributes directly.`
+			`e2e/${file}: settings, Restore and Erase requests belong in isolated suites; use page.emulateMedia for themes or holdRootAppearance from e2e/appearance.ts.`
 		);
 		failed = true;
 	}

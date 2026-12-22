@@ -174,8 +174,11 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
 - `npm run test:changed` (a few seconds) — only the unit specs affected by uncommitted changes.
   Add `-- --changed origin/main` style arguments to include committed work, or run one file with
   `npx vitest run path/to/file.spec.ts`.
-- `npm run verify` — lint, check and the full unit run, plus Rust and only the Playwright areas
-  the changed paths belong to (`npm run verify -- --dry-run` prints the plan first).
+- `npm run verify` — lint, check and the full unit run, plus Rust and the browser tests the
+  changed paths call for (`npm run verify -- --dry-run` prints the plan first): the Playwright areas
+  they belong to; `@smoke` for shared code; `@smoke` and the layout specs for the stylesheets
+  (`src/routes/layout.css` and `src/routes/styles/`); and all of `ui` when its mock, fixtures or the
+  client change, or for a `src/` file no area owns.
 - `npm run test:e2e:smoke` — the `@smoke` subset of the browser tests.
 - Git hooks: `pre-commit` formats and lints the staged files and runs the unit specs that import
   them (seconds); `pre-push` runs the leak checks, the whole-repo lint, `check` and the full unit

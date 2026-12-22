@@ -12,7 +12,7 @@
 import type { AttributeAnswer, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { expandBranch } from '#lib/shared/workers/answer-hierarchy.ts';
 import { NO_VALUE_REGION } from '#lib/shared/workers/region-identity.ts';
-import type { WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 import type {
 	DisplayedRegion,
 	AvailableGrouping,

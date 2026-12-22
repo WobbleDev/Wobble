@@ -3,98 +3,17 @@
  * name or a heading really draws, so one reusable SVG measurer lives here and
  * hands the Arrangement numbers only: a revisioned snapshot of CSS-pixel sizes.
  * Where measurement is unavailable (fonts not ready, no DOM) the same snapshot
- * is filled from the conservative character-count estimate and says so.
+ * is filled from the estimate in `engine/text.ts` and says so.
  */
-import { estimateLabelWidth } from './graph-label-placement.ts';
-
-export type TextSize = { width: number; height: number; baseline?: number };
-
-export type TextSnapshot = {
-	source: 'measured' | 'estimate';
-	/** Changes exactly when a displayed string or its effective font metrics change. */
-	revision: string;
-	/** Worker id to the size of its displayed name, in CSS pixels. */
-	names: ReadonlyMap<string, TextSize>;
-	/** Region key to the size of its heading, count included, in CSS pixels. */
-	headings: ReadonlyMap<string, TextSize>;
-};
-
-export type NameText = { id: string; text: string };
-export type HeadingText = { key: string; label: string; count: number; child: boolean };
-
-/** The screen sizes the map draws its text at, before any zoom. */
-export const nameFontPx = 12;
-export const headingFontPx = 11;
-/** The estimate leaves room for the proportional face and the stroke that keeps text legible. */
-const nameHeightPx = 14;
-const headingHeightPx = 15;
-
-function hashOf(parts: readonly string[]): string {
-	let hash = 2166136261;
-	for (const part of parts) {
-		for (let i = 0; i < part.length; i += 1) {
-			hash ^= part.charCodeAt(i);
-			hash = Math.imul(hash, 16777619);
-		}
-		hash ^= 0x1f;
-	}
-	return (hash >>> 0).toString(36);
-}
-
-function revisionOf(
-	source: string,
-	fonts: string,
-	names: ReadonlyMap<string, TextSize>,
-	headings: ReadonlyMap<string, TextSize>,
-	texts: readonly string[]
-): string {
-	const round = (value: number) => String(Math.round(value * 100) / 100);
-	return `${source}:${hashOf([
-		fonts,
-		...texts,
-		...[...names].map(
-			([id, size]) =>
-				`${id}=${round(size.width)}x${round(size.height)}@${round(size.baseline ?? 0)}`
-		),
-		...[...headings].map(
-			([key, size]) =>
-				`${key}=${round(size.width)}x${round(size.height)}@${round(size.baseline ?? 0)}`
-		)
-	])}`;
-}
-
-export function estimateTextSnapshot(
-	names: readonly NameText[],
-	headings: readonly HeadingText[]
-): TextSnapshot {
-	const nameSizes = new Map<string, TextSize>(
-		names.map(({ id, text }) => [
-			id,
-			{
-				width: estimateLabelWidth(text, nameFontPx) + text.length * nameFontPx * 0.12 + 3,
-				height: nameHeightPx
-			}
-		])
-	);
-	const headingSizes = new Map<string, TextSize>(
-		headings.map(({ key, label, count }) => [
-			key,
-			{
-				width: [...`${label}  · ${count}`].length * headingFontPx * 0.72,
-				height: headingHeightPx
-			}
-		])
-	);
-	return {
-		source: 'estimate',
-		revision: revisionOf('estimate', '', nameSizes, headingSizes, [
-			...names.map((n) => n.text),
-			...headings.map((h) => h.label)
-		]),
-		names: nameSizes,
-		headings: headingSizes
-	};
-}
+import {
+	headingFontPx,
+	nameFontPx,
+	revisionOf,
+	type HeadingText,
+	type NameText,
+	type TextSize,
+	type TextSnapshot
+} from '../engine/text.ts';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 

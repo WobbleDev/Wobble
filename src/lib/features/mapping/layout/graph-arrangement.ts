@@ -26,10 +26,10 @@ import {
 } from '../composition/graph-composition.ts';
 import type { Route } from '../routing/graph-relationship-routing.ts';
 
-import { nodeRadius } from '../map-style.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import { nodeRadius } from '../engine/geometry.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { smallNetworkLimit, type MapLayoutMode } from '../map-view-model.ts';
+import { smallNetworkLimit, type MapLayoutMode, type NoAnswerWords } from '../engine/types.ts';
 import { applyManual, type ManualGeometry } from './graph-manual.ts';
 import { arrangeGrouped } from './graph-grouped-scope.ts';
 import { arrangeFree } from './graph-free-arrangement.ts';
@@ -53,6 +53,8 @@ export type ArrangeInput = {
 	groupingAttribute: WorkerAttributeDefinition | undefined;
 	/** When set, each group is laid out as packed sub-group bodies. */
 	subGroupingAttribute?: WorkerAttributeDefinition | undefined;
+	/** How a group of Workers with no answer is headed. */
+	noAnswer: NoAnswerWords;
 	canvas: { width: number; height: number };
 	/** The user-set gap between group bodies. */
 	gap: number;
@@ -158,7 +160,7 @@ export function createArranger() {
 		}));
 	}
 
-	// The radius law has one home: `nodeRadius` in map-style. Reached directly here
+	// The radius law has one home: `nodeRadius` in engine/geometry. Reached directly here
 	// rather than passed down, so the grouped and ungrouped paths cannot
 	// drift from the drawn dots' size.
 	function nodeRadiusOf(node: WorkerGraphNode, baseWorkerCount: number): number {
@@ -270,7 +272,12 @@ export function createArranger() {
 		const view = input.labelView;
 		const nodes = view?.nodes ?? input.nodes;
 		const positions = view?.positions ?? cachedResult.positions;
-		const groups = buildBucketTree(nodes, input.groupingAttribute, input.subGroupingAttribute);
+		const groups = buildBucketTree(
+			nodes,
+			input.groupingAttribute,
+			input.subGroupingAttribute,
+			input.noAnswer
+		);
 		const room = view?.freeCanvas ?? {
 			x: -input.canvas.width / 2,
 			y: -input.canvas.height / 2,

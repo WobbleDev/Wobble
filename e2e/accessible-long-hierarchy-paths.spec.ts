@@ -6,6 +6,7 @@ import { choose, optionLabels } from './select.ts';
 import { nextFrames } from './frames.ts';
 import { waitForMapReady } from './map.ts';
 import { closeAttributeEditor, openAttributeEditor } from './configuration-outline.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 /**
  * Ticket 27: long workplace paths, translated labels, larger text and keyboard-only
@@ -240,9 +241,7 @@ async function horizontallyClipped(label: Locator): Promise<boolean> {
 }
 
 async function applyLargerText(page: Page): Promise<void> {
-	await page.evaluate(() => {
-		document.documentElement.dataset.textSize = '150';
-	});
+	await holdRootAppearance(page, { textSize: '150' });
 	await nextFrames(page, 3);
 }
 

@@ -17,10 +17,11 @@ import {
 } from '../layout/graph-layout.ts';
 import { mapLabelText, type TieSegment } from '../labels/graph-label-placement.ts';
 import { flattenPath } from '../layout/graph-shapes.ts';
-import type { TextSnapshot } from '../labels/graph-text-metrics.ts';
+import type { TextSnapshot } from '../engine/text.ts';
 import { screenFixed } from '../map-style.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import type { WorkerGraphNode } from './worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
+import type { NoAnswerWords } from '../engine/types.ts';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Size = { width: number; height: number };
@@ -323,8 +324,9 @@ export function textStringsOf(input: {
 	composes: boolean;
 	groupingAttribute: WorkerAttributeDefinition | undefined;
 	subGroupingAttribute: WorkerAttributeDefinition | undefined;
+	noAnswer: NoAnswerWords;
 }) {
-	const { layoutNodes, groupingAttribute, subGroupingAttribute } = input;
+	const { layoutNodes, groupingAttribute, subGroupingAttribute, noAnswer } = input;
 	const byId = new Map(layoutNodes.map((node) => [node.id, node]));
 	const names = [...input.restingLabelIds].flatMap((id) => {
 		const node = byId.get(id);
@@ -332,20 +334,22 @@ export function textStringsOf(input: {
 	});
 	const headings =
 		input.composes && groupingAttribute
-			? buildBucketTree(layoutNodes, groupingAttribute, subGroupingAttribute).flatMap((bucket) => [
-					{
-						key: regionKey(bucket.value),
-						label: bucket.label,
-						count: bucket.count,
-						child: false
-					},
-					...bucket.subGroups.map((sub) => ({
-						key: subRegionKey(bucket.value, sub.value),
-						label: sub.label,
-						count: sub.count,
-						child: true
-					}))
-				])
+			? buildBucketTree(layoutNodes, groupingAttribute, subGroupingAttribute, noAnswer).flatMap(
+					(bucket) => [
+						{
+							key: regionKey(bucket.value),
+							label: bucket.label,
+							count: bucket.count,
+							child: false
+						},
+						...bucket.subGroups.map((sub) => ({
+							key: subRegionKey(bucket.value, sub.value),
+							label: sub.label,
+							count: sub.count,
+							child: true
+						}))
+					]
+				)
 			: [];
 	return { names, headings, key: JSON.stringify([names, headings]) };
 }

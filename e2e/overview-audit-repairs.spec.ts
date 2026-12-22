@@ -4,6 +4,7 @@ import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 const agitationsCard = (page: Page) => page.getByRole('region', { name: 'Agitations' });
 const byCard = (page: Page) => page.getByRole('region', { name: /^By/ });
@@ -116,9 +117,7 @@ test('fits a long agitation with six groups at desktop and phone widths', async 
 test('keeps matrix counts reachable with 150% text', async ({ page, request }) => {
 	await seedSixGroups(request);
 	await openOverview(page, 1024);
-	await page.evaluate(() => {
-		document.documentElement.dataset.textSize = '150';
-	});
+	await holdRootAppearance(page, { textSize: '150' });
 	const card = agitationsCard(page);
 	await expect(card).toHaveAttribute('data-agitations-ready', 'true');
 	const longRow = card.locator('tbody th[title]').filter({ hasText: LONG_AGITATION });
