@@ -9,7 +9,7 @@ import {
 } from './graph-arrangement.ts';
 import type { ManualGeometry } from './graph-manual.ts';
 import { separationPairChecks, stressPairVisits } from './graph-stress.ts';
-import { nodeRadius } from '../map-style.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import {
 	createLayoutQualityFixture,
 	qualityArrangeInput

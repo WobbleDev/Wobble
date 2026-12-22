@@ -13,7 +13,7 @@ import { layoutGroupRegions } from '../layout/graph-layout.ts';
 import { evaluateDrawing } from '../layout/graph-layout-quality.ts';
 import { groupGapDefault } from '../layout/graph-group-physics.ts';
 import { flattenPath } from '../layout/graph-shapes.ts';
-import { nodeRadius } from '../map-style.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import { labelledWorkerIds } from '../map-view-model.ts';
 
 /** The browser specs' three canvases; the free canvas is what the control strip leaves. */

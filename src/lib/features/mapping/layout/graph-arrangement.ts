@@ -26,7 +26,7 @@ import {
 } from '../composition/graph-composition.ts';
 import type { Route } from '../routing/graph-relationship-routing.ts';
 
-import { nodeRadius } from '../map-style.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { smallNetworkLimit, type MapLayoutMode } from '../engine/types.ts';
@@ -158,7 +158,7 @@ export function createArranger() {
 		}));
 	}
 
-	// The radius law has one home: `nodeRadius` in map-style. Reached directly here
+	// The radius law has one home: `nodeRadius` in engine/geometry. Reached directly here
 	// rather than passed down, so the grouped and ungrouped paths cannot
 	// drift from the drawn dots' size.
 	function nodeRadiusOf(node: WorkerGraphNode, baseWorkerCount: number): number {

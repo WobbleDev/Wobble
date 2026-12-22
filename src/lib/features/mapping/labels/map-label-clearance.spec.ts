@@ -5,13 +5,14 @@ import { arrange, type ArrangeInput } from '../layout/graph-arrangement.ts';
 import type { Box } from './graph-label-placement.ts';
 import { keptNames, legacyPlacements, type NameScene } from './map-name-placement.ts';
 import { regionCounts } from '../map-reading.ts';
-import { nodeRadius } from '../map-style.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import type { MapViewModel } from '../map-view-model.ts';
 import { buildWorkerGraph, type WorkerGraphNode } from '../engine/graph.ts';
 import collisionDotGrouped from '#lib/testing/mapping/mapping-label-collision-dot-grouped.json' with { type: 'json' };
 import collisionDotUngrouped from '../../../../../e2e/fixtures/mapping-label-collision-dot-ungrouped.json' with { type: 'json' };
 import collisionSeed11 from '../../../../../e2e/fixtures/mapping-label-collision-seed-11.json' with { type: 'json' };
 import collisionSeed13 from '#lib/testing/mapping/mapping-label-collision-seed-13.json' with { type: 'json' };
+import { screenFixed, showsLabel } from '../map-style.ts';
 
 /**
  * Name clearance on the captured collision fixtures, replayed through the same
@@ -79,6 +80,8 @@ function replay(fixture: (typeof captured)[number][1], state: (typeof states)[nu
 		grouped: grouping !== undefined,
 		composed: false,
 		radiusFor: (node: WorkerGraphNode) => nodeRadius(node.relationshipCount),
+		screenFixed,
+		showsLabel: (id) => showsLabel(id, viewModel),
 		textSnapshot: undefined,
 		regions: arrangement.regions,
 		counts: regionCounts(nodes, grouping, subGrouping),

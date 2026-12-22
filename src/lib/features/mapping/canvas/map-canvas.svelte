@@ -1221,6 +1221,8 @@
 			return composed;
 		},
 		radiusFor: (node) => radiusFor(node),
+		screenFixed,
+		showsLabel: (id) => showsLabel(id, viewModel),
 		get textSnapshot() {
 			return textSnapshot;
 		},
