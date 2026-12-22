@@ -15,7 +15,7 @@ import {
 	type Placed
 } from '#lib/testing/mapping/free-name-fixture.ts';
 import { thawName } from '../map-frozen-names.ts';
-import { buildWorkerGraph } from '../canvas/worker-relationship-map-model.ts';
+import { buildWorkerGraph } from '../engine/graph.ts';
 import {
 	floatingKeyBoxes,
 	keptNames,
@@ -27,7 +27,8 @@ import {
 	type NameScene
 } from './map-name-placement.ts';
 import type { MapViewModel } from '../map-view-model.ts';
-import type { WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
+import { screenFixed, showsLabel } from '../map-style.ts';
 
 const node = (id: string, name: string, relationshipCount = 0) =>
 	({ id, name, relationshipCount, attributes: {}, assessment: 'Unassessed' }) as WorkerGraphNode;
@@ -64,6 +65,8 @@ function freeScene(overrides: Partial<NameScene> = {}, view: Partial<MapViewMode
 		grouped: false,
 		composed: false,
 		radiusFor: () => 8,
+		screenFixed,
+		showsLabel: (id) => showsLabel(id, scene.viewModel),
 		textSnapshot: undefined,
 		regions: [],
 		counts: new Map(),

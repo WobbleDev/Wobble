@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import { screenFixed } from '../map-style.ts';
-	import { headingFontPx } from './graph-text-metrics.ts';
+	import { headingFontPx } from '../engine/text.ts';
 	import type { Region } from '../layout/graph-layout.ts';
 	let {
 		region,

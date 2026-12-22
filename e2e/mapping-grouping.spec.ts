@@ -5,6 +5,7 @@ import { selectOnMap } from './person.ts';
 import { appReady } from './page-ready.ts';
 import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { workerUpdateFrom } from './api.ts';
+import { scenario as grouped } from './scenarios/mapping-grouped.ts';
 
 /** Opens the Group popover unless it is already open. */
 async function openGroupMenu(page: Page) {
@@ -103,35 +104,6 @@ async function seedWorkersWithoutRelationships(request: APIRequestContext) {
 				phone: '',
 				assessment: 'Unassessed',
 				attributes: wireWorkerAttributes({ [deptId]: dept }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
-		});
-		expect(created.status()).toBe(201);
-	}
-
-	return { deptId };
-}
-
-/** One Category with many answers and enough Workers to spread its clusters wide. */
-async function seedWideCategory(request: APIRequestContext) {
-	const deptId = testId();
-	const options = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id: deptId, name: 'Team', kind: 'category', options }])
-	});
-	expect(configured.ok()).toBeTruthy();
-
-	for (let index = 0; index < 36; index += 1) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: `W${String(index).padStart(2, '0')}`,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [deptId]: options[index % options.length] }),
 				agitations: [],
 				languages: [],
 				relationships: [],
@@ -594,12 +566,12 @@ test('the grouped Category view frames everything on the first screen', async ({
 	page,
 	request
 }) => {
-	const { deptId } = await seedWideCategory(request);
+	await grouped.build(request);
 
 	// The floor viewport leaves the smallest canvas the surface must fit, so a
 	// grouped map that reaches past it is at its most visible here.
 	await page.setViewportSize({ width: 1024, height: 640 });
-	await page.goto(`/mapping?group=${deptId}`);
+	await page.goto(grouped.path);
 	await waitForMapInteraction(page);
 
 	await expect.poll(() => page.locator('g[role="button"]').count()).toBe(36);
@@ -660,9 +632,9 @@ test('grouped labels clear the chrome and the regions fill the free canvas', asy
 	page,
 	request
 }) => {
-	const { deptId } = await seedWideCategory(request);
+	await grouped.build(request);
 	await page.setViewportSize({ width: 1024, height: 640 });
-	await page.goto(`/mapping?group=${deptId}`);
+	await page.goto(grouped.path);
 	await waitForMapInteraction(page);
 	await expect.poll(() => page.locator('text[data-region-label]').count()).toBeGreaterThan(0);
 	await expect

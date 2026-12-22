@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 /** The switcher's border must paint the strong control rule, resolved to a real colour. */
 async function switcherBorderColour(page: Page) {
@@ -29,13 +30,13 @@ test('Configuration stays in the navigation rail footer on desktop and mobile', 
 
 	// The Worksite selector inherits the outline variant's --rule-strong (>= 3:1 in both
 	// themes) rather than the rail's faint hairline.
-	await page.evaluate(() => document.documentElement.classList.remove('dark'));
+	await holdRootAppearance(page, { dark: false });
 	const lightBorder = await switcherBorderColour(page);
 	expect(lightBorder.border).toBe(lightBorder.ruleStrong);
-	await page.evaluate(() => document.documentElement.classList.add('dark'));
+	await holdRootAppearance(page, { dark: true });
 	const darkBorder = await switcherBorderColour(page);
 	expect(darkBorder.border).toBe(darkBorder.ruleStrong);
-	await page.evaluate(() => document.documentElement.classList.remove('dark'));
+	await holdRootAppearance(page, { dark: false });
 
 	const railFooter = page
 		.locator('footer')

@@ -15,7 +15,7 @@ import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 import { noValueReading } from '#lib/shared/text/no-value-reading.ts';
 import { NO_VALUE_REGION, regionIdentity } from '#lib/shared/workers/region-identity.ts';
 import { heldAnswerIds } from '#lib/shared/workers/worker-population.ts';
-import type { WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphNode } from '../engine/graph.ts';
 import type { Cell, FrontierView } from './grouping-types.ts';
 
 /**

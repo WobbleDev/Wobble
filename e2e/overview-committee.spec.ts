@@ -4,6 +4,7 @@ import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 /**
  * My Committee: focusing the bullseye brings in a column of the Leaders beside the chart.
@@ -372,7 +373,7 @@ test('the coverage card does not fly when motion is reduced, and the column stil
 	await appReady(page);
 	// The Reduce motion setting writes this attribute on the root; set here, after the chart
 	// backdrop is up, so the focus still runs and only the flight's own guard is under test.
-	await page.evaluate(() => (document.documentElement.dataset.motion = 'reduce'));
+	await holdRootAppearance(page, { motion: 'reduce' });
 
 	await page.locator('[data-focus-toggle]').click();
 	await expect(column(page)).not.toHaveAttribute('inert', '');

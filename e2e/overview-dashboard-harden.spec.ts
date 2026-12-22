@@ -5,6 +5,8 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { clippedContent, expect, scrollableOverflow, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { holdRootAppearance } from './appearance.ts';
+import { scenario as crowded } from './scenarios/overview-crowded.ts';
 
 /**
  * Ticket 05: the dashboard holds up with real-world data and settings. Empty and
@@ -169,37 +171,13 @@ test('group names truncate, row labels wrap fully, and long headers remain reada
 	}
 });
 
-async function seedMany(request: APIRequestContext) {
-	const deptId = randomUUID();
-	const groups = Array.from({ length: 12 }, (_, i) => `Team ${String(i + 1).padStart(2, '0')}`);
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id: deptId, name: 'Department', kind: 'category', options: groups }])
-	});
-	expect(configured.ok()).toBeTruthy();
-
-	const agitationIds: string[] = [];
-	for (let i = 0; i < 12; i += 1) {
-		const created = await request.post('/api/agitations', { data: { text: `Cause ${i + 1}` } });
-		expect(created.ok()).toBeTruthy();
-		agitationIds.push((await created.json()).agitation.id as string);
-	}
-	for (let i = 0; i < 12; i += 1) {
-		await createWorker(request, {
-			name: `Worker ${i + 1}`,
-			assessment: i % 3 === 0 ? 'Leader' : 'Supporter',
-			attributes: { [deptId]: groups[i]! },
-			agitations: [agitationIds[i]!, agitationIds[(i + 1) % agitationIds.length]!]
-		});
-	}
-}
-
 test('the matrix fades clipped rows while the support breakdown pages whole groups', async ({
 	page,
 	request
 }) => {
-	await seedMany(request);
+	await crowded.build(request);
 	await page.setViewportSize({ width: 1024, height: 640 });
-	await page.goto('/overview');
+	await page.goto(crowded.path);
 	await appReady(page);
 
 	// The twelve-row matrix overflows its capped card: the bottom edge fades.
@@ -333,12 +311,9 @@ test('never scrolls the page at the floor in any density, and 10/10 fits its car
 	await expect(coverage.getByRole('img', { name: 'Target met' })).toBeVisible();
 	await expectNoPageScroll(page);
 
-	// The guarantee holds at every density, with the root attribute set directly
-	// (regular specs never write settings; the CSS reads the same attribute).
+	// The guarantee holds at every density, set on the root: the CSS reads it there.
 	for (const density of ['compact', 'comfortable'] as const) {
-		await page.evaluate((value) => {
-			document.documentElement.dataset.density = value;
-		}, density);
+		await holdRootAppearance(page, { density });
 		await appReady(page);
 		await expect(coverage.locator('[data-coverage-marks]')).toHaveAttribute(
 			'aria-label',
@@ -346,16 +321,12 @@ test('never scrolls the page at the floor in any density, and 10/10 fits its car
 		);
 		await expectNoPageScroll(page);
 	}
-	await page.evaluate(() => {
-		document.documentElement.dataset.density = 'standard';
-	});
+	await holdRootAppearance(page, { density: 'standard' });
 
 	// At enlarged text the surface follows the no-scroll-surface rules: the page
 	// itself still never scrolls.
 	for (const textSize of ['125', '150'] as const) {
-		await page.evaluate((value) => {
-			document.documentElement.dataset.textSize = value;
-		}, textSize);
+		await holdRootAppearance(page, { textSize });
 		await appReady(page);
 		await expect(coverage.locator('[data-coverage-marks]')).toHaveAttribute(
 			'aria-label',
@@ -438,20 +409,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await page.setViewportSize({ width: 1440, height: 874 });
 			await page.goto('/overview');
 			await appReady(page);
-			// The shell re-applies the saved settings each time it refreshes them, which resets
-			// the palette written here to the saved default; under load a refresh can land
-			// before the segments are sampled. Keep the palette under test on the root.
-			await page.evaluate((value) => {
-				const root = document.documentElement;
-				const pin = () => {
-					if (root.dataset.assessmentPalette !== value) root.dataset.assessmentPalette = value;
-				};
-				pin();
-				new MutationObserver(pin).observe(root, {
-					attributes: true,
-					attributeFilter: ['data-assessment-palette']
-				});
-			}, palette);
+			await holdRootAppearance(page, { assessmentPalette: palette });
 
 			// The reading cards are Frosted 84%: 84% of the panel over the blurred floor.
 			const cardBackground = await agitationsCard(page).evaluate(

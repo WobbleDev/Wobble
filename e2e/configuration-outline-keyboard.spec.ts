@@ -283,23 +283,37 @@ test.describe('coarse pointer', () => {
 		expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
 
 		const row = attributeRowByName(page, 'Location');
-		const box = await row.locator(':scope > div').first().boundingBox();
+		const face = row.locator(':scope > div').first();
+		await expectAtRest(face);
+		const box = await face.boundingBox();
 		expect(box).not.toBeNull();
 		expect(box!.height).toBeGreaterThanOrEqual(44);
 
 		await expandForTouch(row);
 		const answer = answerRow(page, 'Downtown');
-		const answerBox = await answer.locator(':scope > div').first().boundingBox();
+		const answerFace = answer.locator(':scope > div').first();
+		await expectAtRest(answerFace);
+		const answerBox = await answerFace.boundingBox();
 		expect(answerBox).not.toBeNull();
 		expect(answerBox!.height).toBeGreaterThanOrEqual(44);
 
 		// The reorder controls take the same tap floor as the row's other icon buttons.
+		await expectAtRest(face);
 		const controlBox = await row.locator('[data-action="reorder"]').boundingBox();
 		expect(controlBox).not.toBeNull();
 		expect(controlBox!.width).toBeGreaterThanOrEqual(44);
 		expect(controlBox!.height).toBeGreaterThanOrEqual(44);
 	});
 });
+
+/**
+ * A row face slides into its new place when the outline changes, the first load included.
+ * A box read during the slide sits between layout pixels, where rounding can report a
+ * 44px row as 43.99997.
+ */
+async function expectAtRest(face: import('@playwright/test').Locator): Promise<void> {
+	await expect(face).toHaveCSS('translate', 'none');
+}
 
 async function expandForTouch(row: import('@playwright/test').Locator): Promise<void> {
 	await row.focus();

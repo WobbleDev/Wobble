@@ -20,7 +20,7 @@ import {
 	simplifyConvex,
 	type Box
 } from '../layout/graph-shapes.ts';
-import type { TextSize } from '../labels/graph-text-metrics.ts';
+import type { TextSize } from '../engine/text.ts';
 import type { ComposerContext, Layout } from './graph-composition-context.ts';
 import { sizeOfHeading } from './graph-composition-text.ts';
 

@@ -18,7 +18,8 @@ import {
 	type ContextualFilters
 } from '#lib/shared/workers/contextual-filters.ts';
 import { normalizeExpansion } from '#lib/shared/workers/answer-hierarchy.ts';
-import { isIsolateInEffect, type MapLayoutMode } from './map-view-model.ts';
+import { isIsolateInEffect } from './map-view-model.ts';
+import type { MapLayoutMode } from './engine/types.ts';
 import { groupGapDefault } from './layout/graph-group-physics.ts';
 import {
 	decodeHighlightQuery,

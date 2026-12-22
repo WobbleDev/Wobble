@@ -21,7 +21,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { buildAdjacency } from '../layout/graph-analysis.ts';
 	import { assessmentCounts } from '../map-reading.ts';
-	import { nodeRadius } from '../map-style.ts';
+	import { nodeRadius } from '../engine/geometry.ts';
 	import { dotSizeKeyGeometry } from '../dot-size-key.ts';
 	import { evaluateHighlightQuery } from '../map-highlight-query.ts';
 	import {
@@ -42,7 +42,7 @@
 	import { createMapGrouping } from './map-grouping-model.svelte.ts';
 	import { createUndoOffer } from './map-undo-offer.svelte.ts';
 	import { floatingGutter } from '../layout/graph-free-canvas.ts';
-	import { buildWorkerGraph, type WorkerGraphNode } from './worker-relationship-map-model.ts';
+	import { buildWorkerGraph, type WorkerGraphNode } from '../engine/graph.ts';
 	import MapCanvas from './map-canvas.svelte';
 	import MapToolbar from './map-toolbar.svelte';
 	import WorkerDossier from '../worker-dossier.svelte';

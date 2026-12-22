@@ -11,10 +11,10 @@ import {
 } from '#lib/testing/mapping/graph-layout-quality-fixture.ts';
 import { evaluateDrawing } from '../layout/graph-layout-quality.ts';
 import { flattenPath, pointInPolygon, polygonRelation } from '../layout/graph-shapes.ts';
-import { labelledWorkerIds } from '../map-view-model.ts';
-import { nodeRadius } from '../map-style.ts';
+import { labelledWorkerIds, noAnswerWords } from '../map-view-model.ts';
+import { nodeRadius } from '../engine/geometry.ts';
 import { compositionWorkLimits } from '../layout/graph-work-budget.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import {
 	answerIdOf,
 	answerIdsFixture,
@@ -100,6 +100,7 @@ function groupedInput(
 		// A crowded gap: the shipped orientation clears the roomy layouts on its own, and
 		// composition earns its place where the groups are close.
 		gap: 70,
+		noAnswer: noAnswerWords,
 		...overrides
 	};
 }
@@ -193,6 +194,7 @@ describe('composed Grouped arrangement', () => {
 			const input = {
 				...qualityArrangeInput(fixture, 'grouped'),
 				gap: 170,
+				noAnswer: noAnswerWords,
 				canvas: sizes[size].canvas
 			};
 			const result = arrange({ ...input, composition: composition(fixture, size) });
@@ -214,7 +216,7 @@ describe('composed Grouped arrangement', () => {
 		const result = arrange({ ...groupedInput(six, size), composition: composition(six, size) });
 		const scale = result.composition!.scale;
 		const regions = layoutGroupRegions(
-			buildBucketTree(six.nodes, department, undefined),
+			buildBucketTree(six.nodes, department, undefined, noAnswerWords),
 			six.nodes.map((node) => ({
 				...result.positions.get(node.id)!,
 				group: groupValue(node, department),
@@ -307,6 +309,7 @@ describe('composed Grouped arrangement', () => {
 				groupingAttribute: front,
 				canvas: sizes[size].canvas,
 				gap: 170,
+				noAnswer: noAnswerWords,
 				composition: { freeCanvas: sizes[size].free, restingNameIds: [] }
 			});
 			expect(result.positions.size).toBe(9);
@@ -315,7 +318,7 @@ describe('composed Grouped arrangement', () => {
 			expect(result.routes?.size ?? 0).toBe(0);
 			const packet = result.composition!;
 			const regions = layoutGroupRegions(
-				buildBucketTree(nodes, front, undefined),
+				buildBucketTree(nodes, front, undefined, noAnswerWords),
 				nodes.map((node) => ({
 					...result.positions.get(node.id)!,
 					group: groupValue(node, department),
@@ -441,7 +444,8 @@ describe('composed Grouped arrangement', () => {
 				links: topology.links,
 				groupingAttribute: attributeFixture({ ...department, options: groups }),
 				canvas: { width: 1600, height: 1000 },
-				gap: 170
+				gap: 170,
+				noAnswer: noAnswerWords
 			};
 			const shipped = arrange(request);
 			const result = arrange({
@@ -475,6 +479,7 @@ describe('child-first Sub-grouping composition', () => {
 		...qualityArrangeInput(nested, 'nested'),
 		// Crowded, as in groupedInput: the shipped orientation clears roomier layouts itself.
 		gap: 70,
+		noAnswer: noAnswerWords,
 		canvas: sizes[size].canvas
 	});
 	const subOf = (id: string) =>
@@ -491,7 +496,8 @@ describe('child-first Sub-grouping composition', () => {
 			buildBucketTree(
 				nested.nodes,
 				childBase('wide').groupingAttribute,
-				childBase('wide').subGroupingAttribute
+				childBase('wide').subGroupingAttribute,
+				noAnswerWords
 			),
 			nested.nodes.map((node) => ({
 				...positions.get(node.id)!,
@@ -520,7 +526,8 @@ describe('child-first Sub-grouping composition', () => {
 			buildBucketTree(
 				nested.nodes,
 				childBase('wide').groupingAttribute,
-				childBase('wide').subGroupingAttribute
+				childBase('wide').subGroupingAttribute,
+				noAnswerWords
 			),
 			nested.nodes.map((node) => ({
 				...result.positions.get(node.id)!,
@@ -563,7 +570,12 @@ describe('child-first Sub-grouping composition', () => {
 		if (!result.routes) return;
 		const scale = result.composition!.scale;
 		const regions = layoutGroupRegions(
-			buildBucketTree(nested.nodes, input.groupingAttribute, input.subGroupingAttribute),
+			buildBucketTree(
+				nested.nodes,
+				input.groupingAttribute,
+				input.subGroupingAttribute,
+				noAnswerWords
+			),
 			nested.nodes.map((node) => ({
 				...result.positions.get(node.id)!,
 				group: idOf('quality-department', nested.groupByWorker.get(node.id)!),
@@ -646,7 +658,12 @@ describe('child-first Sub-grouping composition', () => {
 		expect(moved.positions.size).toBe(60);
 		// The moved Worker draws inside its new sub-region's outline extent.
 		const movedRegions = layoutGroupRegions(
-			buildBucketTree(renamed.nodes, input.groupingAttribute, input.subGroupingAttribute),
+			buildBucketTree(
+				renamed.nodes,
+				input.groupingAttribute,
+				input.subGroupingAttribute,
+				noAnswerWords
+			),
 			renamed.nodes.map((node) => ({
 				...moved.positions.get(node.id)!,
 				group: idOf('quality-department', nested.groupByWorker.get(node.id)!),
@@ -722,7 +739,8 @@ describe('child-first Sub-grouping composition', () => {
 				options: ['K0', 'K1', 'K2', 'K3']
 			},
 			canvas: { width: 1600, height: 1000 },
-			gap: 170
+			gap: 170,
+			noAnswer: noAnswerWords
 		};
 		const shipped = arrange(request);
 		const result = arrange({
@@ -847,6 +865,7 @@ describe('composed nested Sub-grouping', () => {
 	const nestedBase = (size: keyof typeof sizes) => ({
 		...qualityArrangeInput(fixture, 'nested'),
 		gap: 170,
+		noAnswer: noAnswerWords,
 		canvas: sizes[size].canvas
 	});
 
@@ -857,7 +876,12 @@ describe('composed nested Sub-grouping', () => {
 			expect(result.positions.size).toBe(60);
 			expectEveryRelationshipDrawn(result, 136);
 			const regions = layoutGroupRegions(
-				buildBucketTree(fixture.nodes, input.groupingAttribute, input.subGroupingAttribute),
+				buildBucketTree(
+					fixture.nodes,
+					input.groupingAttribute,
+					input.subGroupingAttribute,
+					noAnswerWords
+				),
 				fixture.nodes.map((node) => ({
 					...result.positions.get(node.id)!,
 					group: fixture.groupByWorker.get(node.id)!,
@@ -954,6 +978,7 @@ describe('composed nested Sub-grouping', () => {
 			subGroupingAttribute: role,
 			canvas: sizes.wide.canvas,
 			gap: 170,
+			noAnswer: noAnswerWords,
 			composition: {
 				freeCanvas: sizes.wide.free,
 				restingNameIds: nodes.map((n) => n.id)
@@ -1023,6 +1048,7 @@ describe('routing the shipped drawing', () => {
 			const input = {
 				...qualityArrangeInput(fixture, topology),
 				gap: 170,
+				noAnswer: noAnswerWords,
 				canvas: sizes.wide.canvas
 			};
 			const result = arrange({ ...input, composition: composition(fixture, 'wide') });
@@ -1045,6 +1071,7 @@ describe('routing the shipped drawing', () => {
 		const input = {
 			...qualityArrangeInput(fixture, 'nested'),
 			gap: 170,
+			noAnswer: noAnswerWords,
 			canvas: sizes.wide.canvas
 		};
 		const rest = arrange({ ...input, composition: composition(fixture, 'wide') });

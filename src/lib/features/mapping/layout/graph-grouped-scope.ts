@@ -16,7 +16,7 @@ import { drawnPosition, settlePhysics, type GroupBody } from './graph-group-phys
 import { composeGrouped, type CompositionPacket } from '../composition/graph-composition.ts';
 import { createWorkBudget } from './graph-work-budget.ts';
 import type { Route } from '../routing/graph-relationship-routing.ts';
-import type { WorkerGraphLink } from '../canvas/worker-relationship-map-model.ts';
+import type { WorkerGraphLink } from '../engine/graph.ts';
 import type { ArrangeInput } from './graph-arrangement.ts';
 
 /** The part of the arranger's cached local layout that a grouped frame reads. */
@@ -388,6 +388,7 @@ function composeGroupedRoutes(
 				links,
 				groupingAttribute: grouping,
 				subGroupingAttribute: input.subGroupingAttribute,
+				noAnswer: input.noAnswer,
 				positions,
 				centres,
 				radiusFor: (id) => radiusById.get(id) ?? 0,

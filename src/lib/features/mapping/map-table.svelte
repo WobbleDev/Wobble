@@ -11,7 +11,7 @@
 		type MapTableSort
 	} from './map-table-model.ts';
 	import type { GroupingReading } from './grouping/grouping-types.ts';
-	import type { WorkerGraphLink, WorkerGraphNode } from './canvas/worker-relationship-map-model.ts';
+	import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
 
 	type Props = {
 		nodes: readonly WorkerGraphNode[];

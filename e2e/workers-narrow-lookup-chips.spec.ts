@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 async function seed(request: import('@playwright/test').APIRequestContext) {
 	const ids: string[] = [];
@@ -86,7 +87,7 @@ for (const [width, textSize] of [
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto('/workers');
 		await appReady(page);
-		await page.evaluate((size) => (document.documentElement.dataset.textSize = size), textSize);
+		await holdRootAppearance(page, { textSize });
 		await settleLayout(page);
 
 		const search = page.locator('[data-worker-search]');
@@ -149,13 +150,7 @@ test('chips stay distinct from normal, hovered and checked rows in both themes a
 		[false, 'on'],
 		[true, 'on']
 	] as const) {
-		await page.evaluate(
-			([d, c]) => {
-				document.documentElement.classList.toggle('dark', d);
-				document.documentElement.dataset.contrast = c;
-			},
-			[dark, contrast] as const
-		);
+		await holdRootAppearance(page, { dark, contrast });
 		await expect(chip).toBeVisible();
 		// The chip reads as a tonal fill now, without the old dark ring.
 		await expect(chip).toHaveCSS('box-shadow', 'none');

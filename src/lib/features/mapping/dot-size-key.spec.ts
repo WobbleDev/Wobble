@@ -1,7 +1,7 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
 import { DOT_KEY_LARGEST_RADIUS, dotSizeKeyGeometry } from './dot-size-key.ts';
-import { nodeRadius } from './map-style.ts';
+import { nodeRadius } from './engine/geometry.ts';
 
 describe('dotSizeKeyGeometry', () => {
 	it('draws the largest step at the fixed radius', () => {
