@@ -3,6 +3,7 @@
  * that fills it without a page, and the revision that says when it changed.
  */
 import { estimateLabelWidth } from '../labels/graph-label-placement.ts';
+import { headingHeight } from './geometry.ts';
 
 export type TextSize = { width: number; height: number; baseline?: number };
 
@@ -24,7 +25,6 @@ export const nameFontPx = 12;
 export const headingFontPx = 11;
 /** The estimate leaves room for the proportional face and the stroke that keeps text legible. */
 const nameHeightPx = 14;
-const headingHeightPx = 15;
 
 function hashOf(parts: readonly string[]): string {
 	let hash = 2166136261;
@@ -79,7 +79,7 @@ export function estimateTextSnapshot(
 			key,
 			{
 				width: [...`${label}  · ${count}`].length * headingFontPx * 0.72,
-				height: headingHeightPx
+				height: headingHeight
 			}
 		])
 	);

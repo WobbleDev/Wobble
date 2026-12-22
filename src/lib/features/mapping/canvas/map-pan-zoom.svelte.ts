@@ -5,6 +5,7 @@
 import { untrack } from 'svelte';
 import { cubicInOut, cubicOut } from 'svelte/easing';
 import { fitFloor } from '../composition/graph-composition-layout.ts';
+import { framingPadding } from '../engine/geometry.ts';
 import { easeStopThreshold, nodeEase } from '../layout/graph-group-physics.ts';
 
 const minZoom = 0.4;
@@ -32,7 +33,7 @@ type FitView = {
 export function fitCamera(
 	box: FitBounds,
 	view: FitView,
-	padding = 28,
+	padding = framingPadding,
 	cap = maxZoom,
 	forceZoom?: number
 ) {
@@ -281,7 +282,7 @@ export function createPanZoom() {
 	 * be framed. `forceZoom` pins the zoom instead of fitting to the box, which is
 	 * how a reset keeps the map at its recorded scale.
 	 */
-	function targetFor(box: Bounds, padding = 28, cap = maxZoom, forceZoom?: number) {
+	function targetFor(box: Bounds, padding = framingPadding, cap = maxZoom, forceZoom?: number) {
 		const element = layer;
 		const centeredLayer = element?.parentElement;
 		const surface = element?.ownerSVGElement;
@@ -327,7 +328,7 @@ export function createPanZoom() {
 	}
 
 	/** Frames an explicit box at once, optionally without zooming past a ceiling. */
-	function fitTo(box: Bounds, padding = 28, cap = maxZoom) {
+	function fitTo(box: Bounds, padding = framingPadding, cap = maxZoom) {
 		const target = targetFor(box, padding, cap);
 		if (!target) return undefined;
 
@@ -339,7 +340,7 @@ export function createPanZoom() {
 	}
 
 	/** Travels the framing to an explicit box, so it reads as part of the move. */
-	function animateFit(box: Bounds, padding = 28, duration = 500, cap = maxZoom) {
+	function animateFit(box: Bounds, padding = framingPadding, duration = 500, cap = maxZoom) {
 		const target = targetFor(box, padding, cap);
 		if (!target) return;
 

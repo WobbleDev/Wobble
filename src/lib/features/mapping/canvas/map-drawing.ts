@@ -11,6 +11,7 @@ import { floatingGutter } from '../layout/graph-free-canvas.ts';
 import type { Point, Region } from '../layout/graph-layout.ts';
 import type { TieSegment } from '../labels/graph-label-placement.ts';
 import { flattenPath } from '../layout/graph-shapes.ts';
+import { labelGap } from '../engine/geometry.ts';
 import type { TextSnapshot } from '../engine/text.ts';
 import { screenFixed } from '../map-style.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -82,7 +83,6 @@ export function labelViewRegions(input: {
 	drawn: ReadonlyMap<string, Point>;
 	visibleNodes: readonly WorkerGraphNode[];
 	radiusFor: (node: WorkerGraphNode) => number;
-	labelGap: number;
 	isolated: boolean;
 	ghostedIds: ReadonlySet<string>;
 	composed: boolean;
@@ -146,7 +146,7 @@ export function labelViewRegions(input: {
 					? [
 							{
 								x: p.x - node.name.length * 4,
-								y: p.y + radiusFor(node) + input.labelGap - 16,
+								y: p.y + radiusFor(node) + labelGap - 16,
 								width: node.name.length * 8,
 								height: 20
 							}

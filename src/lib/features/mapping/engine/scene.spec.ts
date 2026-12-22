@@ -109,8 +109,7 @@ describe.each(Object.keys(cases))('a %s map', (name) => {
 			composed: scene.composed,
 			grouped: input.groupingAttribute !== undefined,
 			visibleNodes: input.nodes,
-			radiusFor: (node) => nodeRadius(node.relationshipCount),
-			labelGap: 6
+			radiusFor: (node) => nodeRadius(node.relationshipCount)
 		})!;
 		for (const dot of dots) {
 			expect(dot.x - dot.r).toBeGreaterThanOrEqual(frame.x);

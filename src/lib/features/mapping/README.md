@@ -27,7 +27,7 @@ Branch detail is the same shared hierarchy frontier Overview reads (`#lib/shared
 
 The view's files are named `map-*`; the `graph-*` files are the algorithms over the graph of Workers and Relationships and keep their names.
 The arrangement, physics, stress, manual-geometry and layout-quality files (and `isolate-separation`) live in `layout/`.
-`engine/` holds what the layout needs that has no view code or translations: the graph builder and its types, the layout mode, text sizes, the dot radius, the strings to measure, the framed extent and `scene.ts`, which prepares a whole automatic drawing from plain values. Words reach the layout from the page (`noAnswerWords` in `map-view-model.ts`).
+`engine/` holds what the layout needs that has no view code or translations: the graph builder and its types, the layout mode, text sizes, the sizes the layout and drawing share (dot radius, name distance, framing padding, heading height), the strings to measure, the framed extent and `scene.ts`, which prepares a whole automatic drawing from plain values. Words reach the layout from the page (`noAnswerWords` in `map-view-model.ts`).
 `graph-arrangement.ts` decides the automatic positions before manual geometry is applied: ungrouped (Free) runs
 `graph-free-physics.ts` force-directed physics over the relationships alone, grouped lays each
 group out with `graph-group-layout.ts` (which uses the `graph-stress.ts` stress layout inside each group) and runs the rigid bodies against each other with
