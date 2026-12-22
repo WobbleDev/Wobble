@@ -36,6 +36,7 @@
 		"test:e2e:ui": "WOBBLE_E2E_SUITE=ui playwright test",
 		"test:e2e:regular": "WOBBLE_E2E_SUITE=regular playwright test",
 		"verify": "node scripts/verify.mjs",
+		"check:app": "node scripts/check-app.mjs",
 		"context": "node scripts/context.ts",
 		"handoff": "node scripts/handoff.ts",
 		"preview:scenario": "node scripts/preview-scenario.ts",

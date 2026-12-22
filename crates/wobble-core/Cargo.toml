@@ -25,6 +25,10 @@ getrandom = "0.4"
 postcard = { version = "1", features = ["alloc"] }
 zstd = "0.14"
 
+[[example]]
+name = "app_check_db"
+required-features = ["test-fixtures"]
+
 [features]
 test-fixtures = []
 ts = ["dep:ts-rs"]
