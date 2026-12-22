@@ -96,9 +96,16 @@ export default defineConfig(
 						"ImportDeclaration[source.value='$app/navigation'] > ImportNamespaceSpecifier, ExportNamedDeclaration[source.value='$app/navigation'] > ExportSpecifier[local.name=/^(invalidateAll|refreshAll)$/], ExportAllDeclaration[source.value='$app/navigation']",
 					message: reloadThroughTheOwner
 				},
+				// An alias would hide a call from the `goto` selector below.
 				{
 					selector:
-						"CallExpression[callee.name='goto'] Property[key.name=/^(invalidateAll|refreshAll)$/][value.value=true]",
+						"ImportDeclaration[source.value='$app/navigation'] > ImportSpecifier[imported.name='goto'][local.name!='goto'], ImportExpression[source.value='$app/navigation']",
+					message: reloadThroughTheOwner
+				},
+				// Any value but a literal `false`, under a plain or a quoted key.
+				{
+					selector:
+						"CallExpression[callee.name='goto'] Property:matches([key.name=/^(invalidateAll|refreshAll)$/], [key.value=/^(invalidateAll|refreshAll)$/]):not([value.value=false])",
 					message: reloadThroughTheOwner
 				}
 			]

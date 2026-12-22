@@ -930,6 +930,31 @@ test.describe('Language persistence and the applied session', () => {
 		await expect(page.locator('html')).toHaveAttribute('lang', 'es-419');
 	});
 
+	test('a click on the open Settings link keeps the new language for the next launch', async ({
+		page
+	}) => {
+		await page.goto('/settings');
+		await appReady(page);
+		const hint = () => page.evaluate(() => localStorage.getItem('wobble.language'));
+
+		const save = waitForSettingsSave(page);
+		await pick(page, 'Language', 'Español (Latinoamérica)');
+		expect((await save).ok()).toBeTruthy();
+		const saved = JSON.stringify({ preference: 'es-419', appliedLocale: 'en' });
+		await expect.poll(hint).toBe(saved);
+		// A settings poll would write the hint again and hide a click that wrote the old one.
+		await page.route('**/api/settings', (route) => route.abort());
+
+		await page
+			.getByRole('navigation', { name: 'Worksite' })
+			.getByRole('link', { name: 'Settings', exact: true })
+			.click();
+		// Nothing on screen marks the click having been handled, so give it a moment.
+		await page.waitForTimeout(500);
+
+		expect(await hint()).toBe(saved);
+	});
+
 	test('returning to a preference that resolves to the applied locale clears the notice', async ({
 		page
 	}) => {

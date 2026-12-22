@@ -244,6 +244,16 @@
 	   to remember it, and the resumed navigation is the guard's release — which is
 	   why it cannot raise a second prompt. */
 	beforeNavigate((navigation) => {
+		/* For a link to the address already open, SvelteKit reruns every load, and the root
+		   load answers with the data the owner already has. Ask the owner to read again
+		   instead. Nothing is left, so a draft stays. */
+		if (navigation.type === 'link' && navigation.to?.url.href === location.href) {
+			navigation.cancel();
+			void activeWorksite
+				.refresh()
+				.catch((error) => console.error('Could not read the Worksite again.', error));
+			return;
+		}
 		if (unsaved.released) return;
 		if (!configurationDraft.hasUnsavedChanges) return;
 

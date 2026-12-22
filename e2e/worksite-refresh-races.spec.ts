@@ -1,6 +1,7 @@
 /**
  * A refresh is still on its way when the user moves on. Each test holds that reply, or the
- * next page's code, until the two overlap in the order that used to go wrong.
+ * next page's code, until the two overlap in the order that used to go wrong. The last tests
+ * click the link of the page already open, which SvelteKit treats as a reload.
  *
  * The browser contexts here are built by hand: the fixture's context pins every request to
  * one Worksite in a header, which would hide a switch the app failed to keep.
@@ -183,5 +184,115 @@ test('a switch chosen while a refresh is being shown takes effect', async ({
 	expect(await page.evaluate((key) => localStorage.getItem(key), activeWorksiteStorageKey)).toBe(
 		after.id
 	);
+	await page.context().close();
+});
+
+const railLink = (page: Page, name: string) =>
+	page.getByRole('navigation', { name: 'Worksite' }).getByRole('link', { name, exact: true });
+
+/** Counts the dataset reads from here on. */
+function countReads(page: Page) {
+	const reads = { count: 0 };
+	page.on('request', (request) => {
+		if (request.url().endsWith('/api/dataset')) reads.count += 1;
+	});
+	return reads;
+}
+
+async function addWorker(request: APIRequestContext, worksiteId: string, name: string) {
+	const added = await request.post('/api/workers', {
+		headers: { [activeWorksiteHeaderName]: worksiteId },
+		data: [{ name }]
+	});
+	expect(added.ok(), await added.text()).toBeTruthy();
+}
+
+test('a click on the open page’s link reads again after a failed re-read', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const worksite = await makeWorksite(request, testId('Site'));
+	const page = await openWorkers(browser, baseURL!, worksite.id);
+
+	await page.route('**/api/dataset', (route) =>
+		route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+	);
+	await makeLeader(page);
+	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+	await page.unroute('**/api/dataset');
+	await addWorker(request, worksite.id, 'Grace Example');
+	const reads = countReads(page);
+
+	await railLink(page, 'Workers').click();
+
+	await expect(
+		page.getByRole('button', { name: 'Edit assessment for Grace Example' })
+	).toBeVisible();
+	// The owner read once, and nothing else read behind it.
+	expect(reads.count).toBe(1);
+	await page.context().close();
+});
+
+test('a click on the open page’s link keeps an unsaved Configuration draft', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const worksite = await makeWorksite(request, testId('Site'));
+	const page = await openWorkers(browser, baseURL!, worksite.id);
+	const link = railLink(page, 'Configuration');
+	await link.click();
+	await page.getByRole('button', { name: 'Edit worksite name' }).click();
+	await page.getByRole('textbox', { name: 'Worksite name' }).fill('Unsaved name');
+	await page.getByRole('textbox', { name: 'Worksite name' }).press('Enter');
+	const save = page.getByRole('button', { name: 'Save all', exact: true });
+	await expect(save).toBeVisible();
+	// Typed and not yet added, so only the field holds it.
+	await page.getByRole('button', { name: 'Add an agitation' }).click();
+	const agitation = page.getByRole('textbox', { name: 'Add an agitation' });
+	await agitation.fill('Half an agitation');
+
+	const read = page.waitForResponse('**/api/dataset');
+	await link.click();
+	await (await read).finished();
+
+	await expect(
+		page.getByRole('button', { name: 'Edit worksite name: Unsaved name' })
+	).toBeVisible();
+	await expect(save).toBeVisible();
+	await expect(agitation).toHaveValue('Half an agitation');
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
+	await page.context().close();
+});
+
+test('a click on the open page’s link keeps text being typed in a Worker’s record', async ({
+	browser,
+	baseURL,
+	request
+}) => {
+	const worksite = await makeWorksite(request, testId('Site'));
+	const page = await openWorkers(browser, baseURL!, worksite.id);
+	await page
+		.getByRole('gridcell', { name: 'Name for Ada Example: Ada Example', exact: true })
+		.click();
+	const record = page.getByRole('complementary', { name: 'Worker details: Ada Example' });
+	const note = record.getByRole('textbox', { name: 'Note' });
+	await note.fill('Half a note');
+	await record.getByRole('button', { name: 'Edit email' }).click();
+	const email = record.getByLabel('Email', { exact: true });
+	// Not yet an address, so leaving the field cannot save it.
+	await email.fill('half-typed');
+	await addWorker(request, worksite.id, 'Grace Example');
+
+	await railLink(page, 'Workers').click();
+
+	// The new Worker shows that the data was read and applied under the typing.
+	await expect(
+		page.getByRole('button', { name: 'Edit assessment for Grace Example' })
+	).toBeVisible();
+	await expect(note).toHaveValue('Half a note');
+	await expect(email).toHaveValue('half-typed');
+	await expect(page.getByRole('alertdialog')).toHaveCount(0);
 	await page.context().close();
 });
