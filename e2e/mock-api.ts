@@ -379,7 +379,9 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 		if (path.startsWith('/api/workers/')) {
 			const id = path.slice('/api/workers/'.length);
 			const worker = workers.find((w) => w.id === id);
-			if (!worker) return { status: 404, body: { message: 'Worker not found.' } };
+			if (!worker) {
+				return { status: 404, body: { message: 'Worker not found.', code: 'worker_not_found' } };
+			}
 			if (method === 'PUT' && payload) {
 				if (typeof payload.name === 'string') worker.name = payload.name;
 				if (typeof payload.email === 'string') worker.email = payload.email;
