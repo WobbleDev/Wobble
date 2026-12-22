@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import DataTable from '#lib/features/workers/data-table/data-table.svelte';
 	import { columnsKey, createColumns } from '#lib/features/workers/data-table/columns/columns.ts';
 	import { createAgitation as createAgitationRequest } from '#lib/client/configuration-api.ts';
@@ -40,6 +40,7 @@
 
 	let { data }: PageProps = $props();
 	const edits = getEditModel();
+	const activeWorksite = getActiveWorksite();
 
 	// Consume the link after the table has mounted and can answer the request.
 	afterNavigate(
@@ -158,6 +159,6 @@
 		onCreateAgitation={createAgitation}
 		onCreateWorker={createWorker}
 		onDeleteWorker={deleteWorker}
-		onRefresh={refreshWorkers}
+		onRefresh={() => activeWorksite.refresh()}
 	/>
 </div>

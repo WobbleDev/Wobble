@@ -38,6 +38,11 @@ export const entries: Record<string, ContextEntry> = {
 			},
 			{ part: 'page', file: 'src/routes/workers/+page.svelte', symbol: 'updateAssessment' },
 			{
+				part: 'reload after a save',
+				file: 'src/lib/shared/app/active-worksite.ts',
+				symbol: 'createActiveWorksite'
+			},
+			{
 				part: 'client',
 				file: 'src/lib/client/worker-writes-api.ts',
 				symbol: 'updateWorkerAssessment'

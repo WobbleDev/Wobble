@@ -44,8 +44,8 @@ function withActiveWorksiteHeader(init: RequestInit): RequestInit {
 	return {
 		...init,
 		headers: {
-			...Object.fromEntries(new Headers(init.headers)),
-			[activeWorksiteHeaderName]: id
+			[activeWorksiteHeaderName]: id,
+			...Object.fromEntries(new Headers(init.headers))
 		}
 	};
 }

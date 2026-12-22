@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, stubStorage } from '#lib/testing/http.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
-import { createWorksite, getWorksiteCounts, setActiveWorksite } from './worksite-api.ts';
+import {
+	chooseWorksite,
+	createWorksite,
+	getWorksiteCounts,
+	setActiveWorksite
+} from './worksite-api.ts';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -46,12 +51,28 @@ describe('switching the Active Worksite', () => {
 	});
 });
 
+describe('choosing a Worksite', () => {
+	it('puts the id and remembers nothing', async () => {
+		stubStorage();
+		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worksite: { id: 'w1' } }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		await chooseWorksite('w1');
+
+		expect(fetchMock).toHaveBeenCalledWith(
+			'/api/worksite/active',
+			expect.objectContaining({ method: 'PUT', body: JSON.stringify({ id: 'w1' }) })
+		);
+		expect(readStoredActiveWorksiteId()).toBeNull();
+	});
+});
+
 describe('creating a Worksite', () => {
 	it('posts and resolves', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worksite: { id: 'w2' } }, 201));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(createWorksite()).resolves.toBeUndefined();
+		await expect(createWorksite()).resolves.toBe('w2');
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/worksite',
 			expect.objectContaining({ method: 'POST' })

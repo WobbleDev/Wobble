@@ -4,7 +4,7 @@ import { m } from '#lib/paraglide/messages.js';
 import type { LayoutLoad } from './$types';
 import { getBootStatus } from '#lib/client/boot-api.ts';
 import { defaultAppSettings } from '#lib/shared/app/app-settings.ts';
-import { getWorksiteDataset, takePrimedDataset } from '#lib/client/dataset-api.ts';
+import { activeWorksite } from '#lib/shell/active-worksite.ts';
 import { initApiTransport } from '#lib/client/transport.ts';
 import { showWindowAfterFirstPaint } from '#lib/client/tauri-window.ts';
 import {
@@ -47,7 +47,7 @@ export const load: LayoutLoad = async () => {
 	try {
 		const boot = await getBootStatus();
 		if (boot.state !== 'open') {
-			takePrimedDataset(); // Discard any pre-lock in-memory snapshot.
+			activeWorksite.reset();
 			return {
 				boot,
 				worksite: null,
@@ -59,12 +59,7 @@ export const load: LayoutLoad = async () => {
 				settings: { ...defaultAppSettings }
 			};
 		}
-		const dataset = takePrimedDataset();
-		if (dataset) {
-			confirmSavedLocale(dataset.settings.language, preferredLanguages);
-			return { ...dataset, boot };
-		}
-		const loaded = await getWorksiteDataset();
+		const loaded = await activeWorksite.load();
 		confirmSavedLocale(loaded.settings.language, preferredLanguages);
 		return { ...loaded, boot };
 	} catch (error: unknown) {

@@ -18,7 +18,8 @@
 		"**/delete-worksite.spec.ts",
 		"**/worksite-switcher.spec.ts",
 		"**/worksite-continuation.spec.ts",
-		"**/operation-feedback.spec.ts"
+		"**/operation-feedback.spec.ts",
+		"**/worksite-refresh-races.spec.ts"
 	],
 	"settings-ui": [
 		"**/worksite-sync.spec.ts",

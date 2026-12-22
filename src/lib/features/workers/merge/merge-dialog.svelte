@@ -23,7 +23,7 @@
 		WorkerAttributeDefinition,
 		WorkerAttributeValue
 	} from '#lib/domain-vocabulary.ts';
-	import { refreshWorkers } from '../refresh-workers.ts';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import { createMergeModel } from './merge-model.svelte.ts';
 
@@ -37,6 +37,7 @@
 
 	let { workers, attributes, onMerged, onClose }: Props = $props();
 
+	const activeWorksite = getActiveWorksite();
 	let open = $state(true);
 
 	const model = createMergeModel(
@@ -44,7 +45,7 @@
 			preview: previewWorkerMerge,
 			merge: mergeWorkers,
 			undo: undoWorkerMerge,
-			refresh: refreshWorkers,
+			refresh: () => activeWorksite.refresh(),
 			copy: {
 				failed: m.workers_merge_failed(),
 				stale: m.workers_merge_stale(),

@@ -9,7 +9,7 @@
 	 * selected Worker, and reports the batch once so a single Undo puts all of
 	 * it back.
 	 */
-	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
+	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -89,6 +89,8 @@
 		onFocusReturn
 	}: Props = $props();
 
+	const activeWorksite = getActiveWorksite();
+
 	/** The complete, count-aware copy this bar's batches report with. */
 	const copy = bulkCopy();
 
@@ -98,7 +100,7 @@
 			updateLanguages: updateWorkerLanguages,
 			updateAttribute: updateWorkerAttribute,
 			deleteWorker: deleteWorkerRequest,
-			refresh: refreshWorkers
+			refresh: () => activeWorksite.refresh()
 		},
 		copy
 	);
