@@ -12,7 +12,7 @@ use wobble_core::app_settings::{
     REDUCE_MOTION_PREFERENCES, TEXT_SIZE_PREFERENCES, THEME_PREFERENCES, TIME_FORMAT_PREFERENCES,
 };
 use wobble_core::db::Db;
-use wobble_core::serialization::ASSESSMENT_OPTIONS;
+use wobble_core::domain::assessment::ASSESSMENT_OPTIONS;
 
 fn vocabulary() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contract/vocabulary.json");
