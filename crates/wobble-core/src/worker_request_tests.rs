@@ -124,7 +124,7 @@ fn decode_worker_patch_rejects_an_assessment_patch_with_extra_keys_or_an_unknown
             &attributes()
         ),
         WorkerPatchDecode::Invalid {
-            message: "Assessment patch must contain only the field and value.".to_owned()
+            message: "Assessment patch must contain only the field, value and expected.".to_owned()
         }
     );
     assert_eq!(

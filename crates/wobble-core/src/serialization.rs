@@ -5,48 +5,8 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value};
 
 use crate::domain::assessment::AssessmentOption;
+use crate::domain::worker_text::{is_worker_name, WorkerTextField};
 use crate::utils::has_unique_values;
-
-/// The Worker's free-text fields, which the record panel writes one at a time. The one
-/// list of them: request parsing, patch mapping and the shape validators all read it, so
-/// a new text field is added here (and in `workerTextFields` in `domain-vocabulary.ts`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerTextField {
-    Name,
-    Email,
-    Phone,
-}
-
-impl WorkerTextField {
-    /// Every text field, in the order they appear in an update body.
-    pub const ALL: [WorkerTextField; 3] = [
-        WorkerTextField::Name,
-        WorkerTextField::Email,
-        WorkerTextField::Phone,
-    ];
-
-    /// The wire key, which is also the `workers` column this field writes: the only
-    /// strings that ever reach the statement's SQL, from an exhaustive match.
-    pub fn key(self) -> &'static str {
-        match self {
-            WorkerTextField::Name => "name",
-            WorkerTextField::Email => "email",
-            WorkerTextField::Phone => "phone",
-        }
-    }
-
-    /// The `workers` column this field writes.
-    pub fn column(self) -> &'static str {
-        self.key()
-    }
-
-    /// The field a patch names, or `None` for anything else.
-    pub fn from_field(field: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|candidate| candidate.key() == field)
-    }
-}
 
 /// `committeeGoalMinimum`.
 pub const COMMITTEE_GOAL_MINIMUM: i64 = 1;
@@ -804,7 +764,7 @@ pub fn is_worker_import_contacts(value: &Value) -> bool {
             if !record
                 .get("name")
                 .and_then(Value::as_str)
-                .is_some_and(|name| !name.trim().is_empty())
+                .is_some_and(is_worker_name)
             {
                 return false;
             }

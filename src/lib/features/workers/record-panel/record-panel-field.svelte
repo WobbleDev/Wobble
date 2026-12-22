@@ -58,10 +58,12 @@
 		workerId?: string;
 		/** Whose record this is, for the status line's message. */
 		workerName: string;
-		/** Writes the trimmed value. The core validates it. */
-		onSave: (value: string) => Promise<void>;
-		/** Reloads the Workers table once the write has landed. */
-		refresh: () => Promise<void>;
+		/** Email and Phone: writes the trimmed value. The core validates it. */
+		onSave?: (value: string) => Promise<void>;
+		/** Email and Phone: reloads the Workers table once the write has landed. */
+		refresh?: () => Promise<void>;
+		/** Name: writes the trimmed value and answers its report, in place of the two above. */
+		onEdit?: (value: string) => Promise<DataTableEditReport>;
 		/** Reports a landed save: the status line's message and its Undo. */
 		onSaved?: (report: DataTableEditReport) => void;
 		/** New Worker: creating instead of saving. Answers false when the core refused. */
@@ -94,6 +96,7 @@
 		onSave,
 		onRestore,
 		refresh,
+		onEdit,
 		onSaved,
 		onCreate,
 		onCancelCreate,
@@ -322,6 +325,24 @@
 		return run;
 	}
 
+	/** Email and Phone: the field's own write, reload and Undo. */
+	function saveHere(next: string): Promise<DataTableEditReport> {
+		const previous = value;
+		// Snapshot the write now: its Undo must reach this Worker even after the
+		// selection has moved on. A previous Phone may predate the format, so its
+		// Undo takes the restore path rather than the validating one.
+		const save = onSave!;
+		const restore = onRestore ?? save;
+		return runSingleEdit({
+			workerId,
+			apply: () => save(next),
+			restore: () => restore(previous),
+			refresh: refresh!,
+			summary: m.workers_field_saved({ worker: workerName, field: label }),
+			fallback: m.workers_field_save_fallback({ field: label })
+		});
+	}
+
 	async function commitNow(refocus: boolean): Promise<boolean> {
 		const next = draft.trim();
 
@@ -357,23 +378,10 @@
 			return true;
 		}
 
-		const previous = value;
 		saving = true;
 		errorMessage = '';
 
-		// Snapshot the write now: its Undo must reach this Worker even after the
-		// selection has moved on. A previous Phone may predate the format, so its
-		// Undo takes the restore path rather than the validating one.
-		const save = onSave;
-		const restore = onRestore ?? save;
-		const report = await runSingleEdit({
-			workerId,
-			apply: () => save(next),
-			restore: () => restore(previous),
-			refresh,
-			summary: m.workers_field_saved({ worker: workerName, field: label }),
-			fallback: m.workers_field_save_fallback({ field: label })
-		});
+		const report = await (onEdit ? onEdit(next) : saveHere(next));
 		saving = false;
 
 		// Nothing landed, so the editor stays open holding what was typed, and the

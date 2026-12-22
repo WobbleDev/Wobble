@@ -8,6 +8,7 @@ use crate::agitation_persistence::save_worker_agitations;
 use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::attribute_persistence::insert_worker_attribute_values;
 use crate::domain::assessment::AssessmentOption;
+use crate::domain::worker_text::WorkerTextField;
 use crate::error::Result;
 use crate::language_persistence::save_worker_languages;
 use crate::schema::Worksite;
@@ -59,6 +60,37 @@ pub(crate) fn set_worker_assessment(
     let updated = conn.execute(
         "UPDATE workers SET assessment = ?1 WHERE id = ?2 AND worksite_id = ?3",
         params![assessment.as_str(), id, worksite.id],
+    )?;
+    Ok(updated > 0)
+}
+
+impl WorkerTextField {
+    /// The `workers` column this field writes: with the statements of this module, the only
+    /// strings that ever reach their SQL, from an exhaustive match.
+    fn column(self) -> &'static str {
+        match self {
+            WorkerTextField::Name => "name",
+            WorkerTextField::Email => "email",
+            WorkerTextField::Phone => "phone",
+        }
+    }
+}
+
+/// Sets one of a Worker's free-text fields, to a value the caller has checked. False when
+/// this Worksite has no such Worker.
+pub(crate) fn set_worker_text(
+    conn: &Connection,
+    worksite: &Worksite,
+    id: &str,
+    field: WorkerTextField,
+    value: &str,
+) -> Result<bool> {
+    let updated = conn.execute(
+        &format!(
+            "UPDATE workers SET {} = ?1 WHERE id = ?2 AND worksite_id = ?3",
+            field.column()
+        ),
+        params![value, id, worksite.id],
     )?;
     Ok(updated > 0)
 }

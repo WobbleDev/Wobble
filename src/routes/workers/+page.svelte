@@ -44,6 +44,7 @@
 	setWorkerEdits(
 		createWorkerEdits({
 			writeAssessment: updateWorkerAssessment,
+			writeName: (workerId, name) => updateWorkerFieldRequest(workerId, 'name', name),
 			refresh: () => activeWorksite.refresh()
 		})
 	);

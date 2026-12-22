@@ -5,9 +5,10 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::assembly::{read_worker, Worker};
 use crate::domain::assessment::AssessmentOption;
+use crate::domain::worker_text::WorkerTextField;
 use crate::error::Result;
 use crate::schema::Worksite;
-use crate::worker_persistence::set_worker_assessment;
+use crate::worker_persistence::{set_worker_assessment, set_worker_text};
 
 /// The change one edit makes.
 pub(crate) enum WorkerEdit {
@@ -16,6 +17,8 @@ pub(crate) enum WorkerEdit {
         /// What an Undo believes is stored. The edit is refused when something else is.
         expected: Option<AssessmentOption>,
     },
+    /// The Name, already trimmed and checked against `is_worker_name`.
+    Name { value: String },
 }
 
 /// What an edit did.
@@ -50,6 +53,9 @@ pub(crate) fn edit_worker(
                 return Ok(WorkerEditResult::Changed);
             }
             set_worker_assessment(&tx, worksite, worker_id, *value)?
+        }
+        WorkerEdit::Name { value } => {
+            set_worker_text(&tx, worksite, worker_id, WorkerTextField::Name, value)?
         }
     };
     if !found {

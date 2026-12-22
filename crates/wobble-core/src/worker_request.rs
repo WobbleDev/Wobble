@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::domain::assessment::AssessmentOption;
+use crate::domain::worker_text::is_worker_name;
 use crate::phone::{normalize_phone, phone_for_whole_record_update};
 use crate::serialization::{
     is_agitation_ids, is_language_ids, is_note_timestamp, is_worker_attribute_value,
@@ -21,7 +22,7 @@ pub enum WorkerUpdateDecode {
     Invalid { message: String },
 }
 
-pub use crate::serialization::WorkerTextField;
+pub use crate::domain::worker_text::WorkerTextField;
 
 /// Which Note change a `field: "notes"` patch asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,7 +232,7 @@ fn decode_worker_text_patch(value: &Value) -> WorkerPatchDecode {
     }
 
     match field {
-        WorkerTextField::Name if text.is_empty() => WorkerPatchDecode::Invalid {
+        WorkerTextField::Name if !is_worker_name(text) => WorkerPatchDecode::Invalid {
             message: "Worker name cannot be empty.".to_owned(),
         },
         WorkerTextField::Email if !is_worker_email(text) => WorkerPatchDecode::Invalid {
@@ -531,7 +532,8 @@ pub fn decode_worker_patch(value: &Value, attributes: &[Value]) -> WorkerPatchDe
         Some("assessment") => {
             if !has_only_keys(value, &["field", "value", "expected"]) {
                 return WorkerPatchDecode::Invalid {
-                    message: "Assessment patch must contain only the field and value.".to_owned(),
+                    message: "Assessment patch must contain only the field, value and expected."
+                        .to_owned(),
                 };
             }
             let parse = |assessment: &Value| assessment.as_str().and_then(AssessmentOption::parse);

@@ -2,3 +2,4 @@
 //! and Sync both read them from here.
 
 pub mod assessment;
+pub mod worker_text;
