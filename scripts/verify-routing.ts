@@ -157,9 +157,9 @@ const featureAreas: Record<string, string[]> = {
 /** The specs a stylesheet change can break on layout, run in full beside the smoke tests. */
 const styleSpecs = ['**/no-scroll-*.spec.ts', '**/design-polish.spec.ts'];
 
-/** Paths that change what the `ui` suite runs or how `mock-api.ts` serves it. */
+/** Paths that change what the `ui` suite runs, its data or how the mock serves it. */
 const isUiInput = (path: string) =>
-	/^e2e\/(ui-specs\.ts|fixtures\.ts|mock-api\.ts)$/.test(path) ||
+	/^e2e\/(ui-specs\.ts|fixtures\.ts|mock-api\.ts|mock-routes\.ts|scenarios\/.+\.ts)$/.test(path) ||
 	/^src\/lib\/(client|contract)\//.test(path);
 
 /** Shared frontend code no single area owns. */

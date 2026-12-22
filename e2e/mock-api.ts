@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 import { defaultAppSettings, type AppSettings } from '../src/lib/shared/app/app-settings.ts';
 import { isAbbreviation } from '../src/lib/shared/text/abbreviation.ts';
 import type { AssessmentOption } from '../src/lib/client/generated/AssessmentOption.ts';
@@ -13,7 +13,6 @@ import type { StoredAnswer } from '../src/lib/client/generated/StoredAnswer.ts';
 import type { Worker } from '../src/lib/client/generated/Worker.ts';
 import type { WorkerAttributeDefinition } from '../src/lib/client/generated/WorkerAttributeDefinition.ts';
 import type { Worksite } from '../src/lib/client/generated/Worksite.ts';
-import { activeWorksiteHeaderName } from './api.ts';
 
 type MockResponse = { status: number; body: unknown };
 
@@ -22,11 +21,11 @@ export type MockBackend = {
 	handle(method: string, rawUrl: string, body?: unknown, worksiteId?: string): MockResponse;
 };
 
-function defaultAttributes(): WorkerAttributeDefinition[] {
+function defaultAttributes(newId: () => string): WorkerAttributeDefinition[] {
 	return [
-		{ id: randomUUID(), name: 'Department', kind: 'category', options: [] },
-		{ id: randomUUID(), name: 'Role', kind: 'category', options: [] },
-		{ id: randomUUID(), name: 'Shifts', kind: 'tag', options: [] }
+		{ id: newId(), name: 'Department', kind: 'category', options: [] },
+		{ id: newId(), name: 'Role', kind: 'category', options: [] },
+		{ id: newId(), name: 'Shifts', kind: 'tag', options: [] }
 	];
 }
 
@@ -37,13 +36,13 @@ function fallbackAbbreviation(value: string): string {
 	return cut.length > 0 ? `${cut}…` : '?';
 }
 
-function defaultAnswers(raw: unknown): StoredAnswer[] {
+function defaultAnswers(raw: unknown, newId: () => string): StoredAnswer[] {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry) => {
 		const item = (entry ?? {}) as Partial<StoredAnswer> & { id?: string; value?: string };
 		const value = typeof item.value === 'string' ? item.value : String(entry);
 		return {
-			id: typeof item.id === 'string' && item.id.length > 0 ? item.id : randomUUID(),
+			id: typeof item.id === 'string' && item.id.length > 0 ? item.id : newId(),
 			value,
 			...(item.parentId ? { parentId: item.parentId } : {}),
 			...(item.mode ? { mode: item.mode } : {}),
@@ -64,7 +63,8 @@ function normalizeAssessment(value: unknown): AssessmentOption {
 
 function makeWorker(
 	input: Record<string, unknown>,
-	attributes: readonly WorkerAttributeDefinition[]
+	attributes: readonly WorkerAttributeDefinition[],
+	newId: () => string
 ): Worker {
 	const rawAttrs =
 		input.attributes && typeof input.attributes === 'object' && !Array.isArray(input.attributes)
@@ -80,7 +80,7 @@ function makeWorker(
 		}
 	}
 	return {
-		id: randomUUID(),
+		id: newId(),
 		name: typeof input.name === 'string' ? input.name : 'A Worker',
 		email: typeof input.email === 'string' ? input.email : '',
 		phone: typeof input.phone === 'string' ? input.phone : '',
@@ -117,15 +117,15 @@ function unhandled(request: string): MockResponse {
 
 /**
  * Stateful in-memory backend for the fast `ui` Playwright suite. Replaces `e2e/recordings/`
- * without starting Rust or `wobble-dev-shim`.
+ * without starting Rust or `wobble-dev-shim`. Pass `newId` to make its ids repeatable.
  */
-export function createMockBackend(): MockBackend {
+export function createMockBackend(newId: () => string = randomUUID): MockBackend {
 	const worksite: Worksite = {
-		id: randomUUID(),
+		id: newId(),
 		name: 'My Worksite',
 		committeeGoal: 5
 	};
-	let attributes: WorkerAttributeDefinition[] = defaultAttributes();
+	let attributes: WorkerAttributeDefinition[] = defaultAttributes(newId);
 	let agitations: Agitation[] = [];
 	const languages: Language[] = [];
 	const workers: Worker[] = [];
@@ -289,10 +289,10 @@ export function createMockBackend(): MockBackend {
 				attributes = list.map((raw) => {
 					const item = raw as Record<string, unknown>;
 					return {
-						id: typeof item.id === 'string' && item.id.length > 0 ? item.id : randomUUID(),
+						id: typeof item.id === 'string' && item.id.length > 0 ? item.id : newId(),
 						name: typeof item.name === 'string' ? item.name : 'Attribute',
 						kind: item.kind === 'tag' ? 'tag' : 'category',
-						options: defaultAnswers(item.options)
+						options: defaultAnswers(item.options, newId)
 					};
 				});
 				for (const worker of workers) {
@@ -331,7 +331,7 @@ export function createMockBackend(): MockBackend {
 		}
 		if (method === 'POST' && path === '/api/agitations') {
 			const text = typeof payload?.text === 'string' ? payload.text.trim() : 'Agitation';
-			const agitation: Agitation = { id: randomUUID(), text };
+			const agitation: Agitation = { id: newId(), text };
 			agitations.push(agitation);
 			return { status: 200, body: { agitation, created: true } };
 		}
@@ -340,7 +340,7 @@ export function createMockBackend(): MockBackend {
 				agitations = body.map((raw) => {
 					const item = raw as { id?: string; text?: string };
 					return {
-						id: typeof item.id === 'string' && item.id.length > 0 ? item.id : randomUUID(),
+						id: typeof item.id === 'string' && item.id.length > 0 ? item.id : newId(),
 						text: typeof item.text === 'string' ? item.text : ''
 					};
 				});
@@ -349,14 +349,14 @@ export function createMockBackend(): MockBackend {
 		}
 		if (method === 'POST' && path === '/api/languages') {
 			const name = typeof payload?.name === 'string' ? payload.name.trim() : 'Language';
-			const language: Language = { id: randomUUID(), name };
+			const language: Language = { id: newId(), name };
 			languages.push(language);
 			return { status: 200, body: { language, created: true } };
 		}
 		if (method === 'POST' && path === '/api/workers') {
 			if (Array.isArray(body)) {
 				const created = body.map((row, idx) => {
-					const worker = makeWorker(row as Record<string, unknown>, attributes);
+					const worker = makeWorker(row as Record<string, unknown>, attributes, newId);
 					workers.push(worker);
 					if (Array.isArray((row as Record<string, unknown>).relationships)) {
 						syncRelationships(
@@ -369,7 +369,7 @@ export function createMockBackend(): MockBackend {
 				});
 				return { status: 201, body: { imported: created.length, created } };
 			}
-			const worker = makeWorker(payload ?? {}, attributes);
+			const worker = makeWorker(payload ?? {}, attributes, newId);
 			workers.push(worker);
 			if (Array.isArray(payload?.relationships)) {
 				syncRelationships(workers, worker, payload.relationships as string[]);
@@ -486,36 +486,4 @@ export function createMockRequest(backend: MockBackend): APIRequestContext {
 		head: send('HEAD'),
 		dispose: async () => undefined
 	} as unknown as APIRequestContext;
-}
-
-/** Wires Playwright API route interception to the in-memory mock backend and records misses. */
-export async function installMockRoutes(
-	page: Page,
-	backend: MockBackend,
-	misses: Set<string>
-): Promise<void> {
-	await page.route('**/api/**', async (route) => {
-		const req = route.request();
-		const url = new URL(req.url());
-		let body: unknown;
-		try {
-			body = req.postDataJSON();
-		} catch {
-			body = undefined;
-		}
-		const res = backend.handle(
-			req.method(),
-			url.pathname + url.search,
-			body,
-			req.headers()[activeWorksiteHeaderName]
-		);
-		if (res.status === 599) {
-			misses.add(`${req.method()} ${url.pathname}${url.search}`);
-		}
-		await route.fulfill({
-			status: res.status,
-			contentType: 'application/json',
-			body: JSON.stringify(res.body)
-		});
-	});
 }

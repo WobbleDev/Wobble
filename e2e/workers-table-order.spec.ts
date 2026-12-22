@@ -1,65 +1,19 @@
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { appReady } from './page-ready.ts';
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
-
-/** The Worksite's vocabulary, in the order the Workers table and the filter bar read it. */
-const attributeDefs = [
-	{
-		name: 'Department',
-		kind: 'category' as const,
-		options: ['Front of House', 'Back of House']
-	},
-	{ name: 'Role', kind: 'category' as const, options: ['Server', 'Cook'] },
-	{ name: 'Shifts', kind: 'tag' as const, options: ['Dinner', 'Brunch'] }
-];
-
-async function seedVocabulary(request: APIRequestContext) {
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(attributeDefs.map((attribute) => ({ ...attribute, id: randomUUID() })))
-	});
-	expect(configured.ok(), await configured.text()).toBeTruthy();
-	const { attributes }: { attributes: { id: string; name: string }[] } = await configured.json();
-
-	const languages: string[] = [];
-	for (const name of ['Polish', 'Spanish']) {
-		// Creating a Language is idempotent: an existing name comes back with it.
-		const created = await request.post('/api/languages', { data: { name } });
-		expect(created.ok(), await created.text()).toBeTruthy();
-		const { language }: { language: { id: string } } = await created.json();
-		languages.push(language.id);
-	}
-
-	for (const [index, name] of ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson'].entries()) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Supporter',
-				attributes: wireWorkerAttributes({
-					[attributes[0].id]: attributeDefs[0].options[0],
-					[attributes[1].id]: attributeDefs[1].options[index % 2],
-					[attributes[2].id]: [attributeDefs[2].options[0]]
-				}),
-				agitations: [],
-				languages: languages.slice(0, (index % 2) + 1),
-				relationships: [],
-				notes: []
-			}
-		});
-		expect(created.status(), await created.text()).toBe(201);
-	}
-
-	return { attributes, languages };
-}
+import { answerId, wireDefinitions } from './answer-wire.ts';
+import { attributeDefs, scenario } from './scenarios/workers-filtered.ts';
+import { openScenario, runCheck } from '../scripts/preview-scenario.ts';
 
 test('the Workers table reads Name, Assessment, Languages, Attributes', async ({
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -86,7 +40,7 @@ test('Name, Assessment, Languages and Attributes sort; the selection column does
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -219,7 +173,7 @@ test('Assessment sorts in scale order with Unassessed last both ways, and the op
 });
 
 test('a sortable header is set in the same type as a fixed one', async ({ page, request }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 
 	const typography = (locator: ReturnType<typeof page.getByRole>) =>
 		locator.evaluate((element) => {
@@ -264,7 +218,7 @@ test('each filterable column header carries its own Filter button, and Columns i
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -297,7 +251,7 @@ test('Assessment can be hidden and shown again from the Columns button', async (
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -321,7 +275,7 @@ test('Assessment can be hidden and shown again from the Columns button', async (
 });
 
 test('the Columns list never offers the record-panel fields', async ({ page, request }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -335,10 +289,10 @@ test('the Columns list never offers the record-panel fields', async ({ page, req
 });
 
 test('an Attribute added in Configuration becomes a column', async ({ page, request }) => {
-	const { attributes } = await seedVocabulary(request);
+	await scenario.build(request);
 	const updated = await request.put('/api/attributes', {
 		data: wireDefinitions([
-			...attributes.map((attribute, index) => ({ ...attributeDefs[index], id: attribute.id })),
+			...attributeDefs,
 			{ id: randomUUID(), name: 'Zone', kind: 'category', options: ['North', 'South'] }
 		])
 	});
@@ -354,8 +308,8 @@ test('an Attribute filter in the URL carries the answer id, and an old text link
 	page,
 	request
 }) => {
-	const { attributes } = await seedVocabulary(request);
-	const role = attributes[1].id;
+	await scenario.build(request);
+	const role = attributeDefs[1].id;
 	await page.setViewportSize({ width: 1440, height: 900 });
 
 	// Only Ada and Katherine are Servers; Grace is the Cook.
@@ -375,7 +329,7 @@ test('an empty search offers Clear search, which leaves the other filters set', 
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers?f=languages:Spanish');
 	await appReady(page);
@@ -426,8 +380,8 @@ test('dragging a header moves its column and its cells, and Name stays first', a
 	page,
 	request
 }) => {
-	const { attributes } = await seedVocabulary(request);
-	const role = attributes[1].id;
+	await scenario.build(request);
+	const role = attributeDefs[1].id;
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -457,7 +411,7 @@ test('dragging a header moves its column and its cells, and Name stays first', a
 });
 
 test('dragging a header never sorts, and clicking it still does', async ({ page, request }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -479,7 +433,7 @@ test('Name and the selection checkbox cannot be dragged, and nothing drops onto 
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -498,7 +452,7 @@ test('Alt+Arrow moves the focused header one place, keeps focus on it, and annou
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -531,7 +485,7 @@ test('Alt+Arrow leaves the order alone next to a pinned column and on Name', asy
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -556,7 +510,7 @@ test('a moved order holds through a sort, and a hidden column returns to its pla
 	page,
 	request
 }) => {
-	await seedVocabulary(request);
+	await scenario.build(request);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/workers');
 	await appReady(page);
@@ -581,4 +535,93 @@ test('a moved order holds through a sort, and a hidden column returns to its pla
 	await expect(page.getByRole('columnheader', { name: 'Role' })).toHaveCount(0);
 	await role.click();
 	expect(await headerOrder(page)).toEqual(moved);
+});
+
+/** Listens on the port, or any free one for 0, and returns the port taken. */
+const listen = (server: Server, port: number) =>
+	new Promise<number>((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(port, '127.0.0.1', () => {
+			server.off('error', reject);
+			resolve((server.address() as AddressInfo).port);
+		});
+	});
+
+const preview = (...args: string[]) =>
+	spawnSync(process.execPath, ['scripts/preview-scenario.ts', ...args], {
+		encoding: 'utf8',
+		timeout: 120_000
+	});
+
+test.describe('npm run preview:scenario', () => {
+	// Each test starts its own Vite server, so they take turns.
+	test.describe.configure({ mode: 'serial', timeout: 150_000 });
+
+	test('a request the mock does not know returns 599 and never reaches port 4173', async () => {
+		const reached: string[] = [];
+		const shim = createServer((request, response) => {
+			reached.push(request.url ?? '');
+			response.end();
+		});
+		// 4173 is where vite.config.ts proxies `/api`. If a running dev shim holds it, the
+		// stand-in takes another port, which the preview's proxy then targets.
+		const port = await listen(shim, 4173).catch(() => listen(shim, 0));
+		const shimPort = process.env.WOBBLE_SHIM_PORT;
+		process.env.WOBBLE_SHIM_PORT = String(port);
+		const opened = await openScenario(scenario, { headless: true });
+		try {
+			await opened.open();
+			const status = await opened.page.evaluate(
+				async () => (await fetch('/api/not-a-route')).status
+			);
+			expect(status).toBe(599);
+			expect([...opened.misses]).toEqual(['GET /api/not-a-route']);
+			// Outside the window nothing intercepts, as in another browser on the printed link.
+			const outside = await fetch(`${opened.url}/api/workers/any`, { method: 'DELETE' });
+			expect(outside.status).toBe(404);
+			expect(reached).toEqual([]);
+			// The stand-in does record what reaches it.
+			await fetch(`http://127.0.0.1:${port}/api/control`);
+			expect(reached).toEqual(['/api/control']);
+		} finally {
+			await opened.close();
+			shim.close();
+			if (shimPort === undefined) delete process.env.WOBBLE_SHIM_PORT;
+			else process.env.WOBBLE_SHIM_PORT = shimPort;
+		}
+	});
+
+	test('a reset gives back the dataset the screen started with', async () => {
+		const opened = await openScenario(scenario, { headless: true });
+		try {
+			await opened.open();
+			const start = opened.dataset();
+			const deleted = await opened.page.evaluate(async () => {
+				const { workers } = await (await fetch('/api/dataset')).json();
+				return (await fetch(`/api/workers/${workers[0].id}`, { method: 'DELETE' })).status;
+			});
+			expect(deleted).toBe(200);
+			expect(opened.dataset()).not.toEqual(start);
+
+			await opened.reset();
+			expect(opened.dataset()).toEqual(start);
+			expect([...opened.misses]).toEqual([]);
+		} finally {
+			await opened.close();
+		}
+	});
+
+	test('--check exits 0, and 1 when the filtered table does not appear', async () => {
+		const run = preview('workers-filtered', '--check');
+		expect(run.status, run.stderr).toBe(0);
+		expect(run.stdout).toMatch(/reached the open page in \d+ ms/);
+		// Unfiltered, the table holds Grace too.
+		expect(await runCheck({ ...scenario, path: '/workers' }, 10_000)).toBe(1);
+	});
+
+	test('an unknown scenario name lists the available ones and exits 1', () => {
+		const run = preview('no-such-screen');
+		expect(run.status).toBe(1);
+		expect(run.stderr).toContain('Available scenarios: workers-filtered');
+	});
 });
