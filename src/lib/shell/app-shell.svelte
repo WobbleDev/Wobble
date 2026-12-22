@@ -58,7 +58,7 @@
 	import { destinationLabel, routeTitle } from '#lib/i18n/route-copy.ts';
 	import { setEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import type { Snippet } from 'svelte';
-	import type { WorksiteDataset } from '#lib/client/dataset-api.ts';
+	import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 
 	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import {
