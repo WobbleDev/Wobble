@@ -738,48 +738,152 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 });
 
 // TEMPORARY probe for #428, removed before review.
-test('probe: where focus goes around a mouse-opened reconnect dialog', async ({
+for (const waitFor of ['stored id only', 'Overview open']) {
+	test(`probe: leaving right after a switch, waiting for ${waitFor}`, async ({
+		page,
+		request,
+		activeWorksite
+	}) => {
+		const created = await request.post('/api/worksite');
+		const { worksite: second } = (await created.json()) as {
+			worksite: { id: string; name: string };
+		};
+		await page.goto('/workers');
+		await appReady(page);
+		// A slow runner, made certain: Overview's code and the next document arrive late.
+		await page.route('**/_app/**', async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			await route.fallback();
+		});
+		await page.route('**/configuration', async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 3000));
+			await route.fallback();
+		});
+		if (waitFor === 'Overview open') {
+			await switchWorksite(page, activeWorksite.name, second);
+		} else {
+			await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
+			await page.getByRole('menuitem').filter({ hasText: second.name }).click();
+			await expect
+				.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
+				.toBe(second.id);
+		}
+		console.log(`PROBE ${waitFor}: path is ${new URL(page.url()).pathname}`);
+		await page.goto('/configuration#sync');
+	});
+}
+
+test('probe: link test without the computer name reset', async ({
 	page,
 	request,
 	context,
-	activeWorksite
+	browserName
 }) => {
-	await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
-	const invited = await request.post('/api/sync', { data: { action: 'invite', target: '' } });
-	const { ticket } = (await invited.json()) as { ticket: string };
-	const created = await request.post('/api/worksite');
-	const { worksite: second } = (await created.json()) as { worksite: { id: string; name: string } };
-	await page.goto('/workers');
-	await appReady(page);
-	await switchWorksite(page, activeWorksite.name, second);
-	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
-	await context.request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
-	await context.request.post('/api/sync/fixture?disconnected_after_restore');
+	// WebKit has no clipboard permission to grant (Unknown permission: clipboard-write) and
+	// copies on a click without one.
+	if (browserName === 'chromium') {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	}
+	await request.post('/api/sync', { data: { action: 'unlink' } });
 	await page.goto('/configuration#sync');
 	await appReady(page);
-	const focused = () =>
-		page.evaluate(() => {
-			const el = document.activeElement;
-			return `${el?.tagName}#${el?.id} ${el?.getAttribute('data-slot')}`;
-		});
-	const reconnect = button(page, 'Reconnect via invite');
-	await page.evaluate(() =>
-		document.addEventListener(
-			'focusin',
-			(e) =>
-				console.log(
-					'PROBE focusin ' + (e.target as Element).tagName + '#' + (e.target as Element).id
-				),
-			true
-		)
-	);
-	page.on('console', (m) => m.text().startsWith('PROBE') && console.log(m.text()));
-	console.log('PROBE before click', await focused());
-	await reconnect.click();
-	const dialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
-	await dialog.getByLabel('Paste invitation code').fill(ticket);
+
+	// Per-Worksite sync lives in Configuration, not Settings.
+	await expect(page.locator('#sync')).toBeVisible();
+	await page.getByRole('radio', { name: /Always-Available Sync/ }).check();
+	await expect(page.getByText(/Full Dropbox access/)).toBeVisible();
+	await button(page, 'Link Dropbox & enable').click();
+	await expect(page.getByText('This computer', { exact: true }).first()).toBeVisible();
+	await expect(page.getByText(/Epoch 1/)).toBeVisible();
+
+	// Invite dialog requires a Dropbox email and renders a QR code + ticket.
+	await button(page, 'Invite coworker').click();
+	const dialog = page.getByRole('dialog', { name: 'Invite coworker' });
+	await expect(button(page, 'Create invite')).toBeDisabled();
+	await dialog.getByLabel('Coworker’s Dropbox email').fill('peer@example.test');
+	await button(page, 'Create invite').click();
+	const ticket = dialog.getByLabel('Invitation code', { exact: true });
+	await expect(ticket).toHaveValue(/^wobble-invite:\/\//);
+	await expect(dialog.locator('svg[role="img"]')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
+	await expect(dialog.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
+	const inviteTicket = await ticket.inputValue();
 	await page.keyboard.press('Escape');
-	await expect(dialog).toBeHidden();
-	await page.waitForTimeout(500);
-	console.log('PROBE after escape', await focused());
+
+	// Open invite survives a reload and can be copied.
+	await page.reload();
+	await appReady(page);
+	await expect(page.locator('[data-open-invite]').first()).toBeVisible();
+	await expect(
+		page.locator('[data-open-invite]').first().getByRole('button', { name: 'Copy' })
+	).toBeVisible();
+
+	// Join dialog previews the ticket locally, shows a Safety Number and checks approval.
+	await page.getByRole('button', { name: 'Join another Worksite…' }).click();
+	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	const originalDialogHandle = await joinDialog.elementHandle();
+	expect(originalDialogHandle).not.toBeNull();
+	if (!originalDialogHandle) throw new Error('Join dialog handle was null');
+	await joinDialog.getByLabel('Paste invitation code').fill(inviteTicket);
+	await expect(joinDialog.locator('[data-invite-preview]')).toContainText('My Worksite');
+	await expect(joinDialog.locator('[data-invite-preview]')).toContainText('This computer');
+	await joinDialog.getByRole('button', { name: 'Request access', exact: true }).click();
+	await expect(joinDialog.getByText('Request sent', { exact: true })).toBeVisible();
+	await expect(joinDialog.locator('[data-safety-number]')).toHaveText(/^\d{3} \d{3}$/);
+	const old = await page.evaluate(() => localStorage.getItem('wobble.active-worksite-id'));
+	const joined = page.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/sync') &&
+			response.request().method() === 'POST' &&
+			(response.request().postData() ?? '').includes('"join"')
+	);
+	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
+	const reply = await (await joined).json();
+	expect(reply.pending).toBe(false);
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
+		.not.toBe(old);
+	// C / 9.07: the single shell-owned join dialog stays mounted across Worksite activation.
+	await expect(page.getByRole('dialog')).toHaveCount(1);
+	await expect(joinDialog).toBeVisible();
+	expect(
+		await joinDialog.evaluate(
+			(el, original) => el === original && el.isConnected,
+			originalDialogHandle
+		)
+	).toBe(true);
+	await expect(joinDialog.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+	expect(
+		await joinDialog.evaluate(
+			(el, original) => el === original && el.isConnected,
+			originalDialogHandle
+		)
+	).toBe(true);
+	await joinDialog.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(joinDialog).toBeHidden();
+	await originalDialogHandle.dispose();
+	await expect(page.getByText('This computer', { exact: true }).first()).toBeVisible();
+
+	// Inline rename of this computer.
+	await button(page, 'Rename this computer').click();
+	const rename = page.getByRole('textbox', { name: 'Computer name' });
+	await rename.fill('Kitchen laptop');
+	await button(page, 'Save name').click();
+	await expect(page.getByText('Kitchen laptop', { exact: true }).first()).toBeVisible();
+
+	// Turn off sync with confirmation.
+	await button(page, 'Turn off sync').click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off sync' }).click();
+	await expect(page.getByRole('radio', { name: /Local only/ })).toBeChecked();
+
+	// Settings → Privacy still owns the computer-wide Dropbox account.
+	await page.goto('/settings#privacy');
+	await appReady(page);
+	await expect(page.locator('#prv-dropbox')).toContainText('fixture@example.test');
+	await expect(page.locator('#prv-dropbox')).toContainText('Used by');
+	await button(page, 'Unlink Dropbox').click();
+	const unlink = page.getByRole('alertdialog');
+	await expect(unlink).toContainText('Local data stays safe');
+	await unlink.getByRole('button', { name: 'Unlink Dropbox' }).click();
+	await expect(button(page, 'Link Dropbox')).toBeVisible();
 });
