@@ -5,6 +5,7 @@ import type {
 	QualityRelationship
 } from '#lib/testing/mapping/layout-quality-scorer.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
+import { noAnswerWords } from '#lib/features/mapping/map-view-model.ts';
 
 const qualityDepartment = attributeFixture({
 	id: 'quality-department',
@@ -109,7 +110,8 @@ export function qualityArrangeInput(
 		groupingAttribute: variant === 'free' ? undefined : qualityDepartment,
 		subGroupingAttribute: variant === 'nested' ? qualityRole : undefined,
 		canvas: { width: 1280, height: 800 },
-		gap: 80
+		gap: 80,
+		noAnswer: noAnswerWords
 	};
 }
 

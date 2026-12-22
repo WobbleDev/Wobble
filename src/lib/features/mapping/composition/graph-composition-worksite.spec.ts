@@ -14,7 +14,7 @@ import { evaluateDrawing } from '../layout/graph-layout-quality.ts';
 import { groupGapDefault } from '../layout/graph-group-physics.ts';
 import { flattenPath } from '../layout/graph-shapes.ts';
 import { nodeRadius } from '../engine/geometry.ts';
-import { labelledWorkerIds } from '../map-view-model.ts';
+import { labelledWorkerIds, noAnswerWords } from '../map-view-model.ts';
 
 /** The browser specs' three canvases; the free canvas is what the control strip leaves. */
 const canvases = {
@@ -38,6 +38,7 @@ function composed(size: keyof typeof canvases) {
 		groupingAttribute: department,
 		canvas,
 		gap: groupGapDefault,
+		noAnswer: noAnswerWords,
 		composition: {
 			freeCanvas: { width: canvas.width, height: canvas.height - stripHeight },
 			restingNameIds: [...labelledWorkerIds(graph.nodes, {})]
@@ -58,7 +59,7 @@ function composed(size: keyof typeof canvases) {
 		};
 	});
 	const regions = layoutGroupRegions(
-		buildBucketTree(graph.nodes, department, undefined),
+		buildBucketTree(graph.nodes, department, undefined, noAnswerWords),
 		graph.nodes.map((node) => ({
 			...result.positions.get(node.id)!,
 			group: groupValue(node, department),

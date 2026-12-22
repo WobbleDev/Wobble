@@ -32,7 +32,8 @@ import {
 	isolateFitPositions,
 	isolateNeighbourhood,
 	labelledWorkerIds,
-	type MapViewModel
+	type MapViewModel,
+	noAnswerWords
 } from '#lib/features/mapping/map-view-model.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
 import { screenFixed, showsLabel } from '#lib/features/mapping/map-style.ts';
@@ -51,7 +52,8 @@ export function freeNamedMap(
 		links,
 		groupingAttribute: undefined,
 		canvas: surface,
-		gap: groupGapDefault
+		gap: groupGapDefault,
+		noAnswer: noAnswerWords
 	});
 	const positions = arrangement.positions;
 	const radiusFor = (node: WorkerGraphNode) => nodeRadius(node.relationshipCount);

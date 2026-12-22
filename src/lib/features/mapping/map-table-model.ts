@@ -4,6 +4,7 @@ import { noValueReading } from '#lib/shared/text/no-value-reading.ts';
 import { bucketLabel, groupValue, linkEndId } from './layout/graph-analysis.ts';
 import type { GroupingReading } from './grouping/grouping-types.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
+import { noAnswerWords } from './map-view-model.ts';
 
 export type MapTableRow = {
 	id: string;
@@ -66,7 +67,7 @@ export function mapTableRows(
 				: groupValue(node, groupingAttribute);
 			const region = regions.get(groupValueForNode);
 			const group = groupingAttribute
-				? (region?.label ?? bucketLabel(groupValueForNode, groupingAttribute))
+				? (region?.label ?? bucketLabel(groupValueForNode, groupingAttribute, noAnswerWords))
 				: '';
 			// The paired reading names the sub-group; only without one does the projected
 			// node carry the value directly.
@@ -87,7 +88,7 @@ export function mapTableRows(
 						? (groupReading?.description ?? null)
 						: null,
 				subGroup: subGroupingAttribute
-					? (subRegion?.label ?? bucketLabel(subGroupValue, subGroupingAttribute))
+					? (subRegion?.label ?? bucketLabel(subGroupValue, subGroupingAttribute, noAnswerWords))
 					: '',
 				subGroupDescription: subGroupingAttribute
 					? (subRegion?.description ??

@@ -13,6 +13,7 @@ import collisionDotUngrouped from '../../../../../e2e/fixtures/mapping-label-col
 import collisionSeed11 from '../../../../../e2e/fixtures/mapping-label-collision-seed-11.json' with { type: 'json' };
 import collisionSeed13 from '#lib/testing/mapping/mapping-label-collision-seed-13.json' with { type: 'json' };
 import { screenFixed, showsLabel } from '../map-style.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 /**
  * Name clearance on the captured collision fixtures, replayed through the same
@@ -56,7 +57,8 @@ function replay(fixture: (typeof captured)[number][1], state: (typeof states)[nu
 		groupingAttribute: grouping,
 		subGroupingAttribute: subGrouping,
 		canvas,
-		gap
+		gap,
+		noAnswer: noAnswerWords
 	};
 	const arrangement = arrange(input);
 	const ids = new Set(nodes.map((node) => node.id));

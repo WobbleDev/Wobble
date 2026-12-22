@@ -1,5 +1,6 @@
 // @module-tag mapping
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLocale } from '#lib/paraglide/runtime.js';
 import type { WorkerGraphLink, WorkerGraphNode } from '../engine/graph.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import {
@@ -15,6 +16,7 @@ import {
 	answerIdsFixture,
 	attributeFixture
 } from '#lib/testing/mapping/answer-fixtures.ts';
+import { noAnswerWords } from '../map-view-model.ts';
 
 const department = attributeFixture({
 	id: 'dept',
@@ -70,7 +72,9 @@ const workers = [
 
 describe('bucketLabel', () => {
 	it('names a bucket after the answer it holds', () => {
-		expect(bucketLabel(answerIdOf('dept', 'Front of House'), department)).toBe('Front of House');
+		expect(bucketLabel(answerIdOf('dept', 'Front of House'), department, noAnswerWords)).toBe(
+			'Front of House'
+		);
 	});
 
 	it('looks the text up from the answer id, so a rename changes the label alone', () => {
@@ -80,22 +84,24 @@ describe('bucketLabel', () => {
 				answer.value === 'Front of House' ? { ...answer, value: 'Front Room' } : answer
 			)
 		};
-		expect(bucketLabel(answerIdOf('dept', 'Front of House'), renamed)).toBe('Front Room');
+		expect(bucketLabel(answerIdOf('dept', 'Front of House'), renamed, noAnswerWords)).toBe(
+			'Front Room'
+		);
 	});
 
 	it('names a bucket after the question the workers left unanswered', () => {
-		expect(bucketLabel('', department)).toBe('No Department');
-		expect(bucketLabel('', role)).toBe('No Role');
+		expect(bucketLabel('', department, noAnswerWords)).toBe('No Department');
+		expect(bucketLabel('', role, noAnswerWords)).toBe('No Role');
 	});
 });
 
 describe('buildBucketTree', () => {
 	it('groups nothing when there is no attribute to group by', () => {
-		expect(buildBucketTree(workers, undefined, role)).toEqual([]);
+		expect(buildBucketTree(workers, undefined, role, noAnswerWords)).toEqual([]);
 	});
 
 	it('counts one bucket per answer, in the order the workers appear', () => {
-		expect(shape(buildBucketTree(workers, department, undefined))).toEqual([
+		expect(shape(buildBucketTree(workers, department, undefined, noAnswerWords))).toEqual([
 			{
 				value: 'Front of House',
 				label: 'Front of House',
@@ -118,7 +124,7 @@ describe('buildBucketTree', () => {
 	});
 
 	it('nests a second partition inside each group', () => {
-		const buckets = buildBucketTree(workers, department, role);
+		const buckets = buildBucketTree(workers, department, role, noAnswerWords);
 		const [front, back, unassigned] = shape(buckets);
 
 		expect(front).toEqual({
@@ -136,7 +142,7 @@ describe('buildBucketTree', () => {
 	});
 
 	it('counts the workers with no answer as a bucket of their own', () => {
-		const buckets = buildBucketTree([workers[2], workers[4]], department, role);
+		const buckets = buildBucketTree([workers[2], workers[4]], department, role, noAnswerWords);
 
 		expect(shape(buckets)).toEqual([
 			{
@@ -155,7 +161,7 @@ describe('buildBucketTree', () => {
 	});
 
 	it('leaves a group with no members out of the tree', () => {
-		expect(shape(buildBucketTree([], department, role))).toEqual([]);
+		expect(shape(buildBucketTree([], department, role, noAnswerWords))).toEqual([]);
 	});
 });
 
@@ -223,6 +229,37 @@ describe('isolatedDegrees', () => {
 		expect(firstDegree).toEqual([]);
 		expect(secondDegree).toEqual([]);
 	});
+});
+
+describe('the no-answer words the page passes in', () => {
+	afterEach(() => setLocale('en', { reload: false }));
+
+	it.each([
+		{ language: 'en', reading: 'No Department' },
+		{ language: 'es-419', reading: 'Sin Department' }
+	] as const)(
+		'tells a real answer that reads "$reading" from no answer in $language',
+		({ language, reading }) => {
+			setLocale(language, { reload: false });
+			const colliding = attributeFixture({
+				id: 'dept',
+				name: 'Department',
+				kind: 'category',
+				options: [reading]
+			});
+			const buckets = buildBucketTree(
+				[node('a', { dept: reading }), node('b')],
+				colliding,
+				undefined,
+				noAnswerWords
+			);
+
+			expect(shape(buckets).map(({ value, label }) => ({ value, label }))).toEqual([
+				{ value: reading, label: reading },
+				{ value: '', label: `${reading} (No selection)` }
+			]);
+		}
+	);
 });
 
 describe('groupValue', () => {

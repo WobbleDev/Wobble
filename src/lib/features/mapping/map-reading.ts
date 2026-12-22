@@ -6,6 +6,7 @@ import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.t
 import { buildBucketTree } from './layout/graph-analysis.ts';
 import { regionKey, subRegionKey } from './layout/graph-layout.ts';
 import type { WorkerGraphNode } from './engine/graph.ts';
+import { noAnswerWords } from './map-view-model.ts';
 
 /**
  * The Mapping's organizing reading, counted in one place.
@@ -42,7 +43,12 @@ export function regionCounts(
 	const counts = new Map<string, number>();
 	if (!groupingAttribute) return counts;
 
-	for (const group of buildBucketTree(nodes, groupingAttribute, subGroupingAttribute)) {
+	for (const group of buildBucketTree(
+		nodes,
+		groupingAttribute,
+		subGroupingAttribute,
+		noAnswerWords
+	)) {
 		counts.set(regionKey(group.value), group.count);
 		if (!subGroupingAttribute) continue;
 		for (const subGroup of group.subGroups) {
