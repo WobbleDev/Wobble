@@ -11,13 +11,36 @@ test.describe.configure({ mode: 'default' });
 test.use({ viewport: { width: 1440, height: 900 } });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
+/** Picks another Worksite in the switcher and waits until the switch has opened Overview. */
+async function switchWorksite(page: Page, from: string, to: { id: string; name: string }) {
+	await page.getByRole('button', { name: `Active Worksite: ${from}` }).click();
+	await page.getByRole('menuitem').filter({ hasText: to.name }).click();
+	// The stored id changes before that navigation ends, and WebKit fails a `page.goto` that
+	// the unfinished navigation interrupts.
+	await expect(page).toHaveURL(/\/overview$/);
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
+		.toBe(to.id);
+}
+
 test('link, enable, invite, preview, join, rename, turn off and unlink', async ({
 	page,
 	request,
-	context
+	context,
+	browserName
 }) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	// WebKit has no clipboard permission to grant (Unknown permission: clipboard-write) and
+	// copies on a click without one.
+	if (browserName === 'chromium') {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	}
 	await request.post('/api/sync', { data: { action: 'unlink' } });
+	// The computer's name belongs to the installation too, and this test changes it below.
+	expect(
+		(
+			await request.post('/api/sync', { data: { action: 'renameDevice', name: 'This computer' } })
+		).ok()
+	).toBe(true);
 	await page.goto('/configuration#sync');
 	await appReady(page);
 
@@ -262,11 +285,7 @@ test('Settings Privacy Used by badge switches Active Worksite and opens Configur
 
 	await page.goto('/workers');
 	await appReady(page);
-	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
-	await page.getByRole('menuitem').filter({ hasText: second.name }).click();
-	await expect
-		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
-		.toBe(second.id);
+	await switchWorksite(page, activeWorksite.name, second);
 
 	// Clear pinned header from initial fixture setup so switching back from Settings persists cleanly.
 	await context.setExtraHTTPHeaders({});
@@ -310,11 +329,7 @@ test('restored replace join with unlinked Dropbox links then replaces without mi
 
 	await page.goto('/workers');
 	await appReady(page);
-	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
-	await page.getByRole('menuitem').filter({ hasText: second.name }).click();
-	await expect
-		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
-		.toBe(second.id);
+	await switchWorksite(page, activeWorksite.name, second);
 
 	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
 	expect(
@@ -665,11 +680,7 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 
 	await page.goto('/workers');
 	await appReady(page);
-	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
-	await page.getByRole('menuitem').filter({ hasText: second.name }).click();
-	await expect
-		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
-		.toBe(second.id);
+	await switchWorksite(page, activeWorksite.name, second);
 
 	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
 	expect(
@@ -687,7 +698,10 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	await appReady(page);
 
 	const reconnectButton = button(page, 'Reconnect via invite');
-	await reconnectButton.click();
+	// From the keyboard, as focus has to come back to it below: WebKit on macOS does not focus
+	// a button on a mouse click, so after a click there is no focus on the button to give back.
+	await reconnectButton.focus();
+	await page.keyboard.press('Enter');
 	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
 	await joinDialog.getByLabel('Paste invitation code').fill(ticket);
 	await expect(joinDialog.locator('[data-invite-preview]')).toContainText(activeWorksite.name);
@@ -721,4 +735,51 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	await page.keyboard.press('Escape');
 	await expect(joinDialog).toBeHidden();
 	await expect(switcher).toBeFocused();
+});
+
+// TEMPORARY probe for #428, removed before review.
+test('probe: where focus goes around a mouse-opened reconnect dialog', async ({
+	page,
+	request,
+	context,
+	activeWorksite
+}) => {
+	await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
+	const invited = await request.post('/api/sync', { data: { action: 'invite', target: '' } });
+	const { ticket } = (await invited.json()) as { ticket: string };
+	const created = await request.post('/api/worksite');
+	const { worksite: second } = (await created.json()) as { worksite: { id: string; name: string } };
+	await page.goto('/workers');
+	await appReady(page);
+	await switchWorksite(page, activeWorksite.name, second);
+	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
+	await context.request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
+	await context.request.post('/api/sync/fixture?disconnected_after_restore');
+	await page.goto('/configuration#sync');
+	await appReady(page);
+	const focused = () =>
+		page.evaluate(() => {
+			const el = document.activeElement;
+			return `${el?.tagName}#${el?.id} ${el?.getAttribute('data-slot')}`;
+		});
+	const reconnect = button(page, 'Reconnect via invite');
+	await page.evaluate(() =>
+		document.addEventListener(
+			'focusin',
+			(e) =>
+				console.log(
+					'PROBE focusin ' + (e.target as Element).tagName + '#' + (e.target as Element).id
+				),
+			true
+		)
+	);
+	page.on('console', (m) => m.text().startsWith('PROBE') && console.log(m.text()));
+	console.log('PROBE before click', await focused());
+	await reconnect.click();
+	const dialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	await dialog.getByLabel('Paste invitation code').fill(ticket);
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await page.waitForTimeout(500);
+	console.log('PROBE after escape', await focused());
 });
