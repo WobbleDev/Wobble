@@ -16,6 +16,8 @@ mod configuration_preview_moves;
 mod contract_responses;
 #[path = "core/contract_vocabulary.rs"]
 mod contract_vocabulary;
+#[path = "core/dependencies.rs"]
+mod dependencies;
 #[path = "core/merge_leaf_answer.rs"]
 mod merge_leaf_answer;
 #[path = "core/move_answer_branch.rs"]
