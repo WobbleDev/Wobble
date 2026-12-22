@@ -24,7 +24,7 @@
 	} from '../layout/graph-free-canvas.ts';
 	import { cameraForSize, referenceFromCamera, noAnswerWords } from '../map-view-model.ts';
 	import { smallNetworkLimit } from '../engine/types.ts';
-	import { createArranger, type ArrangeInput } from '../layout/graph-arrangement.ts';
+	import { createSceneEngine, sceneFrame, sceneText, type SceneInput } from '../engine/scene.ts';
 	import {
 		applyManual,
 		noManual,
@@ -34,7 +34,6 @@
 	} from '../layout/graph-manual.ts';
 	import { attachName, freezeName, thawName, type FrozenName } from '../map-frozen-names.ts';
 	import { mapLabelText, type Box as LabelBox } from '../labels/graph-label-placement.ts';
-	import type { CompositionInput } from '../composition/graph-composition.ts';
 	import {
 		fontsLoadedFor,
 		loadFonts,
@@ -85,8 +84,6 @@
 		layoutReservedRects,
 		regionKeysOf
 	} from './map-drawing.ts';
-	import { settledFrameOf } from '../engine/settled-frame.ts';
-	import { textStringsOf } from '../engine/text-strings.ts';
 	import { createMapDrag } from './map-drag.svelte.ts';
 	import { createHoverIntent } from './map-hover-intent.svelte.ts';
 	import { createPublishedReport } from './map-canvas-published-report.svelte.ts';
@@ -95,7 +92,7 @@
 	import MapEmptyState from './map-empty-state.svelte';
 	import type { MapEmptyKind } from '../map-scope.ts';
 
-	const arrange = createArranger();
+	const engine = createSceneEngine();
 
 	type Props = {
 		/** Active Worksite ID, used to scope transient relationship cues and first reveal. */
@@ -589,14 +586,13 @@
 				fittedKey = key;
 				fittedMirror = key;
 				if (isInitial) {
-					const wholeBox = settledFrameOf({
-						visibleNodes: viewModel.layoutNodes,
-						positions: settled.positions,
-						baseRadiusFor,
-						labelGap,
+					const wholeBox = sceneFrame({
+						arrangement: settled,
+						composed: scene.composed,
 						grouped: groupingAttribute !== undefined,
-						composedFrame: composed ? settled.composition?.frame : undefined,
-						regions: settled.regions
+						visibleNodes: viewModel.layoutNodes,
+						radiusFor: baseRadiusFor,
+						labelGap
 					});
 					const wholeCamera = wholeBox
 						? panZoom.targetFor(wholeBox, 28, groupingAttribute === undefined ? 1.2 : undefined)
@@ -800,7 +796,7 @@
 		});
 		// Upgrade path: if the first layout used estimated text because fonts missed the
 		// window above, re-take once they arrive so composition runs on measured widths.
-		// The composition input reads the snapshot, so it re-runs from the new revision.
+		// The scene reads the snapshot, so it re-runs from the new revision.
 		if (typeof document !== 'undefined' && document.fonts) {
 			void document.fonts.ready.then(() => {
 				if (cancelled) return;
@@ -854,26 +850,21 @@
 		return { width: box.width, height: box.height };
 	}
 
-	/** Whether this map is laid out as a one-level Grouped composition. */
-	const composes = $derived(
-		viewModel.effectiveLayout === 'grouped' && groupingAttribute !== undefined
-	);
-
 	/**
 	 * The strings the composition reserves room for: the names that stand at rest
 	 * and the group headings with their counts. Selection, hover and search are
 	 * not in it.
 	 */
-	const textStrings = $derived(
-		textStringsOf({
-			layoutNodes: viewModel.layoutNodes,
-			restingLabelIds: viewModel.restingLabelIds,
-			composes,
-			groupingAttribute,
-			subGroupingAttribute,
-			noAnswer: noAnswerWords
-		})
-	);
+	const sceneData = $derived({
+		mode: viewModel.effectiveLayout,
+		nodes: viewModel.layoutNodes,
+		links: viewModel.layoutLinks,
+		groupingAttribute,
+		subGroupingAttribute,
+		noAnswer: noAnswerWords,
+		restingNameIds: viewModel.restingLabelIds
+	});
+	const textStrings = $derived(sceneText(sceneData));
 
 	/** The numeric text snapshot the layout was composed with: frozen until a layout or data trigger. */
 	let textSnapshot = $state.raw<TextSnapshot | undefined>(undefined);
@@ -997,34 +988,19 @@
 		};
 	});
 
-	/** Composition asks for names, headings and paths chosen with the placement; it needs the frozen screen facts. */
-	const composition: CompositionInput | undefined = $derived(
-		composes && textSnapshot && layoutCanvas.free.width > 0
-			? {
-					freeCanvas: layoutCanvas.free,
-					reserved: layoutCanvas.reserved,
-					restingNameIds: [...viewModel.restingLabelIds].filter((id) =>
-						viewModel.layoutNodes.some((node) => node.id === id)
-					),
-					text: textSnapshot
-				}
-			: undefined
+	/** The automatic drawing, before the camera and any manual move. */
+	const scene = $derived(
+		engine.prepare({
+			...sceneData,
+			gap: groupGap,
+			canvas: { width: layoutCanvas.width, height: layoutCanvas.height },
+			free: layoutCanvas.free,
+			reserved: layoutCanvas.reserved,
+			text: textSnapshot
+		} satisfies SceneInput)
 	);
-
-	/** The settled arrangement the framing travels to. */
-	const arrangementInput: ArrangeInput = $derived({
-		mode: viewModel.effectiveLayout,
-		nodes: viewModel.layoutNodes,
-		links: viewModel.layoutLinks,
-		groupingAttribute,
-		subGroupingAttribute,
-		noAnswer: noAnswerWords,
-		canvas: { width: layoutCanvas.width, height: layoutCanvas.height },
-		gap: groupGap,
-		composition
-	});
-	const automatic = $derived(arrange(arrangementInput));
-	const sceneKey = $derived(`${automatic.revision}|${textStrings.key}`);
+	const automatic = $derived(scene.arrangement);
+	const sceneKey = $derived(scene.revision);
 	// A re-layout trigger (data, filters, Grouping, hierarchy, layout mode) starts from the
 	// automatic arrangement again: coming back to an earlier layout does not restore old moves.
 	$effect.pre(() => {
@@ -1191,8 +1167,8 @@
 	const published = $derived(landed && !viewModel.isolated ? settled : undefined);
 	/** Even if routing kept the original positions, use the measured headings
 	 * and the matching frame. Only an exhausted solve lacks that geometry. */
-	const hasPacket = $derived(composes && settled.composition !== undefined);
-	const composed = $derived(hasPacket && Boolean(settled.composition?.headings.size));
+	const hasPacket = $derived(scene.composed !== 'none');
+	const composed = $derived(scene.composed === 'full');
 	// A heading can move inwards on the last placement pass. Fitting its
 	// smaller box a second time would zoom past the measured drawing and
 	// discard the very placements that let it fit. A resize has its own fit.
@@ -1833,14 +1809,13 @@
 
 	/** The resting arrangement's extent in map coordinates, which the framing travels to. */
 	const settledFrame = $derived(
-		settledFrameOf({
-			visibleNodes: viewModel.visibleNodes,
-			positions: settled.positions,
-			baseRadiusFor,
-			labelGap,
+		sceneFrame({
+			arrangement: settled,
+			composed: scene.composed,
 			grouped: groupingAttribute !== undefined,
-			composedFrame: composed ? settled.composition?.frame : undefined,
-			regions: settled.regions
+			visibleNodes: viewModel.visibleNodes,
+			radiusFor: baseRadiusFor,
+			labelGap
 		})
 	);
 
@@ -1868,8 +1843,8 @@
 				untrack(() => ({ zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY }));
 			const targetWholeZoom = viewModel.isolated ? wholeMapFramedZoom : cam.zoom;
 			return labelViewRegions({
-				arranger: arrange,
-				arrangement: arrangementInput,
+				arranger: engine.arrange,
+				arrangement: scene.request,
 				drawn,
 				visibleNodes: viewModel.visibleNodes,
 				radiusFor: (node) => drawnNodeRadius(baseRadiusFor(node), cam.zoom, targetWholeZoom),
@@ -1888,8 +1863,8 @@
 			});
 		}
 		return labelViewRegions({
-			arranger: arrange,
-			arrangement: arrangementInput,
+			arranger: engine.arrange,
+			arrangement: scene.request,
 			drawn,
 			visibleNodes: viewModel.visibleNodes,
 			radiusFor,
@@ -2127,7 +2102,7 @@
 		data-testid="relationship-map-surface"
 		data-map-settled={landed && !fittingNames ? 'true' : undefined}
 		data-scene-revision={settled.revision}
-		data-layout-solves={automatic && arrange.solves}
+		data-layout-solves={automatic && engine.solves}
 		data-camera-revision={panZoom.revision}
 		data-camera-idle={panZoom.animating ? undefined : 'true'}
 		data-scene-error={preparationError}
