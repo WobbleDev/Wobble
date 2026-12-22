@@ -11,6 +11,8 @@ pub const CURRENT_SCHEMA_VERSION: i64 = 31;
 /// The versions this app upgrades from. v28 is the last version without the sync tables. v29
 /// and the two v30 layouts were experimental sync versions. Migrations from v12 through v27
 /// were squashed into the bootstrap, so databases at those versions are refused.
+/// Whoever raises `CURRENT_SCHEMA_VERSION` must add 31 here, which also brings it under the
+/// pre-upgrade backup.
 const UPGRADABLE_SCHEMA_VERSIONS: [i64; 3] = [28, 29, 30];
 
 /// Whether an existing database at this version is upgraded in place. The upgrade entry point
@@ -250,6 +252,51 @@ fn bootstrap(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// One upgrade step. `version` is the schema version the step produces; `apply` is handed the
+/// version the database had before the upgrade began.
+struct Migration {
+    version: i64,
+    name: &'static str,
+    apply: fn(&Connection, i64) -> Result<()>,
+}
+
+/// The upgrade steps, oldest first. A step runs only on a database older than its version.
+const MIGRATIONS: [Migration; 3] = [
+    Migration {
+        version: 29,
+        name: "worksite-sync-tables",
+        apply: |conn, _| Ok(conn.execute_batch(crate::sync::lifecycle::SYNC_DDL)?),
+    },
+    Migration {
+        version: 30,
+        name: "worksite-sync-metadata",
+        apply: |_, _| Ok(()),
+    },
+    Migration {
+        version: 31,
+        name: "sync-reconciliation",
+        // Unifies the experimental v29 and v30 Sync layouts by disconnecting their groups and
+        // emptying their Sync state, so it must never run on any other source.
+        apply: |conn, source| {
+            if matches!(source, 29 | 30) {
+                crate::sync::lifecycle::retire_experimental_groups(conn)?;
+            }
+            Ok(())
+        },
+    },
+];
+
+/// Runs and records every step newer than `source`, all in one transaction.
+fn upgrade(conn: &Connection, source: i64, migrations: &[Migration]) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for migration in migrations.iter().filter(|step| step.version > source) {
+        (migration.apply)(&tx, source)?;
+        record_migration(&tx, migration.version, migration.name)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// Bootstraps an empty database, keeps an already-current one, upgrades any version listed in
 /// `UPGRADABLE_SCHEMA_VERSIONS` to `CURRENT_SCHEMA_VERSION` in one transaction, and refuses the
 /// rest.
@@ -260,21 +307,7 @@ pub fn apply_migrations(conn: &Connection) -> Result<()> {
     }
 
     if let Some(version) = version.filter(|version| is_upgradable_source(*version)) {
-        let tx = conn.unchecked_transaction()?;
-        // v29 adds the encrypted-at-rest worksite sync tables. v31 unifies both experimental
-        // v30 layouts.
-        if version <= 28 {
-            tx.execute_batch(crate::sync::lifecycle::SYNC_DDL)?;
-            record_migration(&tx, 29, "worksite-sync-tables")?;
-        } else {
-            crate::sync::lifecycle::retire_experimental_groups(&tx)?;
-        }
-        if version <= 29 {
-            record_migration(&tx, 30, "worksite-sync-metadata")?;
-        }
-        record_migration(&tx, 31, "sync-reconciliation")?;
-        tx.commit()?;
-        return Ok(());
+        return upgrade(conn, version, &MIGRATIONS);
     }
 
     refuse_unsupported(conn)?;
