@@ -1,12 +1,17 @@
 import { resolve } from '$app/paths';
 import type { ResolvedPathname } from '$app/types';
-import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { writeWorkerFilters, type WorkerFilters } from '#lib/shared/workers/worker-filters.ts';
+import type { AssessmentOption, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
+import { writeWorkerFilters } from '#lib/shared/workers/worker-filters.ts';
 import { withQuery, withSearch } from '#lib/shared/app/navigation.ts';
 import { remainderIdentity } from '#lib/shared/workers/answer-hierarchy.ts';
-import { agitationDrilldownFilters, type GroupPredicate } from './group-drilldown.ts';
-import type { AssessmentOption } from '#lib/domain-vocabulary.ts';
-import type { AgitationMatrixRow } from './support-summary.ts';
+import type { AgitationMatrixRow, GroupReading } from './support-summary.ts';
+
+/**
+ * The identity of one displayed group: enough to write its exact predicate, and
+ * shared by the Support rows and the Agitations headings so both drill the same
+ * cohort.
+ */
+type GroupPredicate = Pick<GroupReading, 'attributeId' | 'answerId' | 'noValue' | 'remainder'>;
 
 /**
  * One Support group's Workers: the recipe the group row uses, so a group name opens
@@ -49,67 +54,50 @@ export function segmentHref(
 	);
 }
 
-/** What an Agitation link needs: the Agitation and, for a matrix cell, its group. */
-type AgitationItem = {
-	agitationId: string;
-	group?: { attributeId: string; answerId: string; noValue?: boolean; remainder?: boolean };
-};
-
 /**
- * One Agitation's holders: the current context stays, a grouped row replaces its
- * own Attribute's predicate with the displayed group's exact one (so a remainder or
- * no-value row cannot reopen an unrelated cohort), and the row's Agitation is the
- * only Agitation selected.
+ * One Agitation's holders across the whole Worksite, optionally narrowed to a single
+ * displayed group's exact predicate (so a remainder or no-value row cannot reopen an
+ * unrelated cohort).
  */
-export function agitationHref(
-	item: AgitationItem,
-	filters: WorkerFilters,
-	attributes: readonly WorkerAttributeDefinition[]
-): ResolvedPathname {
-	const group = item.group;
-	const attribute = group ? attributes.find((entry) => entry.id === group.attributeId) : undefined;
-	const next = agitationDrilldownFilters(filters, attribute, group, item.agitationId);
-	return withSearch(resolve('/workers'), writeWorkerFilters(new URLSearchParams(), next));
+function wholeWorksiteAgitationHref(agitationId: string, group?: GroupPredicate): ResolvedPathname {
+	const answers = new Map<string, readonly string[]>();
+	const exactAnswers = new Map<string, readonly string[]>();
+	const missing = new Set<string>();
+	if (group?.noValue) missing.add(group.attributeId);
+	else if (group && group.remainder) exactAnswers.set(group.attributeId, [group.answerId]);
+	else if (group) answers.set(group.attributeId, [group.answerId]);
+	return withSearch(
+		resolve('/workers'),
+		writeWorkerFilters(new URLSearchParams(), {
+			answers,
+			missing,
+			exactAnswers,
+			columns: new Map(),
+			agitations: new Set([agitationId])
+		})
+	);
 }
-
-/**
- * The Overview dashboard reads the whole Worksite, so its Agitation links carry no
- * context filters: the matrix cells and the All column open the same holders the
- * reader would reach from the Workers page.
- */
-const WHOLE_WORKSITE: WorkerFilters = {
-	answers: new Map(),
-	missing: new Set(),
-	exactAnswers: new Map(),
-	columns: new Map(),
-	agitations: new Set()
-};
 
 /** An All cell opens the Agitation's full holder count. */
 export function matrixAllHref(
 	agitationId: string,
-	attributes: readonly WorkerAttributeDefinition[]
+	_attributes: readonly WorkerAttributeDefinition[]
 ): ResolvedPathname {
-	return agitationHref({ agitationId }, WHOLE_WORKSITE, attributes);
+	void _attributes;
+	return wholeWorksiteAgitationHref(agitationId);
 }
 
 /** A matrix cell opens its group's holders of one Agitation, as the summary's cells do. */
 export function matrixCellHref(
 	row: Pick<AgitationMatrixRow, 'attributeId' | 'answerId' | 'noValue' | 'remainder'>,
 	agitationId: string,
-	attributes: readonly WorkerAttributeDefinition[]
+	_attributes: readonly WorkerAttributeDefinition[]
 ): ResolvedPathname {
-	return agitationHref(
-		{
-			agitationId,
-			group: {
-				attributeId: row.attributeId,
-				answerId: row.answerId,
-				...(row.noValue ? { noValue: true } : {}),
-				...(row.remainder ? { remainder: true } : {})
-			}
-		},
-		WHOLE_WORKSITE,
-		attributes
-	);
+	void _attributes;
+	return wholeWorksiteAgitationHref(agitationId, {
+		attributeId: row.attributeId,
+		answerId: row.answerId,
+		...(row.noValue ? { noValue: true } : {}),
+		...(row.remainder ? { remainder: true } : {})
+	});
 }

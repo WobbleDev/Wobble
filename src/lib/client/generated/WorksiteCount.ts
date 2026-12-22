@@ -3,4 +3,4 @@
 /**
  * One Worksite's Worker count.
  */
-export type WorksiteCount = { worksiteId: string; workers: bigint };
+export type WorksiteCount = { worksiteId: string; workers: number };

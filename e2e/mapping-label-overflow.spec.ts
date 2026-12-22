@@ -100,7 +100,8 @@ test('a Worker details panel says how many Relationships sit below the list fold
 		const cueBox = more.getBoundingClientRect();
 		const cardBox = section.getBoundingClientRect();
 		const listBox = list.getBoundingClientRect();
-		const fullyVisible = [...list.children].filter(
+		const rows = [...list.querySelectorAll('li')];
+		const fullyVisible = rows.filter(
 			(row) => row.getBoundingClientRect().bottom <= listBox.bottom + 0.5
 		).length;
 		return {
@@ -111,7 +112,7 @@ test('a Worker details panel says how many Relationships sit below the list fold
 			cardScrollTop: section.scrollTop,
 			cardScrolls: section.scrollHeight > section.clientHeight,
 			fullyVisible,
-			rows: list.children.length,
+			rows: rows.length,
 			text: more.textContent?.trim() ?? ''
 		};
 	});

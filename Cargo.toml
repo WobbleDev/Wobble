@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/wobble-core", "crates/wobble-dev-shim", "src-tauri"]
+members = ["crates/wobble-core", "crates/wobble-sync", "crates/wobble-dev-shim", "src-tauri"]
 
 [workspace.package]
 edition = "2021"

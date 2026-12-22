@@ -2,6 +2,8 @@
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import { dialogOrigin } from '../dialog-origin.ts';
+	import { onCloseFocusLanding } from '#lib/shared/focus-landing.ts';
 	import { cn, type WithoutChildrenOrChild } from '#lib/utils.ts';
 	import * as Dialog from './index.js';
 	import DialogPortal from './dialog-portal.svelte';
@@ -14,6 +16,7 @@
 		portalProps,
 		children,
 		showCloseButton = true,
+		onCloseAutoFocus,
 		...restProps
 	}: WithoutChildrenOrChild<DialogPrimitive.ContentProps> & {
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof DialogPortal>>;
@@ -26,9 +29,11 @@
 	<Dialog.Overlay />
 	<DialogPrimitive.Content
 		bind:ref
+		{@attach dialogOrigin}
 		data-slot="dialog-content"
+		onCloseAutoFocus={onCloseFocusLanding(onCloseAutoFocus)}
 		class={cn(
-			'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-surface bg-panel p-6 text-sm text-ink shadow-xl duration-(--motion-fast) outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+			'fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-surface bg-panel p-(--overlay-inset) text-sm text-ink shadow-xl duration-(--motion-base) ease-out outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-98',
 			className
 		)}
 		{...restProps}
@@ -39,11 +44,11 @@
 				{#snippet child({ props })}
 					<Button
 						variant="ghost"
-						class="absolute top-4 right-4 min-h-tap min-w-tap lg:min-h-7 lg:min-w-7"
+						class="absolute top-[calc(var(--overlay-inset)-0.25rem)] right-(--overlay-inset) size-8"
 						size="icon-sm"
 						{...props}
 					>
-						<XIcon />
+						<XIcon class="size-4" />
 						<span class="sr-only">Close</span>
 					</Button>
 				{/snippet}

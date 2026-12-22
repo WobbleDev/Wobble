@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, setContext, untrack } from 'svelte';
+	import { resolve } from '$app/paths';
+	import { onMount, setContext, tick, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
 	import {
 		destroyWindow,
@@ -33,6 +34,7 @@
 		setOverviewFocus
 	} from '#lib/features/overview/overview-focus.svelte.ts';
 	import CommitteeColumn from '#lib/features/overview/committee-column.svelte';
+	import OverviewMode from '#lib/features/overview/overview-mode.svelte';
 	import OverviewResetZoom from '#lib/features/overview/overview-reset-zoom.svelte';
 	import { createFirstWorksiteSetup } from '#lib/features/overview/first-worksite.svelte.ts';
 	import {
@@ -41,7 +43,7 @@
 	} from '#lib/features/overview/overview-entrance-animation.svelte.ts';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import { PanCapability } from '#lib/hooks/pan-capability.svelte.ts';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { cn } from '#lib/utils.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -58,7 +60,97 @@
 	import type { Snippet } from 'svelte';
 	import type { WorksiteDataset } from '#lib/client/dataset-api.ts';
 
+	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
+	import {
+		createJoinDialogHost,
+		joinDialogHostKey
+	} from '#lib/shared/sync/join-dialog-host.svelte.ts';
+	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
+	import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
+	import { setActiveWorksite } from '#lib/client/worksite-api.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { scrollToCurrentHash } from '#lib/shared/sync/scroll-to-section.ts';
+	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
 	let { children, data }: { children: Snippet; data: WorksiteDataset } = $props();
+	const sync = createWorksiteSync({
+		active: () => data.worksite?.id ?? '',
+		loaded: () => data.worksite?.id ?? '',
+		listen: listenForSync,
+		status: syncStatus,
+		account: syncAccount,
+		action: syncAction,
+		activate: async (id) => {
+			await setActiveWorksite(id);
+			await invalidateAll();
+		},
+		refresh: refreshWorkers
+	});
+	setContext(worksiteSyncKey, sync);
+	function restoreJoinFocus(trigger: HTMLElement | null) {
+		void tick().then(() => {
+			if (joinHost.current !== null) return;
+			const active = document.activeElement;
+			if (active && active !== document.body && active.isConnected) return;
+			if (
+				trigger &&
+				trigger.isConnected &&
+				!('disabled' in trigger && Boolean((trigger as HTMLButtonElement).disabled))
+			) {
+				trigger.focus({ preventScroll: true });
+				return;
+			}
+			document.getElementById('main-content')?.focus({ preventScroll: true });
+		});
+	}
+	const joinHost = createJoinDialogHost({
+		activeWorksiteId: () => data.worksite?.id ?? '',
+		progress: sync.joinProgress,
+		restoreFocus: restoreJoinFocus
+	});
+	setContext(joinDialogHostKey, joinHost);
+	$effect(() => {
+		const id = data.worksite?.id ?? '';
+		untrack(() => {
+			joinHost.handleActiveWorksiteChange(id);
+		});
+	});
+	$effect(() => {
+		const id = data.worksite?.id;
+		untrack(() => {
+			if (id !== sync.status?.worksiteId) void sync.load();
+		});
+	});
+	$effect(() => {
+		const pathname = page.url.pathname;
+		const hash = page.url.hash;
+		const activeId = data.worksite?.id;
+		untrack(() => {
+			if (!hash) return;
+			void tick().then(() => {
+				let frames = 0;
+				const attempt = () => {
+					void pathname;
+					void activeId;
+					const id = decodeURIComponent(hash.slice(1));
+					const target = document.getElementById(id);
+					if (!target && frames < 60) {
+						frames += 1;
+						requestAnimationFrame(attempt);
+						return;
+					}
+					if (!target) return;
+					scrollToCurrentHash({
+						reducedMotion: reducedMotion(),
+						highlight: hash === '#sync'
+					});
+				};
+				requestAnimationFrame(attempt);
+			});
+		});
+	});
+	onMount(sync.start);
+	onMount(() => () => joinHost.dispose());
 	/* A desktop app has no browser menu. Fields keep theirs (paste, spell check), and
 	   so does selected text in a selectable element, so Copy still works. */
 	function suppressContextMenu(event: MouseEvent) {
@@ -269,6 +361,31 @@
 			stopAutoBackup();
 		};
 	});
+	// The pad fills the scrollport. Enter from just above the resting position
+	// so the translation never adds a scrollbar to an otherwise fitted page.
+	function pageMotion(node: HTMLElement) {
+		let previousPath = untrack(() => page.url.pathname);
+		let previousWorksite = untrack(() => data.worksite?.id);
+		$effect(() => {
+			const path = page.url.pathname;
+			const worksite = data.worksite?.id;
+			const switched = previousWorksite !== worksite;
+			const navigated = previousPath !== path;
+			previousPath = path;
+			previousWorksite = worksite;
+			if ((!switched && !navigated) || reducedMotion()) return;
+			// Overview has its own entrance for a new Worksite.
+			if (path === '/overview' && overviewEntranceAnimation.state === 'running') return;
+			const animation = node.animate(
+				[
+					{ opacity: switched ? 0.4 : 0.68, translate: switched ? '0 0' : '0 -4px' },
+					{ opacity: 1, translate: '0 0' }
+				],
+				{ duration: MOTION_MS.base, easing: 'ease-out' }
+			);
+			return () => animation.cancel();
+		});
+	}
 </script>
 
 <svelte:window oncontextmenu={suppressContextMenu} onkeydown={onShortcut} />
@@ -304,7 +421,7 @@
 				   navigation rail, in the chart backdrop and the fitted form alike. */
 				isOverview || chartBackdropShown
 					? '[clip-path:inset(0_0_0_calc(-1*var(--overview-rail-reach)))]'
-					: 'overflow-hidden'
+					: 'overflow-clip'
 			)}
 			data-bullseye-base-surface={chartBackdropShown && data.worksite ? '' : undefined}
 		>
@@ -312,7 +429,20 @@
 		     the bullseye chart backdrop reads continuously behind it. It sits above the
 		     focused chart backdrop, so the zoomed chart slides under the breadcrumbs and
 		     actions instead of covering them. -->
-			<AppHeaderBar worksite={data.worksite} class="relative z-[4]" />
+			<AppHeaderBar
+				importInPage={isOverview && data.workers.length === 0}
+				worksite={data.worksite}
+				class="relative z-[4]"
+			/>
+			{#if sync.notice}
+				<div
+					role="alert"
+					class="relative z-[4] flex items-center justify-between gap-3 border-y border-rule bg-inset px-6 py-2 text-sm font-medium text-state-error"
+				>
+					{sync.notice}
+					<a class="shrink-0 underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
+				</div>
+			{/if}
 			{#if settingsContext.saveError}
 				<p role="alert" class="bg-inset px-4 py-2 text-sm text-state-error lg:px-6">
 					{settingsContext.saveError}
@@ -331,7 +461,7 @@
 			<!-- The lead above the page title is chrome a no-scroll surface buys
 		     height back from; layout.css tightens it through --page-header-lead. -->
 			<!-- Above the focused chart backdrop with the header, so the title row does too. -->
-			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,1rem) lg:px-6">
+			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:px-6">
 				<!-- The chart help stands beside the Overview title rather than in the
 			     column's foot, where it spent height the Breakdown needs. Only that
 			     route hands PageHeader an accessory. -->
@@ -339,6 +469,11 @@
 					{#snippet titleAccessory()}
 						{#if isOverview && data.worksite}
 							<ChartHelp committeeGoal={data.worksite.committeeGoal} />
+						{/if}
+					{/snippet}
+					{#snippet titleTrailing()}
+						{#if isOverview && chartBackdropShown && data.worksite && data.workers.length}
+							<OverviewMode />
 						{/if}
 					{/snippet}
 				</PageHeader>
@@ -356,21 +491,22 @@
 				)}
 			>
 				<div
+					{@attach pageMotion}
 					class={cn(
-						'flex min-h-full flex-col p-4 lg:p-6',
+						'flex min-h-full flex-col px-4 pt-3 pb-4 lg:px-6 lg:pt-4 lg:pb-6',
 						edgeToEdge && 'h-full min-h-0',
 						noScrollSurface && 'no-scroll-fill',
 						isMapping && 'mapping-fill',
 						/* The map's canvas is the whole point of the surface: below the
-					   Shell tier the page gives up its own gutter so the drawing
-					   area uses the available width. */
-						(isMapping || isOverview) && 'max-lg:p-2'
+					   Shell tier the page gives up its own side and bottom gutter so
+					   the drawing area uses the available width while keeping title rhythm. */
+						(isMapping || isOverview) && 'max-lg:px-2 max-lg:pb-2'
 					)}
 				>
 					<Card.Root
 						class={cn(
 							'h-full min-h-0 min-w-0 flex-1',
-							edgeToEdge && '[--card-spacing:0px]',
+							(edgeToEdge || scrollsUnderTitle) && '[--card-spacing:0px]',
 							/* The card's own inset doubles the page gutter; on the map it
 						   goes below the Shell tier for the same reason. */
 							(isMapping || isOverview) && 'max-lg:[--card-spacing:0px]',
@@ -415,19 +551,27 @@
 							     takes away; the page's own controls do the same where they
 							     sit. Without this the button is unhittable on /overview. -->
 								<section
-									class="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-3 text-center"
+									class="pointer-events-auto m-auto flex max-w-md flex-col items-center justify-center gap-4 rounded-surface bg-panel p-8 text-center shadow-surface"
 								>
 									<h2 class="text-2xl font-semibold tracking-headline">
-										{m.empty_create_worksite_title()}
+										{m.onboarding_create_title()}
 									</h2>
 									<p class="max-w-md text-sm text-muted-foreground">
 										{m.empty_create_worksite_body()}
 									</p>
 									<Button
-										onclick={() => void firstWorksite.create()}
-										disabled={firstWorksite.creating}
+										class="mt-1 min-h-tap min-w-44"
+										onclick={() =>
+											void (firstWorksite.created
+												? firstWorksite.continueSetup()
+												: firstWorksite.create())}
+										disabled={firstWorksite.creating || firstWorksite.navigating}
 									>
-										{m.empty_new_worksite()}
+										{firstWorksite.creating
+											? m.onboarding_creating()
+											: firstWorksite.created
+												? m.onboarding_continue_setup()
+												: m.empty_new_worksite()}
 									</Button>
 									{#if firstWorksite.error}
 										<p role="alert" class="text-sm text-state-error">{firstWorksite.error}</p>
@@ -461,3 +605,16 @@
 </Tooltip.Provider>
 
 <UnsavedChangesDialog guard={unsaved} />
+{#if joinHost.current}
+	{@const session = joinHost.current}
+	{#key session.id}
+		<JoinWorksiteDialog
+			open={true}
+			replace={session.mode === 'replace'}
+			sessionId={session.id}
+			onOpenChange={(next) => {
+				if (!next) joinHost.close(session.id);
+			}}
+		/>
+	{/key}
+{/if}

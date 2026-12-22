@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-	agitationHref,
-	groupHref,
-	matrixAllHref,
-	matrixCellHref,
-	segmentHref
-} from './summary-links.ts';
+import { writeWorkerFilters } from '#lib/shared/workers/worker-filters.ts';
+import { groupHref, matrixAllHref, matrixCellHref, segmentHref } from './summary-links.ts';
 
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 
@@ -45,19 +40,14 @@ describe('matrixAllHref and matrixCellHref', () => {
 	] as unknown as Parameters<typeof matrixAllHref>[1];
 
 	it('opens the whole-Worksite holders for the All column', () => {
-		expect(matrixAllHref('pay', attributes)).toBe(
-			agitationHref(
-				{ agitationId: 'pay' },
-				{
-					answers: new Map(),
-					missing: new Set(),
-					exactAnswers: new Map(),
-					columns: new Map(),
-					agitations: new Set()
-				},
-				attributes
-			)
-		);
+		const expected = `/workers?${writeWorkerFilters(new URLSearchParams(), {
+			answers: new Map(),
+			missing: new Set(),
+			exactAnswers: new Map(),
+			columns: new Map(),
+			agitations: new Set(['pay'])
+		})}`;
+		expect(matrixAllHref('pay', attributes)).toBe(expected);
 	});
 
 	it('opens a group cell with that group and the one Agitation', () => {
@@ -66,19 +56,14 @@ describe('matrixAllHref and matrixCellHref', () => {
 			'pay',
 			attributes
 		);
-		expect(cell).toBe(
-			agitationHref(
-				{ agitationId: 'pay', group: { attributeId: 'department', answerId: 'front' } },
-				{
-					answers: new Map(),
-					missing: new Set(),
-					exactAnswers: new Map(),
-					columns: new Map(),
-					agitations: new Set()
-				},
-				attributes
-			)
-		);
+		const expected = `/workers?${writeWorkerFilters(new URLSearchParams(), {
+			answers: new Map([['department', ['front']]]),
+			missing: new Set(),
+			exactAnswers: new Map(),
+			columns: new Map(),
+			agitations: new Set(['pay'])
+		})}`;
+		expect(cell).toBe(expected);
 	});
 
 	it('passes the no-value and remainder flags into the cell argument', () => {

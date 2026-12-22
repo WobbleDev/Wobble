@@ -2,7 +2,15 @@ import { recoveryPathFromError } from '#lib/client/data-api.ts';
 import { ApiError } from '#lib/client/api-error.ts';
 import type { BootStatus } from '#lib/client/boot-api.ts';
 
-export type BootFailure = 'required' | 'confirm' | 'wrong' | 'recovery' | 'failed';
+export type BootFailure =
+	'required' | 'confirm' | 'wrong' | 'recovery' | 'too-old' | 'too-new' | 'failed';
+
+const FAILURE_BY_CODE: Record<string, BootFailure> = {
+	boot_wrong_key: 'wrong',
+	database_recovery_required: 'recovery',
+	database_version_too_old: 'too-old',
+	database_version_too_new: 'too-new'
+};
 
 export function createBootForm(
 	initial: BootStatus,
@@ -91,12 +99,7 @@ export function createBootForm(
 				else failure = 'recovery';
 			} catch (error) {
 				recoveryPath = recoveryPathFromError(error) ?? '';
-				failure =
-					error instanceof ApiError && error.code === 'boot_wrong_key'
-						? 'wrong'
-						: error instanceof ApiError && error.code === 'database_recovery_required'
-							? 'recovery'
-							: 'failed';
+				failure = (error instanceof ApiError && FAILURE_BY_CODE[error.code ?? '']) || 'failed';
 				try {
 					status = await host.refresh();
 				} catch {

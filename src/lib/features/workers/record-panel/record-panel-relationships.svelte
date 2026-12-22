@@ -5,7 +5,9 @@
 	 * once, because a Relationship is one normalized pair. Removal reports through
 	 * the status line, whose Undo puts the pair back.
 	 */
+	import { page } from '$app/state';
 	import { tick } from 'svelte';
+	import { recentRelationship } from '#lib/shared/workers/recent-relationship.svelte.ts';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -95,8 +97,17 @@
 
 		saving = true;
 		const report = await runSingleEdit({
-			apply: () => addPair(workerId, otherWorkerId),
-			restore: () => removePair(workerId, otherWorkerId),
+			workerId,
+			apply: async () => {
+				await addPair(workerId, otherWorkerId);
+				const wsId = page.data.worksite?.id;
+				if (wsId) recentRelationship.publish(wsId, workerId, otherWorkerId);
+			},
+			restore: async () => {
+				await removePair(workerId, otherWorkerId);
+				const wsId = page.data.worksite?.id;
+				if (wsId) recentRelationship.discardPair(wsId, workerId, otherWorkerId);
+			},
 			refresh,
 			summary,
 			fallback: m.workers_relationship_add_failed()
@@ -124,8 +135,17 @@
 
 		removing = otherWorkerId;
 		const report = await runSingleEdit({
-			apply: () => onRemoveRelationship(workerId, otherWorkerId),
-			restore: () => onAddRelationship(workerId, otherWorkerId),
+			workerId,
+			apply: async () => {
+				await onRemoveRelationship(workerId, otherWorkerId);
+				const wsId = page.data.worksite?.id;
+				if (wsId) recentRelationship.discardPair(wsId, workerId, otherWorkerId);
+			},
+			restore: async () => {
+				await onAddRelationship(workerId, otherWorkerId);
+				const wsId = page.data.worksite?.id;
+				if (wsId) recentRelationship.publish(wsId, workerId, otherWorkerId);
+			},
 			refresh,
 			summary: m.workers_relationship_removed({ worker: worker.name, other: other.name }),
 			fallback: m.workers_relationship_remove_failed()
@@ -138,15 +158,18 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-3">
-	<div class="flex items-center justify-between gap-2">
-		<h3 id={headingId} bind:this={heading} tabindex="-1" class="label">
-			{m.workers_relationships_heading()}
-		</h3>
-		{#if related.length}
-			<span class="num text-xs text-ink-3" data-testid="relationship-count">
-				{m.workers_relationships_count({ count: related.length })}
+<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-2">
+	<div class="flex min-h-8 items-center justify-between gap-2">
+		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+				{m.workers_relationships_heading()}
+			</h3>
+			<span class="num text-[0.8125rem] font-normal text-ink-3" data-testid="relationship-count">
+				{related.length}
 			</span>
+		</div>
+		{#if !related.length}
+			{@render addRelationshipTrigger()}
 		{/if}
 	</div>
 	{#if related.length}
@@ -183,112 +206,115 @@
 				</li>
 			{/each}
 		</ul>
+		{@render addRelationshipTrigger()}
 	{/if}
-	<!-- The list is a popover over the panel, so opening it moves nothing around it. -->
-	<Popover.Root
-		open={adding}
-		onOpenChange={(open) => {
-			if (open) void openList();
-			else void closeList();
-		}}
-	>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					type="button"
-					variant="ghost"
-					size="sm"
-					class="min-h-tap justify-self-start lg:min-h-8"
-					bind:ref={openButton}
-				>
-					<PlusIcon class="size-4" />
-					{m.workers_relationship_add()}
-				</Button>
-			{/snippet}
-		</Popover.Trigger>
-		<Popover.Content
-			align="start"
-			collisionPadding={8}
-			class="w-72 gap-2 p-2"
-			onOpenAutoFocus={(event) => {
-				event.preventDefault();
-				search?.focus();
+	{#snippet addRelationshipTrigger()}
+		<!-- The list is a popover over the panel, so opening it moves nothing around it. -->
+		<Popover.Root
+			open={adding}
+			onOpenChange={(open) => {
+				if (open) void openList();
+				else void closeList();
 			}}
-			onCloseAutoFocus={(event) => event.preventDefault()}
 		>
-			{#if candidates}
-				<div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-					<Input
-						bind:ref={search}
-						bind:value={query}
-						type="search"
-						placeholder={m.workers_relationship_search()}
-						aria-label={m.workers_relationship_search_aria()}
-						disabled={saving}
-						onkeydown={(event) => {
-							if (event.key === 'Escape') {
-								event.preventDefault();
-								event.stopPropagation();
-								void closeList();
-							}
-						}}
-					/>
-					{#if candidates.matches.length}
-						<ul
-							aria-label={m.workers_relationship_list_aria()}
-							class="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain pb-1"
-						>
-							{#each candidates.matches as { worker: candidate, detail } (candidate.id)}
-								<li>
-									<!-- Kept raw: a full-width candidate row with a swatch, not a button variant. -->
-									<button
-										type="button"
-										class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 lg:min-h-8"
-										aria-label={detail
-											? `${m.workers_relationship_chip({ name: candidate.name, assessment: assessmentLabel(candidate.assessment) })}, ${detail}`
-											: m.workers_relationship_chip({
-													name: candidate.name,
-													assessment: assessmentLabel(candidate.assessment)
-												})}
-										disabled={saving}
-										onclick={() => void add(candidate)}
-									>
-										<SwatchDot color={`var(--${assessmentColorKey(candidate.assessment)})`} />
-										<span class="prose-value min-w-0 flex-1 truncate" title={candidate.name}
-											>{candidate.name}</span
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						type="button"
+						variant="ghost"
+						size="sm"
+						class="min-h-tap shrink-0 justify-self-start lg:min-h-8"
+						bind:ref={openButton}
+					>
+						<PlusIcon class="size-4" />
+						{m.workers_relationship_add()}
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content
+				align="start"
+				collisionPadding={8}
+				class="w-72 gap-2 p-2"
+				onOpenAutoFocus={(event) => {
+					event.preventDefault();
+					search?.focus();
+				}}
+				onCloseAutoFocus={(event) => event.preventDefault()}
+			>
+				{#if candidates}
+					<div class="grid grid-cols-[minmax(0,1fr)] gap-2">
+						<Input
+							bind:ref={search}
+							bind:value={query}
+							type="search"
+							placeholder={m.workers_relationship_search()}
+							aria-label={m.workers_relationship_search_aria()}
+							disabled={saving}
+							onkeydown={(event) => {
+								if (event.key === 'Escape') {
+									event.preventDefault();
+									event.stopPropagation();
+									void closeList();
+								}
+							}}
+						/>
+						{#if candidates.matches.length}
+							<ul
+								aria-label={m.workers_relationship_list_aria()}
+								class="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain pb-1"
+							>
+								{#each candidates.matches as { worker: candidate, detail } (candidate.id)}
+									<li>
+										<!-- Kept raw: a full-width candidate row with a swatch, not a button variant. -->
+										<button
+											type="button"
+											class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 lg:min-h-8"
+											aria-label={detail
+												? `${m.workers_relationship_chip({ name: candidate.name, assessment: assessmentLabel(candidate.assessment) })}, ${detail}`
+												: m.workers_relationship_chip({
+														name: candidate.name,
+														assessment: assessmentLabel(candidate.assessment)
+													})}
+											disabled={saving}
+											onclick={() => void add(candidate)}
 										>
-										{#if detail}
-											<span class="shrink-0 text-xs text-ink-3">{detail}</span>
-										{/if}
-									</button>
-								</li>
-							{/each}
-						</ul>
-					{:else}
-						<p class="px-2 text-sm text-ink-3">
-							{query.trim() ? m.workers_relationship_no_match() : m.workers_relationship_none()}
-						</p>
-					{/if}
-					<!-- The footer sits below the scrolling list, never over it. -->
-					<div class="flex items-center justify-between gap-2 border-t border-rule pt-2">
-						{#if candidates.more}
-							<p class="min-w-0 px-2 text-xs text-ink-3">{m.workers_relationship_narrow()}</p>
+											<SwatchDot color={`var(--${assessmentColorKey(candidate.assessment)})`} />
+											<span class="prose-value min-w-0 flex-1 truncate" title={candidate.name}
+												>{candidate.name}</span
+											>
+											{#if detail}
+												<span class="shrink-0 text-xs text-ink-3">{detail}</span>
+											{/if}
+										</button>
+									</li>
+								{/each}
+							</ul>
+						{:else}
+							<p class="px-2 text-sm text-ink-3">
+								{query.trim() ? m.workers_relationship_no_match() : m.workers_relationship_none()}
+							</p>
 						{/if}
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							class="ml-auto min-h-tap lg:min-h-8"
-							onclick={() => void closeList()}
-						>
-							{m.common_done()}
-						</Button>
+						<!-- The footer sits below the scrolling list, never over it. -->
+						<div class="flex items-center justify-between gap-2 border-t border-rule pt-2">
+							{#if candidates.more}
+								<p class="min-w-0 px-2 text-xs text-ink-3">{m.workers_relationship_narrow()}</p>
+							{/if}
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								class="ml-auto min-h-tap lg:min-h-8"
+								onclick={() => void closeList()}
+							>
+								{m.common_done()}
+							</Button>
+						</div>
 					</div>
-				</div>
-			{/if}
-		</Popover.Content>
-	</Popover.Root>
+				{/if}
+			</Popover.Content>
+		</Popover.Root>
+	{/snippet}
 	{#if related.length && onShowOnMapping}
 		<Button
 			type="button"

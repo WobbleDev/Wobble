@@ -50,42 +50,56 @@
 			</Button>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end">
-		{#each groups as group (group.id)}
-			{@const selected = readFilterValues(group.id)}
-			<DropdownMenu.Sub>
-				<DropdownMenu.SubTrigger>
-					<span>{group.label}</span>
-					{#if selected.length}
-						<Badge variant="secondary" class="num ml-auto">{selected.length}</Badge>
-					{/if}
-				</DropdownMenu.SubTrigger>
-				<DropdownMenu.SubContent>
-					{#if group.options.length === 0}
-						<div class="grid gap-0.5 px-2 py-1.5">
-							<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-							<p class="text-sm text-muted-foreground">
-								{m.workers_filter_add_in_configuration({ label: group.label })}
-							</p>
-						</div>
-					{:else}
-						<DropdownMenu.Group>
-							<DataTableFilterOptionItems
-								options={group.options}
-								{selected}
-								onToggle={(value, checked) => toggleFilter(group.id, value, checked)}
-								assessment={group.assessment}
-							/>
-						</DropdownMenu.Group>
-					{/if}
-				</DropdownMenu.SubContent>
-			</DropdownMenu.Sub>
-		{/each}
+	<DropdownMenu.Content
+		align="end"
+		class="grid max-h-[min(32rem,70vh)] w-[min(20rem,calc(100vw-24px))] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0"
+	>
+		<div class="flex min-h-9 items-center border-b border-rule px-3 py-1.5">
+			<span class="text-sm font-semibold text-ink">{m.workers_filters()}</span>
+		</div>
+		<div class="min-h-0 overflow-y-auto overscroll-contain">
+			{#each groups as group (group.id)}
+				{@const selected = readFilterValues(group.id)}
+				<DropdownMenu.Sub>
+					<DropdownMenu.SubTrigger class="min-h-8 gap-2 [@media(pointer:coarse)]:min-h-11">
+						<span class="min-w-0 flex-1 truncate">{group.label}</span>
+						{#if selected.length}
+							<Badge variant="secondary" class="num ml-auto shrink-0">{selected.length}</Badge>
+						{/if}
+					</DropdownMenu.SubTrigger>
+					<DropdownMenu.SubContent class="w-[min(20rem,calc(100vw-24px))]">
+						{#if group.options.length === 0}
+							<div class="grid gap-0.5 px-3 py-2">
+								<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
+								<p class="text-sm text-muted-foreground">
+									{m.workers_filter_add_in_configuration({ label: group.label })}
+								</p>
+							</div>
+						{:else}
+							<DropdownMenu.Group>
+								<DataTableFilterOptionItems
+									options={group.options}
+									{selected}
+									onToggle={(value, checked) => toggleFilter(group.id, value, checked)}
+									assessment={group.assessment}
+								/>
+							</DropdownMenu.Group>
+						{/if}
+					</DropdownMenu.SubContent>
+				</DropdownMenu.Sub>
+			{/each}
+		</div>
 		{#if activeCount > 0}
-			<DropdownMenu.Separator />
-			<DropdownMenu.Item onSelect={clearAllFilters}>
-				{m.workers_clear_filters()}
-			</DropdownMenu.Item>
+			<div class="border-t border-rule p-2">
+				<Button
+					variant="outline"
+					size="sm"
+					class="min-h-8 w-full justify-center [@media(pointer:coarse)]:min-h-11"
+					onclick={clearAllFilters}
+				>
+					{m.workers_clear_filters()}
+				</Button>
+			</div>
 		{/if}
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

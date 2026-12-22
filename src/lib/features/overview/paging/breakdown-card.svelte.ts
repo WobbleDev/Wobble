@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { paginateReadingRows } from './reading-rows.ts';
 import { createGroupPaging } from './navigation.svelte.ts';
 
@@ -21,7 +22,10 @@ export function createBreakdownPaging(host: { groupingKey: () => string }) {
 			if (JSON.stringify(next) !== JSON.stringify(pages)) pages = next;
 			ready = true;
 		};
-		refresh();
+		// The owning effect watches row identity. Reading pages while measuring
+		// must not subscribe it to its own output and restart the observer
+		// in the middle of a resize notification.
+		untrack(refresh);
 		const observer = new ResizeObserver(refresh);
 		// The body has a fixed layout budget. Rows and footer retain their natural
 		// sizes on every page, so observing them cannot feed paging back into fit.

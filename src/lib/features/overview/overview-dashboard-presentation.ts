@@ -8,9 +8,10 @@ import { assessmentColorFor } from '#lib/shared/workers/assessment.ts';
  * instead of recomputing them; asserted in the spec beside this module.
  */
 
-/** A cell's share of the table maximum, or 0 when the table is empty. */
+/** A cell's share of the table maximum, clamped to 0–1; 0 for zero or a nonpositive maximum. */
 export function heatRatio(count: number, max: number): number {
-	return max === 0 ? 0 : count / max;
+	if (max <= 0 || count <= 0) return 0;
+	return Math.min(1, count / max);
 }
 
 /** A text tone for a filled surface: white, black, or the surface's default ink. */
@@ -20,16 +21,16 @@ export type CellTone = 'white' | 'black' | 'default';
 export type FloorOrigin = 'right bottom';
 
 /**
- * Zero holders take the neutral inset; positive counts mix the cool-slate heat
- * tone into the panel, from 6% at the coldest to 58% at the table maximum.
+ * Zero holders take the unmodified inset; positive counts mix the cool-slate heat
+ * tone into the inset surface at 12 + 36 × √ratio percent (12% near zero, 30% at
+ * one quarter, 48% at peak).
  */
 export function cellShade(ratio: number): string {
-	if (ratio === 0) return 'var(--inset)';
-	return `color-mix(in srgb, var(--heat) ${6 + ratio * 52}%, var(--panel))`;
+	const clamped = Math.min(1, Math.max(0, ratio));
+	if (clamped === 0) return 'var(--inset)';
+	const percent = 12 + 36 * Math.sqrt(clamped);
+	return `color-mix(in srgb, var(--heat) ${percent}%, var(--inset))`;
 }
-
-/** The shade key's stops, from none to the table maximum. */
-export const SHADE_KEY_STEPS = [0, 0.25, 0.5, 0.75, 1];
 
 /** The count-up waits 60ms before starting, so the first dots flicker on first. */
 const ENTRANCE_ANIMATION_COUNTUP_DELAY_MS = 60;

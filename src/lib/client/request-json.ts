@@ -1,9 +1,13 @@
 import { appliedLocale } from '#lib/i18n/locale.ts';
-import { appLocaleHeaderName } from '#lib/shared/app/app-locale-header.ts';
-import { activeWorksiteHeaderName } from '#lib/shared/app/active-worksite-header.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { parseApiResponse } from './api-response.ts';
 import { sendApiRequest } from './transport.ts';
+
+/** Request header naming the Active Worksite (matches `crates/wobble-core/src/request_worksite.rs`). */
+export const activeWorksiteHeaderName = 'x-wobble-worksite';
+
+/** Request header naming the applied app locale (matches `crates/wobble-core/src/handlers/attributes.rs`). */
+export const appLocaleHeaderName = 'x-wobble-locale';
 
 /**
  * The init for a request whose body is JSON: the method, the JSON content type and the

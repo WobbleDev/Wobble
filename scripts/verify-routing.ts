@@ -29,14 +29,7 @@ export interface Selection {
 }
 
 /** Isolated suites e2e-all.sh runs by default, in its order. */
-export const defaultIsolatedSuites = [
-	'boot-lifecycle',
-	'onboarding',
-	'settings',
-	'delete-worksite',
-	'no-scroll-density',
-	'mapping'
-];
+export const defaultIsolatedSuites = ['isolated', 'mapping'];
 
 /** A glob over an `e2e/` file name as a regex; a leading `**` matches any directory. */
 export function globToRegExp(glob: string): RegExp {
@@ -65,9 +58,9 @@ const featureDirs: Record<string, string> = {
 	settings: 'settings-ui'
 };
 
-/** Paths that change what the `ui` suite replays or how it replays it. */
+/** Paths that change what the `ui` suite runs or how `mock-api.ts` serves it. */
 const isUiPath = (path: string, uiSpecs: string[]) =>
-	/^e2e\/(ui-specs\.ts|fixtures\.ts|replay-recordings\.ts|recordings\/.*)$/.test(path) ||
+	/^e2e\/(ui-specs\.ts|fixtures\.ts|mock-api\.ts)$/.test(path) ||
 	/^src\/lib\/(client|contract)\//.test(path) ||
 	(/^e2e\/[^/]+\.spec\.ts$/.test(path) &&
 		uiSpecs.some((glob) => globToRegExp(glob).test(path.slice('e2e/'.length))));
@@ -132,15 +125,10 @@ export function routeChanges(paths: string[], config: RoutingConfig): Selection 
 		}
 	}
 	const selected = [...areas].sort();
-	// no-scroll-density checks every page at each density, so any UI area schedules it.
-	const isolatedSuites = defaultIsolatedSuites.filter(
-		(suite) =>
-			(suite === 'no-scroll-density' && selected.length > 0) ||
-			(config.suites[suite] ?? []).some((glob) =>
-				areasOfSpec(glob.replace(/^\*\*\//, ''), config.areas).some((area) =>
-					selected.includes(area)
-				)
-			)
+	const isolatedSuites = defaultIsolatedSuites.filter((suite) =>
+		(config.suites[suite] ?? []).some((glob) =>
+			areasOfSpec(glob.replace(/^\*\*\//, ''), config.areas).some((area) => selected.includes(area))
+		)
 	);
 	// The ui specs leave the regular suite, so an area that owns one is paired with the ui run.
 	const uiOwners = selected.filter((area) =>

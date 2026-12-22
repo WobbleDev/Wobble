@@ -6,7 +6,6 @@
  * one of the places a Tauri build swaps `fetch` for an `invoke`.
  */
 import { decodeWorksiteCounts, decodeWorksiteId } from './api-decode.ts';
-import type { SavedWorksiteReply } from '#lib/client/generated/SavedWorksiteReply.ts';
 import { storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { jsonInit, requestJson, requestVoid } from './request-json.ts';
 
@@ -31,7 +30,7 @@ export async function createWorksite(templateLocale?: 'en' | 'es-419'): Promise<
 		'/api/worksite',
 		templateLocale ? jsonInit('POST', { templateLocale }) : { method: 'POST' },
 		(status) => `Could not create the worksite (HTTP ${status}).`,
-		(value) => decodeWorksiteId(value as SavedWorksiteReply as unknown)
+		decodeWorksiteId
 	);
 	storeActiveWorksiteId(id);
 }

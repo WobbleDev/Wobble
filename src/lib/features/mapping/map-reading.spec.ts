@@ -1,6 +1,6 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
-import { assessmentCounts, regionCounts, supportReading } from './map-reading.ts';
+import { assessmentCounts, regionCounts } from './map-reading.ts';
 import type { WorkerGraphNode } from './canvas/worker-relationship-map-model.ts';
 import {
 	answerIdOf,
@@ -33,30 +33,6 @@ describe('assessmentCounts', () => {
 
 	it('returns no keys for no workers', () => {
 		expect(assessmentCounts([])).toEqual({});
-	});
-});
-
-describe('supportReading', () => {
-	it('reads Support as Leader, Activist and Supporter against every worker', () => {
-		expect(supportReading(workers)).toEqual({
-			total: 8,
-			support: 4,
-			unassessed: 2,
-			other: 2
-		});
-	});
-
-	it('keeps Unassessed out of both Support and other', () => {
-		expect(supportReading([{ assessment: 'Unassessed' }])).toEqual({
-			total: 1,
-			support: 0,
-			unassessed: 1,
-			other: 0
-		});
-	});
-
-	it('reads an empty worksite as all zeroes', () => {
-		expect(supportReading([])).toEqual({ total: 0, support: 0, unassessed: 0, other: 0 });
 	});
 });
 

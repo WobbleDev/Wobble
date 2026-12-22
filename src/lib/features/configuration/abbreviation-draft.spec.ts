@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { AttributeAnswerDraft } from './attribute-draft.ts';
 import {
 	editAbbreviation,
+	findAbbreviationCollision,
+	normalizeAbbreviationForMatch,
 	renameAnswerValue,
 	abbreviationTooLong,
 	shownAbbreviation
@@ -98,5 +100,77 @@ describe('the Abbreviation limit', () => {
 		expect(
 			abbreviationTooLong(answer({ abbreviation: 'Eleven char', abbreviationOrigin: 'generated' }))
 		).toBe(false);
+	});
+});
+
+describe('abbreviation collision detection', () => {
+	it('normalizes to NFC, trims, and lowercases with en-US rules', () => {
+		expect(normalizeAbbreviationForMatch('  e\u0301T  ')).toBe('ét');
+		expect(normalizeAbbreviationForMatch('ÉT')).toBe('ét');
+	});
+
+	it('returns the first visible sibling with a matching displayed form in the same parent', () => {
+		const a = answer({
+			id: 'a',
+			value: 'Morning',
+			abbreviation: 'AM',
+			abbreviationOrigin: 'edited'
+		});
+		const b = answer({ id: 'b', value: 'Ante Meridiem' });
+		const c = answer({
+			id: 'c',
+			value: 'Also Morning',
+			abbreviation: 'am',
+			abbreviationOrigin: 'edited'
+		});
+		const merged = answer({
+			id: 'd',
+			value: 'Merged',
+			abbreviation: 'AM',
+			abbreviationOrigin: 'edited',
+			mergedInto: 'a'
+		});
+		const otherParent = answer({
+			id: 'e',
+			value: 'Other Parent',
+			parentId: 'p1',
+			abbreviation: 'AM',
+			abbreviationOrigin: 'edited'
+		});
+		const suggestions = new Map([['b', 'am']]);
+		const all = [merged, a, b, c, otherParent];
+		const shown = (item: AttributeAnswerDraft) => shownAbbreviation(item, suggestions);
+
+		expect(findAbbreviationCollision(a, all, shown)?.id).toBe('b');
+		expect(findAbbreviationCollision(b, all, shown)?.id).toBe('a');
+		expect(findAbbreviationCollision(otherParent, all, shown)).toBeNull();
+	});
+
+	it('ignores blank displayed forms and excludes itself', () => {
+		const a = answer({ id: 'a', value: 'One' });
+		const b = answer({ id: 'b', value: 'Two' });
+		const c = answer({ id: 'c', value: 'Three', abbreviation: 'T', abbreviationOrigin: 'edited' });
+		const shown = (item: AttributeAnswerDraft) => shownAbbreviation(item, new Map());
+
+		expect(findAbbreviationCollision(a, [a, b, c], shown)).toBeNull();
+		expect(findAbbreviationCollision(c, [a, b, c], shown)).toBeNull();
+	});
+
+	it('matches composed and decomposed accented characters', () => {
+		const a = answer({
+			id: 'a',
+			value: 'Café',
+			abbreviation: 'CAFE\u0301',
+			abbreviationOrigin: 'edited'
+		});
+		const b = answer({
+			id: 'b',
+			value: 'Café 2',
+			abbreviation: 'café',
+			abbreviationOrigin: 'edited'
+		});
+		const shown = (item: AttributeAnswerDraft) => shownAbbreviation(item, new Map());
+
+		expect(findAbbreviationCollision(a, [a, b], shown)?.id).toBe('b');
 	});
 });

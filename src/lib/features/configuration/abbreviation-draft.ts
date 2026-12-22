@@ -43,3 +43,33 @@ export function abbreviationTooLong(answer: AttributeAnswerDraft): boolean {
 		graphemeCount((answer.abbreviation ?? '').trim()) > ABBREVIATION_LIMIT
 	);
 }
+
+/**
+ * Normalize an abbreviation form for advisory sibling collision comparison:
+ * NFC, trimmed, and case-folded using en-US lowercasing for both interface languages.
+ */
+export function normalizeAbbreviationForMatch(text: string): string {
+	return text.normalize('NFC').trim().toLocaleLowerCase('en-US');
+}
+
+/**
+ * Find the first visible, nondeleted sibling answer (in display order) within the same
+ * parent whose displayed form collides with `answer`'s displayed form. Excludes `answer.id`
+ * and returns null when empty or unique.
+ */
+export function findAbbreviationCollision(
+	answer: AttributeAnswerDraft,
+	siblings: readonly AttributeAnswerDraft[],
+	getShown: (candidate: AttributeAnswerDraft) => string
+): AttributeAnswerDraft | null {
+	const target = normalizeAbbreviationForMatch(getShown(answer));
+	if (!target) return null;
+	const parent = answer.parentId || undefined;
+	for (const sibling of siblings) {
+		if (sibling.id === answer.id || sibling.mergedInto) continue;
+		if ((sibling.parentId || undefined) !== parent) continue;
+		const other = normalizeAbbreviationForMatch(getShown(sibling));
+		if (other && other === target) return sibling;
+	}
+	return null;
+}

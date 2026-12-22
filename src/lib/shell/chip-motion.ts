@@ -11,10 +11,10 @@ import { MOTION_MS, transitionParams } from './motion-tokens.ts';
  */
 export function chip(
 	node: Element,
-	{ reduced = false }: { reduced?: boolean } = {},
+	{ reduced = false, duration = MOTION_MS.fast }: { reduced?: boolean; duration?: number } = {},
 	{ direction }: { direction: 'in' | 'out' | 'both' }
 ) {
-	const params = transitionParams(MOTION_MS.fast, reduced);
+	const params = transitionParams(duration, reduced);
 	return direction === 'out' ? fade(node, params) : scale(node, { start: 0.92, ...params });
 }
 

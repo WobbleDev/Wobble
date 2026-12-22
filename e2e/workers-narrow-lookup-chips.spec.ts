@@ -90,13 +90,23 @@ for (const [width, textSize] of [
 		await settleLayout(page);
 
 		const search = page.locator('[data-worker-search]');
+		const count = page.getByTestId('worker-count');
 		const newWorker = page.locator('[data-new-worker-trigger]');
 		await expect(search).toBeVisible();
-		const [s, n] = await Promise.all([settledBox(search), settledBox(newWorker)]);
+		await expect(count).toBeVisible();
+		await expect(newWorker).toBeVisible();
+		const [s, c, n] = await Promise.all([
+			settledBox(search),
+			settledBox(count),
+			settledBox(newWorker)
+		]);
 		expect(s!.x).toBeGreaterThanOrEqual(0);
 		expect(s!.x + s!.width).toBeLessThanOrEqual(width);
-		expect(s!.y).toBeGreaterThanOrEqual(n!.y + n!.height - 1);
-		await expect(newWorker).toBeVisible();
+		expect(c!.x).toBeGreaterThanOrEqual(0);
+		expect(c!.x + c!.width).toBeLessThanOrEqual(width);
+		// 4.03: below 30rem, search sits on line one and actions (including New Worker) sit on line two.
+		expect(n!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1);
+		expect(n!.x).toBeGreaterThanOrEqual(0);
 		expect(n!.x + n!.width).toBeLessThanOrEqual(width);
 
 		await search.fill('Worker 01');

@@ -111,3 +111,28 @@ test('the shell enforces the rule at the floor and relaxes it below', async ({ p
 	await page.setViewportSize({ width: 1024, height: 624 });
 	await expect(viewport).toHaveCSS('overflow-y', 'auto');
 });
+
+test('the import dialog caps height to the viewport and keeps its footer reachable', async ({
+	page
+}) => {
+	for (const size of [
+		{ width: 900, height: 660 },
+		{ width: 375, height: 667 }
+	]) {
+		await page.setViewportSize(size);
+		await page.goto('/overview');
+		await appReady(page);
+		await page.getByRole('button', { name: 'Import contacts' }).click();
+
+		const dialog = page.getByRole('dialog', { name: 'Import contacts from CSV' });
+		await expect(dialog).toBeVisible();
+		await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+		const box = (await dialog.boundingBox())!;
+		expect(box.height).toBeLessThanOrEqual(size.height - 32 + 1);
+
+		const footer = dialog.locator('[data-slot="dialog-footer"]');
+		const footerBox = (await footer.boundingBox())!;
+		expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(box.y + box.height + 1);
+		await page.keyboard.press('Escape');
+	}
+});

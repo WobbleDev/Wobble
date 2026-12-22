@@ -27,11 +27,16 @@
 	import DataTableBulkBar from './bulk-actions/bulk-bar.svelte';
 	import { createWorkersSelection } from './selection/selection.svelte.ts';
 	import { createWorkersColumnOrder } from './columns/order-state.svelte.ts';
+	import { createColumnResize, measureColumns } from './columns/column-resize.svelte.ts';
 	import { createWorkersColumnFit } from './columns/column-fit.svelte.ts';
 	import { createWorkersUrlFilters } from './filters/url-filters.svelte.ts';
 	import { createWorkersKeyboard } from './keyboard/keyboard.svelte.ts';
 	import { createCohortRebuild } from './record/cohort-rebuild.svelte.ts';
 	import { createGridFocusReturn } from './keyboard/grid-focus-return.ts';
+	import { selectShortcutHints } from './shortcut-hints.ts';
+	import { confirmWorkerRows } from '#lib/shared/ui/confirm-change.ts';
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
+	import { createRecordOrigin } from '../record-panel/record-origin.svelte.ts';
 	import StatusLine from '#lib/features/workers/status-line.svelte';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import {
@@ -130,22 +135,127 @@
 		person
 	}: DataTableProps = $props();
 	let scrollViewport = $state<HTMLElement | null>(null);
-	/** The bulk bar's own element, measured so the fixed status line can sit above it. */
-	let bulkBarElement = $state<HTMLDivElement | null>(null);
-	/** The bulk bar's measured height in px; 0 while no rows are checked. */
-	let bulkBarHeight = $state(0);
+	/** Pending bulk batch failure surfaced in the table footer so the toolbar never shifts. */
+	let bulkErrorMessage = $state<string | null>(null);
 	/** The view's one status line; this table reports into it like every edit path. */
 	const editModel = getEditModel();
+	/** Captures the originating row center for the desktop record panel opening motion (5.01). */
+	const recordOrigin = createRecordOrigin();
 
 	function reportEdit(report: DataTableEditReport) {
 		editModel.report(report);
 	}
+
+	// 4.20 / 11.13: confirm visible changed or restored rows once after a successful refresh.
+	$effect(() => {
+		return editModel.setWorkersConfirmedHandler((workerIds) => {
+			const visibleIds = new Set(rows.map((row) => row.original.id));
+			let outsideFiltersCount = 0;
+			let firstOffscreenId: string | null = null;
+			const toFlash: string[] = [];
+
+			for (const id of workerIds) {
+				if (!visibleIds.has(id)) {
+					outsideFiltersCount += 1;
+					continue;
+				}
+				const mounted = scrollViewport?.querySelector<HTMLElement>(
+					`tr[data-worker-id="${CSS.escape(id)}"]`
+				);
+				if (mounted) {
+					toFlash.push(id);
+				} else if (firstOffscreenId === null) {
+					firstOffscreenId = id;
+				}
+			}
+
+			if (toFlash.length > 0) {
+				void tick().then(() => confirmWorkerRows(scrollViewport, toFlash));
+			}
+
+			const targetId = firstOffscreenId;
+			const showEditedWorker = targetId
+				? () => {
+						const index = rows.findIndex((row) => row.original.id === targetId);
+						if (index < 0) return;
+						virtualization.scrollToIndex(index);
+						void keyboard.focusCell(targetId, effectiveActive?.columnId ?? 'name');
+					}
+				: null;
+
+			return { outsideFiltersCount, showEditedWorker };
+		});
+	});
+
+	// 4.10: track focus context for the footer shortcut hints without intercepting keys.
+	let hintFocus = $state<{
+		modalOrComposing: boolean;
+		resizeHandleFocused: boolean;
+		headerFocused: boolean;
+		gridFocused: boolean;
+	}>({
+		modalOrComposing: false,
+		resizeHandleFocused: false,
+		headerFocused: false,
+		gridFocused: false
+	});
+
+	const platformModifier =
+		typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent) ? '⌘' : 'Ctrl';
+
+	function updateHintFocus(target: EventTarget | null) {
+		const el = target instanceof Element ? target : null;
+		const composing = Boolean(
+			el && el.closest('input, textarea, select, [contenteditable="true"], [role="combobox"]')
+		);
+		const modal = Boolean(el && el.closest('[role="dialog"], [role="alertdialog"]'));
+		hintFocus = {
+			modalOrComposing: modal || composing,
+			resizeHandleFocused: Boolean(el?.closest('.resize-handle')),
+			headerFocused: Boolean(el?.closest('thead th')),
+			gridFocused: Boolean(el?.closest('tbody td[data-column-id]'))
+		};
+	}
+
+	$effect(() => {
+		const onFocusIn = (event: FocusEvent) => updateHintFocus(event.target);
+		const onFocusOut = () => {
+			void tick().then(() => updateHintFocus(document.activeElement));
+		};
+		document.addEventListener('focusin', onFocusIn);
+		document.addEventListener('focusout', onFocusOut);
+		return () => {
+			document.removeEventListener('focusin', onFocusIn);
+			document.removeEventListener('focusout', onFocusOut);
+		};
+	});
 
 	// The header checkbox governs the rows the filters match, so the selection
 	// follows the filtered row model — not the data prop, and not the mounted rows.
 	const selection = createWorkersSelection(
 		() => data,
 		() => editModel.flushDrafts()
+	);
+
+	const activeShortcutHints = $derived(
+		selectShortcutHints(
+			{
+				...hintFocus,
+				hasSelection: selection.count > 0
+			},
+			{
+				clearSelection: m.workers_clear_selection(),
+				resize: m.workers_shortcut_resize(),
+				resetWidth: m.workers_shortcut_reset_width(),
+				moveColumn: m.workers_shortcut_move_column(),
+				move: m.workers_shortcut_move(),
+				select: m.workers_shortcut_select(),
+				extend: m.workers_shortcut_extend(),
+				find: m.workers_search_name(),
+				newWorker: m.workers_new_worker()
+			},
+			platformModifier
+		)
 	);
 
 	const table = createTable({
@@ -189,21 +299,6 @@
 
 	$effect(() => {
 		selection.setVisibleIds(rows.map((row) => row.original.id));
-	});
-
-	// The status line is fixed to the viewport, so it reads the bulk bar's height from
-	// here: measured rather than assumed, because a wrapped bar changes height.
-	$effect(() => {
-		const element = bulkBarElement;
-		if (!element) {
-			bulkBarHeight = 0;
-			return;
-		}
-		const measure = () => (bulkBarHeight = element.offsetHeight);
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		measure();
-		return () => observer.disconnect();
 	});
 
 	/**
@@ -352,8 +447,23 @@
 				minWidth: column.columnDef.meta?.minWidth,
 				grow: column.columnDef.meta?.grow
 			})),
-		wideAttributes: () => attributes.length >= WIDE_ATTRIBUTES_MIN,
 		nameRem: () => nameRem
+	});
+
+	const resize = createColumnResize({ measure: (id) => measureColumns(scrollViewport, id) });
+	let frameWidth = $state(0);
+	const layoutKey = $derived(
+		JSON.stringify(
+			table
+				.getVisibleLeafColumns()
+				.map((column) => [column.id, column.columnDef.meta?.width, column.columnDef.meta?.minWidth])
+		)
+	);
+	$effect(() => {
+		void layoutKey;
+		void frameWidth;
+		void mobileViewport.current;
+		resize.reset();
 	});
 
 	const rows = $derived(table.getRowModel().rows);
@@ -382,7 +492,7 @@
 		},
 		reportAdded: (name, refreshed, created) => {
 			// Undo is bound to this Worker by value (ticket 25).
-			const added = refreshed ? 'Added ' + name : m.workers_added_not_refreshed({ name });
+			const added = refreshed ? m.workers_added({ name }) : m.workers_added_not_refreshed({ name });
 			editModel.setStatus(added, async () => {
 				await onDeleteWorker(created.id);
 				await onRefresh();
@@ -527,9 +637,14 @@
 
 	/** A row opened from the table: the record opens and the rows now showing become its cohort. */
 	async function onOpenRow(workerId: string): Promise<boolean> {
+		const rowElement =
+			scrollViewport?.querySelector<HTMLElement>(`tr[data-worker-id="${CSS.escape(workerId)}"]`) ??
+			null;
 		const opened = await onSelectWorker(workerId);
 		if (opened) {
-			record.capture({ workerId, columnId: effectiveActive?.columnId ?? 'name' });
+			const columnId = effectiveActive?.columnId ?? 'name';
+			recordOrigin.capture(workerId, columnId, rowElement);
+			record.capture({ workerId, columnId });
 		}
 		return opened;
 	}
@@ -643,14 +758,17 @@
 
 <!-- Padding leaves room for the panel's ring and shadow; nothing above this clips overflow.
      The record card overhangs the table card by the same 0.625rem at its top and its bottom.
-     The bottom edge sits where the Mapping canvas's does: flush with the shell's gutter.
-     Below lg there is no panel, so the card runs down over the shell's bottom gutter
-     (1rem) and the bulk bar, last in the card, ends at the bottom of the viewport. -->
-<div
-	class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0 max-lg:h-[calc(100%+1rem)] max-lg:shrink-0"
->
-	<div class="relative flex min-h-0 min-w-0 flex-1 gap-4">
+     The bottom edge sits where the Mapping canvas's does: flush with the shell's gutter. -->
+<div class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0">
+	<div
+		class="relative flex min-h-0 min-w-0 flex-1 gap-4"
+		style="--workers-card-width: 21rem"
+		style:--workers-card-space={!mobileViewport.current && cardOpen
+			? 'var(--workers-card-width)'
+			: '0px'}
+	>
 		<div
+			bind:clientWidth={frameWidth}
 			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface"
 		>
 			<p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="workers-column-notice">
@@ -668,10 +786,28 @@
 				{agitations}
 				{languages}
 				{savedViews}
+				{selection}
+				onOpenSummary={openSummary}
 				workerCount={table.getFilteredRowModel().rows.length}
-			/>
+			>
+				{#snippet bulkActions()}
+					<DataTableBulkBar
+						{selection}
+						workers={data}
+						{attributes}
+						{languages}
+						{reportEdit}
+						onErrorChange={(message) => (bulkErrorMessage = message)}
+						onBeforeDelete={gridFocus.noteRemoval}
+						onAfterDelete={gridFocus.afterRemoval}
+						onFocusReturn={gridFocus.afterRemoval}
+					/>
+				{/snippet}
+			</DataTableFilterBar>
 			<SavedViewReviewDialog views={savedViews} {attributes} />
-			<div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+			<!-- Keep each column in place when opening a Worker, but make the last
+                 column reachable without closing the card. Only the scrollport narrows. -->
+			<div class="grid-frame relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:min-h-56">
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div
@@ -700,19 +836,30 @@
 						aria-rowcount={mobileViewport.current ? undefined : rows.length + 1}
 						aria-colcount={mobileViewport.current ? undefined : tableColspan}
 						class="w-auto table-fixed p-0"
-						style={columnFit.style}
+						style={resize.sizes
+							? `${columnFit.style}width:${resize.sizes.total}px;`
+							: columnFit.style}
+						data-stack-headings={(!mobileViewport.current &&
+							attributes.length < WIDE_ATTRIBUTES_MIN &&
+							columnFit.shrinking) ||
+							undefined}
 					>
 						<Table.Header class="sticky top-0 z-20 bg-panel">
 							{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
 								<Table.Row aria-rowindex={mobileViewport.current ? undefined : 1}>
 									{#each headerGroup.headers as header (header.id)}
 										{@const sorted = header.column.getIsSorted()}
+										{@const id = header.column.id}
+										{@const width = resize.sizes?.widths[id]}
 										{@const meta = header.column.columnDef.meta}
 										<Table.Head
 											colspan={header.colSpan}
-											data-column-id={header.column.id}
+											data-column-id={id}
+											data-resize-min={meta?.minWidth}
 											data-workers-mobile-width={meta?.mobileWidth ? '' : undefined}
-											draggable={columnOrder.isMovableColumn(header.column.id) ? 'true' : undefined}
+											draggable={!resize.active && columnOrder.isMovableColumn(header.column.id)
+												? 'true'
+												: undefined}
 											data-dragging={columnOrder.draggingColumnId === header.column.id || undefined}
 											data-drop-target={columnOrder.dropTargetColumnId === header.column.id ||
 												undefined}
@@ -727,7 +874,9 @@
 											onkeydown={(event: KeyboardEvent) =>
 												columnOrder.onHeaderKeydown(event, header.column.id)}
 											data-pin={meta?.pin}
-											style={columnStyle(meta)}
+											style={width
+												? `${columnStyle(meta) ?? ''}width:${width}px;`
+												: columnStyle(meta)}
 											aria-sort={!header.column.getCanSort()
 												? undefined
 												: sorted === 'asc'
@@ -741,6 +890,7 @@
 												// `text-2xs`, one step down, which would leave a fixed
 												// header smaller than the sortable one beside it.
 												'label',
+												!meta?.pin && 'relative',
 												meta?.widthClass,
 												pinClass(meta),
 												header.column.id === 'selection' && 'py-1 lg:py-2',
@@ -753,6 +903,35 @@
 										>
 											{#if !header.isPlaceholder}
 												<FlexRender {header} />
+											{/if}
+											{#if !mobileViewport.current && id !== 'selection'}
+												<!-- Kept raw: this narrow handle lives inside the heading's trailing padding. -->
+												<button
+													type="button"
+													class="resize-handle"
+													tabindex={id === 'name' ? 0 : -1}
+													aria-label={m.workers_resize_column({ column: meta?.label ?? id })}
+													title={m.workers_resize_hint()}
+													aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home"
+													data-resizing={resize.active === id}
+													onpointerdown={(event) => {
+														if (event.button !== 0 || !event.isPrimary) return;
+														event.preventDefault();
+														event.currentTarget.focus({ preventScroll: true });
+														event.currentTarget.setPointerCapture(event.pointerId);
+														resize.begin(id, event.clientX);
+													}}
+													onpointermove={(event) => {
+														if (resize.active === id) resize.move(event.clientX);
+													}}
+													onpointerup={() => resize.finish()}
+													onpointercancel={() => resize.finish(true)}
+													onlostpointercapture={() => resize.finish(true)}
+													onkeydown={(event) => resize.keydown(event, id)}
+													onclick={(event) => {
+														if (event.detail === 0 || event.detail === 2) resize.reset();
+													}}
+												></button>
 											{/if}
 										</Table.Head>
 									{/each}
@@ -772,7 +951,9 @@
 											class={cn(meta?.widthClass, pinClass(meta))}
 										>
 											{#if column.id === 'name'}
-												<span class="block truncate text-ink-3">{m.workers_unnamed_worker()}</span>
+												<span class="block leading-tight wrap-anywhere whitespace-normal text-ink-3"
+													>{m.workers_unnamed_worker()}</span
+												>
 											{/if}
 										</Table.Cell>
 									{/each}
@@ -809,6 +990,9 @@
 												: null}
 											onActivate={activateCell}
 											checked={selection.isSelected(item.row.id)}
+											lastOpened={!cardOpen &&
+												selection.count === 0 &&
+												heldCard.worker?.id === item.row.id}
 											open={!newWorker.open && item.row.id === person.workersSelectedId}
 										/>
 									{/if}
@@ -831,6 +1015,13 @@
 						{@render workersEmptyState()}
 					</div>
 				{/if}
+				{#if resize.guide !== null}
+					<div
+						aria-hidden="true"
+						class="pointer-events-none absolute top-0 bottom-0 z-30 w-px bg-ink"
+						style:left="{resize.guide}px"
+					></div>
+				{/if}
 				{#if columnFit.overflowing && !columnFit.scrolledToEnd}
 					<div
 						data-testid="workers-scroll-fade"
@@ -839,34 +1030,28 @@
 					></div>
 				{/if}
 			</div>
-			<!-- At lg the footer is one fixed-height slot: the hint line, or the bulk bar laid
-			     over it, and the status line floats above it — none of them resizes the table.
-			     Below lg the bar stays in flow under the status line, and its measured height
-			     keeps the fixed status line clear of the bar's actions. -->
-			<div
-				class="relative flex shrink-0 flex-col max-lg:flex-col-reverse lg:h-12"
-				style="--bulk-bar-height: {bulkBarHeight}px"
-			>
-				{#if selection.count === 0}
+			<!-- Reserve the normal shortcut footer slot with the Escape summary while rows are selected. -->
+			<div class="relative flex shrink-0 flex-col lg:min-h-12">
+				{#if activeShortcutHints.length > 0}
 					<p
 						data-testid="shortcut-hint"
-						class="hidden h-full items-center border-t border-rule px-4 text-xs text-ink-3 lg:flex"
+						class="hidden h-12 max-h-12 flex-1 items-center gap-x-4 overflow-hidden border-t border-rule px-4 py-1 text-xs whitespace-nowrap text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
 					>
-						{m.workers_shortcut_hint()}
+						{#each activeShortcutHints as hint (hint.id)}
+							<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+								><kbd
+									class="inline-flex h-5 items-center rounded-sm border border-rule bg-inset px-1 font-mono text-[0.6875rem] leading-none text-ink"
+									>{hint.keys}</kbd
+								><span>{hint.label}</span></span
+							>
+						{/each}
 					</p>
 				{/if}
-				<DataTableBulkBar
-					{selection}
-					workers={data}
-					{attributes}
-					{languages}
-					{reportEdit}
-					onOpenSummary={openSummary}
-					bind:barRef={bulkBarElement}
-					onBeforeDelete={gridFocus.noteRemoval}
-					onAfterDelete={gridFocus.afterRemoval}
-					onFocusReturn={gridFocus.afterRemoval}
-				/>
+				{#if bulkErrorMessage}
+					<p class="border-t border-rule bg-inset px-3 py-1.5 text-xs lg:px-4" role="alert">
+						<SaveStatus state="failed">{bulkErrorMessage}</SaveStatus>
+					</p>
+				{/if}
 				<StatusLine />
 			</div>
 		</div>
@@ -879,6 +1064,7 @@
 				<RecordPanel
 					onClose={closeRecordPanel}
 					worker={heldCard.worker}
+					origin={recordOrigin.current}
 					creating={heldCard.creating
 						? { onCreate: newWorker.create, onCancel: newWorker.cancel }
 						: null}
@@ -956,6 +1142,78 @@
 {/if}
 
 <style>
+	.resize-handle {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 0;
+		width: 0.5rem;
+		cursor: col-resize;
+		touch-action: none;
+	}
+	.resize-handle::after {
+		content: '';
+		position: absolute;
+		inset: 24% 0 24% auto;
+		width: 1px;
+		background: var(--rule);
+		transition: background-color var(--motion-fast);
+	}
+	.resize-handle:is(:hover, :focus-visible, [data-resizing='true'])::after {
+		background: var(--ink);
+		width: 2px;
+	}
+	.resize-handle:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: -2px;
+	}
+
+	.grid-frame :global(tr[aria-current='true']:not([aria-selected='true']) > td) {
+		background-color: color-mix(in oklab, var(--action) 7%, var(--panel));
+	}
+	.grid-frame :global(td[data-pin='name'] [data-name-cell]) {
+		transition: color var(--motion-fast) var(--ease-out);
+	}
+	.grid-frame :global(tr[aria-selected='true'] > td:first-child) {
+		box-shadow: inset 2px 0 var(--action);
+	}
+	.grid-frame :global(tr[aria-current='true'] [data-name-cell]) {
+		font-weight: 600;
+	}
+	.grid-frame :global(tr[data-last-opened] > td[data-pin='name']) {
+		background-color: var(--inset);
+	}
+	.grid-frame :global(tr[data-last-opened] [data-name-cell]) {
+		font-weight: 600;
+	}
+	.grid-frame :global([data-cell-empty]) {
+		color: var(--ink-3);
+	}
+	.grid-frame :global(th[data-drop-target='true']) {
+		background: var(--inset);
+		box-shadow: inset 3px 0 var(--action);
+	}
+	.grid-frame :global(td:has([aria-expanded='true'])) {
+		outline: 1px solid var(--rule-strong);
+		outline-offset: -2px;
+	}
+	[data-testid='shortcut-hint'] {
+		animation: actions-in var(--motion-base) var(--ease-out);
+	}
+	@keyframes actions-in {
+		from {
+			translate: 0 -3px;
+			opacity: 0.45;
+		}
+	}
+
+	.grid-frame {
+		margin-inline-end: var(--workers-card-space);
+	}
+
+	.grid-frame :global([data-slot='table-container']) {
+		width: calc(100% + var(--workers-card-space));
+	}
+
 	/* Below lg every header carries two 44px controls, so the column keeps the width the
 	   cell declared for its full label. The value rides each cell's custom property; the
 	   table's fit logic and its desktop widths are untouched. */

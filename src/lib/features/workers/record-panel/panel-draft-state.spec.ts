@@ -95,7 +95,7 @@ describe('PanelDraftState', () => {
 		expect(state.baseChanged).toBe(false);
 		expect(state.stored).toBe(true);
 		expect(state.ready).toBe(true);
-		expect(state.restoreRevision).toBe(1);
+		expect(state.editorRevision).toBe(1);
 	});
 
 	it('reads only the draft of the Worker a key run settles on', async () => {
@@ -175,6 +175,64 @@ describe('PanelDraftState', () => {
 		expect(calls).toEqual([]);
 	});
 
+	it('waits for the latest selection to settle even when returning to the same Worker', async () => {
+		vi.useFakeTimers();
+		try {
+			const { calls } = scriptFetch({
+				'GET /api/worker-drafts/w1': () => draftReply(null)
+			});
+			const state = new PanelDraftState();
+
+			const first = state.load(worker(), []);
+			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS - 1);
+			const next = state.load(worker({ id: 'w2' }), []);
+			const back = state.load(worker(), []);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(calls).toHaveLength(0);
+			expect(state.ready).toBe(false);
+			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
+			await Promise.all([first, next, back]);
+
+			expect(calls.map((call) => call.path)).toEqual(['/api/worker-drafts/w1']);
+			expect(state.ready).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('ignores an old draft that arrives after returning to the same Worker and typing', async () => {
+		vi.useFakeTimers();
+		try {
+			let release: (reply: ScriptedReply) => void = () => {};
+			const slowReply = new Promise<ScriptedReply>((resolve) => {
+				release = resolve;
+			});
+			let reads = 0;
+			scriptFetch({
+				'GET /api/worker-drafts/w1': () => (++reads === 1 ? slowReply : draftReply(null))
+			});
+			const state = new PanelDraftState();
+			const first = state.load(worker(), []);
+			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
+			const next = state.load(worker({ id: 'w2' }), []);
+			const back = state.load(worker(), []);
+			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
+			await Promise.all([next, back]);
+			state.setField('name', 'Ada B.');
+
+			release(draftReply(storedDraft()));
+			await first;
+
+			expect(reads).toBe(2);
+			expect(state.editorRevision).toBe(0);
+			expect(state.open.name).toBe('Ada B.');
+			expect(state.restoredAt).toBeNull();
+			expect(state.stored).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('drops a late stored draft for a Worker the panel has since left', async () => {
 		vi.useFakeTimers();
 		try {
@@ -206,6 +264,98 @@ describe('PanelDraftState', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('leaving the panel cancels a pending read before it can remove a newer draft', async () => {
+		vi.useFakeTimers();
+		try {
+			let release: (reply: ScriptedReply) => void = () => {};
+			const { calls } = scriptFetch({
+				'GET /api/worker-drafts/w1': () =>
+					new Promise<ScriptedReply>((resolve) => {
+						release = resolve;
+					}),
+				'DELETE /api/worker-drafts/w1': () => ({})
+			});
+			const state = new PanelDraftState();
+			const first = state.load(worker(), []);
+			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
+
+			state.leave();
+			release(draftReply(storedDraft({ update: base! })));
+			await first;
+
+			expect(calls.map((call) => call.method)).toEqual(['GET']);
+			expect(state.workerId).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([200, 500])(
+		'ignores an earlier visit’s draft save response (HTTP %s)',
+		async (status) => {
+			vi.useFakeTimers();
+			try {
+				let release: (reply: ScriptedReply) => void = () => {};
+				scriptFetch({
+					'GET /api/worker-drafts/w1': () => draftReply(null),
+					'PUT /api/worker-drafts/w1': () =>
+						new Promise<ScriptedReply>((resolve) => {
+							release = resolve;
+						})
+				});
+				const state = new PanelDraftState();
+				const first = state.load(worker(), []);
+				await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
+				await first;
+				const save = state.save('w1', storedDraft());
+				const next = state.load(worker({ id: 'w2' }), []);
+				const back = state.load(worker(), []);
+				await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
+				await Promise.all([next, back]);
+				state.markUnsaved();
+				release({ status });
+				await save;
+
+				expect(state.status).toBe('unsaved');
+				expect(state.stored).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+	);
+
+	it('keeps newer typing marked unsaved when a previous save succeeds', async () => {
+		scriptFetch({
+			'GET /api/worker-drafts/w1': () => draftReply(null),
+			'PUT /api/worker-drafts/w1': () => ({})
+		});
+		const state = new PanelDraftState();
+		await state.load(worker(), []);
+		const saving = state.save('w1', storedDraft());
+		state.markUnsaved();
+		await saving;
+		expect(state.stored).toBe(true);
+		expect(state.status).toBe('unsaved');
+	});
+
+	it('cleans up a successful save acknowledged after the editor closes', async () => {
+		const { calls } = scriptFetch({
+			'GET /api/worker-drafts/w1': () => draftReply(null),
+			'PUT /api/worker-drafts/w1': () => ({}),
+			'DELETE /api/worker-drafts/w1': () => ({})
+		});
+		const state = new PanelDraftState();
+		await state.load(worker(), []);
+		state.markUnsaved();
+		const saving = state.save('w1', storedDraft());
+		state.markClean();
+		await saving;
+
+		expect(calls.map((call) => call.method)).toEqual(['GET', 'PUT', 'DELETE']);
+		expect(state.status).toBe('idle');
+		expect(state.stored).toBe(false);
 	});
 
 	it('Discard forgets the stored draft and closes what it reopened', async () => {

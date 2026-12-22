@@ -39,8 +39,12 @@
 </script>
 
 {#if attributes.length > 0}
-	<section aria-labelledby={headingId} class="grid gap-3">
-		<h3 id={headingId} class="label">{m.workers_attributes_heading()}</h3>
+	<section aria-labelledby={headingId} class="grid gap-2">
+		<div class="flex min-h-8 items-center justify-between gap-2">
+			<h3 id={headingId} class="text-sm font-semibold text-ink">
+				{m.workers_attributes_heading()}
+			</h3>
+		</div>
 		<dl class="grid gap-3">
 			{#each attributes as attribute (attribute.id)}
 				<RecordPanelAttribute

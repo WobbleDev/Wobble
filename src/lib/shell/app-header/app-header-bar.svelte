@@ -1,17 +1,22 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	/**
 	 * The top bar: the breadcrumbs, and the contact import.
 	 *
 	 * The Worksite mutation actions live on the data views only — Overview,
 	 * Workers, Mapping — while theme and navigation stay shared everywhere.
 	 */
+	import { getContext } from 'svelte';
+	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { page } from '$app/state';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import UploadIcon from '@lucide/svelte/icons/upload';
+	import * as Popover from '#lib/components/ui/popover/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { syncDotClass, syncDotTone } from '#lib/shared/sync/status-summary.ts';
 	import IconTip from '#lib/shared/ui/icon-tip.svelte';
 	import AppBreadcrumbs from './app-breadcrumbs.svelte';
 	import ContactCsvImportDialog from '../../features/workers/contact-import/contact-csv-import-dialog.svelte';
@@ -20,11 +25,14 @@
 
 	let {
 		worksite,
+		importInPage = false,
 		class: className
 	}: {
 		worksite: Worksite | null;
+		importInPage?: boolean;
 		class?: string;
 	} = $props();
+	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const rail = Sidebar.useSidebar();
 	/** Import contacts mutates the Worksite, so it stands on the
 	    data views and nowhere else. */
@@ -47,14 +55,16 @@
 			{#snippet child({ props })}
 				<Button
 					{...props}
+					data-nav-menu-trigger
+					data-shell-icon-button
 					variant="ghost"
 					size="icon"
-					class="size-tap shrink-0 p-0 lg:hidden"
+					class="inline-grid size-9 shrink-0 place-items-center p-0 lg:hidden coarse:size-11"
 					aria-label={m.shell_open_navigation()}
 					aria-expanded={rail.openMobile}
 					onclick={() => rail.toggle()}
 				>
-					<MenuIcon />
+					<MenuIcon class="size-[1.125rem]" strokeWidth={1.75} />
 				</Button>
 			{/snippet}
 		</IconTip>
@@ -66,18 +76,46 @@
 		data-tauri-drag-region
 		class="pointer-events-auto col-start-3 row-start-1 flex items-center gap-1 lg:order-3 lg:col-auto lg:row-auto lg:ml-auto lg:gap-2"
 	>
-		{#if worksite && isDataView}
+		{#if sync.status && sync.status.mode !== 'off'}
+			<Popover.Root>
+				<Popover.Trigger
+					data-mobile-sync-pill
+					class="rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2"
+					><span
+						class="inline-block size-2 rounded-full {syncDotClass(syncDotTone(sync.status))}"
+						aria-hidden="true"
+					></span>
+					{sync.label}</Popover.Trigger
+				>
+				<Popover.Content align="end" class="grid gap-2 text-sm">
+					<strong>{m.sync_count(sync.counts)}</strong>
+					<p>{m.sync_queue({ count: sync.status.queued })}</p>
+					<p>{m.sync_confirmed({ time: sync.time(sync.status.confirmedAt) })}</p>
+					{#if sync.status.mode === 'always_available_dropbox'}<p>
+							{m.sync_upload_time({ time: sync.time(sync.status.uploadedAt) })}
+						</p>{/if}
+					{#if sync.notice}<p>{sync.notice}</p>{/if}
+					<a class="underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
+				</Popover.Content>
+			</Popover.Root>
+		{/if}
+		{#if worksite && isDataView && !importInPage}
 			<IconTip label={m.shell_import_contacts()}>
 				{#snippet child({ props })}
 					<Button
 						{...props}
+						data-shell-icon-button
 						variant="outline"
 						size="sm"
-						class="min-h-tap min-w-tap shrink-0 p-0 whitespace-nowrap lg:h-8 lg:min-h-9 lg:w-auto lg:min-w-0 lg:px-3"
+						class="inline-grid size-11 shrink-0 place-items-center p-0 whitespace-nowrap lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:h-11"
 						aria-label={m.shell_import_contacts()}
 						onclick={() => (importOpen = true)}
 					>
-						<UploadIcon data-icon="inline-start" />
+						<UploadIcon
+							data-icon="inline-start"
+							class="size-[1.125rem] lg:size-4"
+							strokeWidth={1.75}
+						/>
 						<span class="hidden lg:inline">{m.shell_import_contacts()}</span>
 					</Button>
 				{/snippet}

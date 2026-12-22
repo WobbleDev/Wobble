@@ -96,7 +96,7 @@ test('Name, Assessment, Languages and Attributes sort; the selection column does
 	const languagesHeader = page.getByRole('columnheader', { name: 'Languages' });
 	const roleHeader = page.getByRole('columnheader', { name: 'Role' });
 
-	await expect(nameHeader.getByRole('button')).toHaveCount(1);
+	await expect(nameHeader.getByRole('button', { name: 'Name', exact: true })).toHaveCount(1);
 	for (const [header, title] of [
 		[assessmentHeader, 'Assessment'],
 		[languagesHeader, 'Languages'],
@@ -111,7 +111,7 @@ test('Name, Assessment, Languages and Attributes sort; the selection column does
 	// Name A→Z is the default order.
 	expect(await namesInOrder(page)).toEqual(['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson']);
 	await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
-	const sortControl = nameHeader.getByRole('button');
+	const sortControl = nameHeader.getByRole('button', { name: 'Name', exact: true });
 	await sortControl.click();
 	await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
 	expect(await namesInOrder(page)).toEqual(['Katherine Johnson', 'Grace Hopper', 'Ada Lovelace']);
@@ -238,7 +238,9 @@ test('a sortable header is set in the same type as a fixed one', async ({ page, 
 	await appReady(page);
 
 	const sortable = await typography(
-		page.getByRole('columnheader', { name: 'Name' }).getByRole('button')
+		page
+			.getByRole('columnheader', { name: 'Name' })
+			.getByRole('button', { name: 'Name', exact: true })
 	);
 	const fixed = await typography(page.getByRole('columnheader', { name: 'Assessment' }));
 
@@ -396,7 +398,7 @@ test('an empty Worksite says how to bring workers in', async ({ page }) => {
 	await appReady(page);
 
 	await expect(page.getByText('No workers in this worksite yet.')).toBeVisible();
-	await expect(page.getByText('New Worker adds the first one.')).toBeVisible();
+	await expect(page.getByText('Only a name is required.')).toBeVisible();
 });
 
 /** The header labels the grid shows left to right, the selection checkbox first. */
@@ -542,7 +544,10 @@ test('Alt+Arrow leaves the order alone next to a pinned column and on Name', asy
 	await page.keyboard.press('Alt+ArrowLeft');
 	expect(await headerOrder(page)).toEqual(DEFAULT_HEADERS);
 
-	await page.getByRole('columnheader', { name: 'Name' }).getByRole('button').focus();
+	await page
+		.getByRole('columnheader', { name: 'Name' })
+		.getByRole('button', { name: 'Name', exact: true })
+		.focus();
 	await page.keyboard.press('Alt+ArrowRight');
 	expect(await headerOrder(page)).toEqual(DEFAULT_HEADERS);
 });

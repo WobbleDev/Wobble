@@ -47,7 +47,7 @@
 	/* On the Overview it changes on the column's own beat instead: after the card has
 	   left, as the head lands. */
 	.page-title.on-column-beat {
-		animation: title-in var(--motion-slow) var(--ease-out) 200ms backwards;
+		animation: title-in var(--motion-base) var(--ease-out) 80ms backwards;
 	}
 	@keyframes title-in {
 		from {

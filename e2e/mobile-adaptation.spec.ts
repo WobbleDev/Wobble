@@ -208,14 +208,18 @@ test('mobile Workers keeps the toolbar on two rows and the bulk bar on one line 
 	await page.goto('/workers');
 
 	const toolbar = page.getByTestId('workers-toolbar');
-	await expect(page.getByTestId('worker-count')).toBeVisible();
+	const count = page.getByTestId('worker-count');
+	await expect(count).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Filters' })).toBeVisible();
 	const toolbarBox = await toolbar.boundingBox();
 	const searchBox = await page.getByRole('searchbox', { name: 'Search Name' }).boundingBox();
+	const countBox = await count.boundingBox();
 	const filtersBox = await page.getByRole('button', { name: 'Filters' }).boundingBox();
-	// Two rows: the Filters button on the first, the search field full width on the
-	// second, each a tap target plus padding.
-	expect(searchBox!.y).toBeGreaterThanOrEqual(filtersBox!.y + filtersBox!.height);
+	// 4.03: below 30rem, search and count share line one and compact actions sit on
+	// line two, each a tap target plus padding.
+	expect(filtersBox!.y).toBeGreaterThanOrEqual(searchBox!.y + searchBox!.height);
+	expect(countBox!.x).toBeGreaterThanOrEqual(searchBox!.x + searchBox!.width);
+	expect(countBox!.x + countBox!.width).toBeLessThanOrEqual(400);
 	expect(toolbarBox!.height).toBeLessThanOrEqual(2 * 44 + 34 + 8);
 	expect(filtersBox!.x + filtersBox!.width).toBeLessThanOrEqual(400);
 
@@ -225,20 +229,28 @@ test('mobile Workers keeps the toolbar on two rows and the bulk bar on one line 
 	for (let index = 1; index <= 3; index += 1) {
 		await page.getByRole('checkbox', { name: `Select Bar Worker ${index}` }).check();
 	}
-	const bar = page.getByTestId('bulk-bar');
-	await expect(bar).toContainText('3 selected');
+	const bar = toolbar.getByTestId('bulk-bar');
+	await expect(bar).toBeVisible();
+	await expect(count).toHaveText('3 selected');
+	await expect(bar).not.toContainText('3 selected');
+	const selectedCountBox = await count.boundingBox();
+	expect(selectedCountBox!.x).toBeGreaterThanOrEqual(searchBox!.x + searchBox!.width);
+	expect(selectedCountBox!.x + selectedCountBox!.width).toBeLessThanOrEqual(400);
 	const barBox = await bar.boundingBox();
 	const actionsBox = await bar.getByRole('button', { name: 'Actions' }).boundingBox();
-	expect(barBox!.height).toBeLessThanOrEqual(44 + 16 + 2);
+	const clearBox = await bar.getByRole('button', { name: 'Clear selection' }).boundingBox();
+	expect(barBox!.height).toBeLessThanOrEqual(44 + 2);
 	expect(actionsBox!.x + actionsBox!.width).toBeLessThanOrEqual(400);
+	expect(clearBox!.x + clearBox!.width).toBeLessThanOrEqual(400);
 	expect(
 		Math.abs(actionsBox!.y + actionsBox!.height / 2 - (barBox!.y + barBox!.height / 2))
 	).toBeLessThanOrEqual(2);
-	// Pinned to the bottom of the table surface, not between the toolbar and the rows.
+	// Swapping into the toolbar leaves the rows anchored where they were.
 	const after = await firstRow.boundingBox();
 	expect(after!.y).toBe(before!.y);
 
 	const viewportBox = await page.getByTestId('workers-scroll-viewport').boundingBox();
+	expect(viewportBox!.height).toBeGreaterThanOrEqual(224);
 	const rowBoxes = await page
 		.getByRole('row', { name: /Bar Worker/ })
 		.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect()));
@@ -262,7 +274,7 @@ test('mobile Workers keeps the toolbar on two rows and the bulk bar on one line 
 	await expect(sheet.getByRole('group', { name: 'Assessment' })).toBeVisible();
 });
 
-test('at 400px the bulk bar is pinned to the viewport bottom with no dead band under it', async ({
+test('at 400px bulk actions stay in the toolbar with no bottom dead band and apply staged edits', async ({
 	page,
 	request
 }) => {
@@ -282,7 +294,9 @@ test('at 400px the bulk bar is pinned to the viewport bottom with no dead band u
 
 	await page.setViewportSize({ width: 400, height: 844 });
 	await page.goto('/workers');
-	const bar = page.getByTestId('bulk-bar');
+	const toolbar = page.getByTestId('workers-toolbar');
+	const count = page.getByTestId('worker-count');
+	const bar = toolbar.getByTestId('bulk-bar');
 	const statusLine = page.getByTestId('status-line');
 	// With nothing checked the bar is absent and the line draws nothing.
 	await expect(bar).toHaveCount(0);
@@ -295,20 +309,19 @@ test('at 400px the bulk bar is pinned to the viewport bottom with no dead band u
 	}
 
 	await expect(bar).toBeVisible();
-	const barBox = await bar.boundingBox();
+	await expect(count).toHaveText('6 selected');
 	const statusBox = await statusLine.boundingBox();
-	expect(Math.abs(844 - (barBox!.y + barBox!.height))).toBeLessThanOrEqual(1);
-	expect(statusBox!.y + statusBox!.height).toBeLessThanOrEqual(barBox!.y + 1);
-	// Rows do not shift when the bar appears.
+	// No bottom bulk bar reservation: the status line sits at the plain corner inset.
+	expect(Math.abs(844 - 16 - (statusBox!.y + statusBox!.height))).toBeLessThanOrEqual(1);
+	// Rows do not shift when bulk controls appear inside the toolbar.
 	expect((await firstRow.boundingBox())!.y).toBe(before!.y);
 
-	// A wrapping report and its visible Undo must stay clear of the bar's occupied area,
-	// not only the empty line measured above.
+	// A wrapping report and its visible Undo stay reachable and apply staged edits.
 	await bar.getByRole('button', { name: 'Actions' }).click();
 	await page.getByRole('menuitem', { name: 'Attributes' }).click();
 	await page.getByRole('menuitem', { name: `Set ${fieldName}` }).click();
 	await page.getByRole('menuitemradio', { name: 'Daughter' }).click();
-	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Apply' }).click();
 
 	await expect(statusLine).toContainText(`Saved ${fieldName} for 6 workers`);
 	const messageLines = await statusLine
@@ -318,23 +331,20 @@ test('at 400px the bulk bar is pinned to the viewport bottom with no dead band u
 
 	const undo = statusLine.getByRole('button', { name: 'Undo' });
 	await expect(undo).toBeVisible();
-	const reportedBarBox = await bar.boundingBox();
-	const reportedStatusBox = await statusLine.boundingBox();
-	const undoBox = await undo.boundingBox();
-	expect(reportedStatusBox!.y + reportedStatusBox!.height).toBeLessThanOrEqual(
-		reportedBarBox!.y + 1
-	);
-	expect(undoBox!.y + undoBox!.height).toBeLessThanOrEqual(reportedBarBox!.y + 1);
-	// Operable: the bar never covers it, so the Undo takes the click.
+	// The report rises 8px into its corner, so wait for where it settles.
+	await expect
+		.poll(async () => {
+			const reportedBox = await statusLine.boundingBox();
+			return Math.abs(844 - 16 - (reportedBox!.y + reportedBox!.height));
+		})
+		.toBeLessThanOrEqual(1);
 	await undo.click();
 	await expect(statusLine).toContainText('Undone');
 
-	// Clearing the selection drops the bar and its measured offset: the line returns to
-	// the plain corner inset instead of keeping a stale gap.
+	// Clearing the selection removes the toolbar bulk controls and restores the matched count.
 	await bar.getByRole('button', { name: 'Clear selection' }).click();
 	await expect(bar).toHaveCount(0);
-	// The line reads the bar's height from a style the table resets after the bar leaves
-	// the DOM, so it settles a frame later: wait for the inset rather than read it mid-move.
+	await expect(count).toHaveText('6 workers');
 	await expect
 		.poll(async () => {
 			const clearedBox = await statusLine.boundingBox();
@@ -343,7 +353,7 @@ test('at 400px the bulk bar is pinned to the viewport bottom with no dead band u
 		.toBeLessThanOrEqual(1);
 });
 
-test('at 400px tapping the bulk bar count opens the sheet on the selection summary', async ({
+test('at 400px tapping the toolbar selection count opens the sheet on the selection summary', async ({
 	page,
 	request
 }) => {
@@ -359,14 +369,14 @@ test('at 400px tapping the bulk bar count opens the sheet on the selection summa
 	}
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 
-	await page.getByTestId('bulk-bar').getByRole('button', { name: '3 selected' }).click();
+	await page.getByTestId('worker-count').getByRole('button', { name: '3 selected' }).click();
 	const sheet = page.getByRole('dialog', { name: /^Worker details/ });
 	await expect(sheet.getByTestId('panel-selection-summary')).toHaveText('3 selected');
 
 	// Closing it leaves the checked rows alone.
 	await sheet.getByRole('button', { name: 'Close' }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(page.getByTestId('bulk-bar')).toContainText('3 selected');
+	await expect(page.getByTestId('worker-count')).toHaveText('3 selected');
 
 	// A resize never opens it by itself.
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -562,16 +572,14 @@ test('at 390x844 Overview fits the viewport and keeps its switcher and coverage 
 	);
 });
 
-test('at 390x844 the empty Overview coverage control meets the tap floor too', async ({ page }) => {
+test('at 390x844 both empty Overview actions meet the tap floor', async ({ page }) => {
 	await page.setViewportSize(PHONE);
 	await page.goto('/overview');
 	await appReady(page);
 
 	await expectNoHorizontalOverflow(page);
-	await expectTapTarget(
-		page.locator('[data-coverage-card] [data-coverage-marks]'),
-		'Empty coverage control'
-	);
+	await expectTapTarget(page.getByRole('link', { name: 'Add first worker' }), 'Add first worker');
+	await expectTapTarget(page.getByRole('button', { name: 'Import contacts' }), 'Import contacts');
 });
 
 test('at 390x844 Workers filters, select all and the empty state stay inside the viewport', async ({

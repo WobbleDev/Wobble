@@ -1,6 +1,7 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
 import {
+	drawnNodeRadius,
 	hitRadius,
 	isEgoLink,
 	linkOpacity,
@@ -41,6 +42,63 @@ describe('nodeRadius', () => {
 		expect(nodeRadius(-3)).toBe(4);
 		expect(nodeRadius(Number.NaN)).toBe(4);
 	});
+
+	it('uses the compact 4..18 curve for small networks (n <= 12)', () => {
+		for (const n of [0, 8, 12]) {
+			expect(nodeRadius(0, n)).toBeCloseTo(4);
+			expect(nodeRadius(1, n)).toBeCloseTo(7.76);
+			expect(nodeRadius(2, n)).toBeCloseTo(11.04);
+			expect(nodeRadius(3, n)).toBeCloseTo(13.84);
+			expect(nodeRadius(4, n)).toBeCloseTo(16.16);
+			expect(nodeRadius(5, n)).toBeCloseTo(18);
+			expect(nodeRadius(12, n)).toBeCloseTo(18);
+		}
+	});
+
+	it('interpolates smoothly between n = 12 and n = 32 and preserves 4..24 at n >= 32', () => {
+		expect(nodeRadius(5, 22)).toBeCloseTo(21);
+		expect(nodeRadius(3, 22)).toBeCloseTo(14.92);
+		for (const n of [32, 60, 500]) {
+			expect(nodeRadius(0, n)).toBeCloseTo(4);
+			expect(nodeRadius(1, n)).toBeCloseTo(8);
+			expect(nodeRadius(2, n)).toBeCloseTo(12);
+			expect(nodeRadius(3, n)).toBeCloseTo(16);
+			expect(nodeRadius(4, n)).toBeCloseTo(20);
+			expect(nodeRadius(5, n)).toBeCloseTo(24);
+		}
+	});
+});
+
+describe('drawnNodeRadius', () => {
+	it('returns baseRadius when zoom <= referenceZoom', () => {
+		expect(drawnNodeRadius(8, 1, 1)).toBe(8);
+		expect(drawnNodeRadius(8, 0.5, 1)).toBe(8);
+		expect(drawnNodeRadius(8, 0.25, 0.5)).toBe(8);
+	});
+
+	it('grows linearly in screen space for 1 < zoom / referenceZoom < 1.25', () => {
+		expect(drawnNodeRadius(8, 1.1, 1)).toBe(8);
+		expect(drawnNodeRadius(8, 1.2, 1)).toBe(8);
+		expect(drawnNodeRadius(12, 0.6, 0.5)).toBe(12);
+	});
+
+	it('counter-scales when zoom / referenceZoom >= 1.25', () => {
+		expect(drawnNodeRadius(8, 1.25, 1)).toBe(8);
+		const drawn = drawnNodeRadius(8, 3, 1);
+		expect(drawn).toBeCloseTo((8 * 1.25) / 3);
+		expect(drawn * 3).toBeCloseTo(8 * 1 * 1.25);
+
+		const refScaled = drawnNodeRadius(10, 1.5, 0.5);
+		expect(refScaled).toBeCloseTo((10 * 1.25) / 3);
+		expect(refScaled * 1.5).toBeCloseTo(10 * 0.5 * 1.25);
+	});
+
+	it('returns baseRadius when zoom or referenceZoom is 0, negative, NaN, or Infinity', () => {
+		for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			expect(drawnNodeRadius(8, bad, 1)).toBe(8);
+			expect(drawnNodeRadius(8, 1, bad)).toBe(8);
+		}
+	});
 });
 
 /** The view model a reading rule is asked about, with only the fields it reads set. */
@@ -77,12 +135,12 @@ describe('nodeOpacity with a highlight', () => {
 		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: new Set(['b']) }))).toBe(0.28);
 	});
 
-	it('leaves a Worker the highlight selects at 0.94', () => {
-		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: new Set(['a']) }))).toBe(0.94);
+	it('keeps a matching Worker’s Assessment color opaque', () => {
+		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: new Set(['a']) }))).toBe(1);
 	});
 
 	it('leaves everyone at full strength when there is no complete query', () => {
-		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: undefined }))).toBe(0.94);
+		expect(nodeOpacity(nodeOf('a'), viewModelOf({ highlightIds: undefined }))).toBe(1);
 	});
 
 	it('fades everyone under an empty highlight set, but not the selected Worker', () => {
@@ -119,7 +177,7 @@ describe('highlight combined with the spotlight', () => {
 			spotlightIds: new Set(['a']),
 			highlightIds: new Set(['a'])
 		});
-		expect(nodeOpacity(nodeOf('a'), viewModel)).toBe(0.94);
+		expect(nodeOpacity(nodeOf('a'), viewModel)).toBe(1);
 	});
 });
 

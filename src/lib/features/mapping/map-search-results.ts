@@ -1,7 +1,7 @@
 import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 import { heldIds } from '#lib/shared/workers/select-mode.ts';
-import { normalizeForMatch } from '#lib/shared/text/text.ts';
+import { workerNameForSearch } from '#lib/shared/workers/name-search.ts';
 
 /** The most results the list names; a longer match narrows by typing more. */
 export const searchResultLimit = 12;
@@ -22,11 +22,13 @@ export function searchResults(input: {
 	workers: readonly Worker[];
 	attributes: readonly WorkerAttributeDefinition[];
 	drawnIds: ReadonlySet<string>;
-}): { results: SearchResult[]; total: number } {
-	const query = normalizeForMatch(input.query);
-	if (!query) return { results: [], total: 0 };
+}): { results: SearchResult[]; matchedIds: string[] } {
+	const query = workerNameForSearch(input.query);
+	if (!query) return { results: [], matchedIds: [] };
 
-	const matches = input.workers.filter((worker) => worker.name.toLowerCase().includes(query));
+	const matches = input.workers.filter((worker) =>
+		workerNameForSearch(worker.name).includes(query)
+	);
 	const results = matches.slice(0, searchResultLimit).map((worker) => ({
 		id: worker.id,
 		name: worker.name,
@@ -34,7 +36,8 @@ export function searchResults(input: {
 		detail: distinguishingAnswer(worker, input.attributes),
 		hidden: !input.drawnIds.has(worker.id)
 	}));
-	return { results, total: matches.length };
+	// The canvas spotlights every match, including those beyond the list limit.
+	return { results, matchedIds: matches.map((worker) => worker.id) };
 }
 
 function distinguishingAnswer(

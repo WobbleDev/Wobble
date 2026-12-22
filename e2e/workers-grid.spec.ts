@@ -311,9 +311,36 @@ test('Space ticks the active row from any cell', async ({ page, request }) => {
 	await expect(rows(page).first().getByRole('checkbox')).toBeChecked();
 });
 
-test('the hint line names the left and right arrows', async ({ page, request }) => {
+test('the hint line names the contextual arrow shortcuts', async ({ page, request }) => {
 	await openWorkersTable(page, request, { rows: 8 });
-	await expect(page.getByTestId('shortcut-hint')).toContainText('↑↓←→ move');
+	const hint = page.getByTestId('shortcut-hint');
+
+	await expect(hint).toContainText('Search Name');
+	await expect(hint).toContainText('New Worker');
+
+	await tabIntoBody(page);
+	await expect(hint).toContainText('↑ ↓');
+	await expect(hint).toContainText('Move');
+	await expect(hint).toContainText('Space');
+	await expect(hint).toContainText('Select');
+	await expect(hint).toContainText('Shift + ↑ ↓');
+	await expect(hint).toContainText('Extend');
+
+	const nameHeader = page.locator('th[data-column-id="name"]');
+	await nameHeader.getByRole('button', { name: 'Name', exact: true }).focus();
+	await expect(hint).toContainText('Alt + ← →');
+	await expect(hint).toContainText('Move column');
+
+	await nameHeader.getByRole('button', { name: 'Resize Name' }).focus();
+	await expect(hint).toContainText('← →');
+	await expect(hint).toContainText('Resize');
+	await expect(hint).toContainText('Home');
+	await expect(hint).toContainText('Reset width');
+
+	await tabIntoBody(page);
+	await page.keyboard.press('Space');
+	await expect(hint).toContainText('Esc');
+	await expect(hint).toContainText('Clear selection');
 });
 
 test('Shift+Down then Shift+Up extends and shrinks the checked range', async ({
@@ -618,4 +645,43 @@ test.describe('E6 folds product-gap-08 Name search', () => {
 		await search.fill('');
 		await expect(count(page)).toHaveText('4 workers');
 	});
+});
+
+test('a column can be resized without sorting and returned to automatic fit', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { rows: 8, viewport: { width: 1440, height: 900 } });
+	const name = page.locator('th[data-column-id="name"]');
+	const handle = name.getByRole('button', { name: 'Resize Name' });
+	const initial = await name.evaluate((node) => node.getBoundingClientRect().width);
+	const order = await name.getAttribute('aria-sort');
+	await name.getByRole('button', { name: 'Name', exact: true }).focus();
+	await page.keyboard.press('Tab');
+	await expect(handle).toBeFocused();
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(page.getByRole('button', { name: 'Resize Assessment', exact: true })).toBeFocused();
+	await page.keyboard.press('Shift+ArrowLeft');
+	await expect(handle).toBeFocused();
+	await handle.hover();
+	await page.mouse.down();
+	const start = (await handle.boundingBox())!;
+	await page.mouse.move(start.x + 64, start.y + start.height / 2);
+	await page.mouse.up();
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeGreaterThan(initial + 40);
+	await expect(name).toHaveAttribute('aria-sort', order!);
+	await handle.press('Enter');
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeCloseTo(initial, 0);
+	await handle.press('ArrowRight');
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeGreaterThan(initial);
+	await handle.press('Home');
+	await expect
+		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
+		.toBeCloseTo(initial, 0);
 });

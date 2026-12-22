@@ -104,6 +104,8 @@ impl OpenDatabase {
                 }
             }
         }
+        // Checked before the marker and the copies exist, so a refusal leaves nothing behind.
+        crate::schema::refuse_unsupported(&key::open_keyed(path, None)?)?;
         let mut prepared = replacement::prepare(path, path, None, None, &secret, "conversion")?;
         prepared.install(&secret)?;
         let db = Db::reopen_verified(
@@ -347,11 +349,20 @@ fn validate_restore_source(path: &Path, secret: Option<&Secret>) -> Result<()> {
     }
     let version = crate::schema::read_schema_version(&conn)?;
     match version {
-        Some(v) if (12..=crate::schema::CURRENT_SCHEMA_VERSION).contains(&v) => Ok(()),
+        Some(v)
+            if v == crate::schema::CURRENT_SCHEMA_VERSION
+                || crate::schema::is_upgradable_source(v) =>
+        {
+            Ok(())
+        }
         Some(v) => Err(Error::coded(
-            "restore_unsupported_schema",
+            if v < crate::schema::CURRENT_SCHEMA_VERSION {
+                "restore_version_too_old"
+            } else {
+                "restore_unsupported_schema"
+            },
             format!(
-                "The backup's schema version {v} is unsupported. This app restores version 12 through version {} backups.",
+                "The backup's schema version {v} is unsupported. This app restores version 28 through version {} backups.",
                 crate::schema::CURRENT_SCHEMA_VERSION
             ),
         )),

@@ -39,7 +39,7 @@ test('checkboxes select rows, the bar counts them and Clear empties it', async (
 	await checkbox(page, 'Grace Hopper').check();
 
 	await expect(bar).toBeVisible();
-	await expect(bar).toContainText('2 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('2 selected');
 
 	await bar.getByRole('button', { name: 'Clear selection' }).click();
 
@@ -53,15 +53,14 @@ test('select-all takes the whole Workers table and turns indeterminate on one de
 }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 
-	const bar = page.getByTestId('bulk-bar');
 	await headerCheckbox(page).check();
 
-	await expect(bar).toContainText('8 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('8 selected');
 	await expect(headerCheckbox(page)).toBeChecked();
 
 	await checkbox(page, 'Grace Hopper').uncheck();
 
-	await expect(bar).toContainText('7 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('7 selected');
 	await expect(headerCheckbox(page)).toHaveJSProperty('indeterminate', true);
 });
 
@@ -80,8 +79,8 @@ test('the header checkbox selects only the rows the filters match', async ({ pag
 	await headerCheckbox(page).check();
 
 	// One row matches, so exactly one Worker is selected — not the whole Worksite.
-	await expect(bar).toContainText('1 selected');
-	await expect(bar).not.toContainText('outside filters');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).not.toContainText('outside filters');
 	await expect(checkbox(page, 'Ada Lovelace')).toBeChecked();
 
 	await headerCheckbox(page).uncheck();
@@ -106,7 +105,7 @@ test('the header selects matches that virtualization never mounted', async ({ pa
 
 	await headerCheckbox(page).check();
 
-	await expect(page.getByTestId('bulk-bar')).toContainText('120 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('120 selected');
 });
 
 test('a hidden hand-picked selection is counted as outside the filters', async ({
@@ -115,18 +114,17 @@ test('a hidden hand-picked selection is counted as outside the filters', async (
 }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 
-	const bar = page.getByTestId('bulk-bar');
 	// Pick a Worker, then filter them out of sight.
 	await checkbox(page, 'Grace Hopper').check();
 	await page.getByRole('searchbox', { name: 'Search Name' }).fill('Ada');
 
-	await expect(bar).toContainText('1 selected');
-	await expect(bar).toContainText('1 outside filters');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 outside filters');
 
 	// The header still governs the matches only: checking it adds Ada, not Grace.
 	await headerCheckbox(page).check();
-	await expect(bar).toContainText('2 selected');
-	await expect(bar).toContainText('1 outside filters');
+	await expect(page.getByTestId('worker-count')).toContainText('2 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 outside filters');
 });
 
 test('Set assessment saves Hostile at once and one Undo restores the batch', async ({
@@ -163,7 +161,10 @@ test('a Language is added to and removed from the whole selection', async ({ pag
 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Edit Languages' }).click();
-	await page.getByRole('menuitemcheckbox', { name: 'Vietnamese' }).check();
+	const addVietnamese = page.getByRole('menuitemcheckbox', { name: /Vietnamese/ });
+	await addVietnamese.click();
+	await expect(addVietnamese).toContainText('Add 2');
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
 	await expect(page.getByText('Saved Languages for 2 workers')).toBeVisible();
 	// The batch menu closes itself once the save lands: an open menu holds the
@@ -174,7 +175,10 @@ test('a Language is added to and removed from the whole selection', async ({ pag
 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Edit Languages' }).click();
-	await page.getByRole('menuitemcheckbox', { name: 'Vietnamese' }).uncheck();
+	const removeVietnamese = page.getByRole('menuitemcheckbox', { name: /Vietnamese/ });
+	await removeVietnamese.click();
+	await expect(removeVietnamese).toContainText('Remove 2');
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
 	await expect(page.getByText('Saved Languages for 2 workers')).toBeVisible();
 	await expect(page.getByRole('menu')).toHaveCount(0);
@@ -192,6 +196,7 @@ test('a Category answer is set across the selection and undone', async ({ page, 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Department' }).click();
 	await page.getByRole('menuitemradio', { name: 'Middle of House' }).click();
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
 	await expect(page.getByText('Saved Department for 2 workers')).toBeVisible();
 	await expect(cell(page, 'department', 'Ada Lovelace')).toHaveText('Middle of House');
@@ -205,6 +210,7 @@ test('a Category answer is set across the selection and undone', async ({ page, 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Department' }).click();
 	await page.getByRole('menuitemradio', { name: 'None', exact: true }).click();
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 	await expect(cell(page, 'department', 'Ada Lovelace')).toHaveText('No Department');
 	await expect(cell(page, 'department', 'Grace Hopper')).toHaveText('No Department');
 	await page.getByRole('button', { name: 'Undo' }).click();
@@ -225,7 +231,10 @@ test('a Multi-Select value is added, removed and cleared across the selection, w
 	// Remove one held answer from both; the menu closes once the batch lands.
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Edit Shifts' }).click();
-	await page.getByRole('menuitemcheckbox', { name: 'Dinner' }).uncheck();
+	const dinner = page.getByRole('menuitemcheckbox', { name: /Dinner/ });
+	await dinner.click();
+	await expect(dinner).toContainText('Remove 2');
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 	await expect(page.getByText('Saved Shifts for 2 workers')).toBeVisible();
 	await expect(page.getByRole('menu')).toHaveCount(0);
 	await expect(cell(page, 'shifts', 'Ada Lovelace')).not.toHaveAccessibleName(/Dinner/);
@@ -428,7 +437,7 @@ test('the bar folds its actions into one menu below the Shell tier', async ({ pa
 
 	await checkbox(page, 'Ada Lovelace').check();
 	const bar = page.getByTestId('bulk-bar');
-	await expect(bar).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
 
 	await page.setViewportSize({ width: 390, height: 844 });
 
@@ -475,14 +484,19 @@ test('a Language some checked workers hold reads (some), and one click gives it 
 	const bar = page.getByTestId('bulk-bar');
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Edit Languages' }).click();
-	await page.getByRole('menuitemcheckbox', { name: 'French (some)' }).click();
+	const french = page.getByRole('menuitemcheckbox', { name: /French/ });
+	await expect(french).toContainText('Mixed');
+	await expect(french).toHaveAttribute('aria-checked', 'mixed');
+	await french.click();
+	await expect(french).toContainText('Add 1');
+	await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
 	await expect(page.getByTestId('status-line')).toContainText('3 workers');
+	await expect(page.getByRole('menu')).toHaveCount(0);
 	for (const worker of await storedWorkers(request)) {
 		expect(worker.languages, worker.name).toContain(frenchId);
 	}
 
-	await page.keyboard.press('Escape');
 	await page.getByTestId('status-line').getByRole('button', { name: 'Undo' }).click();
 	await expect(page.getByTestId('status-line')).toContainText('Undone');
 	const after = await storedWorkers(request);
@@ -504,8 +518,8 @@ test('search stays usable while rows are checked, and filtering keeps the checke
 	const search = page.getByRole('searchbox', { name: 'Search Name' });
 	await expect(search).toBeVisible();
 	await search.fill('Grace');
-	await expect(page.getByTestId('bulk-bar')).toContainText('2 selected');
-	await expect(page.getByTestId('worker-count')).toHaveText('1 worker');
+	await expect(page.getByTestId('worker-count')).toContainText('2 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 outside filters');
 });
 
 test('bulk menus read Set for one choice and Edit for many', async ({ page, request }) => {
@@ -576,7 +590,7 @@ test('shift-click checks a contiguous range and the bar count matches', async ({
 		.getByRole('checkbox')
 		.click({ modifiers: ['Shift'] });
 
-	await expect(page.getByTestId('bulk-bar')).toContainText('4 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('4 selected');
 	for (const i of [1, 2, 3, 4]) await expect(rows.nth(i).getByRole('checkbox')).toBeChecked();
 	await expect(rows.nth(0).getByRole('checkbox')).not.toBeChecked();
 	await expect(rows.nth(5).getByRole('checkbox')).not.toBeChecked();
@@ -588,22 +602,30 @@ test('Space checks the focused row', async ({ page, request }) => {
 	await rows.nth(2).locator('td').nth(1).focus();
 	await page.keyboard.press('Space');
 	await expect(rows.nth(2).getByRole('checkbox')).toBeChecked();
-	await expect(page.getByTestId('bulk-bar')).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
 	await page.keyboard.press('Space');
 	await expect(rows.nth(2).getByRole('checkbox')).not.toBeChecked();
 });
 
 test('the shortcut hint is visible', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
-	await expect(page.getByTestId('shortcut-hint')).toBeVisible();
-	await expect(page.getByTestId('shortcut-hint')).toContainText('space check');
+	const hint = page.getByTestId('shortcut-hint');
+	await expect(hint).toBeVisible();
+	await expect(hint).toContainText('Search Name');
+	await expect(hint).toContainText('New Worker');
+
+	await page.locator('tbody tr[data-worker-id]').nth(1).locator('td').nth(1).focus();
+	await expect(hint).toContainText('Move');
+	await expect(hint).toContainText('Space');
+	await expect(hint).toContainText('Select');
+	await expect(hint).toContainText('Extend');
 });
 
 test('Esc clears the checked rows from the table', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 	const rows = page.locator('tbody tr[data-worker-id]');
 	await rows.nth(1).getByRole('checkbox').check();
-	await expect(page.getByTestId('bulk-bar')).toContainText('1 selected');
+	await expect(page.getByTestId('worker-count')).toContainText('1 selected');
 	await rows.nth(1).locator('td').nth(1).focus();
 	await page.keyboard.press('Escape');
 	await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
@@ -684,7 +706,8 @@ test('Edit languages offers a search field only once the list is long', async ({
 	await expect(page.getByRole('menuitemcheckbox', { name: 'Lang Aaa' })).toHaveCount(0);
 	// Filtering keeps the shared/mixed state: one of the two holds French.
 	const french = page.getByRole('menuitemcheckbox', { name: /French/ });
-	await expect(french).toContainText('(some)');
+	await expect(french).toContainText('Mixed');
+	await expect(french).toHaveAttribute('aria-checked', 'mixed');
 	await expect(french).not.toBeChecked();
 
 	await search.fill('zzz');

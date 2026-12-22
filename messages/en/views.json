@@ -1,4 +1,5 @@
 {
+	"views_modified": "Unsaved changes to {name}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"views_menu": "Views",
 	"views_none": "No saved views",

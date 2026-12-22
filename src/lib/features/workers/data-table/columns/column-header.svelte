@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { cn } from '#lib/utils.ts';
 	import type { Column } from '@tanstack/svelte-table';
 	import type { DataTableFeatures } from '../features.ts';
 	import type { Worker } from '#lib/domain-vocabulary.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
 	import FunnelIcon from '@lucide/svelte/icons/funnel';
 	import DataTableChoiceFilterDropdown from '../filters/choice-filter-dropdown.svelte';
@@ -15,6 +15,8 @@
 		readAnswerFilter,
 		toggleAnswerFilter
 	} from '#lib/shared/workers/worker-filters.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 
 	let {
 		column,
@@ -56,6 +58,54 @@
 		}
 		return counts;
 	});
+
+	let headingNode = $state<HTMLElement | null>(null);
+	let lastSortIdentity: string | null = null;
+	let sortWash: Animation | null = null;
+	let userInitiatedSort = false;
+
+	const currentSort = $derived(column.getIsSorted());
+	const sortIdentity = $derived(currentSort ? `${column.id}:${currentSort}` : `${column.id}:none`);
+
+	function washHeading() {
+		const target = headingNode?.closest('th') ?? headingNode;
+		if (!target?.isConnected || reducedMotion()) return;
+		sortWash?.cancel();
+		const baseBg = getComputedStyle(target).backgroundColor;
+		sortWash = target.animate(
+			[
+				{ backgroundColor: `color-mix(in oklab, var(--action) 12%, ${baseBg})` },
+				{ backgroundColor: baseBg }
+			],
+			{ id: 'sort-changed', duration: MOTION_MS.slow, easing: 'ease-out' }
+		);
+	}
+
+	$effect(() => {
+		const identity = sortIdentity;
+		if (lastSortIdentity === null) {
+			lastSortIdentity = identity;
+			return;
+		}
+		if (identity !== lastSortIdentity) {
+			lastSortIdentity = identity;
+			if (userInitiatedSort) {
+				userInitiatedSort = false;
+				washHeading();
+			}
+		} else {
+			userInitiatedSort = false;
+		}
+		return () => {
+			// Leave an active wash intact across non-sort updates.
+		};
+	});
+
+	const baseToggleSort = $derived(column.getToggleSortingHandler());
+	function onToggleSort(event: MouseEvent) {
+		userInitiatedSort = true;
+		baseToggleSort?.(event);
+	}
 
 	function toggleOption(value: string, checked: boolean) {
 		if (filter?.answers) {
@@ -106,19 +156,28 @@
 	     header cell's, and a sortable header would not match a fixed one. A
 	     sortable header is a column label, so it takes the label role's size and
 	     tracking, not the smaller key step a button tends to reach for. -->
-	<span class="inline-flex max-w-full min-w-0 items-center gap-0.5">
+	<span
+		bind:this={headingNode}
+		class="column-heading inline-flex max-w-full min-w-0 items-center gap-0.5 lg:relative lg:flex lg:justify-between"
+	>
 		<Button
 			variant="ghost"
 			class="-mx-1.5 h-7 min-h-tap min-w-tap shrink gap-1 px-1.5 font-mono text-xs font-medium tracking-key uppercase lg:min-h-7 lg:min-w-0"
-			onclick={column.getToggleSortingHandler()}
+			onclick={onToggleSort}
 		>
-			<span class="min-w-0 truncate" {title}>{title}</span>
-			{#if column.getIsSorted() === 'asc'}
-				<ArrowUpIcon class="size-3" data-icon="inline-end" />
-			{:else if column.getIsSorted() === 'desc'}
-				<ArrowDownIcon class="size-3" data-icon="inline-end" />
+			<span class="column-title min-w-0 truncate" class:text-ink={!!column.getIsSorted()} {title}
+				>{title}</span
+			>
+			{#if column.getIsSorted()}
+				<ArrowUpIcon
+					class={cn(
+						'size-3 text-ink transition-transform',
+						column.getIsSorted() === 'desc' && 'rotate-180'
+					)}
+					data-icon="inline-end"
+				/>
 			{:else}
-				<ArrowUpDownIcon class="size-3" data-icon="inline-end" />
+				<ArrowUpDownIcon class="size-3 text-ink-3" data-icon="inline-end" />
 			{/if}
 		</Button>
 		{#if filter}
@@ -133,3 +192,57 @@
 {:else}
 	{title}
 {/if}
+
+<style>
+	/* Keep the trailing filter visually inside its column, including where
+       the next heading is closer than the current column's label. */
+	:global([role='grid'] th[data-workers-mobile-width]:not(:last-child)) .column-heading::after {
+		content: '';
+		position: absolute;
+		inset-inline-end: -0.5rem;
+		top: 50%;
+		height: 1.25rem;
+		transform: translateY(-50%);
+		border-inline-end: 1px solid var(--rule);
+		pointer-events: none;
+	}
+
+	/* On a shrinking desktop grid the title stays part of the sort button.
+       Its full line sits above two separate targets, leaving room for the label
+       without stealing any of the filter's hit area. */
+	:global([data-stack-headings]) .column-heading {
+		position: relative;
+		justify-content: flex-start;
+		margin-block: 0.375rem;
+		padding-top: 1.125rem;
+		gap: 0.25rem;
+	}
+
+	:global([data-stack-headings]) .column-heading :global(button) {
+		width: max(1.5rem, 24px);
+		min-width: max(1.5rem, 24px);
+		height: max(1.5rem, 24px);
+		min-height: max(1.5rem, 24px);
+		padding-inline: 0;
+	}
+
+	:global([data-stack-headings]) .column-heading :global(button:first-child) {
+		position: static;
+		margin-inline: -0.375rem 0;
+		translate: none;
+		transform: none;
+	}
+
+	:global([data-stack-headings]) .column-title {
+		position: absolute;
+		inset: 0 0 auto;
+		text-align: left;
+	}
+
+	:global([data-stack-headings])
+		.column-heading
+		:global(button:is(:hover, :focus-visible) .column-title) {
+		text-decoration: underline;
+		text-underline-offset: 0.125rem;
+	}
+</style>

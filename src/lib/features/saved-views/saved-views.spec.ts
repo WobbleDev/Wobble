@@ -13,7 +13,7 @@ import {
 	vocabulary,
 	workersSnapshot,
 	workersView
-} from './saved-view-fixtures.ts';
+} from '#lib/testing/saved-view-fixtures.ts';
 
 function setup(initial: SavedView[] = [], live: SavedViewSnapshot = workersSnapshot()) {
 	let stored = [...initial];

@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, stubStorage } from '#lib/testing/http.ts';
 import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError } from './api-error.ts';
-import { dataErrorCopy, eraseAllData, getDataFile, restoreBackup } from './data-api.ts';
+import {
+	dataErrorCopy,
+	eraseAllData,
+	exportBackup,
+	getDataFile,
+	restoreBackup
+} from './data-api.ts';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -19,6 +25,7 @@ describe('dataErrorCopy', () => {
 		'restore_integrity',
 		'restore_not_wobble',
 		'restore_unsupported_schema',
+		'restore_version_too_old',
 		'restore_failed',
 		'erase_confirmation_required',
 		'erase_failed'
@@ -207,5 +214,39 @@ describe('erasing all data', () => {
 		);
 
 		await expect(eraseAllData()).rejects.toThrow('Type erase to confirm.');
+	});
+});
+
+describe('exporting a backup', () => {
+	it('posts the chosen path as JSON', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
+		vi.stubGlobal('fetch', fetchMock);
+
+		await expect(exportBackup('/tmp/wobble-backup.sqlite')).resolves.toBeUndefined();
+		expect(fetchMock).toHaveBeenCalledWith(
+			'/api/backup',
+			expect.objectContaining({
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ path: '/tmp/wobble-backup.sqlite' })
+			})
+		);
+	});
+
+	it('surfaces the server message when the copy is refused', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn().mockResolvedValue(jsonResponse({ message: 'A backup path is required.' }, 400))
+		);
+
+		await expect(exportBackup('')).rejects.toThrow('A backup path is required.');
+	});
+
+	it('surfaces the fallback message when the copy fails without a body', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 500 })));
+
+		await expect(exportBackup('/tmp/wobble-backup.sqlite')).rejects.toThrow(
+			'Backup failed with status 500.'
+		);
 	});
 });

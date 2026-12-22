@@ -9,8 +9,6 @@ pub enum Error {
     Database(rusqlite::Error),
     /// A JSON (de)serialization error.
     Json(serde_json::Error),
-    /// A database whose schema version is unsupported (rust-only.md §6.14).
-    UnsupportedSchema(String),
     /// A plain message, for parity with the Node handlers' uncaught throws.
     Message(String),
     /// A diagnostic with an explicit stable code (ADR-0024), so copy edits cannot change
@@ -28,9 +26,7 @@ impl fmt::Display for Error {
         match self {
             Error::Database(error) => write!(f, "{error}"),
             Error::Json(error) => write!(f, "{error}"),
-            Error::UnsupportedSchema(message)
-            | Error::Message(message)
-            | Error::Coded { message, .. } => write!(f, "{message}"),
+            Error::Message(message) | Error::Coded { message, .. } => write!(f, "{message}"),
         }
     }
 }

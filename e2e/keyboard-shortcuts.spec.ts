@@ -27,3 +27,20 @@ test(
 		await expect(page).toHaveURL('/overview');
 	}
 );
+
+test('Escape returns focus from the import dialog to its trigger without falling to body', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+
+	const trigger = page.getByRole('button', { name: 'Import contacts' });
+	await trigger.focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toBeVisible();
+
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toHaveCount(0);
+	await expect(trigger).toBeFocused();
+	await expect(page.locator('body')).not.toBeFocused();
+});

@@ -72,9 +72,7 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	);
 
 	// /workers shows the empty state, not a blank page; its action is the create flow.
-	await expect(
-		page.getByRole('heading', { name: 'Create a worksite to get started' })
-	).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Create a Worksite' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New Worksite' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Import contacts' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'New Worksite' }).click();
@@ -115,6 +113,9 @@ test('new Worksites open setup, accept an optional name and import contacts only
 			'Name,Phone,Email,Ignored\nAda Lovelace,555-0101,ada@example.test,not imported\n,555-0102,,missing name\nGrace Hopper,,,also ignored'
 		)
 	});
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
 	await expect(importer.getByText('1 row has no Name and will be skipped.')).toBeVisible();
 	await expect(importer.getByText('2 valid contacts will be imported.')).toBeVisible();
 	await expect(importer.getByText('555-0101', { exact: true })).toBeVisible();

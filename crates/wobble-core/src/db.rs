@@ -97,6 +97,8 @@ impl Db {
         } else {
             crate::key::open_keyed(live, secret)?
         };
+        // Before anything writes: switching to WAL alone would change a file this app refuses.
+        schema::refuse_unsupported(&conn)?;
         // Before the pragmas and the whole migration chain, so a failed backup changes nothing
         // at all. Restore upgrades its staging copy through `schema::apply_migrations`
         // directly, so temporary restore copies never get a persistent upgrade backup.

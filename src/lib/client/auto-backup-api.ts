@@ -1,28 +1,28 @@
+import type { AutoBackupFailure } from '#lib/client/generated/AutoBackupFailure.ts';
+import type { AutoBackupFrequency } from '#lib/client/generated/AutoBackupFrequency.ts';
+import type { AutoBackupStatus } from '#lib/client/generated/AutoBackupStatus.ts';
 import { isRecord } from './api-decode.ts';
 import { jsonInit, requestJson } from './request-json.ts';
 
-export const autoBackupFrequencies = ['daily', 'weekly'] as const;
-export type AutoBackupFrequency = (typeof autoBackupFrequencies)[number];
+export type { AutoBackupFrequency, AutoBackupStatus };
 
-/** A copy that could not be written. The message is fixed copy from the core: no path, no system text. */
-export type AutoBackupFailure = { at: string; message: string };
-
-/** What the page shows about the scheduled backup. `available` is false when there is no database file. */
-export type AutoBackupStatus = {
-	available: boolean;
-	enabled: boolean;
-	frequency: AutoBackupFrequency;
-	lastBackupAt: string | null;
-	failure: AutoBackupFailure | null;
-};
+export const autoBackupFrequencies = [
+	'daily',
+	'weekly'
+] as const satisfies readonly AutoBackupFrequency[];
 
 export type AutoBackupChange = { enabled: boolean } | { frequency: AutoBackupFrequency };
 
 function isFailure(value: unknown): value is AutoBackupFailure {
-	return isRecord(value) && typeof value.at === 'string' && typeof value.message === 'string';
+	return (
+		isRecord(value) &&
+		typeof value.at === 'string' &&
+		typeof value.code === 'string' &&
+		typeof value.message === 'string'
+	);
 }
 
-function decodeStatus(value: unknown): AutoBackupStatus {
+export function decodeAutoBackupStatus(value: unknown): AutoBackupStatus {
 	const status = isRecord(value) ? value.autoBackup : undefined;
 	if (
 		!isRecord(status) ||
@@ -49,7 +49,7 @@ export function getAutoBackup(): Promise<AutoBackupStatus> {
 		'/api/auto-backup',
 		{ cache: 'no-store' },
 		(status) => `Automatic backup poll failed with status ${status}.`,
-		decodeStatus
+		decodeAutoBackupStatus
 	);
 }
 
@@ -59,7 +59,7 @@ export function saveAutoBackup(change: AutoBackupChange): Promise<AutoBackupStat
 		'/api/auto-backup',
 		{ ...jsonInit('PUT', change), cache: 'no-store' },
 		(status) => `Automatic backup save failed with status ${status}.`,
-		decodeStatus
+		decodeAutoBackupStatus
 	);
 }
 
@@ -73,6 +73,6 @@ export function runAutoBackup(force = false): Promise<AutoBackupStatus> {
 		'/api/auto-backup/run',
 		{ ...jsonInit('POST', { force }), cache: 'no-store' },
 		(status) => `Automatic backup failed with status ${status}.`,
-		decodeStatus
+		decodeAutoBackupStatus
 	);
 }

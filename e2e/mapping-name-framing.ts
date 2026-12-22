@@ -27,7 +27,9 @@ export async function readNames(page: Page): Promise<NameReading> {
 			const { left, top, right, bottom } = element.getBoundingClientRect();
 			return { left, top, right, bottom };
 		};
-		const canvas = rectOf(document.querySelector('[data-testid="relationship-map-canvas"]')!);
+		// The outer card includes both legend rows and the toolbar at compact widths.
+		// Use the element that actually clips the drawing, at every density.
+		const canvas = rectOf(surface);
 		const strip = document.querySelector('[data-testid="mapping-control-strip"]');
 		const stripBox = strip ? rectOf(strip) : undefined;
 		return {
@@ -38,7 +40,9 @@ export async function readNames(page: Page): Promise<NameReading> {
 			usable: { ...canvas, top: Math.max(canvas.top, stripBox?.bottom ?? canvas.top) },
 			chrome: ['mapping-bottom-bar', 'mapping-dot-key'].flatMap((testId) => {
 				const element = document.querySelector(`[data-testid="${testId}"]`);
-				return element && innerWidth >= 1024 ? [{ id: testId, box: rectOf(element) }] : [];
+				if (!element) return [];
+				const box = rectOf(element);
+				return box.top < canvas.bottom && box.bottom > canvas.top ? [{ id: testId, box }] : [];
 			}),
 			names: [...surface.querySelectorAll<SVGTextElement>('text[data-node-label]')].map((text) => ({
 				id: text.dataset.nodeLabel!,

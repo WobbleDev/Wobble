@@ -212,16 +212,25 @@ test('shades the Agitations matrix with no shade key', async ({ page, request })
 	const hours = matrix.getByRole('row', { name: /Hours/ });
 	await expect(hours).toContainText('2');
 
-	// The legend is gone: no key beside the title, and a fitting matrix keeps a disabled footer.
+	// The legend is gone: no key beside the title, and a fitting matrix retains just the range.
 	await expect(matrix.locator('div[aria-hidden="true"]')).toHaveCount(0);
 	const controls = matrix.locator('[data-agitations-page-controls]');
 	await expect(controls).toBeVisible();
 	await expect(controls.locator('[data-group-range]')).toHaveText('Groups 1–2 of 2');
-	await expect(controls.getByRole('button', { name: 'Previous agitations page' })).toBeDisabled();
-	await expect(controls.getByRole('button', { name: 'Next agitations page' })).toBeDisabled();
-	// The heat ramp is cool slate, not charcoal: every shaded count keeps the inherited
-	// ink, and the hottest cell's fill leans blue rather than neutral gray. The All
-	// column is intentionally unshaded, so it is left out.
+	await expect(controls.getByRole('button', { name: 'Previous agitations page' })).toHaveCount(0);
+	await expect(controls.getByRole('button', { name: 'Next agitations page' })).toHaveCount(0);
+	// Populated cells use the primary ink. A zero is still readable but
+	// quieter. All is unshaded and left out of the comparison.
+	const ink = await matrix.evaluate((element) => {
+		const probe = document.createElement('span');
+		element.append(probe);
+		const colors = ['--ink', '--ink-3'].map((token) => {
+			probe.style.color = 'var(' + token + ')';
+			return getComputedStyle(probe).color;
+		});
+		probe.remove();
+		return colors;
+	});
 	const shades = await matrix.locator('tbody td[style]').evaluateAll((cells) =>
 		cells
 			.filter((cell) => /^\d+$/.test((cell.textContent ?? '').trim()))
@@ -237,7 +246,7 @@ test('shades the Agitations matrix with no shade key', async ({ page, request })
 	for (const cell of shades) {
 		expect(cell.white, `count ${cell.count} uses no white ink`).toBe(false);
 		expect(cell.black, `count ${cell.count} uses no black ink`).toBe(false);
-		expect(cell.color, `count ${cell.count} keeps the theme ink`).toBe('rgb(31, 31, 31)');
+		expect(cell.color, `count ${cell.count} follows the theme`).toBe(ink[cell.count === 0 ? 1 : 0]);
 	}
 	const hottest = shades.filter((cell) => cell.count === Math.max(...shades.map((s) => s.count)));
 	expect(hottest.length).toBeGreaterThan(0);
@@ -246,6 +255,12 @@ test('shades the Agitations matrix with no shade key', async ({ page, request })
 		const scale = channels.slice(0, 3).every((channel) => channel <= 1) ? 255 : 1;
 		const [red, , blue] = channels.map((channel) => channel * scale);
 		expect(blue, `count ${cell.count} fills cool slate (${cell.background})`).toBeGreaterThan(red!);
+	}
+	await page.setViewportSize({ width: 900, height: 660 });
+	for (const name of ['Front of House', 'Back of House']) {
+		await expect(
+			matrix.locator(`[data-agitations-headers] th[title="${name}"] [data-group-name]`)
+		).toHaveText(name);
 	}
 });
 

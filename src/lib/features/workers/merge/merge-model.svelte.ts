@@ -200,5 +200,3 @@ export function createMergeModel(host: MergeHost, workers: readonly [Worker, Wor
 		}
 	};
 }
-
-export type MergeModel = ReturnType<typeof createMergeModel>;

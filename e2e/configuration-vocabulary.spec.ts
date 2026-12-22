@@ -46,7 +46,9 @@ test('agitations can be added with Enter or the Add button and discarded', async
 	await page.goto('/configuration');
 	await appReady(page);
 
+	await page.getByRole('button', { name: 'Add an agitation', exact: true }).click();
 	const input = page.getByRole('textbox', { name: 'Add an agitation' });
+	await expect(input).toBeFocused();
 	await input.fill('Agitation added with Enter');
 	await input.press('Enter');
 	await expect(page.getByText('Agitation added with Enter', { exact: true })).toBeVisible();
@@ -69,7 +71,9 @@ test('languages can be added with Enter or the Add button and discarded', async 
 	await page.goto('/configuration');
 	await appReady(page);
 
+	await page.getByRole('button', { name: 'Add a language', exact: true }).click();
 	const input = page.getByRole('textbox', { name: 'Add a language' });
+	await expect(input).toBeFocused();
 	await input.fill('Language added with Enter');
 	await input.press('Enter');
 	await expect(page.getByText('Language added with Enter', { exact: true })).toBeVisible();
@@ -143,7 +147,9 @@ test('partial configuration saves retry only unsaved sections', async ({ page })
 	await appReady(page);
 	await addAttribute(page, attributeName);
 
+	await page.getByRole('button', { name: 'Add an agitation', exact: true }).click();
 	const agitationInput = page.getByRole('textbox', { name: 'Add an agitation' });
+	await expect(agitationInput).toBeFocused();
 	await agitationInput.fill(agitationName);
 	await agitationInput.press('Enter');
 

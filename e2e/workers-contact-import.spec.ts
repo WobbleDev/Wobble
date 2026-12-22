@@ -26,6 +26,10 @@ test('the import dialog cleans, flags and imports phone numbers', async ({ page 
 		)
 	});
 
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
+
 	// Three separators and a country prefix all land on the stored shape.
 	await expect(importer.getByText('(555) 010-0100', { exact: true })).toHaveCount(3);
 
@@ -81,6 +85,8 @@ test('a row without a Name still reads as skipped and never blocks the import', 
 		buffer: Buffer.from('Name,Phone\n,abc\nAda Lovelace,5550100100\n')
 	});
 
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
 	await expect(importer.getByText('Skipped: Name required')).toBeVisible();
 	await expect(importer.getByText('Ready', { exact: true })).toBeVisible();
 	await expect(importer.getByRole('button', { name: 'Import 1 contact' })).toBeEnabled();
@@ -121,9 +127,12 @@ test('later problems stay inspectable, with source rows, samples and a download 
 		buffer: Buffer.from(`Name,Phone\n${lines.join('\n')}\n`)
 	});
 
-	// The Worksite and a sample of each mapped column are on the review.
+	// The Worksite and a sample of each mapped column are on Map columns before Review.
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
 	await expect(importer.getByText(/^Into /)).toBeVisible();
 	await expect(importer.getByText('Sample: Worker 01 · Worker 02 · Worker 03')).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
 
 	// All rows pages; a problem past the first page is one click away.
 	await expect(importer.getByText('Page 1 of 3')).toBeVisible();
@@ -162,6 +171,8 @@ test('an import opens its created Workers, first row first', async ({ page }) =>
 		mimeType: 'text/csv',
 		buffer: Buffer.from('Name,Phone\n,abc\nAda Lovelace,\nGrace Hopper,\n')
 	});
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
 	await importer.getByRole('button', { name: 'Import 2 contacts' }).click();
 	await expect(
 		importer.getByRole('status').filter({ hasText: 'Imported 2 contacts.' })
@@ -193,6 +204,8 @@ test('a vocabulary edit between review and commit blocks the import and creates 
 		mimeType: 'text/csv',
 		buffer: Buffer.from(`Name,Phone\n${name},5550100100\n`)
 	});
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
 	await expect(importer.getByRole('button', { name: 'Import 1 contact' })).toBeEnabled();
 
 	const dataset = (await (await request.get('/api/dataset')).json()) as { attributes: unknown[] };

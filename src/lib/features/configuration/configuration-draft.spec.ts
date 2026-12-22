@@ -22,6 +22,7 @@ import {
 	planConfigurationSave,
 	removeValue,
 	renameValue,
+	sortVisibleValues,
 	swapValues,
 	visibleValues,
 	type ConfigurationDraft
@@ -856,5 +857,48 @@ describe('Abbreviations through the Configuration draft (ADR 0046)', () => {
 		];
 
 		expect(canPersistAttributes(cleanDraft({ draftAttributes: long }))).toBe(false);
+	});
+});
+
+describe('sortVisibleValues', () => {
+	it('returns a sorted copy of visible entries without mutating the source array', () => {
+		const list = [
+			{ id: '3', text: 'Wages' },
+			{ id: '1', text: 'Hours' },
+			{ id: '4', text: 'Merged', mergedInto: '1' },
+			{ id: '2', text: 'Benefits' }
+		];
+
+		expect(sortVisibleValues(list, 'text', 'en').map((item) => item.text)).toEqual([
+			'Benefits',
+			'Hours',
+			'Wages'
+		]);
+		expect(list.map((item) => item.id)).toEqual(['3', '1', '4', '2']);
+	});
+
+	it('sorts accented names using the locale collator with accent sensitivity and NFC normalization', () => {
+		const list = [
+			{ id: 'a', name: 'Óscar' },
+			{ id: 'b', name: 'O\u0301pera' },
+			{ id: 'c', name: 'Nación' },
+			{ id: 'd', name: 'Ñame' }
+		];
+
+		expect(sortVisibleValues(list, 'name', 'es-419').map((item) => item.id)).toEqual([
+			'c',
+			'd',
+			'b',
+			'a'
+		]);
+	});
+
+	it('breaks ties by stable id', () => {
+		const list = [
+			{ id: 'b', text: 'Pay' },
+			{ id: 'a', text: 'pay' }
+		];
+
+		expect(sortVisibleValues(list, 'text', 'en').map((item) => item.id)).toEqual(['a', 'b']);
 	});
 });

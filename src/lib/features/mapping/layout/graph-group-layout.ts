@@ -79,6 +79,8 @@ export type GroupLayoutInput = {
 	partnerDirections: ReadonlyMap<string, StressPoint>;
 	/** Give the stress solver radii clearance (see stressLayout). */
 	overlapAware?: boolean;
+	/** Extra room for standing names on small maps. */
+	memberGap?: number;
 	leafIds?: ReadonlySet<string>;
 };
 
@@ -268,7 +270,7 @@ export function layoutGroup(input: GroupLayoutInput): GroupLayoutResult {
 		? separatePositions(
 				fanned,
 				(id) => memberRadiusById.get(id) ?? 0,
-				overlapSeparationPad,
+				input.memberGap ?? overlapSeparationPad,
 				overlapSeparationIterations
 			)
 		: separatePositions(

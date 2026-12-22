@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import Copy from '@lucide/svelte/icons/copy';
+	import CopyLabel from '../copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
-	import { getRecentLogs, revealLogFolder } from '#lib/client/logs-api.ts';
+	import { getRecentLogs, revealLogFolder } from '#lib/client/settings-api.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { CopyFeedback } from '../copy-feedback.svelte.ts';
+	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
 	import DataErrorNotice from '../data-error-notice.svelte';
 	import { diagnosticText, type RuntimeReading } from '../runtime-details.ts';
 	import SettingsRow from '../settings-row.svelte';
@@ -72,13 +71,7 @@
 			disabled={!canCopy}
 			onclick={() => void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
 		>
-			{#if copy.copied}
-				<Check aria-hidden="true" class="size-4" />
-				{m.settings_copied()}
-			{:else}
-				<Copy aria-hidden="true" class="size-4" />
-				{m.settings_copy_info()}
-			{/if}
+			<CopyLabel copied={copy.copied} label={m.settings_copy_info()} />
 		</Button>
 		{#if copy.error}
 			<p role="alert" class="text-sm text-state-error">{copy.error}</p>
@@ -87,6 +80,15 @@
 			<DataErrorNotice error={runtime.error} />
 		{/if}
 	</SettingsRow>
+	{#if canCopy}
+		<details class="mx-6 mb-4 min-w-0 rounded-control bg-inset text-sm">
+			<summary class="cursor-pointer px-3 py-2 text-ink-2">{m.settings_diagnostics_title()}</summary
+			>
+			<pre
+				class="max-w-full px-3 pb-3 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-ink tabular-nums select-text"
+				data-selectable>{diagnosticText(runtime.value, m.settings_unavailable_value())}</pre>
+		</details>
+	{/if}
 	<SettingsRow
 		id="dx-logs"
 		title={m.settings_log_files_title()}
@@ -104,13 +106,7 @@
 			class="min-h-tap md:min-h-9"
 			onclick={() => void copyRecentLogs()}
 		>
-			{#if copyLogs.copied}
-				<Check aria-hidden="true" class="size-4" />
-				{m.settings_copied()}
-			{:else}
-				<Copy aria-hidden="true" class="size-4" />
-				{m.settings_copy_logs()}
-			{/if}
+			<CopyLabel copied={copyLogs.copied} label={m.settings_copy_logs()} />
 		</Button>
 		{#if logNotice}
 			<p class="w-full text-sm text-ink-2" data-testid="log-notice">{logNotice}</p>

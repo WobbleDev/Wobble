@@ -84,6 +84,77 @@ fn prune_keeping(database: &Path, keep: usize) -> usize {
     removed
 }
 
+/// `Erase all data`: removes sync keys and sync data from every safety copy beside `database`
+/// that still holds any, and keeps those copies. A copy the current passphrase cannot open,
+/// made before a passphrase change, is deleted instead. `undo_copy`, the copy this erase has
+/// just written, is never deleted. Returns the copies that could be neither stripped nor
+/// deleted.
+pub(crate) fn strip_sync_data(
+    database: &Path,
+    secret: Option<&key::Secret>,
+    undo_copy: &Path,
+) -> Vec<PathBuf> {
+    let database = std::fs::canonicalize(database).unwrap_or_else(|_| database.to_path_buf());
+    let (Some(parent), Some(name)) = (database.parent(), database.file_name()) else {
+        return Vec::new();
+    };
+    let name = name.to_string_lossy();
+    // A pending operation verifies its recovery copy by hash, so that one must not change.
+    let protected = pending_recovery_path(&database);
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return vec![parent.to_path_buf()];
+    };
+    let mut failed: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| {
+            kind_of(&name, &entry.file_name().to_string_lossy()).is_some()
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+        .map(|entry| entry.path())
+        .filter(|path| {
+            if is_protected(path, protected.as_deref()) {
+                return true;
+            }
+            match strip_copy(path, secret) {
+                Ok(()) => false,
+                // Any other failure may pass, so only a copy we hold no key for is removed.
+                Err(error) => {
+                    error.code() != Some(key::WRONG_KEY_CODE)
+                        || path.file_name() == undo_copy.file_name()
+                        || !remove_with_sidecars(path)
+                }
+            }
+        })
+        .collect();
+    failed.sort();
+    failed
+}
+
+/// Strips one copy in place, if it holds anything to strip, and keeps its modification time,
+/// which is what pruning orders copies by.
+fn strip_copy(path: &Path, secret: Option<&key::Secret>) -> crate::Result<()> {
+    use crate::sync::lifecycle::{
+        assert_device_private_sync_data_stripped, strip_device_private_sync_data,
+    };
+    let modified = std::fs::metadata(path).and_then(|meta| meta.modified());
+    let conn = key::open_keyed(path, secret)?;
+    if assert_device_private_sync_data_stripped(&conn).is_ok() {
+        return Ok(());
+    }
+    strip_device_private_sync_data(&conn)?;
+    assert_device_private_sync_data_stripped(&conn)?;
+    drop(conn);
+    key::settle_to_single_file(path, secret)?;
+    if let Ok(modified) = modified {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(modified))
+            .map_err(|error| crate::Error::Message(error.to_string()))?;
+    }
+    Ok(())
+}
+
 /// The kind of a safety copy file, or `None` when `file_name` is not one of the copies for the
 /// database called `database_name`: `<database>.pre-<kind>-<anything>.sqlite`.
 fn kind_of(database_name: &str, file_name: &str) -> Option<String> {

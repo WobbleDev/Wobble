@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import {
 		appSettingsContextKey,
 		isDateFormatPreference,
@@ -47,8 +47,15 @@
 	]);
 
 	/* The sample is a real Note time, formatted the way the saved settings say. */
+	let now = $state(new Date().toISOString());
+	onMount(() => {
+		const refresh = setInterval(() => {
+			now = new Date().toISOString();
+		}, 60_000);
+		return () => clearInterval(refresh);
+	});
 	const sampleTimestamp = $derived(
-		formatTimestamp(new Date().toISOString(), {
+		formatTimestamp(now, {
 			dateFormat: settings.dateFormat,
 			timeFormat: settings.timeFormat
 		})
@@ -102,8 +109,11 @@
 			width="sm:w-56"
 		/>
 	</SettingsRow>
-	<div class="border-t border-rule px-6 py-3">
-		<p class="text-sm text-ink-3" aria-live="polite">
+	<div
+		class="mx-6 mb-5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-control bg-inset px-3 py-3"
+	>
+		<span class="key">{languages.find((choice) => choice.value === savedLocale)?.label}</span>
+		<p class="text-sm text-ink-2 tabular-nums" aria-live="polite">
 			{m.settings_region_sample({ timestamp: sampleTimestamp })}
 		</p>
 	</div>

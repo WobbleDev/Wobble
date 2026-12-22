@@ -44,9 +44,22 @@ export type BulkEndpoints = {
 
 /** The one direction of a change and the call that takes it back. */
 type Step = {
+	workerId: string;
 	apply: () => Promise<void>;
 	restore: () => Promise<void>;
 };
+
+/** Deduplicates worker IDs while preserving original order. */
+function uniqueIds(ids: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const id of ids) {
+		if (!id || seen.has(id)) continue;
+		seen.add(id);
+		result.push(id);
+	}
+	return result;
+}
 
 /** How a set of Workers stands on one value: every one holds it, some do, or none does. */
 export function bulkValueState(
@@ -129,7 +142,8 @@ function resumableUndo<T>(
 	items: readonly T[],
 	restore: (item: T) => Promise<void>,
 	refresh: () => Promise<void>,
-	fallback: string
+	fallback: string,
+	workerIdOf?: (item: T) => string | undefined
 ): () => Promise<DataTableUndoResult> {
 	const remaining = [...items];
 	const total = items.length;
@@ -137,6 +151,7 @@ function resumableUndo<T>(
 	return async () => {
 		let restored = 0;
 		let error: string | null = null;
+		const restoredIds: string[] = [];
 
 		while (remaining.length > 0) {
 			const item = remaining[0];
@@ -148,16 +163,28 @@ function resumableUndo<T>(
 			}
 			remaining.shift();
 			restored += 1;
+			const workerId = workerIdOf?.(item);
+			if (workerId) restoredIds.push(workerId);
 		}
 
 		// Refreshed even when a restore failed: the Workers table must show what is true now.
 		const refreshError = await reload(refresh, fallback);
-		return { restored, total, remaining: remaining.length, error, refreshError };
+		const uniqueRestoredIds = uniqueIds(restoredIds);
+		return {
+			restored,
+			total,
+			remaining: remaining.length,
+			error,
+			refreshError,
+			...(uniqueRestoredIds.length > 0 ? { restoredWorkerIds: uniqueRestoredIds } : {})
+		};
 	};
 }
 
 /** One Worker's change: the write, its way back (absent for deletion), and the reload. */
 export type SingleEdit = {
+	/** Optional worker ID so post-refresh highlights and Undo returns can target the exact row. */
+	workerId?: string;
 	apply: () => Promise<void>;
 	/** Absent when the change cannot be taken back, as with deletion. */
 	restore?: () => Promise<void>;
@@ -186,13 +213,20 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 	}
 
 	const refreshError = await reload(edit.refresh, edit.fallback);
-	const { restore, refresh } = edit;
+	const { restore, refresh, workerId } = edit;
 	const undo = restore
-		? resumableUndo([restore], (step) => step(), refresh, edit.fallback)
+		? resumableUndo(
+				[restore],
+				(step) => step(),
+				refresh,
+				edit.fallback,
+				workerId ? () => workerId : undefined
+			)
 		: undefined;
 
 	return {
 		message: edit.summary,
+		...(workerId ? { changedWorkerIds: [workerId] } : {}),
 		...(refreshError ? { refreshError, retryRefresh: () => refresh() } : {}),
 		...(undo
 			? {
@@ -226,10 +260,12 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		);
 		// Only the steps that ran have a previous value worth putting back.
 		const done = steps.slice(0, applied);
+		const changedWorkerIds = uniqueIds(done.map((step) => step.workerId));
 
 		return {
 			...(applyError ? { error: applyError } : {}),
 			...(refreshError ? { refreshError, retryRefresh: () => endpoints.refresh() } : {}),
+			...(changedWorkerIds.length > 0 ? { changedWorkerIds } : {}),
 			message:
 				applied === 0 && applyError
 					? fallback
@@ -237,7 +273,13 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			// Nothing landed, so there is nothing to take back.
 			...(done.length > 0
 				? {
-						undo: resumableUndo(done, (step) => step.restore(), endpoints.refresh, fallback)
+						undo: resumableUndo(
+							done,
+							(step) => step.restore(),
+							endpoints.refresh,
+							fallback,
+							(step) => step.workerId
+						)
 					}
 				: {})
 		};
@@ -252,6 +294,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () => endpoints.updateAssessment(worker.id, assessment),
 					restore: () => endpoints.updateAssessment(worker.id, worker.assessment)
 				}),
@@ -265,6 +308,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () =>
 						endpoints.updateLanguages(worker.id, [...new Set([...worker.languages, language.id])]),
 					restore: () => endpoints.updateLanguages(worker.id, [...worker.languages])
@@ -279,6 +323,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () =>
 						endpoints.updateLanguages(
 							worker.id,
@@ -300,6 +345,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () => endpoints.updateAttribute(worker.id, attribute.id, answerId),
 					restore: () =>
 						endpoints.updateAttribute(
@@ -322,6 +368,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () => {
 						const held = heldTagAnswerIds(worker, attribute);
 						return endpoints.updateAttribute(
@@ -346,6 +393,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () => endpoints.updateAttribute(worker.id, attribute.id, []),
 					restore: () =>
 						endpoints.updateAttribute(worker.id, attribute.id, heldTagAnswerIds(worker, attribute))
@@ -364,6 +412,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					workerId: worker.id,
 					apply: () =>
 						endpoints.updateAttribute(
 							worker.id,
@@ -406,5 +455,3 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		}
 	};
 }
-
-export type BulkActions = ReturnType<typeof createBulkActions>;

@@ -1,5 +1,8 @@
 <script lang="ts">
 	import type { Table } from '@tanstack/svelte-table';
+	import { chip, chipFlip } from '#lib/shell/chip-motion.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import XIcon from '@lucide/svelte/icons/x';
 	import {
 		assessmentOptions,
@@ -9,7 +12,10 @@
 	} from '#lib/domain-vocabulary.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { answerFilterChoices, assessmentChoices, type OptionChoice } from '../../answers.ts';
-	import { workerCount as workerCountLabel } from '../../copy.ts';
+	import {
+		workerCount as workerCountLabel,
+		selectedCount as selectedCountLabel
+	} from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		NO_SELECTION_CHOICE,
@@ -30,6 +36,10 @@
 	import SavedViewsMenu from '#lib/features/saved-views/saved-views-menu.svelte';
 	import type { SavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 
+	import type { Snippet } from 'svelte';
+	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+	import type { WorkersSelection } from '../selection/selection.svelte.ts';
+
 	type Props = {
 		table: Table<DataTableFeatures, Worker>;
 		attributes: readonly WorkerAttributeDefinition[];
@@ -38,9 +48,28 @@
 		savedViews: SavedViews;
 		/** How many Workers the filters match. */
 		workerCount: number;
+		/** Optional selection state so the count slot swaps matched/selected in place (4.04). */
+		selection?: WorkersSelection;
+		/** Below lg the selected count opens the record sheet in summary mode. */
+		onOpenSummary?: () => void;
+		/** Optional bulk action controls crossfaded into the trailing action slot (4.04). */
+		bulkActions?: Snippet;
 	};
 
-	let { table, attributes, agitations, languages, savedViews, workerCount }: Props = $props();
+	let {
+		table,
+		attributes,
+		agitations,
+		languages,
+		savedViews,
+		workerCount,
+		selection,
+		onOpenSummary,
+		bulkActions
+	}: Props = $props();
+
+	const mobileViewport = new IsMobile();
+	const hasSelection = $derived((selection?.count ?? 0) > 0);
 
 	const editModel = getEditModel();
 
@@ -238,56 +267,100 @@
 	}
 </script>
 
-<div class="border-b border-rule">
+<div class="@container border-b border-rule">
 	<div
 		data-testid="workers-toolbar"
-		class="flex flex-wrap items-center justify-between gap-2 px-3 py-4 lg:px-4"
+		class="workers-toolbar flex flex-wrap items-center gap-2 px-3 py-3 lg:px-4"
 	>
-		<div class="flex min-w-0 flex-1 items-center gap-2 max-lg:contents lg:flex-wrap">
-			<Input
-				type="search"
-				data-worker-search
-				aria-label={m.workers_search_name()}
-				placeholder={m.workers_search_name()}
-				value={nameSearch}
-				oninput={(event) => updateNameSearch(event.currentTarget.value)}
-				class="order-last min-h-tap w-full min-w-0 basis-full lg:order-none lg:h-8 lg:min-h-8 lg:w-40 lg:basis-auto"
-			/>
-			<span
-				data-testid="worker-count"
-				class="num text-sm whitespace-nowrap text-ink-2 max-lg:mr-auto"
-			>
-				{workerCountLabel(workerCount)}
-			</span>
+		<Input
+			type="search"
+			data-worker-search
+			aria-label={m.workers_search_name()}
+			placeholder={m.workers_search_name()}
+			value={nameSearch}
+			oninput={(event) => updateNameSearch(event.currentTarget.value)}
+			class="toolbar-search min-h-tap min-w-0 flex-[1_1_12rem] lg:h-8 lg:min-h-8"
+		/>
+		<span
+			data-testid="worker-count"
+			class="toolbar-count num inline-grid shrink-0 items-center text-sm whitespace-nowrap text-ink-2"
+			role={hasSelection ? 'status' : undefined}
+			aria-live={hasSelection ? 'polite' : undefined}
+		>
+			{#if hasSelection}
+				<span class="inline-flex items-center gap-1 font-medium text-ink">
+					{#if mobileViewport.current && onOpenSummary}
+						<!-- Kept raw: the mobile count is a link-styled text button inside the readout. -->
+						<button
+							type="button"
+							class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							onclick={onOpenSummary}
+						>
+							{selectedCountLabel(selection?.count ?? 0)}
+						</button>
+					{:else}
+						<span>{selectedCountLabel(selection?.count ?? 0)}</span>
+					{/if}{#if (selection?.outsideFilterCount ?? 0) > 0}
+						<span>· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}</span
+						>{/if}
+				</span>
+			{:else}
+				<span>{workerCountLabel(workerCount)}</span>
+			{/if}
+		</span>
+		<div class="toolbar-actions ml-auto flex shrink-0 items-center gap-2">
 			<DataTableFiltersSheet
 				{table}
 				{groups}
 				{activeCount}
 				{visibilityOptions}
+				{savedViews}
 				onToggle={toggleFilter}
 				{readFilterValues}
 				{clearAllFilters}
 			/>
-		</div>
-		<div class="hidden lg:inline-flex">
-			<DataTableFiltersMenu
-				{groups}
-				{readFilterValues}
-				{toggleFilter}
-				{activeCount}
-				{clearAllFilters}
+			<div class="hidden lg:inline-flex">
+				<DataTableFiltersMenu
+					{groups}
+					{readFilterValues}
+					{toggleFilter}
+					{activeCount}
+					{clearAllFilters}
+				/>
+			</div>
+			<SavedViewsMenu
+				views={savedViews}
+				class="hidden min-h-tap shrink-0 md:inline-flex lg:h-8 lg:min-h-8"
 			/>
+			<DataTableColumnsPopover {table} {visibilityOptions} />
+			<div class="grid shrink-0 items-center">
+				<div
+					class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+					class:opacity-0={hasSelection}
+					class:pointer-events-none={hasSelection}
+					inert={hasSelection || undefined}
+				>
+					<Button
+						size="sm"
+						class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
+						data-new-worker-trigger
+						onclick={() => editModel.requestNewWorker()}
+					>
+						{m.workers_new_worker()}
+					</Button>
+				</div>
+				{#if bulkActions}
+					<div
+						class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+						class:opacity-0={!hasSelection}
+						class:pointer-events-none={!hasSelection}
+						inert={!hasSelection || undefined}
+					>
+						{@render bulkActions()}
+					</div>
+				{/if}
+			</div>
 		</div>
-		<SavedViewsMenu views={savedViews} class="hidden shrink-0 lg:inline-flex lg:h-8 lg:min-h-8" />
-		<DataTableColumnsPopover {table} {visibilityOptions} />
-		<Button
-			size="sm"
-			class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
-			data-new-worker-trigger
-			onclick={() => editModel.requestNewWorker()}
-		>
-			{m.workers_new_worker()}
-		</Button>
 	</div>
 	{#if activeConditions.length > 0}
 		<div
@@ -297,12 +370,14 @@
 			<span class="sr-only">{m.workers_active_filters()}</span>
 			{#each activeConditions as condition (condition.columnId + ':' + condition.choice + ':' + (condition.missing ? 'missing' : condition.exact ? 'exact' : 'answer'))}
 				<span
+					transition:chip={{ reduced: reducedMotion(), duration: MOTION_MS.disclosure }}
+					animate:chipFlip={{ reduced: reducedMotion() }}
 					data-testid="active-condition"
 					data-column-id={condition.columnId}
 					data-choice={condition.choice}
 					data-missing={condition.missing ? 'true' : undefined}
 					data-exact={condition.exact ? 'true' : undefined}
-					class="inline-flex items-center gap-1 rounded-full border border-rule bg-inset py-0.5 pr-0.5 pl-2 text-xs"
+					class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-rule bg-inset py-0.5 pr-0.5 pl-2 text-xs [overflow-wrap:anywhere]"
 				>
 					<span class="font-medium">{condition.label}</span>
 					{#if condition.description}
@@ -310,7 +385,7 @@
 					{/if}
 					<button
 						type="button"
-						class="rounded-full p-0.5 text-muted-foreground hover:bg-ink/10 hover:text-ink"
+						class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink/10 hover:text-ink"
 						aria-label={m.workers_remove_condition({
 							label:
 								condition.label + (condition.description ? ' (' + condition.description + ')' : '')
@@ -327,3 +402,58 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	/* 4.03: search holds the first flexible track (12rem..24rem) with 8px gaps. */
+	.workers-toolbar :global(.toolbar-search) {
+		max-width: 24rem;
+		flex: 1 1 12rem;
+	}
+
+	/* Below 30rem: search and count on line one, compact actions on line two. */
+	@container (width < 30rem) {
+		.workers-toolbar {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+			gap: 0.5rem;
+		}
+		.workers-toolbar :global(.toolbar-search) {
+			grid-column: 1;
+			grid-row: 1;
+			max-width: none;
+		}
+		.workers-toolbar :global(.toolbar-count) {
+			grid-column: 2;
+			grid-row: 1;
+		}
+		.workers-toolbar :global(.toolbar-actions) {
+			grid-column: 1 / -1;
+			grid-row: 2;
+			margin-inline-start: 0;
+			justify-content: space-between;
+			width: 100%;
+		}
+	}
+
+	/* Below 20rem: search owns line one; count moves beside actions on line two. */
+	@container (width < 20rem) {
+		.workers-toolbar {
+			grid-template-columns: auto minmax(0, 1fr);
+		}
+		.workers-toolbar :global(.toolbar-search) {
+			grid-column: 1 / -1;
+			grid-row: 1;
+		}
+		.workers-toolbar :global(.toolbar-count) {
+			grid-column: 1;
+			grid-row: 2;
+		}
+		.workers-toolbar :global(.toolbar-actions) {
+			grid-column: 2;
+			grid-row: 2;
+			width: auto;
+			justify-content: flex-end;
+		}
+	}
+</style>

@@ -471,7 +471,8 @@ describe('an Undo that stops part-way', () => {
 			total: 3,
 			remaining: 2,
 			error: 'Worker b could not be restored',
-			refreshError: null
+			refreshError: null,
+			restoredWorkerIds: ['a']
 		});
 		// Refreshed even though a restoration failed.
 		expect(refresh).toHaveBeenCalledTimes(2);
@@ -484,7 +485,8 @@ describe('an Undo that stops part-way', () => {
 			total: 3,
 			remaining: 0,
 			error: null,
-			refreshError: null
+			refreshError: null,
+			restoredWorkerIds: ['b', 'c']
 		});
 		// Worker a was not restored twice.
 		expect(calls.updateAssessment.slice(3)).toEqual([

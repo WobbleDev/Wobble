@@ -1,11 +1,7 @@
-import type { ApiRecording } from './replay.ts';
-
 /** The transport the client sends API calls over. */
-export type ApiTransport = 'http' | 'tauri' | 'replay';
+export type ApiTransport = 'http' | 'tauri';
 
 let transport: ApiTransport = 'http';
-let replayReady: Promise<void> | undefined;
-let replayHandler: ((path: string, init: RequestInit) => Response) | undefined;
 
 /**
  * Chooses the transport for this session. With an argument it sets the transport directly
@@ -13,16 +9,8 @@ let replayHandler: ((path: string, init: RequestInit) => Response) | undefined;
  * provides its internals, so the same build talks to `handle()` over IPC inside the shell and
  * over `fetch` everywhere else (the dev server, the shim, the Playwright runs).
  */
-export function initApiTransport(next?: ApiTransport, recordings?: readonly ApiRecording[]): void {
-	if (next === 'replay') {
-		// Loaded lazily like the Tauri branch, so the shipped bundle does not carry the matcher.
-		const loaded = import('./replay.ts');
-		transport = 'replay';
-		replayHandler = undefined;
-		replayReady = loaded.then(({ createReplay }) => {
-			replayHandler = createReplay(recordings ?? []);
-		});
-	} else if (next !== undefined) {
+export function initApiTransport(next?: ApiTransport): void {
+	if (next !== undefined) {
 		transport = next;
 	} else if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
 		transport = 'tauri';
@@ -44,11 +32,6 @@ export function isTauriTransport(): boolean {
  * the HTTP routes answer.
  */
 export async function sendApiRequest(path: string, init: RequestInit): Promise<Response> {
-	if (transport === 'replay') {
-		await replayReady;
-		return replayHandler!(path, init);
-	}
-
 	if (transport === 'tauri') {
 		// Imported lazily, so the `http` path (the shim and the Playwright runs) never
 		// loads Tauri code.

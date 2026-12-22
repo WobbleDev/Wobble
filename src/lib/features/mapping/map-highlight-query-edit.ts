@@ -140,14 +140,6 @@ export function setClauseOperator(
 	return editClause(query, clauseId, (clause) => ({ ...clause, operator }));
 }
 
-export function setClauseValues(
-	query: HighlightGroup,
-	clauseId: string,
-	values: string[]
-): HighlightGroup {
-	return editClause(query, clauseId, (clause) => ({ ...clause, values: [...new Set(values)] }));
-}
-
 export function toggleClauseValue(
 	query: HighlightGroup,
 	clauseId: string,

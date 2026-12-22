@@ -129,8 +129,7 @@ test('legacy conversion shows verified encrypted paths before loading any datase
 	context,
 	playwright
 }) => {
-	const fixture = resolve('contract/fixtures/rust-v12.sqlite');
-	const unchanged = await readFile(fixture);
+	const fixture = resolve('contract/fixtures/workplace-v28.sql');
 	const app = await ownedShim(playwright.request, fixture);
 	let datasetReads = 0;
 	page.on('request', (request) => {
@@ -138,14 +137,18 @@ test('legacy conversion shows verified encrypted paths before loading any datase
 	});
 	try {
 		await app.start();
-		expect(await readFile(app.database)).toEqual(unchanged);
+		expect((await readFile(app.database)).subarray(0, 16).toString()).toBe('SQLite format 3\0');
 		await page.goto(`${app.url}/overview`);
 		await expect(page.getByRole('heading', { name: 'Encrypt existing data' })).toBeVisible();
 		expect(datasetReads).toBe(0);
 		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
 		await page.getByLabel('Confirm passphrase', { exact: true }).fill(passphrase);
 		await page.getByRole('button', { name: 'Encrypt and open', exact: true }).click();
-		await expect(page.getByRole('heading', { name: 'Existing data encrypted' })).toBeVisible();
+		// Conversion derives the key several times, for the recovery copy and the new database. That
+		// is seconds of CPU by design, and more on a busy runner.
+		await expect(page.getByRole('heading', { name: 'Existing data encrypted' })).toBeVisible({
+			timeout: 20_000
+		});
 		expect(datasetReads).toBe(0);
 		await expect(
 			page.getByText('Earlier exports and filesystem remnants may remain unencrypted.')
@@ -162,10 +165,10 @@ test('legacy conversion shows verified encrypted paths before loading any datase
 		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		await expect.poll(() => datasetReads).toBeGreaterThan(0);
 		await expect(page.getByRole('heading', { name: 'Existing data encrypted' })).toHaveCount(0);
-		expect((await (await app.request.get('/api/dataset')).json()).worksites.length).toBeGreaterThan(
-			0
-		);
-		expect(await readFile(fixture)).toEqual(unchanged);
+		const { worksites } = await (await app.request.get('/api/dataset')).json();
+		expect(worksites.map((worksite: { name: string }) => worksite.name)).toEqual([
+			'Upgrade Fixture'
+		]);
 	} finally {
 		await app.dispose();
 	}

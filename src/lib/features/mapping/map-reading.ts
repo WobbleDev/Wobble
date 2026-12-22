@@ -2,7 +2,6 @@
  * What the map reads from the Workers table: Assessment and Support counts, and how many
  * Workers each region holds.
  */
-import { isSupportAssessment } from '#lib/shared/workers/assessment.ts';
 import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { buildBucketTree } from './layout/graph-analysis.ts';
 import { regionKey, subRegionKey } from './layout/graph-layout.ts';
@@ -28,31 +27,6 @@ export function assessmentCounts(workers: readonly Assessed[]): AssessmentCounts
 		counts[worker.assessment] = (counts[worker.assessment] ?? 0) + 1;
 	}
 	return counts;
-}
-
-export type SupportReading = {
-	total: number;
-	support: number;
-	unassessed: number;
-	other: number;
-};
-
-/** The worksite read as support, unassessed, and other, against every worker. */
-export function supportReading(workers: readonly Assessed[]): SupportReading {
-	let support = 0;
-	let unassessed = 0;
-
-	for (const worker of workers) {
-		if (worker.assessment === 'Unassessed') unassessed += 1;
-		else if (isSupportAssessment(worker.assessment)) support += 1;
-	}
-
-	return {
-		total: workers.length,
-		support,
-		unassessed,
-		other: workers.length - support - unassessed
-	};
 }
 
 /**

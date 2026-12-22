@@ -38,7 +38,7 @@ vite.config.ts.timestamp-*
 /skills-lock.json
 
 # Session handoff notes: rewritten per thread, never a tracked artefact
-/HANDOFF.md
+HANDOFF.md
 
 # Python (scratch scripts under .scratch/)
 __pycache__/

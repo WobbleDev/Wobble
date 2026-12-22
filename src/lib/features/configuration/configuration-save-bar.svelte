@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -34,16 +35,16 @@
 	}: Props = $props();
 
 	const status = $derived(
-		saving
-			? refreshingData
-				? m.configuration_save_bar_refreshing()
-				: m.configuration_save_bar_saving()
-			: previewing
-				? m.configuration_save_bar_previewing()
-				: dirtySections.length
-					? m.configuration_save_bar_unsaved()
-					: errorMessage
-						? m.configuration_save_bar_error()
+		errorMessage || refreshErrorMessage
+			? m.configuration_save_bar_error()
+			: saving
+				? refreshingData
+					? m.configuration_save_bar_refreshing()
+					: m.configuration_save_bar_saving()
+				: previewing
+					? m.configuration_save_bar_previewing()
+					: dirtySections.length
+						? m.configuration_save_bar_unsaved()
 						: m.configuration_save_bar_saved()
 	);
 </script>
@@ -64,18 +65,28 @@
 -->
 <div
 	data-testid="configuration-save-bar"
-	class="sticky inset-x-0 bottom-0 -mx-(--card-spacing) flex flex-wrap items-center justify-between gap-3 rounded-b-surface border-t border-rule bg-toolbar px-6 py-3"
+	class="sticky inset-x-0 bottom-0 -mx-(--card-spacing) flex flex-wrap items-center justify-between gap-3 rounded-surface border border-rule-strong bg-panel px-5 py-3 shadow-lg"
 >
 	<div class="grid min-w-0 gap-0.5">
 		<p class="flex flex-wrap items-baseline gap-2">
 			<span class="label">{m.configuration_save_bar_draft()}</span>
-			<span class="text-sm font-medium" role="status">{status}</span>
+			<span class="text-sm" role="status">
+				<SaveStatus
+					state={errorMessage || refreshErrorMessage
+						? 'failed'
+						: saving || previewing
+							? 'saving'
+							: dirtySections.length
+								? 'unsaved'
+								: 'saved'}>{status}</SaveStatus
+				>
+			</span>
 		</p>
 		{#if dirtySections.length}
-			<p class="key">{dirtySections.join(' · ')}</p>
+			<p class="text-xs text-ink-3">{dirtySections.join(' · ')}</p>
 		{/if}
 		{#if blockedReason}
-			<p class="text-sm text-ink-2" data-testid="save-blocked-reason">{blockedReason}</p>
+			<p class="text-sm font-medium text-ink" data-testid="save-blocked-reason">{blockedReason}</p>
 		{/if}
 		{#if errorMessage}
 			<p class="text-sm text-state-error" role="alert">{errorMessage}</p>

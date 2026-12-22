@@ -14,8 +14,6 @@ pub mod event_log;
 pub mod handle;
 pub(crate) mod handlers;
 pub mod id;
-#[cfg(feature = "replay")]
-pub mod json;
 pub mod key;
 pub mod migration;
 pub mod open_database;
@@ -23,8 +21,6 @@ pub mod persistence;
 pub mod phone;
 pub mod read_json_request;
 pub mod replacement;
-#[cfg(feature = "replay")]
-pub mod replay;
 pub mod request_worksite;
 pub mod router;
 pub mod safety_copies;
@@ -33,6 +29,7 @@ pub mod select_mode;
 pub mod serialization;
 pub mod service;
 pub(crate) mod store_validation;
+pub mod sync;
 #[cfg(test)]
 mod test_support;
 pub mod upgrade_backup;
@@ -46,8 +43,6 @@ pub use abbreviation::{
     revision as abbreviation_revision,
 };
 pub use migration::attribute as attribute_migration;
-pub(crate) use migration::work_assignment as work_assignment_migration;
-pub(crate) use migration::work_assignment_flattening;
 pub use persistence::{
     agitation as agitation_persistence, attribute as attribute_persistence,
     language as language_persistence, relationship as relationship_persistence,

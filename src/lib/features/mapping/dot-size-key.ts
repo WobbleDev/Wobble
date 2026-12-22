@@ -14,12 +14,16 @@ const STEP_GAP = 20;
 export type DotKeyStep = { count: number; r: number; label: string; x: number };
 
 /** Every count up to the cap at one fixed scale, spaced so the largest dots keep a gap. */
-export function dotSizeKeyGeometry(): { steps: DotKeyStep[]; width: number; height: number } {
+export function dotSizeKeyGeometry(baseWorkerCount?: number): {
+	steps: DotKeyStep[];
+	width: number;
+	height: number;
+} {
 	const counts = [0, 1, 2, 3, 4, 5];
-	const scale = DOT_KEY_LARGEST_RADIUS / nodeRadius(counts.at(-1)!);
+	const scale = DOT_KEY_LARGEST_RADIUS / nodeRadius(counts.at(-1)!, baseWorkerCount);
 	let x = 0;
 	const steps = counts.map((count) => {
-		const r = nodeRadius(count) * scale;
+		const r = nodeRadius(count, baseWorkerCount) * scale;
 		const step = { count, r, label: count === 5 ? '5+' : String(count), x: x + r };
 		x += 2 * r + STEP_GAP;
 		return step;

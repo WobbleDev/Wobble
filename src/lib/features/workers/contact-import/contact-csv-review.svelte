@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { fade } from 'svelte/transition';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
-	import CsvColumnSelect from './csv-column-select.svelte';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 	import type {
@@ -21,10 +23,10 @@
 	type Props = {
 		fileName: string;
 		worksiteName: string;
-		headers: string[];
+		headerCount: number;
+		mappedCount: number;
 		columns: ContactCsvColumns;
-		samples: (role: keyof ContactCsvColumns) => string[];
-		onColumn: (role: keyof ContactCsvColumns, index: number) => void;
+		onEditMapping: () => void;
 		rows: readonly ReviewRow[];
 		view: ReviewPage;
 		filter: ReviewFilter;
@@ -33,25 +35,25 @@
 		skippedCount: number;
 		validContactCount: number;
 		problemRowCount: number;
+		undecidedCount: number;
 		onDownloadProblems: () => void;
 		attributes: readonly WorkerAttributeDefinition[];
 		attributeColumns: Readonly<Record<string, number>>;
-		attributeSamples: (attributeId: string) => string[];
-		onAttributeColumn: (attributeId: string, index: number) => void;
-		undecidedCount: number;
 		onDecideAttribute: (row: number, decision: AttributeDecision) => void;
 		onDecideDuplicate: (row: number, decision: DuplicateDecision) => void;
 		onDecideAllAttributes: (decision: AttributeDecision) => void;
 		onDecideAllDuplicates: (decision: DuplicateDecision) => void;
+		headingEl?: HTMLHeadingElement | null;
+		editMappingButtonEl?: HTMLButtonElement | null;
 	};
 
 	let {
 		fileName,
 		worksiteName,
-		headers,
+		headerCount,
+		mappedCount,
 		columns,
-		samples,
-		onColumn,
+		onEditMapping,
 		rows,
 		view,
 		filter,
@@ -60,32 +62,17 @@
 		skippedCount,
 		validContactCount,
 		problemRowCount,
+		undecidedCount,
 		onDownloadProblems,
 		attributes,
 		attributeColumns,
-		attributeSamples,
-		onAttributeColumn,
-		undecidedCount,
 		onDecideAttribute,
 		onDecideDuplicate,
 		onDecideAllAttributes,
-		onDecideAllDuplicates
+		onDecideAllDuplicates,
+		headingEl = $bindable(null),
+		editMappingButtonEl = $bindable(null)
 	}: Props = $props();
-
-	// The select components bind a column; each change goes back to the model.
-	let nameColumn = $state(0);
-	let phoneColumn = $state(0);
-	let emailColumn = $state(0);
-	$effect.pre(() => {
-		nameColumn = columns.name;
-		phoneColumn = columns.phone;
-		emailColumn = columns.email;
-	});
-	$effect(() => {
-		if (nameColumn !== columns.name) onColumn('name', nameColumn);
-		if (phoneColumn !== columns.phone) onColumn('phone', phoneColumn);
-		if (emailColumn !== columns.email) onColumn('email', emailColumn);
-	});
 
 	const showAttributes = $derived(
 		attributes.some((attribute) => (attributeColumns[attribute.id] ?? -1) >= 0)
@@ -147,61 +134,42 @@
 		formatList(firstPhoneProblemRows.map(String)) +
 			(phoneProblemCount > firstPhoneProblemRows.length ? m.workers_import_more_rows() : '')
 	);
+	const mappedSummary = $derived(
+		headerCount === 1
+			? m.workers_import_columns_mapped_one({ mapped: mappedCount })
+			: m.workers_import_columns_mapped_many({ mapped: mappedCount, total: headerCount })
+	);
 </script>
 
-<div class="grid gap-5">
+<div class="grid min-w-0 gap-4">
 	<div class="grid gap-1">
-		<p class="font-medium">{fileName}</p>
+		<h2
+			bind:this={headingEl}
+			tabindex="-1"
+			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+		>
+			{m.workers_import_review_step()}
+		</h2>
+		<p class="truncate text-sm font-medium" title={fileName}>{fileName}</p>
 		<p class="text-sm text-muted-foreground">
 			{m.workers_import_worksite({ worksite: worksiteName })}
 		</p>
-		<p class="text-sm text-muted-foreground">{m.workers_import_columns_hint()}</p>
 	</div>
-
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-		<CsvColumnSelect
-			label={m.workers_import_name_required()}
-			{headers}
-			placeholder={m.workers_import_select_column()}
-			samples={samples('name')}
-			bind:selected={nameColumn}
-		/>
-		<CsvColumnSelect
-			label={m.workers_import_phone_optional()}
-			{headers}
-			placeholder={m.workers_import_do_not_import()}
-			samples={samples('phone')}
-			bind:selected={phoneColumn}
-		/>
-		<CsvColumnSelect
-			label={m.workers_import_email_optional()}
-			{headers}
-			placeholder={m.workers_import_do_not_import()}
-			samples={samples('email')}
-			bind:selected={emailColumn}
-		/>
-	</div>
-
-	{#if attributes.length > 0}
-		<div
-			role="group"
-			aria-label={m.workers_import_attributes_group()}
-			class="grid grid-cols-1 gap-4 sm:grid-cols-3"
+	<div
+		class="flex flex-wrap items-center justify-between gap-2 rounded-surface border border-rule px-4 py-2.5"
+	>
+		<p class="text-sm font-medium tabular-nums">{mappedSummary}</p>
+		<Button
+			bind:ref={editMappingButtonEl}
+			type="button"
+			size="sm"
+			variant="outline"
+			class="min-h-tap md:min-h-8"
+			onclick={onEditMapping}
 		>
-			{#each attributes as attribute (attribute.id)}
-				<CsvColumnSelect
-					label={attribute.name}
-					{headers}
-					placeholder={m.workers_import_do_not_import()}
-					samples={attributeSamples(attribute.id)}
-					bind:selected={
-						() => attributeColumns[attribute.id] ?? -1,
-						(index) => onAttributeColumn(attribute.id, index)
-					}
-				/>
-			{/each}
-		</div>
-	{/if}
+			{m.workers_import_edit_mapping()}
+		</Button>
+	</div>
 
 	{#if columns.name >= 0 && skippedCount > 0}
 		<p class="text-sm text-muted-foreground" role="status">
@@ -228,13 +196,6 @@
 		</p>
 	{/if}
 
-	{#if undecidedCount > 0}
-		<p class="text-sm text-destructive" role="status">
-			{undecidedCount === 1
-				? m.workers_import_undecided_one()
-				: m.workers_import_undecided_many({ count: undecidedCount })}
-		</p>
-	{/if}
 	{#if attributeProblemRows > 0}
 		<div class="flex flex-wrap items-center gap-2">
 			<p class="text-sm">{m.workers_import_bulk_attributes({ count: attributeProblemRows })}</p>
@@ -305,6 +266,18 @@
 				>
 					{m.workers_import_filter_problems({ count: problemRowCount })}
 				</Button>
+				{#if undecidedCount > 0 || filter === 'pending'}
+					<Button
+						type="button"
+						size="sm"
+						class="min-h-tap tabular-nums md:min-h-8"
+						variant={filter === 'pending' ? 'secondary' : 'outline'}
+						aria-pressed={filter === 'pending'}
+						onclick={() => onFilter('pending')}
+					>
+						{m.workers_import_filter_pending({ count: undecidedCount })}
+					</Button>
+				{/if}
 			</div>
 			<Button
 				type="button"
@@ -335,7 +308,17 @@
 			</Table.Header>
 			<Table.Body>
 				{#each view.rows as row (row.rowNumber)}
-					<Table.Row data-csv-row={row.rowNumber} data-disposition={row.disposition}>
+					<!-- Kept raw: Svelte needs a tr for the keyed exit transition. -->
+					<tr
+						data-slot="table-row"
+						class="h-(--row-h) border-b border-rule transition-colors hover:bg-hover"
+						data-csv-row={row.rowNumber}
+						data-disposition={row.disposition}
+						out:fade={transitionParams(
+							MOTION_MS.fast,
+							reducedMotion() || filter !== 'pending' || row.disposition !== 'undecided'
+						)}
+					>
 						<Table.Cell class="num">{row.rowNumber}</Table.Cell>
 						<Table.Cell>{row.name || '—'}</Table.Cell>
 						<Table.Cell class="num">
@@ -449,11 +432,15 @@
 								{/if}
 							{/if}
 						</Table.Cell>
-					</Table.Row>
+					</tr>
 				{:else}
 					<Table.Row>
 						<Table.Cell colspan={showAttributes ? 6 : 5} class="text-center">
-							{columns.name < 0 ? m.workers_import_empty_preview() : m.workers_import_no_problems()}
+							{columns.name < 0
+								? m.workers_import_empty_preview()
+								: filter === 'pending'
+									? m.workers_import_decided()
+									: m.workers_import_no_problems()}
 						</Table.Cell>
 					</Table.Row>
 				{/each}

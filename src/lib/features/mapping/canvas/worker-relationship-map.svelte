@@ -5,6 +5,7 @@
 	 */
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { searchResults } from '../map-search-results.ts';
 	import type { PersonPartition } from '#lib/shared/workers/person-state.svelte.ts';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -12,7 +13,6 @@
 	import { assessmentOptions, type Worker } from '#lib/domain-vocabulary.ts';
 	import type { Agitation, Language, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { formatAttributeValue } from '#lib/shared/text/format.ts';
-	import { normalizeForMatch } from '#lib/shared/text/text.ts';
 	import { toPopulationFilters } from '#lib/shared/workers/contextual-filters.ts';
 	import { heldIds, storesList } from '#lib/shared/workers/select-mode.ts';
 	import { selectWorkerPopulation } from '#lib/shared/workers/worker-population.ts';
@@ -48,6 +48,7 @@
 	import WorkerDossier from '../worker-dossier.svelte';
 	import MapTable from '../map-table.svelte';
 	import { mapEmptyKind, mapScope } from '../map-scope.ts';
+	import { recentRelationship } from '#lib/shared/workers/recent-relationship.svelte.ts';
 	import { createView, deleteView, listViews, updateView } from '#lib/client/views-api.ts';
 	import { createSavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 	import SavedViewReviewDialog from '#lib/features/saved-views/saved-view-review-dialog.svelte';
@@ -114,6 +115,7 @@
 	});
 
 	let canvasElement: HTMLElement | undefined = $state();
+	let previewId = $state('');
 	let stripHeight = $state(0);
 	let keyHeight = $state(0);
 	let keyWidth = $state(0);
@@ -124,6 +126,15 @@
 	const adjacency = $derived(buildAdjacency(graph));
 
 	const workerById = $derived(new Map(workers.map((worker) => [worker.id, worker])));
+	const worksiteId = $derived((page.data as { worksite?: { id?: string } })?.worksite?.id ?? '');
+	let lastWorksiteId = '';
+	$effect(() => {
+		const id = worksiteId;
+		if (lastWorksiteId && lastWorksiteId !== id) {
+			recentRelationship.clearWorksite(lastWorksiteId);
+		}
+		lastWorksiteId = id;
+	});
 	const selectedWorker = $derived(view.selectedId ? workerById.get(view.selectedId) : undefined);
 	const selectedNeighbours = $derived(
 		dossierNeighbours(
@@ -214,23 +225,10 @@
 				)
 	);
 
-	const queryMatches = $derived.by(() => {
-		const query = normalizeForMatch(view.query);
-		if (!query) return new Set<string>();
-
-		return new Set(
-			workers
-				.filter((worker) => worker.name.toLowerCase().includes(query))
-				.map((worker) => worker.id)
-		);
-	});
-
 	const highlightIds = $derived(evaluateHighlightQuery(view.highlight, workers, attributes));
 
 	const spotlightIds = $derived.by(() => {
-		const ids = new SvelteSet<string>();
-
-		for (const id of queryMatches) ids.add(id);
+		const ids = new SvelteSet(searchResultList.matchedIds);
 
 		const anchor = view.hoveredId || view.selectedId;
 		if (anchor) {
@@ -247,7 +245,7 @@
 	}
 
 	function radiusFor(node: WorkerGraphNode): number {
-		return nodeRadius(node.relationshipCount);
+		return nodeRadius(node.relationshipCount, grouping.projectedLayoutNodes.length);
 	}
 
 	const chartConfig = $derived.by(() => {
@@ -332,7 +330,7 @@
 	);
 
 	/** The names that stand at rest: the cap's ranking with selection and hover neutralized. */
-	const restingLabelIds = $derived(labelledWorkerIds(graph.nodes, {}));
+	const restingLabelIds = $derived(labelledWorkerIds(layoutGraph.nodes));
 
 	// Isolate draws a small neighbourhood, so every dot in it is named.
 	const labelIds = $derived.by(() => {
@@ -345,7 +343,7 @@
 			for (const id of [view.selectedId, view.hoveredId]) if (id) ids.add(id);
 			return ids;
 		}
-		return labelledWorkerIds(graph.nodes, {
+		return labelledWorkerIds(layoutGraph.nodes, {
 			selectedId: view.selectedId,
 			hoveredId: view.hoveredId
 		});
@@ -415,10 +413,14 @@
 	}
 
 	/** A drawn search result becomes the selection (never a toggle off) and takes focus. */
-	function chooseResult(workerId: string) {
+	function chooseResult(workerId: string, reveal: (id: string) => void) {
 		view.selectedId = workerId;
 		void tick().then(() => {
-			canvasElement?.querySelector<SVGElement>(`[data-node-id="${CSS.escape(workerId)}"]`)?.focus();
+			if (view.selectedId !== workerId) return;
+			canvasElement
+				?.querySelector<SVGElement>(`[data-node-id="${CSS.escape(workerId)}"]`)
+				?.focus({ preventScroll: true });
+			reveal(workerId);
 		});
 	}
 
@@ -478,7 +480,7 @@
 	}
 
 	// The dot-size key keeps the map's relative dot sizes at one fixed scale (dot-size-key.ts).
-	const dotSizeKey = dotSizeKeyGeometry();
+	const dotSizeKey = $derived(dotSizeKeyGeometry(grouping.projectedLayoutNodes.length));
 	// Initial readiness stays true across later resizes and user-driven reframing.
 	let mapReady = $state(false);
 </script>
@@ -507,9 +509,11 @@
 		data-testid="relationship-map-canvas"
 		data-map-ready={mapReady ? 'true' : undefined}
 		bind:this={canvasElement}
-		class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface max-lg:[@media(max-height:44.999rem)]:min-h-[38rem]"
+		class="map-frame relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface md:max-lg:min-h-[32rem] max-md:[@media(max-height:44.999rem)]:min-h-[38rem]"
 	>
 		<MapCanvas
+			{worksiteId}
+			{previewId}
 			nodes={grouping.projectedLayoutNodes}
 			attributes={grouping.tooltipAttributes}
 			groupingAttribute={grouping.groupingAttribute}
@@ -521,7 +525,6 @@
 			{chartConfig}
 			{panZoom}
 			{stripHeight}
-			barHeight={0}
 			keySize={{ width: keyWidth, height: keyHeight }}
 			dotKeySize={{ width: dotKeyWidth, height: dotKeyHeight }}
 			cardOpen={selectedWorker !== undefined}
@@ -536,7 +539,7 @@
 			onHover={(id) => (view.hoveredId = id)}
 			onReady={() => (mapReady = true)}
 		>
-			{#snippet children({ resetFrame })}
+			{#snippet children({ resetFrame, reveal })}
 				<a
 					href="#mapping-table"
 					class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-panel focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:ring-1 focus:ring-rule-strong focus:outline-none"
@@ -560,9 +563,9 @@
 				<MapToolbar
 					{panZoom}
 					bind:query={view.query}
-					matchCount={queryMatches.size}
+					matchCount={searchResultList.matchedIds.length}
 					results={searchResultList.results}
-					onChooseResult={chooseResult}
+					onChooseResult={(id) => chooseResult(id, reveal)}
 					onOpenResultInWorkers={openResultInWorkers}
 					{view}
 					{savedViews}
@@ -587,6 +590,7 @@
 					onResumeUndo={undo.resume}
 					onReset={runReset}
 					onResetFrame={resetFrame}
+					hasScene={emptyKind === undefined}
 					onClearFilters={runClearFilters}
 					boundary={canvasElement}
 					bind:stripHeight
@@ -614,6 +618,7 @@
      and cannot overlap; the key wraps to a second line instead. -->
 		<div
 			data-testid="mapping-bottom-bar"
+			class:reserve-key-space={selectedWorker !== undefined}
 			bind:offsetHeight={keyHeight}
 			bind:offsetWidth={keyWidth}
 			role="group"
@@ -622,6 +627,19 @@
 			style:--key-room="{dotKeyWidth + floatingGutter * 3}px"
 			class="flex shrink-0 flex-col gap-1 border-t border-rule bg-panel px-4 py-2 md:py-3 lg:pointer-events-none lg:absolute lg:bottom-3 lg:left-3 lg:z-10 lg:max-w-[calc(100%-var(--key-room))] lg:rounded-control lg:border-0 lg:bg-transparent lg:p-0"
 		>
+			<!-- The scope shares the key's measured footprint. A change of
+			     grouping must never put text over the drawing. -->
+			<p data-testid="map-scope-reading" class="label num max-w-full self-start text-ink-3">
+				{[
+					view.isolatedInEffect
+						? m.mapping_scope_isolated({ listed: scope.listed, total: scope.total })
+						: m.mapping_scope_drawn({ drawn: scope.drawn, total: scope.total }),
+					...(scope.hidden > 0 ? [m.mapping_scope_hidden({ hidden: scope.hidden })] : []),
+					...(grouping.groupingAttribute
+						? [m.mapping_scope_grouped({ attribute: grouping.groupingAttribute.name })]
+						: [])
+				].join(' · ')}
+			</p>
 			<!--
 				Two rows are reserved (2.875rem = 2×1.3125rem row + 0.25rem gap; 46px
 				at Standard density). The items sit within a pixel of the container
@@ -632,7 +650,7 @@
 				the first paint.
 			-->
 			<ul
-				class="flex min-h-[2.875rem] w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-sm lg:pointer-events-auto lg:min-h-0 lg:w-auto lg:gap-x-0 lg:rounded-control lg:p-0 lg:text-[0.6875rem]"
+				class="flex min-h-[2.875rem] w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-sm lg:pointer-events-auto lg:min-h-0 lg:w-auto lg:gap-x-0 lg:rounded-control lg:p-0 lg:text-[0.6875rem] xl:gap-x-1 xl:text-xs"
 			>
 				{#each assessmentOptions as assessment (assessment)}
 					{@const shown = !view.hiddenAssessments.includes(assessment)}
@@ -660,12 +678,12 @@
 											assessment: assessmentLabel(assessment),
 											count: baseCounts[assessment] ?? 0
 										})}
-							class="flex min-h-tap items-center gap-2 rounded-control px-2 whitespace-nowrap hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[pressed=false]:text-ink-3 aria-[pressed=false]:line-through md:min-h-8 lg:gap-1 lg:px-0.5"
+							class="flex min-h-tap items-center gap-2 rounded-control px-2 whitespace-nowrap hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[pressed=false]:text-ink-3 aria-[pressed=false]:line-through md:min-h-8 lg:gap-1 lg:px-0.5 xl:gap-1.5 xl:px-1"
 							onclick={() => view.toggleAssessment(assessment)}
 						>
 							<span
 								aria-hidden="true"
-								class="size-2 shrink-0 rounded-full"
+								class="size-2 shrink-0 rounded-full transition-opacity xl:size-2.5"
 								style={`background-color: ${assessmentColorFor(assessment)}`}
 								style:opacity={shown ? 1 : 0.3}
 							></span>
@@ -682,6 +700,7 @@
 		     the canvas. -->
 		<div
 			data-testid="mapping-dot-key"
+			class:reserve-key-space={selectedWorker !== undefined}
 			bind:offsetHeight={dotKeyHeight}
 			bind:offsetWidth={dotKeyWidth}
 			role="img"
@@ -712,24 +731,6 @@
 				{/each}
 			</svg>
 		</div>
-		<!-- An overlay above the keys, outside their measured boxes: the keys' size steers name
-		     placement and the canvas height, so the reading must not change either. -->
-		<p
-			data-testid="map-scope-reading"
-			data-material="glass"
-			style:bottom="{(floatingChrome.current ? keyHeight : keyHeight + dotKeyHeight) + 12}px"
-			class="label num pointer-events-none absolute left-3 z-10 max-w-[calc(100%-1.5rem)] rounded-item px-2 py-1 text-ink-3"
-		>
-			{[
-				view.isolatedInEffect
-					? m.mapping_scope_isolated({ listed: scope.listed, total: scope.total })
-					: m.mapping_scope_drawn({ drawn: scope.drawn, total: scope.total }),
-				...(scope.hidden > 0 ? [m.mapping_scope_hidden({ hidden: scope.hidden })] : []),
-				...(grouping.groupingAttribute
-					? [m.mapping_scope_grouped({ attribute: grouping.groupingAttribute.name })]
-					: [])
-			].join(' · ')}
-		</p>
 		{#if selectedWorker}
 			<WorkerDossier
 				worker={selectedWorker}
@@ -738,12 +739,28 @@
 				{languages}
 				isolated={view.isolatedInEffect}
 				onSelectNeighbour={handleSelect}
+				onPreview={(id) => (previewId = id)}
 				onIsolate={() => (view.isolated = !view.isolated)}
 				onOpenInWorkers={() => (person.workersSelectedId = selectedWorker?.id ?? null)}
 				onClose={() => view.select('')}
 				dockTop={stripHeight}
-				dockBottom={0}
+				dockBottom={Math.max(keyHeight, dotKeyHeight) + 2 * floatingGutter}
 			/>
 		{/if}
 	</div>
 </div>
+
+<style>
+	/* A short canvas at large text sizes has room for the dossier or the keys.
+	   Keep the keys measured so opening a record never recalculates the graph. */
+	@media (width >= 64rem) {
+		.map-frame {
+			container: map-frame / size;
+		}
+		@container map-frame (height < 23rem) {
+			.reserve-key-space {
+				visibility: hidden;
+			}
+		}
+	}
+</style>

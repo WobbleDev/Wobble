@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activeWorksiteHeaderName } from '#lib/shared/app/active-worksite-header.ts';
+import { activeWorksiteHeaderName, requestVoid } from './request-json.ts';
 import { jsonResponse, stubStorage } from '#lib/testing/http.ts';
 import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
-import { requestVoid } from './request-json.ts';
 
 afterEach(() => {
 	vi.unstubAllGlobals();

@@ -27,4 +27,20 @@ describe('dotSizeKeyGeometry', () => {
 	it('has one fixed size', () => {
 		expect(dotSizeKeyGeometry()).toMatchObject({ width: 164, height: 24 });
 	});
+
+	it('scales key ratios to the base scoped population when provided', () => {
+		const small = dotSizeKeyGeometry(8);
+		expect(small.steps.at(-1)!.r).toBe(DOT_KEY_LARGEST_RADIUS);
+		for (const step of small.steps) {
+			expect(step.r / DOT_KEY_LARGEST_RADIUS).toBeCloseTo(
+				nodeRadius(step.count, 8) / nodeRadius(5, 8)
+			);
+		}
+		const dense = dotSizeKeyGeometry(32);
+		for (const step of dense.steps) {
+			expect(step.r / DOT_KEY_LARGEST_RADIUS).toBeCloseTo(
+				nodeRadius(step.count, 32) / nodeRadius(5, 32)
+			);
+		}
+	});
 });

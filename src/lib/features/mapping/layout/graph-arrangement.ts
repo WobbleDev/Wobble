@@ -29,7 +29,7 @@ import type { Route } from '../routing/graph-relationship-routing.ts';
 import { nodeRadius } from '../map-style.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '../canvas/worker-relationship-map-model.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import type { MapLayoutMode } from '../map-view-model.ts';
+import { smallNetworkLimit, type MapLayoutMode } from '../map-view-model.ts';
 import { applyManual, type ManualGeometry } from './graph-manual.ts';
 import { arrangeGrouped } from './graph-grouped-scope.ts';
 import { arrangeFree } from './graph-free-arrangement.ts';
@@ -125,7 +125,7 @@ export function createArranger() {
 		groupingAttribute: WorkerAttributeDefinition
 	): { value: string; members: GroupMember[]; crossTies: CrossTie[] }[] {
 		const memberOf = new Map(nodes.map((node) => [node.id, groupValue(node, groupingAttribute)]));
-		const radiusFor = (node: WorkerGraphNode) => nodeRadiusOf(node);
+		const radiusFor = (node: WorkerGraphNode) => nodeRadiusOf(node, nodes.length);
 
 		const groups = new Map<string, { members: GroupMember[]; crossTies: CrossTie[] }>();
 		for (const node of nodes) {
@@ -161,8 +161,8 @@ export function createArranger() {
 	// The radius law has one home: `nodeRadius` in map-style. Reached directly here
 	// rather than passed down, so the grouped and ungrouped paths cannot
 	// drift from the drawn dots' size.
-	function nodeRadiusOf(node: WorkerGraphNode): number {
-		return nodeRadius(node.relationshipCount);
+	function nodeRadiusOf(node: WorkerGraphNode, baseWorkerCount: number): number {
+		return nodeRadius(node.relationshipCount, baseWorkerCount);
 	}
 
 	/** Whether this input asks for the one-level Grouped composition. */
@@ -451,6 +451,7 @@ export function createArranger() {
 						internalLinks,
 						crossTies: group.crossTies,
 						partnerDirections,
+						memberGap: nodes.length <= smallNetworkLimit ? 24 : undefined,
 						overlapAware: true
 					});
 
@@ -527,7 +528,7 @@ export function createArranger() {
 		// One radius lookup for the whole arrangement. The separator calls this in
 		// its inner pair loop, so it must be O(1) — a scan over `nodes` there makes a
 		// 500-worker map take tens of seconds.
-		const radiusById = new Map(nodes.map((node) => [node.id, nodeRadiusOf(node)]));
+		const radiusById = new Map(nodes.map((node) => [node.id, nodeRadiusOf(node, nodes.length)]));
 		const radiusFor = (id: string) => radiusById.get(id) ?? 0;
 
 		const grouping = input.groupingAttribute;

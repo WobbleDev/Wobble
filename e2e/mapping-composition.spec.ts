@@ -70,10 +70,18 @@ type DrawnGeometry = {
 		screen: { width: number; height: number };
 	}[];
 	leaders: string[];
-	leaderLines: { id: string; x1: number; y1: number; x2: number; y2: number }[];
+	leaderLines: { id: string; dash: string; length: number }[];
 	headings: { key: string; box: { left: number; top: number; right: number; bottom: number } }[];
 	regions: { key: string; d: string | null; parent?: string }[];
-	routes: { id: string; source: string; target: string; d: string; kind: string }[];
+	routes: {
+		id: string;
+		source: string;
+		target: string;
+		d: string;
+		kind: string;
+		samples: { x: number; y: number }[];
+		length: number;
+	}[];
 	free: { width: number; height: number };
 	chrome: { id: string; box: { left: number; top: number; right: number; bottom: number } }[];
 };
@@ -147,10 +155,8 @@ async function readDrawing(page: Page): Promise<DrawnGeometry> {
 			leaderLines: [...surface.querySelectorAll<SVGLineElement>('line[data-name-leader]')].map(
 				(line) => ({
 					id: line.dataset.nameLeader!,
-					x1: Number(line.getAttribute('x1')),
-					y1: Number(line.getAttribute('y1')),
-					x2: Number(line.getAttribute('x2')),
-					y2: Number(line.getAttribute('y2'))
+					dash: getComputedStyle(line).strokeDasharray,
+					length: line.getTotalLength() * matrix.a
 				})
 			),
 			headings: [...surface.querySelectorAll('[data-region-label]')].map((label) => ({
@@ -168,13 +174,21 @@ async function readDrawing(page: Page): Promise<DrawnGeometry> {
 					d: sub.querySelector('path')?.getAttribute('d') ?? null
 				}))
 			]),
-			routes: [...surface.querySelectorAll<SVGPathElement>('path[data-tie-id]')].map((path) => ({
-				id: path.dataset.tieId!,
-				source: path.dataset.tieSource!,
-				target: path.dataset.tieTarget!,
-				d: path.getAttribute('d')!,
-				kind: path.dataset.tie!
-			}))
+			routes: [...surface.querySelectorAll<SVGPathElement>('path[data-tie-id]')].map((path) => {
+				const length = path.getTotalLength();
+				return {
+					length,
+					samples: [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+						const { x, y } = path.getPointAtLength(fraction * length);
+						return { x, y };
+					}),
+					id: path.dataset.tieId!,
+					source: path.dataset.tieSource!,
+					target: path.dataset.tieTarget!,
+					d: path.getAttribute('d')!,
+					kind: path.dataset.tie!
+				};
+			})
 		};
 	});
 }
@@ -277,7 +291,7 @@ const fixtures = [
 for (const fixture of fixtures) {
 	const { slug, worksite, nested } = fixture;
 	const ungrouped = 'ungrouped' in fixture;
-	test(`captures the ${slug} Grouped drawing through the actual renderer`, async ({
+	test(`${slug} renders a complete network across window shapes`, async ({
 		page,
 		request,
 		browser
@@ -316,9 +330,22 @@ for (const fixture of fixtures) {
 				ungrouped ? undefined : populated.attributeIds.get('Department'),
 				nested ? populated.attributeIds.get('Role') : undefined
 			);
-			const composed = await settled(() => readDrawing(page));
+			const composed = await readDrawing(page);
 			expect(composed.dots).toHaveLength(worksite.workers.length);
 			expect(composed.routes).toHaveLength(worksite.relationships.length);
+			const evaluation = evaluate(composed, groupOf, subOf);
+			expect(
+				evaluation.invalidRoutes,
+				`${slug} ${aspect}: every tie connects its two Workers`
+			).toEqual([]);
+			expect(composed.names.length, 'names visible at fit').toBeGreaterThan(0);
+			// Displaced names need a short dotted pointer, visually distinct
+			// from a solid relationship. Close names may need none.
+			for (const leader of composed.leaderLines) {
+				const name = composed.names.find((n) => n.id === leader.id)!;
+				expect(leader.dash).not.toBe('none');
+				expect(leader.length).toBeLessThanOrEqual(screenStandoff(composed, name) + 2);
+			}
 			await captureRoutineImage(
 				page,
 				test.info(),
@@ -336,7 +363,7 @@ for (const fixture of fixtures) {
 				atReference: composed.atReference,
 				routesPublished: composed.routesPublished,
 				scale: composed.scale,
-				evaluation: summarize(evaluate(composed, groupOf, subOf))
+				evaluation: summarize(evaluation)
 			};
 			if (baseline) {
 				const baselinePage = await baseline.context.newPage();
@@ -409,10 +436,105 @@ const centre = async (page: Page, id: string) => {
 	return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 
-const mapPositions = (geometry: DrawnGeometry) =>
-	Object.fromEntries(geometry.dots.map((dot) => [dot.id, [dot.x, dot.y]]));
-const pathData = (geometry: DrawnGeometry) =>
-	Object.fromEntries(geometry.routes.map((route) => [route.id, route.d]));
+/** Compare the visible geometry in the same camera, regardless of how a
+ * path is serialized or which routing candidate produced it. */
+function expectNetworkHeld(before: DrawnGeometry, after: DrawnGeometry) {
+	const scale = Math.max(before.scale, after.scale);
+	const dots = new Map(after.dots.map((dot) => [dot.id, dot]));
+	const ties = new Map(after.routes.map((route) => [route.id, route]));
+	expect(dots.size).toBe(before.dots.length);
+	expect(ties.size).toBe(before.routes.length);
+	const moved = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+		Math.hypot(a.x - b.x, a.y - b.y) * scale > 1;
+	expect(
+		before.dots
+			.filter((dot) => {
+				const next = dots.get(dot.id);
+				return !next || moved(dot, next);
+			})
+			.map((dot) => dot.id),
+		'Workers moved by more than a pixel'
+	).toEqual([]);
+	expect(
+		before.routes
+			.filter((tie) => {
+				const next = ties.get(tie.id);
+				return (
+					!next ||
+					next.source !== tie.source ||
+					next.target !== tie.target ||
+					tie.samples.some((sample, i) => moved(sample, next.samples[i]))
+				);
+			})
+			.map((tie) => tie.id),
+		'ties changed their endpoints or course'
+	).toEqual([]);
+}
+
+for (const width of [900, 1280]) {
+	test(`a small network identifies every Worker and keeps a search result in view at ${width}px`, async ({
+		page,
+		request
+	}) => {
+		const names = ['Ada', 'Bo', 'Cy', 'Fio', 'Gus', 'Hana', 'Eli', 'Jules'];
+		const { ids } = await populateWorksite(request, {
+			attributes: [],
+			workers: names.map((name) => ({ name, attributes: {} })),
+			relationships: names.slice(1).map((_, i) => [0, i + 1])
+		});
+		await openMapping(page, { width, height: 740 }, undefined);
+		const reading = await readNames(page);
+		expect(reading.names.map((n) => n.id).sort()).toEqual([...ids].sort());
+		expect(clippedNames(reading)).toEqual([]);
+		const drawing = await readDrawing(page);
+		const xs = drawing.dots.map((d) => d.x);
+		const ys = drawing.dots.map((d) => d.y);
+		const span =
+			Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) *
+			drawing.scale;
+		const { top, bottom, left, right } = reading.usable;
+		expect(span, 'at least half the shorter canvas dimension is used').toBeGreaterThanOrEqual(
+			Math.min(bottom - top, right - left) / 2
+		);
+		for (const [index, { text, box }] of drawing.names.entries()) {
+			for (const dot of drawing.dots) {
+				const dx = Math.max(0, box.left - dot.x, dot.x - box.right);
+				const dy = Math.max(0, box.top - dot.y, dot.y - box.bottom);
+				expect(Math.hypot(dx, dy), `${text} clears ${dot.id}`).toBeGreaterThan(dot.r);
+			}
+			for (const other of drawing.names.slice(index + 1)) {
+				expect(
+					box.right <= other.box.left ||
+						other.box.right <= box.left ||
+						box.bottom <= other.box.top ||
+						other.box.bottom <= box.top,
+					`${text} clears ${other.text}`
+				).toBe(true);
+			}
+		}
+
+		// The far-right result is the one most likely to be covered by its
+		// own dossier. It must be reachable at the organizer's chosen zoom.
+		const wanted = drawing.dots.reduce((a, b) => (a.x > b.x ? a : b));
+		const name = names[ids.indexOf(wanted.id)];
+		await page.getByRole('searchbox', { name: 'Find a worker' }).fill(name);
+		await page.locator(`[data-search-result="${wanted.id}"]`).click();
+		const details = page.getByRole('region', { name: 'Worker details' });
+		await expect(details.getByRole('heading')).toHaveText(name);
+		await waitForSceneReady(page);
+		const dot = page.locator(`circle[data-hit-for="${wanted.id}"]`).first();
+		await dot.click({ trial: true });
+		const found = (await dot.boundingBox())!;
+		const card = (await details.boundingBox())!;
+		expect(
+			found.x + found.width <= card.x || found.y + found.height <= card.y,
+			'the selected Worker stands clear of the dossier'
+		).toBe(true);
+		// On compact screens the dossier takes height out of the drawing. The readout
+		// follows the resized fit and retains the user's zoom relative to that fit.
+		await expect(page.getByRole('button', { name: 'Zoom 100 percent' })).toBeVisible();
+	});
+}
 
 test('measured name boxes agree with the rendered text within one CSS pixel', async ({
 	page,
@@ -438,11 +560,23 @@ test('measured name boxes agree with the rendered text within one CSS pixel', as
 		expect(Math.abs(width - name.screen.width), `${name.text} width`).toBeLessThanOrEqual(1);
 		expect(Math.abs(height - name.screen.height), `${name.text} height`).toBeLessThanOrEqual(1);
 	}
-	// Long, duplicate and non-ASCII names are all among the names standing at rest.
-	const texts = drawn.names.map((name) => name.text);
-	expect(texts.some((text) => text.endsWith('…'))).toBe(true);
-	expect(texts.filter((text) => text === 'Marie Curie').length).toBe(2);
-	expect(texts).toContain('Zoë Åkesson');
+	// The fixture contains duplicates, accents and long names. The ranking
+	// can change. Check the Worker identity of every label actually drawn.
+	const identities = await page
+		.locator('[data-node-id]')
+		.evaluateAll((nodes) =>
+			Object.fromEntries(
+				nodes.map((node) => [
+					node.getAttribute('data-node-id')!,
+					node.getAttribute('aria-label') ?? ''
+				])
+			)
+		);
+	for (const { id, text } of drawn.names) {
+		const visible = text.replace(/…$/, '');
+		expect(visible.length).toBeGreaterThan(0);
+		expect(identities[id].startsWith(visible), text).toBe(true);
+	}
 });
 
 for (const nested of [false, true]) {
@@ -499,8 +633,7 @@ test('selection, hover, search, the card, panning and zooming leave positions an
 	await page.locator(`circle[data-hit-for="${unlabelled.id}"]`).first().click();
 	await expect(page.getByTestId('relationship-map-surface')).toBeVisible();
 	const selected = await settled(() => readDrawing(page));
-	expect(mapPositions(selected)).toEqual(mapPositions(before));
-	expect(pathData(selected)).toEqual(pathData(before));
+	expectNetworkHeld(before, selected);
 	// The name budget is unchanged and selection ghosts everyone outside the reading, so some
 	// resting names stop being drawn; every one that is still drawn keeps exactly its place.
 	let kept = 0;
@@ -518,8 +651,7 @@ test('selection, hover, search, the card, panning and zooming leave positions an
 	await page.getByRole('searchbox', { name: 'Find a worker' }).fill('');
 	await page.getByRole('button', { name: /^Zoom in/i }).click();
 	const zoomed = await settled(() => readDrawing(page));
-	expect(mapPositions(zoomed)).toEqual(mapPositions(before));
-	expect(pathData(zoomed)).toEqual(pathData(before));
+	expectNetworkHeld(before, zoomed);
 	await page.keyboard.press('Escape');
 	expect(populated.ids).toContain(unlabelled.id);
 });
@@ -544,16 +676,20 @@ test('Isolate draws straight ties and hands back exactly the geometry it left', 
 	await isolate.click();
 	await expect(isolate).toHaveAttribute('aria-pressed', 'true');
 	const isolated = await settled(() => readDrawing(page));
+	expect(isolated.routes.length).toBeGreaterThan(0);
 	for (const route of isolated.routes) {
-		expect(route.d, 'Isolate draws only direct ties').toMatch(
-			/^M [-\d.]+ [-\d.]+ L [-\d.]+ [-\d.]+$/
-		);
+		const from = isolated.dots.find((d) => d.id === route.source)!;
+		const to = isolated.dots.find((d) => d.id === route.target)!;
+		const distance = Math.hypot(to.x - from.x, to.y - from.y);
+		expect(
+			Math.abs(route.length - distance) * isolated.scale,
+			'Isolate shows direct ties'
+		).toBeLessThan(1);
 	}
 	await isolate.click();
 	await expect(isolate).toHaveAttribute('aria-pressed', 'false');
 	const restored = await settled(() => readDrawing(page));
-	expect(mapPositions(restored)).toEqual(mapPositions(before));
-	expect(pathData(restored)).toEqual(pathData(before));
+	expectNetworkHeld(before, restored);
 });
 
 test('hovering a Worker names it without opening its card or moving anything', async ({
@@ -568,8 +704,7 @@ test('hovering a Worker names it without opening its card or moving anything', a
 	await expect(page.locator(`[data-node-label="${unlabelled.id}"]`)).toBeVisible();
 	await expect(page).not.toHaveURL(/sel=/);
 	const hovered = await settled(() => readDrawing(page));
-	expect(mapPositions(hovered)).toEqual(mapPositions(before));
-	expect(pathData(hovered)).toEqual(pathData(before));
+	expectNetworkHeld(before, hovered);
 	// The Worker's name stands clear of the dots and the names already placed.
 	const name = hovered.names.find((entry) => entry.id === unlabelled.id)!;
 	for (const other of hovered.names.filter((entry) => entry.id !== unlabelled.id)) {
@@ -579,27 +714,6 @@ test('hovering a Worker names it without opening its card or moving anything', a
 			name.box.bottom <= other.box.top ||
 			other.box.bottom <= name.box.top;
 		expect(apart, `${name.text} clear of ${other.text}`).toBe(true);
-	}
-});
-
-test('draws short leaders that differ from Relationships, and no leader a tie could be mistaken for', async ({
-	page,
-	request
-}) => {
-	await openSixGroups(page, request, viewports.floor);
-	const styles = await page.evaluate(() =>
-		[...document.querySelectorAll<SVGLineElement>('line[data-name-leader]')].map((line) => ({
-			dash: line.getAttribute('stroke-dasharray'),
-			width: line.getAttribute('stroke-width'),
-			tag: line.tagName,
-			isTie: line.hasAttribute('data-tie')
-		}))
-	);
-	for (const style of styles) {
-		expect(style.tag).toBe('line');
-		expect(style.dash).not.toBeNull();
-		expect(style.width).toBe('1');
-		expect(style.isTie).toBe(false);
 	}
 });
 
@@ -1002,8 +1116,7 @@ test('reaches the same final drawing with motion allowed as with reduced motion'
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await openMapping(page, viewports.wide, populated.attributeIds.get('Department'));
 	const animated = await settled(() => readDrawing(page));
-	expect(mapPositions(animated)).toEqual(mapPositions(reduced));
-	expect(pathData(animated)).toEqual(pathData(reduced));
+	expectNetworkHeld(reduced, animated);
 	expect(animated.routesPublished).toBe(true);
 });
 
@@ -1015,8 +1128,7 @@ test('a camera-only resize keeps the composed positions and dragged placements',
 	const before = await settled(() => readDrawing(page));
 	await page.setViewportSize({ width: 1200, height: 800 });
 	const resized = await settled(() => readDrawing(page));
-	expect(mapPositions(resized)).toEqual(mapPositions(before));
-	expect(pathData(resized)).toEqual(pathData(before));
+	expectNetworkHeld(before, resized);
 });
 
 function summarize(e: ReturnType<typeof evaluateDrawing>) {

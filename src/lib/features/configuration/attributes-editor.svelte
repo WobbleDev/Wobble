@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { animateOutline, snapshotOutline } from './outline-motion.ts';
+	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { tick, untrack } from 'svelte';
 	import BanIcon from '@lucide/svelte/icons/ban';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
@@ -119,6 +121,34 @@
 	const detailHeight = $derived(Math.max(0, ...Object.values(detailHeights)));
 
 	let tree = $state<HTMLElement | null>(null);
+
+	// Only structural edits change this key. Typing, dragging over a target
+	// and choosing a different detail pane never cause a geometry read.
+	const structure = $derived(
+		JSON.stringify(
+			attributes.map((attribute) => [
+				attribute.id,
+				visibleValues(attribute.answers).map((answer) => [answer.id, answer.parentId])
+			])
+		)
+	);
+	$effect.pre(() => {
+		void structure;
+		const node = tree;
+		if (!node || reducedMotion()) return;
+		const before = snapshotOutline(node);
+		let cancelled = false;
+		for (const { element } of before.values()) {
+			for (const animation of element.getAnimations())
+				if (animation.id === 'outline-move') animation.cancel();
+		}
+		void tick().then(() => {
+			if (!cancelled && node.isConnected) animateOutline(node, before);
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
 	/** The whole column, which holds the tree and the promote zone the placement listens on. */
 	let column = $state<HTMLElement | null>(null);
 	const placement = createAttributePlacement({
@@ -280,7 +310,7 @@
 			class="sticky top-[var(--outline-head,0px)] z-[8] -mx-6 border-b border-rule bg-panel px-7 pb-1"
 			aria-hidden="true"
 		>
-			<div class={`grid ${rowColumns} items-center gap-1`}>
+			<div class={`grid ${rowColumns} items-center gap-2`}>
 				<span></span>
 				<span class="flex min-w-0 items-center justify-between gap-2">
 					<span class="key min-w-0 truncate">{m.configuration_attribute_name()}</span>
@@ -363,8 +393,8 @@
 					data-testid="placement-drop-indicator"
 					class="pointer-events-none mx-3 mb-1 flex items-center gap-1"
 				>
-					<span class="size-1.5 shrink-0 rounded-full bg-action"></span>
-					<span class="h-px flex-1 bg-action"></span>
+					<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+					<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 				</span>
 			{/if}
 		</div>

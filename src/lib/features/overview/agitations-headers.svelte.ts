@@ -14,6 +14,21 @@ type HeaderHost = {
 	columnsPerPage: () => number;
 };
 
+function twoLineWidth(name: string, measure: (value: string) => number) {
+	const middle = name.length / 2;
+	const left = name.lastIndexOf(' ', Math.floor(middle));
+	const right = name.indexOf(' ', Math.ceil(middle));
+	let width = measure(name);
+	for (const space of [left, right]) {
+		if (space < 0) continue;
+		width = Math.min(
+			width,
+			Math.max(measure(name.slice(0, space)), measure(name.slice(space + 1)))
+		);
+	}
+	return width;
+}
+
 /** The ten-digit minimum a column's label may take: the width every page count is made at. */
 const MINIMUM_BUDGET_SAMPLE = '0000000000';
 
@@ -46,9 +61,14 @@ export function createAgitationsHeaders(host: HeaderHost) {
 			availableWidth / Math.max(1, host.columnsPerPage()) - GROUP_GAP_PX - countWidth - 12
 		)
 	);
+	// With room to share across columns, use a second line before
+	// shortening a name. Never let the label add a page.
 	const pageLabels = $derived(
 		chooseAbbreviationLabels(host.values(), {
-			measure,
+			measure:
+				host.columnsPerPage() > 1 && pageBudget > minimumBudget
+					? (name) => twoLineWidth(name, measure)
+					: measure,
 			budget: pageBudget,
 			reserved: [host.allLabel()]
 		})

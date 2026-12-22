@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
 	import { getContext, tick, untrack } from 'svelte';
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import { fly } from 'svelte/transition';
@@ -31,6 +32,7 @@
 	import LanguagesEditor from './languages-editor.svelte';
 	import SectionCard from '#lib/shared/ui/section-card.svelte';
 	import WorksiteCard from './worksite-card.svelte';
+	import ConfigurationSyncWell from './configuration-sync-well.svelte';
 	import WorksiteDangerZone from './worksite-danger-zone.svelte';
 
 	let {
@@ -81,7 +83,11 @@
 	}
 
 	const reducedMotion = $derived(motionIsReduced());
-	const saveBarMotion = $derived({ y: 8, ...transitionParams(MOTION_MS.base, reducedMotion) });
+	const saveBarMotion = $derived({
+		y: 5,
+		opacity: 0.35,
+		...transitionParams(MOTION_MS.base, reducedMotion)
+	});
 
 	/**
 	 * The overlaid save bar's measured height. Its content wraps and its dirty-section
@@ -104,6 +110,7 @@
 	}
 
 	/** Tracks the bar's settled states, so focus can be returned once it is done moving. */
+	let lastEdit: HTMLElement | null = null;
 	let saveBarWasVisible = false;
 	let saveWasRunning = false;
 
@@ -119,7 +126,10 @@
 				'button[data-save-all]:not(:disabled)'
 			);
 			if (saveButton) saveButton.focus();
-			else document.getElementById('main-content')?.focus({ preventScroll: true });
+			else if (lastEdit?.isConnected && !lastEdit.matches(':disabled')) {
+				lastEdit.focus({ preventScroll: true });
+				if (draftState.saveAnnouncement) confirmChange(lastEdit);
+			} else document.getElementById('main-content')?.focus({ preventScroll: true });
 		});
 	}
 
@@ -159,7 +169,13 @@
 
 <div class="flex flex-1 flex-col gap-6" data-worker-population={workers.length}>
 	<!-- Foot room for the overlaid save bar, measured from the bar itself so the sections never move and the bar never covers them. -->
-	<div class="grid gap-6" style:padding-bottom={footReserve}>
+	<div
+		class="grid min-w-0 gap-4"
+		style:padding-bottom={footReserve}
+		onfocusin={(event) => {
+			if (event.target instanceof HTMLElement) lastEdit = event.target;
+		}}
+	>
 		<WorksiteCard
 			bind:name={draftState.worksiteName}
 			savedName={draftState.savedWorksiteName}
@@ -168,7 +184,13 @@
 			dirty={draftState.dirtyName}
 			bind:committeeGoal={draftState.draftCommitteeGoal}
 			committeeGoalError={draftState.committeeGoalError}
+			{workerCount}
+			savedGoal={draftState.savedCommitteeGoal}
 		/>
+
+		{#key worksite.id}
+			<ConfigurationSyncWell {worksite} />
+		{/key}
 
 		<SectionCard
 			data-testid="worker-column"
@@ -180,7 +202,7 @@
 			<!-- The one pinned title row: the list's name and its add control. -->
 			<div
 				data-outline-head
-				class="sticky top-0 z-10 -mx-6 flex items-center justify-between gap-3 bg-panel px-6 pt-6 pb-2"
+				class="sticky top-0 z-10 -mx-6 flex items-center justify-between gap-3 bg-panel px-6 pt-4 pb-2"
 			>
 				<h2 id={headingId} class="section-title">{attributeColumnTitle}</h2>
 				{#if !draftState.addFormOpen}
@@ -252,7 +274,7 @@
 			/>
 		</SectionCard>
 
-		<div class="grid gap-6 md:grid-cols-2">
+		<div class="grid gap-4 md:grid-cols-2">
 			<SectionCard
 				data-testid="agitations-card"
 				class="content-start overscroll-none pt-0 md:max-h-[max(20rem,45dvh)] md:overflow-y-auto"
@@ -298,7 +320,7 @@
 	<div class="sticky bottom-0 z-10 -mt-6 h-0">
 		{#if draftState.showSaveBar}
 			<div
-				class="absolute inset-x-0 bottom-0"
+				class="absolute inset-x-0 bottom-2"
 				transition:fly={saveBarMotion}
 				{@attach measureSaveBar}
 			>

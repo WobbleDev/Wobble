@@ -335,7 +335,9 @@ export function deriveVisibleGraph(
 	return { nodes: visibleNodes, links: visibleLinks };
 }
 
-/** How many names the map keeps before a hover or a selection adds its own. */
+/** Small networks have room to identify every Worker. Denser ones
+ * start with a ranked set, with room for a selection or hover. */
+export const smallNetworkLimit = 12;
 const labelCap = 5;
 
 /**
@@ -347,7 +349,7 @@ export function labelledWorkerIds(
 	nodes: readonly WorkerGraphNode[],
 	options: { selectedId?: string; hoveredId?: string; cap?: number } = {}
 ): Set<string> {
-	const cap = options.cap ?? labelCap;
+	const cap = options.cap ?? (nodes.length <= smallNetworkLimit ? nodes.length : labelCap);
 	const ids = new Set<string>();
 	if (options.selectedId) ids.add(options.selectedId);
 	if (options.hoveredId) ids.add(options.hoveredId);

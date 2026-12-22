@@ -138,7 +138,7 @@ async function dotIds(page: Page): Promise<string[]> {
 
 /**
  * Bring the bullseye into focus and wait for the motion to land via page state: the
- * dashboard clears first, and the chart finishes last, 150ms behind the slide.
+ * dashboard clears first and the chart settles just after the fade.
  */
 async function focusBullseye(page: Page) {
 	await edge(page).click();
@@ -172,7 +172,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 }
 
 /**
- * A press that arms the drag: on the pan surface right of the slid strip, which
+ * A press that arms the drag: on the pan surface right of the committee column, which
  * never moves, rather than the frame's middle, which the strip can cover.
  */
 async function chartPoint(page: Page) {
@@ -325,10 +325,10 @@ async function shove(page: Page, direction: -1 | 1) {
 	}
 }
 
-/** The slid dashboard's remaining strip and its right edge, in frame coordinates. */
+/** The committee column and its right edge, in frame coordinates. */
 async function stripRight(page: Page) {
 	return page.evaluate(() => {
-		const strip = document.querySelector('[data-dashboard]')!.getBoundingClientRect();
+		const strip = document.querySelector('[data-committee-column]')!.getBoundingClientRect();
 		const frame = document.querySelector('[data-bullseye-base]')!.getBoundingClientRect();
 		return strip.right - frame.left;
 	});
@@ -558,8 +558,8 @@ test('settles the focus change within one frame under reduced motion', async ({
 	await expect(edge(page)).toHaveCount(0);
 	await expect(chartBackdrop(page)).toHaveCount(0);
 
-	// The dashboard's focus travel is instant: its transition collapses from 650ms
-	// to about a millisecond (this Chromium serializes that duration as 1e-05s).
+	// The dashboard's focus travel is instant. chromium may serialize the tiny
+	// duration in scientific notation.
 	const durations = await page.evaluate(
 		() => getComputedStyle(document.querySelector('[data-dashboard]')!).transitionDuration
 	);
@@ -605,22 +605,18 @@ test('matches the reference focused state at 1440x874', async ({ page, request }
 	await page.goto('/overview');
 	await appReady(page);
 
-	// The dashboard slides left by its width less a 34rem strip, unresized.
-	const rest = await page.evaluate(() => {
-		const box = document.querySelector('[data-dashboard]')!.getBoundingClientRect();
-		return { width: box.width, right: box.right };
-	});
+	const card = page.locator('[data-coverage-card]');
+	const rest = await card.boundingBox();
+	expect(rest).not.toBeNull();
 	await focusBullseye(page);
-	const root = await page.evaluate(() =>
-		Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+	const landed = await card.boundingBox();
+	expect(landed!.width).toEqual(rest!.width);
+	expect(landed!.height).toEqual(rest!.height);
+	expect(landed!.x).toBeCloseTo(
+		(await page.locator('[data-committee-column]').boundingBox())!.x,
+		0
 	);
-	const slid = await page.evaluate(() => {
-		const box = document.querySelector('[data-dashboard]')!.getBoundingClientRect();
-		return { width: box.width, right: box.right };
-	});
-	expect(slid.width).toBeCloseTo(rest.width, 0);
-	expect(rest.right - slid.right).toBeCloseTo(rest.width - 34 * root, 4);
-	expect(slid.right).toBeGreaterThan(0);
+	await expect(page.locator('[data-committee-column]')).toHaveCSS('transform', 'none');
 
 	// The chart grows 1.12x about its bottom-right corner: the origin computes to
 	// the layer's own far corner in pixels, and the drawing renders 1.12x it.

@@ -3,7 +3,7 @@ import type { ArrangeInput } from '#lib/features/mapping/layout/graph-arrangemen
 import type {
 	QualityBody,
 	QualityRelationship
-} from '#lib/features/mapping/layout/graph-layout-quality.ts';
+} from '#lib/testing/mapping/layout-quality-scorer.ts';
 import type {
 	WorkerGraphLink,
 	WorkerGraphNode

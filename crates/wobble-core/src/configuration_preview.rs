@@ -178,7 +178,7 @@ pub struct SuggestedAbbreviation {
     pub abbreviation: String,
     #[cfg_attr(
         feature = "ts",
-        ts(as = "crate::attribute_migration::AbbreviationOriginTs")
+        ts(as = "crate::attribute_migration::AbbreviationOrigin")
     )]
     pub abbreviation_origin: String,
 }

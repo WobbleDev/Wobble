@@ -1,3 +1,5 @@
+import { markFocusLanding } from '#lib/shared/focus-landing.ts';
+
 /**
  * Returns focus to what held it before a dialog opened. A dialog opened from code, not
  * from a trigger, has nothing for the primitive to give focus back to, so focus would
@@ -19,5 +21,6 @@ export function createFocusReturn(isOpen: () => boolean): (event: Event) => void
 		const target = opener?.isConnected ? opener : document.getElementById('main-content');
 		opener = null;
 		target?.focus();
+		markFocusLanding(target);
 	};
 }

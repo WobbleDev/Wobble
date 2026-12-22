@@ -157,8 +157,8 @@
 		bind:value={text}
 		rows={expanded ? 3 : 1}
 		class={expanded
-			? 'max-h-60 border-input bg-transparent'
-			: 'max-h-10 min-h-0 resize-none border-input bg-transparent py-2 leading-5'}
+			? 'max-h-60 border-input bg-transparent transition-[max-height,min-height] duration-(--motion-base)'
+			: 'max-h-10 min-h-0 resize-none border-input bg-transparent py-2 leading-5 transition-[max-height,min-height] duration-(--motion-base)'}
 		placeholder={m.workers_note_placeholder()}
 		aria-label={m.workers_note_aria()}
 		disabled={saving}

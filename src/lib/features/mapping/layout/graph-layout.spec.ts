@@ -1,5 +1,6 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
+import { nodeRadius } from '../map-style.ts';
 import {
 	centroidOf,
 	convexHull,
@@ -354,6 +355,35 @@ describe('layoutGroupRegions', () => {
 				expect(members.length).toBeGreaterThan(0);
 				for (const member of members) {
 					expect(inside(subRegion.hull, member)).toBe(true);
+				}
+			}
+		}
+	});
+
+	it('keeps entire dots inside a narrow group at any angle', () => {
+		const radius = nodeRadius(6);
+		for (const turn of [0, Math.PI / 7, Math.PI / 4, Math.PI / 2]) {
+			const along = Math.cos(turn);
+			const across = Math.sin(turn);
+			const workers = [-90, 0, 90].map((offset) => ({
+				group: 'Kitchen',
+				subGroup: '',
+				x: offset * along,
+				y: offset * across + (offset === 0 ? 2 : 0)
+			}));
+			const [region] = layoutGroupRegions(
+				[{ value: 'Kitchen', label: 'Kitchen', subGroups: [] }],
+				workers
+			);
+			for (const member of workers) {
+				for (let step = 0; step < 16; step++) {
+					const angle = (step * Math.PI) / 8;
+					expect(
+						inside(region.hull, {
+							x: member.x + radius * Math.cos(angle),
+							y: member.y + radius * Math.sin(angle)
+						})
+					).toBe(true);
 				}
 			}
 		}

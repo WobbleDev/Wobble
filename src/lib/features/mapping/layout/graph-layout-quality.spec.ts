@@ -1,6 +1,7 @@
 // @module-tag mapping
 import { describe, expect, it } from 'vitest';
-import { evaluateDrawing, publishedConflicts, scoreLayoutQuality } from './graph-layout-quality.ts';
+import { evaluateDrawing, publishedConflicts } from './graph-layout-quality.ts';
+import { scoreLayoutQuality } from '#lib/testing/mapping/layout-quality-scorer.ts';
 import type { Point } from './graph-layout.ts';
 
 const points = (entries: [string, number, number][]) =>

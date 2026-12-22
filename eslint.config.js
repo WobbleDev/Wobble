@@ -8,6 +8,14 @@ import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
+// A later config object replaces a rule's options rather than adding to them, so every
+// `no-restricted-imports` block below repeats this pattern.
+const relativeImportsNameTheirExtension = {
+	// SvelteKit's generated ./$types is virtual and has no extension.
+	regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
+	message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
+};
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	{
@@ -21,9 +29,6 @@ export default defineConfig(
 			'.dsh/**',
 			'agent/**',
 			'.archify/**',
-			// A throwaway UI preview lives under src/ until its spec lands; it is not shipped.
-			'src/routes/workers-assignment-preview/**',
-			'.scratch/overview-dashboard/reference/**',
 			'target/**',
 			'src-tauri/gen/**',
 			'src-tauri/icons/**',
@@ -65,14 +70,56 @@ export default defineConfig(
 	{
 		files: ['src/**/*.{ts,js,svelte}', 'e2e/**/*.{ts,js}'],
 		rules: {
+			'no-restricted-imports': ['error', { patterns: [relativeImportsNameTheirExtension] }]
+		}
+	},
+	{
+		// One-way layer boundaries: shared -> features -> shell; client -> shared/generated only.
+		// Generated wire types and shared motion tokens are allowed until relocated out of shell/.
+		files: ['src/lib/shared/**/*.{ts,svelte}'],
+		rules: {
 			'no-restricted-imports': [
 				'error',
 				{
 					patterns: [
+						relativeImportsNameTheirExtension,
 						{
-							// SvelteKit's generated ./$types is virtual and has no extension.
-							regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
-							message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
+							regex: '^(#lib|(\\.\\./)+)/?(features|shell|client)/(?!generated/)(?!.*motion)',
+							message: 'src/lib/shared/ must not import from features/, shell/, or client/.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		files: ['src/lib/client/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						relativeImportsNameTheirExtension,
+						{
+							regex: '^(#lib|(\\.\\./)+)/?(features|shell)/',
+							message: 'src/lib/client/ must not import from features/ or shell/.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		files: ['src/lib/features/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						relativeImportsNameTheirExtension,
+						{
+							regex: '^(#lib|(\\.\\./)+)/?shell/(?!.*motion)',
+							message: 'src/lib/features/ must not import from shell/ (other than motion tokens).'
 						}
 					]
 				}

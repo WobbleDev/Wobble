@@ -1,4 +1,4 @@
-import type { RuntimeInfo } from '#lib/client/api-decode.ts';
+import type { RuntimeInfo } from '#lib/client/settings-api.ts';
 import type { DataErrorCopy } from '#lib/client/data-api.ts';
 import { m } from '#lib/paraglide/messages.js';
 

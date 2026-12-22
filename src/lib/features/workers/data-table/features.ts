@@ -30,6 +30,8 @@ export type DataTableUndoResult = {
 	error: string | null;
 	/** The reload after the Undo failed, if it did. */
 	refreshError: string | null;
+	/** Unique worker IDs whose restoration succeeded during this attempt. */
+	restoredWorkerIds?: readonly string[];
 	/** Retries just that reload; present only for a single edit whose reload failed. */
 	retryRefresh?: () => Promise<void>;
 };
@@ -50,6 +52,8 @@ export type DataTableEditReport = {
 	errorCode?: string;
 	/** The reload's own failure, when the Workers table could not be refreshed. */
 	refreshError?: string;
+	/** Unique worker IDs from the successfully applied prefix of this edit. */
+	changedWorkerIds?: readonly string[];
 	/** Puts the change back. Calling it again retries only what is left. */
 	undo?: () => Promise<DataTableUndoResult>;
 	/** Retries just the reload; present only when that reload failed. */

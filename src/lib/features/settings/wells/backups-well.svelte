@@ -1,10 +1,17 @@
 <script lang="ts">
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
+	import { nextBackupDue } from '../next-backup-due.ts';
 	import FileDown from '@lucide/svelte/icons/file-down';
 	import Upload from '@lucide/svelte/icons/upload';
 	import { getContext, onMount } from 'svelte';
 	import { autoBackupFrequencies, type AutoBackupFrequency } from '#lib/client/auto-backup-api.ts';
-	import { exportBackup, pickBackupPath } from '#lib/client/backup-api.ts';
-	import { dataErrorCopy, pickRestorePath, restoreBackup } from '#lib/client/data-api.ts';
+	import {
+		dataErrorCopy,
+		exportBackup,
+		pickBackupPath,
+		pickRestorePath,
+		restoreBackup
+	} from '#lib/client/data-api.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -30,6 +37,7 @@
 	onMount(() => void autoBackup.refresh());
 
 	const autoStatus = $derived(autoBackup.status);
+	const due = $derived(autoStatus && nextBackupDue(autoStatus, Date.now()));
 	const frequencyChoices = $derived(
 		autoBackupFrequencies.map((value) => ({
 			value,
@@ -99,7 +107,9 @@
 					{exporting ? m.settings_exporting() : m.settings_export_button()}
 				</Button>
 				{#if exportSaved}
-					<p class="text-sm text-ink-2" role="status">{m.settings_backup_saved()}</p>
+					<p class="text-sm text-ink-2" role="status">
+						<SaveStatus state="saved">{m.settings_backup_saved()}</SaveStatus>
+					</p>
 					<FileReceipt path={exportSaved} />
 				{/if}
 				{#if exportError}
@@ -138,13 +148,26 @@
 			disabled={!autoStatus?.enabled || autoBackup.busy}
 		/>
 	</SettingsRow>
-	<div class="grid gap-1 px-6 pb-4 text-sm" aria-live="polite" data-testid="auto-backup-status">
+	<div
+		class="mx-6 mb-4 grid gap-1 rounded-control bg-inset px-3 py-2.5 text-sm tabular-nums"
+		aria-live="polite"
+		data-testid="auto-backup-status"
+	>
 		{#if autoStatus?.lastBackupAt}
-			<p class="text-ink-2">
+			<p class="font-medium text-ink">
 				{m.settings_auto_backup_last({ when: when(autoStatus.lastBackupAt) })}
 			</p>
 		{:else if autoStatus?.available}
 			<p class="text-ink-2">{m.settings_no_auto_backup()}</p>
+		{/if}
+		{#if autoStatus?.available && !autoStatus.enabled}
+			<p class="text-xs text-ink-3">{m.settings_auto_backup_off()}</p>
+		{:else if due}
+			<p class="text-xs text-ink-3">
+				{due === 'next-check'
+					? m.settings_auto_backup_ready()
+					: m.settings_auto_backup_due({ when: when(due) })}
+			</p>
 		{/if}
 		{#if autoStatus?.failure}
 			<p class="text-state-error" role="alert">

@@ -1,6 +1,9 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"onboarding_setup_title": "Configura tu lugar de trabajo",
+	"onboarding_create_title": "Crear un lugar de trabajo",
+	"onboarding_creating": "Creando…",
+	"onboarding_continue_setup": "Continuar con la configuración",
 	"onboarding_setup_description": "Ponle un nombre a este lugar de trabajo o importa contactos. Puedes configurar los Atributos y los Asuntos laborales más adelante en Configuración.",
 	"onboarding_worksite_name": "Nombre del lugar de trabajo",
 	"onboarding_skip_setup": "Omitir configuración",

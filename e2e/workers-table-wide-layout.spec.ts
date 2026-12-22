@@ -59,7 +59,7 @@ test.describe('readable Workers table', () => {
 		await rows.nth(1).getByRole('checkbox').check();
 		await rows.nth(2).getByRole('checkbox').check();
 		await expect(
-			page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true })
+			page.getByTestId('bulk-bar').getByRole('button', { name: 'Actions', exact: true })
 		).toBeVisible();
 
 		const report = await gridReport(page);
@@ -161,7 +161,8 @@ test.describe('readable Workers table', () => {
 		await page.getByRole('searchbox', { name: 'Search Attributes' }).fill('depart');
 		await expect(page.getByRole('menuitem', { name: 'Role' })).toBeHidden();
 		await page.getByRole('menuitem', { name: 'Set Department' }).click();
-		await page.getByRole('menuitemradio', { name: 'Front of House' }).click();
+		await page.getByRole('menuitemradio', { name: 'Middle of House' }).click();
+		await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
 		// The batch ran on both selected Workers and reports it, with recovery to hand.
 		await expect(page.getByText('Saved Department for 2 workers')).toBeVisible();

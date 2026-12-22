@@ -53,25 +53,17 @@ describe('routeChanges', () => {
 		});
 	});
 
-	it('maps a settings change to the settings suites', () => {
+	it('maps a settings change to the isolated suite', () => {
 		const selection = route('src/routes/settings/+page.svelte');
 		expect(selection.areas).toEqual(['settings-ui']);
-		expect(selection.isolatedSuites).toEqual(['settings', 'no-scroll-density']);
-	});
-
-	it.each([
-		['src/lib/features/overview/bullseye.ts'],
-		['src/lib/features/workers/x.ts'],
-		['src/lib/shell/navigation-rail.svelte']
-	])('schedules no-scroll-density for any selected UI area: %s', (path) => {
-		expect(route(path).isolatedSuites).toContain('no-scroll-density');
+		expect(selection.isolatedSuites).toEqual(['isolated']);
 	});
 
 	it('maps a spec to its own area', () => {
 		expect(route('e2e/overview-bullseye.spec.ts').areas).toEqual(['overview']);
 		expect(route('e2e/create-first-worksite.spec.ts')).toMatchObject({
 			areas: ['persistence'],
-			isolatedSuites: ['onboarding', 'delete-worksite', 'no-scroll-density']
+			isolatedSuites: ['isolated']
 		});
 	});
 
@@ -93,11 +85,10 @@ describe('routeChanges', () => {
 
 	it.each([
 		['src/lib/client/transport.ts'],
-		['src/lib/contract/recordings.spec.ts'],
+		['src/lib/contract/scenario-decode.spec.ts'],
 		['e2e/fixtures.ts'],
 		['e2e/ui-specs.ts'],
-		['e2e/replay-recordings.ts'],
-		['e2e/recordings/overview-default/x.json'],
+		['e2e/mock-api.ts'],
 		['e2e/overview-default.spec.ts']
 	])('selects the ui suite for %s', (path) => {
 		expect(route(path).ui).toBe(true);
@@ -138,14 +129,8 @@ describe('routeChanges', () => {
 	});
 
 	it('runs the serial mapping suite for a mapping change', () => {
-		expect(route('src/lib/features/mapping/x.ts').isolatedSuites).toEqual([
-			'no-scroll-density',
-			'mapping'
-		]);
-		expect(route('e2e/mapping-touch.spec.ts').isolatedSuites).toEqual([
-			'no-scroll-density',
-			'mapping'
-		]);
+		expect(route('src/lib/features/mapping/x.ts').isolatedSuites).toEqual(['mapping']);
+		expect(route('e2e/mapping-touch.spec.ts').isolatedSuites).toEqual(['mapping']);
 	});
 
 	it('combines areas and keeps Rust separate from the full set', () => {
@@ -182,7 +167,7 @@ describe('planChecks', () => {
 			'e2e:mapping'
 		]);
 		const e2e = plan[plan.length - 1];
-		expect(e2e.args).toEqual(['regular', 'no-scroll-density', 'mapping', 'ui']);
+		expect(e2e.args).toEqual(['regular', 'mapping', 'ui']);
 		expect(e2e.env).toEqual({ WOBBLE_E2E_PORT: '1234', WOBBLE_E2E_AREA: 'mapping' });
 	});
 

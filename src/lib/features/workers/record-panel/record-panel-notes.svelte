@@ -18,7 +18,7 @@
 		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { fade } from 'svelte/transition';
+	import { fade, fly } from 'svelte/transition';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 
@@ -50,20 +50,23 @@
 	const shown = $derived(sortedEntries(worker.notes));
 </script>
 
-<section aria-labelledby={headingId} class="grid gap-3">
-	<div class="flex items-center justify-between gap-2">
-		<h3 id={headingId} bind:this={heading} tabindex="-1" class="label">
-			{m.workers_notes_heading()}
-		</h3>
-		{#if worker.notes.length}
-			<span class="num text-xs text-ink-3" aria-hidden="true">{worker.notes.length}</span>
-		{/if}
+<section aria-labelledby={headingId} class="grid gap-2">
+	<div class="flex min-h-8 items-center justify-between gap-2">
+		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+				{m.workers_notes_heading()}
+			</h3>
+			<span class="num text-[0.8125rem] font-normal text-ink-3">{worker.notes.length}</span>
+		</div>
 	</div>
 	<RecordPanelNoteComposer {worker} onAdd={onAddNote} onDelete={onDeleteNote} {refresh} {onSaved} />
 	{#if worker.notes.length}
 		<ul class="grid gap-4">
 			{#each shown as note (note.id)}
-				<li in:fade={transitionParams(MOTION_MS.base, reducedMotion())}>
+				<li
+					in:fly={{ y: -4, opacity: 0.45, ...transitionParams(MOTION_MS.base, reducedMotion()) }}
+					out:fade={transitionParams(MOTION_MS.fast, reducedMotion())}
+				>
 					<RecordPanelNoteEntry
 						{worker}
 						{note}

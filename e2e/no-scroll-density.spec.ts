@@ -173,7 +173,9 @@ test('the Workers table keeps its allocation, its row floor and its header type 
 
 			// A sortable header and a fixed one stay the same type at this density.
 			const sortable = await typography(
-				page.getByRole('columnheader', { name: 'Name' }).getByRole('button')
+				page
+					.getByRole('columnheader', { name: 'Name' })
+					.getByRole('button', { name: 'Name', exact: true })
 			);
 			const fixed = await typography(page.getByRole('columnheader', { name: 'Assessment' }));
 			expect(sortable, `header type in ${density.name} at ${width}px`).toEqual(fixed);
@@ -308,6 +310,7 @@ for (const density of densityCases) {
 
 			const initial = await settled(() => readNames(page));
 			const tag = `${density.name} initial`;
+
 			expect(initial.names.length, `${tag} names`).toBeGreaterThan(0);
 			expect(clippedNames(initial), `${tag} names clipped`).toEqual([]);
 			expectInside(await overflow(page), tag);
@@ -320,12 +323,31 @@ for (const density of densityCases) {
 			expect(Math.abs(reset.scale / initial.scale - 1), `${density.name} reset scale`).toBeLessThan(
 				0.005
 			);
+
 			expect(clippedNames(reset), `${density.name} reset names clipped`).toEqual([]);
 			expectInside(await overflow(page), `${density.name} reset`);
 		} finally {
 			const restored = await request.put('/api/settings', { data: { density: 'standard' } });
 			expect(restored.ok(), await restored.text()).toBeTruthy();
 		}
+	});
+}
+
+/** A legend can receive a click meant for an unlabelled Worker even when all names fit. */
+async function coveredDots(page: Page) {
+	return page.getByTestId('relationship-map-surface').evaluate((surface) => {
+		const hits = [...surface.querySelectorAll<SVGCircleElement>('[data-hit-for]')];
+		const keys = ['mapping-bottom-bar', 'mapping-dot-key'].map((id) =>
+			document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()
+		);
+		return hits.flatMap((hit) => {
+			const bounds = hit.getBoundingClientRect();
+			const x = bounds.left + bounds.width / 2;
+			const y = bounds.top + bounds.height / 2;
+			return keys.some((key) => key.left <= x && x <= key.right && key.top <= y && y <= key.bottom)
+				? [hit.dataset.hitFor]
+				: [];
+		});
 	});
 }
 
@@ -355,6 +377,7 @@ test('Reset zoom returns a Free map to the framing it first settled on', async (
 		await page.evaluate(() => document.fonts.ready.then(() => undefined));
 		await waitForSceneReady(page);
 		const initial = await settled(() => readNames(page));
+		expect(await coveredDots(page), tag + ' dots at first fit').toEqual([]);
 		const beforeZoom = await cameraRevision(page);
 		await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 		await waitForSceneReady(page, { cameraAfter: beforeZoom });
@@ -363,6 +386,7 @@ test('Reset zoom returns a Free map to the framing it first settled on', async (
 		await waitForSceneReady(page, { cameraAfter: beforeReset });
 		const reset = await settled(() => readNames(page));
 		expect(reset.camera, `${tag} reset camera`).toBe(initial.camera);
+		expect(await coveredDots(page), tag + ' dots after reset').toEqual([]);
 		expect(clippedNames(reset), `${tag} names after reset`).toEqual([]);
 	}
 });
@@ -408,6 +432,7 @@ for (const density of densityCases) {
 						size
 					);
 					const initial = await settled(() => readNames(page));
+					if (reading === 'Free') expect(await coveredDots(page), tag + ' dots').toEqual([]);
 					expect(initial.names.length, `${tag} names`).toBeGreaterThan(0);
 					// A rare failure names the composition and the text it was laid out with, so the
 					// next one says whether the arrangement or the name pass put a name under a key.

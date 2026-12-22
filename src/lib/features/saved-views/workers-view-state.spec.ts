@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captureWorkersView, workersViewToTable } from './workers-view-state.ts';
-import { stewardId, vocabulary, workersView } from './saved-view-fixtures.ts';
+import { stewardId, vocabulary, workersView } from '#lib/testing/saved-view-fixtures.ts';
 
 describe('capturing the Workers table as a view', () => {
 	it('keeps filters by id, sort, hidden columns and order, and leaves the Name search out', () => {

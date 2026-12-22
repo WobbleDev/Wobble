@@ -34,6 +34,10 @@ pub(crate) fn dispatch_keyed(
         db.set_merge_snapshot(None);
     }
     let handled = match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
+            Ok(crate::sync::api::dispatch(db, request, false, false)
+                .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
+        }
         ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
         ("GET", "/api/worksite") => worksite::get_worksite(db, request),
         ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
@@ -74,7 +78,6 @@ pub(crate) fn dispatch_keyed(
             "database_recovery_required",
             "Restore must run through the database lifecycle owner.",
         )),
-        ("POST", "/api/restore") => data::post_restore(db, request),
         ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
         (method, path) => {
             // The dynamic routes, both keyed by a Worker id.

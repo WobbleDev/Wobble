@@ -158,29 +158,6 @@ function distanceMatrix(
 	return { distances, maxFinite };
 }
 
-/**
- * Graph distances keyed by {@link pairKey}, for callers outside the solver and
- * for the public contract this module has always had. The solver itself reads
- * {@link distanceMatrix} directly.
- */
-export function graphDistances(
-	nodes: readonly StressNode[],
-	links: readonly StressLink[],
-	options: { hubSpacing?: boolean } = {}
-): Map<string, number> {
-	const ids = nodes.map(({ id }) => id);
-	const { distances } = distanceMatrix(nodes, links, options.hubSpacing ?? false);
-
-	const keyed = new Map<string, number>();
-	for (let i = 0; i < ids.length; i += 1) {
-		for (let j = 0; j < ids.length; j += 1) {
-			if (i === j) continue;
-			keyed.set(pairKey(ids[i], ids[j]), distances[i * ids.length + j]);
-		}
-	}
-	return keyed;
-}
-
 /** Sweeps at the top end: the count the solver shipped with, kept as the ceiling. */
 export const stressSweepCeiling = 220;
 /** Sweeps at the bottom end: enough for a large graph to still read as a layout. */

@@ -188,7 +188,7 @@ describe('Agitations and Languages', () => {
 		const event = submit();
 		draft.agitations.submit(event);
 		expect(event.preventDefault).toHaveBeenCalled();
-		expect(draft.agitations.visible.map((a) => a.text)).toEqual(['Pay', 'Hours', 'Breaks']);
+		expect(draft.agitations.visible.map((a) => a.text)).toEqual(['Breaks', 'Hours', 'Pay']);
 		expect(draft.agitations.input).toBe('');
 		draft.agitations.input = 'pay';
 		draft.agitations.add();
@@ -197,7 +197,7 @@ describe('Agitations and Languages', () => {
 
 		draft.languages.input = 'Coptic';
 		draft.languages.submit(submit());
-		expect(draft.languages.visible.map((l) => l.name)).toEqual(['Greek', 'Latin', 'Coptic']);
+		expect(draft.languages.visible.map((l) => l.name)).toEqual(['Coptic', 'Greek', 'Latin']);
 		draft.languages.input = 'greek';
 		draft.languages.add();
 		expect(draft.languages.error).not.toBe('');
@@ -206,7 +206,7 @@ describe('Agitations and Languages', () => {
 	it('renames only to a new, non-blank text and says why otherwise', () => {
 		const draft = open();
 		expect(draft.agitations.rename('pay', 'Wages')).toEqual({ status: 'ok' });
-		expect(draft.agitations.visible[0]!.text).toBe('Wages');
+		expect(draft.agitations.visible.map((a) => a.text)).toEqual(['Hours', 'Wages']);
 		expect(draft.agitations.rename('pay', ' ')).toEqual({ status: 'blank' });
 		expect(draft.agitations.rename('pay', 'Hours')).toMatchObject({
 			status: 'duplicate',

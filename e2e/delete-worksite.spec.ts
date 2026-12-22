@@ -128,6 +128,7 @@ test.describe('Worksite deletion', () => {
 	}) => {
 		await page.goto('/configuration');
 		await appReady(page);
+		await page.getByRole('button', { name: 'Add an agitation' }).click();
 		await page.getByLabel('Add an agitation').fill('Unsaved agitation');
 
 		await page.getByRole('button', { name: deleteWorksiteButton }).click();
@@ -250,7 +251,7 @@ test.describe('Worksite deletion', () => {
 		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
 
 		await expect(page).toHaveURL(/\/overview$/);
-		const emptyShell = page.getByRole('heading', { name: 'Create a worksite to get started' });
+		const emptyShell = page.getByRole('heading', { name: 'Create a Worksite' });
 		await expect(emptyShell).toBeVisible();
 
 		// A Worksite-requiring page must not strand the user.
@@ -342,4 +343,38 @@ test.describe('Worksite deletion', () => {
 		await page.goto('/workers');
 		await expect(page.getByRole('row', { name: /Intact Worker/ })).toBeVisible();
 	});
+});
+
+test('empty Worksite switcher can still join a synced Worksite when 0 Worksites exist', async ({
+	page,
+	context
+}) => {
+	await createSoleWorksite(context);
+	expect(
+		(
+			await context.request.post('/api/sync', {
+				data: { action: 'enable', mode: 'direct_arti' }
+			})
+		).ok()
+	).toBe(true);
+	const invited = await context.request.post('/api/sync', {
+		data: { action: 'invite', target: '' }
+	});
+	expect(invited.ok()).toBe(true);
+	const { ticket } = (await invited.json()) as { ticket: string };
+
+	await removeEveryWorksite(context);
+	await page.goto('/overview');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Select a worksite' }).click();
+	await page.getByRole('menuitem', { name: 'Join a synced Worksite…' }).click();
+	const joinDialog = page.getByRole('dialog', { name: 'Join a synced Worksite' });
+	await joinDialog.getByLabel('Paste invitation code').fill(ticket);
+	await joinDialog.getByRole('button', { name: 'Request access', exact: true }).click();
+	await expect(joinDialog.getByText('Request sent', { exact: true })).toBeVisible();
+	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
+	await expect(joinDialog.getByText('Worksite opened', { exact: true })).toBeVisible();
+	await joinDialog.getByRole('button', { name: 'Done', exact: true }).click();
+	await expect(joinDialog).toBeHidden();
+	await expect(page.getByRole('button', { name: /^Active Worksite: / })).toBeVisible();
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * One single-line field of the record, edited where it is shown. The value is a
 	 * button; clicking it turns the field into a full-width input with Save and
@@ -53,6 +54,8 @@
 		onRestore?: (value: string) => Promise<void>;
 		/** Name: the value is the panel's level-2 heading, and the editor larger. */
 		title?: boolean;
+		/** Optional worker ID so post-refresh highlights and Undo returns target this row. */
+		workerId?: string;
 		/** Whose record this is, for the status line's message. */
 		workerName: string;
 		/** Writes the trimmed value. The core validates it. */
@@ -86,6 +89,7 @@
 		type = 'text',
 		mask,
 		title = false,
+		workerId,
 		workerName,
 		onSave,
 		onRestore,
@@ -363,6 +367,7 @@
 		const save = onSave;
 		const restore = onRestore ?? save;
 		const report = await runSingleEdit({
+			workerId,
 			apply: () => save(next),
 			restore: () => restore(previous),
 			refresh,
@@ -381,6 +386,7 @@
 
 		editing = false;
 		if (refocus) focusValue();
+		if (!report.refreshError) void tick().then(() => confirmChange(trigger));
 		onSaved?.(report);
 		return true;
 	}

@@ -1,0 +1,1093 @@
+mod server;
+use server::Server;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::{sleep, timeout},
+};
+use wobble_core::{
+    db::{open_seeded, Db},
+    id::RandomId,
+    persistence::worksite::*,
+    sync::{capture::*, crypto::DeviceIdentity},
+};
+use wobble_sync::{
+    oauth::{validate_browser_url, PendingOAuth},
+    *,
+};
+use zeroize::Zeroizing;
+
+#[derive(Clone)]
+struct Peer(Arc<Mutex<Db>>);
+impl Host for Peer {
+    fn with_db<T>(&self, work: impl FnOnce(&Db) -> wobble_core::Result<T>) -> Result<T> {
+        Ok(work(&self.0.lock().unwrap())?)
+    }
+}
+impl Peer {
+    fn new(id: &str) -> Self {
+        let db = open_seeded(":memory:", &RandomId).unwrap();
+        save_device_identity(db.conn(), &DeviceIdentity::generate(id.into()).unwrap()).unwrap();
+        let account_id = format!("dbid:{id}");
+        save_dropbox_account(
+            db.conn(),
+            &DropboxAccount {
+                refresh_token: Zeroizing::new(account_id.clone()),
+                account_id,
+                email: None,
+            },
+        )
+        .unwrap();
+        Self(Arc::new(Mutex::new(db)))
+    }
+    fn api(&self, s: &Server) -> DropboxApiTransport<Self> {
+        DropboxApiTransport::fixture(self.clone(), s.port).unwrap()
+    }
+    fn ws(&self) -> String {
+        self.with_db(|db| Ok(list_worksites(db.conn())?.remove(0).id))
+            .unwrap()
+    }
+    fn site(&self) -> SyncedWorksite {
+        self.with_db(|db| Ok(list_synced_worksites(db.conn())?.remove(0)))
+            .unwrap()
+    }
+    fn edit(&self, name: &str) {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| {
+            let tx = db.conn().unchecked_transaction()?;
+            let local = find_worksite(&tx, &ws)?.unwrap();
+            save_worksite_name(&tx, &local, name)?;
+            capture_worksite_mutation(&tx, &ws, |doc| doc.set_worksite_name(name))?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap()
+    }
+    fn set_goal(&self, goal: i64) {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| {
+            let tx = db.conn().unchecked_transaction()?;
+            let local = find_worksite(&tx, &ws)?.unwrap();
+            save_worksite_committee_goal(&tx, &local, goal)?;
+            capture_worksite_mutation(&tx, &ws, |doc| doc.set_committee_goal(goal))?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap()
+    }
+    fn goal(&self) -> i64 {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| Ok(find_worksite(db.conn(), &ws)?.unwrap().committee_goal))
+            .unwrap()
+    }
+    fn name(&self) -> String {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| Ok(find_worksite(db.conn(), &ws)?.unwrap().name))
+            .unwrap()
+    }
+    fn coordinator(&self, s: &Server) -> SyncCoordinator<Self> {
+        let port = s.port;
+        SyncCoordinator::new(self.clone(), move |peer, _| {
+            Ok(Some(Arc::new(DropboxApiTransport::fixture(
+                peer.clone(),
+                port,
+            )?)))
+        })
+    }
+    async fn add(&self, s: &Server, joiner: &Self, id: &str) {
+        let api = self.api(s);
+        let other = joiner.api(s);
+        let ticket = api
+            .invite(&self.site().worksite_id, &format!("dbid:{id}"))
+            .await
+            .unwrap();
+        let request = other.submit(&ticket).await.unwrap();
+        api.approve(&self.site().worksite_id, &ticket)
+            .await
+            .unwrap();
+        other
+            .receive_approval(&ticket, &request, false)
+            .await
+            .unwrap();
+    }
+}
+async fn until(mut ready: impl FnMut() -> bool) {
+    timeout(Duration::from_secs(10), async {
+        while !ready() {
+            sleep(Duration::from_millis(25)).await
+        }
+    })
+    .await
+    .expect("mock sync timed out")
+}
+async fn get(port: u16, path: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream
+        .write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut s = String::new();
+    stream.read_to_string(&mut s).await.unwrap();
+    s
+}
+
+fn unwrap_account(peer: &Peer, check: impl FnOnce(&DropboxAccount)) {
+    peer.with_db(|db| {
+        let account = load_dropbox_account(db.conn())?.unwrap();
+        check(&account);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn pkce_port_fallback_state_single_callback_and_refresh() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let peer = Peer::new("a");
+        let api = peer.api(&s);
+        peer.with_db(|db| clear_dropbox_account(db.conn())).unwrap();
+        let _occupied = TcpListener::bind(("127.0.0.1", 53682)).await.unwrap();
+        let oauth = PendingOAuth::bind("fixture").await.unwrap();
+        let link = oauth.browser_url().unwrap();
+        assert!(
+            validate_browser_url("https://www.dropbox.com.evil.invalid/oauth2/authorize?").is_err()
+        );
+        assert!(validate_browser_url("http://127.0.0.1/oauth2/authorize?").is_err());
+        let url = url::Url::parse(&link).unwrap();
+        let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+        assert_eq!(args["code_challenge_method"], "S256");
+        assert_eq!(args["token_access_type"], "offline");
+        assert_eq!(args["redirect_uri"], "http://127.0.0.1:53683/callback");
+        s.state().challenge = args["code_challenge"].to_string();
+        let receiver = api.clone();
+        let task = tokio::spawn(async move { receiver.authorize(oauth).await });
+        assert!(get(53683, "/callback?code=valid&state=bad")
+            .await
+            .contains("400"));
+        assert!(get(
+            53683,
+            &format!("/callback?code=valid&state={}", args["state"])
+        )
+        .await
+        .contains("200"));
+        task.await.unwrap().unwrap();
+        assert!(TcpStream::connect(("127.0.0.1", 53683)).await.is_err());
+        unwrap_account(&peer, |account| {
+            assert_eq!(account.account_id, "dbid:a");
+            assert_eq!(account.email.as_deref(), Some("organizer@example.test"));
+        });
+        // A failing users/get_current_account never fails OAuth; metadata falls back to None.
+        peer.with_db(|db| clear_dropbox_account(db.conn())).unwrap();
+        let oauth = PendingOAuth::bind("fixture").await.unwrap();
+        let link = oauth.browser_url().unwrap();
+        let url = url::Url::parse(&link).unwrap();
+        let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+        s.state().challenge = args["code_challenge"].to_string();
+        s.state().fail_account = true;
+        let receiver = api.clone();
+        let task = tokio::spawn(async move { receiver.authorize(oauth).await });
+        assert!(get(
+            53683,
+            &format!("/callback?code=valid&state={}", args["state"])
+        )
+        .await
+        .contains("200"));
+        task.await.unwrap().unwrap();
+        unwrap_account(&peer, |account| {
+            assert_eq!(account.account_id, "dbid:a");
+            assert_eq!(account.email, None);
+        });
+        s.state().unauthorized = true;
+        api.enable(&peer.ws()).await.unwrap();
+        assert_eq!(
+            s.state()
+                .calls
+                .iter()
+                .filter(|c| c.starts_with("/oauth2/token"))
+                .count(),
+            3
+        );
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn invitation_errors_expiry_decline_cancel_and_rotation() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let a = Peer::new("a");
+        let b = Peer::new("b");
+        let api = a.api(&s);
+        let ws = a.ws();
+        api.enable(&ws).await.unwrap();
+        let ticket = api.invite(&ws, "dbid:c").await.unwrap();
+        assert!(matches!(
+            b.api(&s).submit(&ticket).await,
+            Err(Error::EmailMismatch)
+        ));
+        api.decline(&ws, &ticket.invite_id).await.unwrap();
+        let ticket = api.invite(&ws, "dbid:b").await.unwrap();
+        s.state().unverified = true;
+        assert!(matches!(
+            b.api(&s).submit(&ticket).await,
+            Err(Error::UnverifiedEmail)
+        ));
+        s.state().unverified = false;
+        api.cancel(&ws, &ticket.invite_id).await.unwrap();
+        let expired = api.invite(&ws, "dbid:e").await.unwrap();
+        api.cleanup_expired(&ws, expired.submit_by).await.unwrap();
+        assert_eq!(
+            s.state()
+                .calls
+                .iter()
+                .filter(|c| c.starts_with("sharing/check_remove"))
+                .count(),
+            3
+        );
+        let ticket = api.invite(&ws, "dbid:b").await.unwrap();
+        let request = b.api(&s).submit(&ticket).await.unwrap();
+        api.cleanup_expired(&ws, ticket.submit_by + 1)
+            .await
+            .unwrap();
+        assert_eq!(
+            a.with_db(|db| pending_access(db.conn(), &ws))
+                .unwrap()
+                .len(),
+            1
+        );
+        a.add(&s, &Peer::new("c"), "c").await;
+        let rotation = a
+            .with_db(|db| list_pending_outbox(db.conn(), &ws, 1))
+            .unwrap()
+            .pop()
+            .unwrap();
+        api.publish(&a.site(), &rotation.bytes).await.unwrap();
+        assert_eq!(
+            b.api(&s).receive_approval(&ticket, &request, false).await,
+            Err(Error::RevokedDuringInvite)
+        );
+    })
+    .await
+    .expect("test timed out");
+}
+#[tokio::test]
+async fn quota_backoff_oversize_before_download_and_reset_healing() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let a = Peer::new("a");
+        let api = a.api(&s);
+        s.state().throttle = 2;
+        let start = tokio::time::Instant::now();
+        api.enable(&a.ws()).await.unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(750));
+        s.state().oversize = true;
+        assert_eq!(
+            api.fetch_unseen(&a.site()).await.unwrap().envelopes.len(),
+            1
+        );
+        assert_eq!(
+            s.state()
+                .calls
+                .iter()
+                .filter(|c| c.starts_with("files/download"))
+                .count(),
+            1
+        );
+        s.state().oversize = false;
+        s.state().reset = true;
+        a.with_db(|db| {
+            update_dropbox_sync_metadata(
+                db.conn(),
+                &list_synced_worksites(db.conn())?[0].worksite_id,
+                Some("1"),
+                Some("0"),
+            )
+        })
+        .unwrap();
+        let c = a.coordinator(&s);
+        c.start_after_unlock().await.unwrap();
+        until(|| {
+            s.state()
+                .calls
+                .iter()
+                .filter(|c| *c == "Snapshot:1")
+                .count()
+                >= 2
+        })
+        .await;
+        c.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+#[tokio::test]
+async fn three_peers_longpoll_membership_and_ack_gated_gc() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &c, "c").await;
+        a.add(&s, &b, "b").await;
+        let (ca, cb, cc) = (a.coordinator(&s), b.coordinator(&s), c.coordinator(&s));
+        ca.start_after_unlock().await.unwrap();
+        cb.start_after_unlock().await.unwrap();
+        cc.start_after_unlock().await.unwrap();
+        until(|| c.site().epoch == 3).await;
+        let _paused = cc.quiesce().await;
+        b.edit("Live");
+        until(|| a.name() == "Live").await;
+        assert!(!s
+            .state()
+            .calls
+            .iter()
+            .any(|c| c.starts_with("files/delete_batch")));
+        _paused.resume().unwrap();
+        until(|| c.name() == "Live").await;
+        until(|| {
+            s.state()
+                .calls
+                .iter()
+                .any(|c| c.starts_with("files/delete_batch"))
+        })
+        .await;
+        assert!(s
+            .state()
+            .calls
+            .iter()
+            .any(|c| c.starts_with("files/list_folder/longpoll")));
+        ca.shutdown().await.unwrap();
+        cb.shutdown().await.unwrap();
+        cc.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+#[tokio::test]
+async fn out_of_order_delivery_is_drained() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let api = a.api(&s);
+        api.enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.edit("First");
+        a.edit("Second");
+        let site = a.site();
+        let queue = a
+            .with_db(|db| list_pending_outbox(db.conn(), &site.worksite_id, 8))
+            .unwrap();
+        for item in queue.iter().rev() {
+            api.publish(&site, &item.bytes).await.unwrap()
+        }
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.name() == "Second").await;
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+#[tokio::test]
+async fn owner_revocation_is_ordered_and_offline_peer_recovers_after_wipe() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.add(&s, &b, "b").await;
+        b.add(&s, &c, "c").await;
+        let api = b.api(&s);
+        s.state().calls.clear();
+        s.state().fail_rotation = true;
+        assert!(api.revoke(&ws, "a").await.is_err());
+        assert!(!s.state().owner_denied);
+        s.state().fail_rotation = false;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| {
+            let state = s.state();
+            state
+                .calls
+                .iter()
+                .rev()
+                .take_while(|c| !c.starts_with("sharing/remove_folder_member"))
+                .any(|c| c == "rotation:1")
+                && state.owner_denied
+        })
+        .await;
+        cb.shutdown().await.unwrap();
+        {
+            let mut state = s.state();
+            assert!(state.owner_denied);
+            let mut calls = state.calls.iter();
+            for event in [
+                "sharing/share_folder:",
+                "sharing/add_folder_member:2",
+                "Snapshot:2",
+                "rotation:2",
+                "sharing/remove_folder_member:1",
+                "rotation:1",
+            ] {
+                assert!(
+                    calls.any(|c| c == event),
+                    "missing {event} in {:?}",
+                    state.calls
+                );
+            }
+            assert_eq!(
+                state.calls.iter().filter(|c| *c == "rotation:2").count(),
+                2,
+                "new folder rotation retried"
+            );
+            state.folders.get_mut("1").unwrap().wipe();
+        }
+        let cc = c.coordinator(&s);
+        cc.start_after_unlock().await.unwrap();
+        until(|| c.site().epoch == 4).await;
+        assert_eq!(c.site().dropbox_shared_folder_id.as_deref(), Some("2"));
+        cc.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn returning_peer_walks_two_rotations_and_old_pointer_is_repaired() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c, d) = (
+            Peer::new("a"),
+            Peer::new("b"),
+            Peer::new("c"),
+            Peer::new("d"),
+        );
+        let ws = a.ws();
+        let api = a.api(&s);
+        api.enable(&ws).await.unwrap();
+        for (peer, id) in [(&b, "b"), (&d, "d"), (&c, "c")] {
+            a.add(&s, peer, id).await;
+        }
+        api.revoke(&ws, "b").await.unwrap();
+        s.state().folders.get_mut("1").unwrap().wipe();
+        api.maintain(&a.site()).await.unwrap();
+        assert_eq!(s.state().folders["1"].files.len(), 1);
+        api.revoke(&ws, "d").await.unwrap();
+        let cc = c.coordinator(&s);
+        cc.start_after_unlock().await.unwrap();
+        until(|| c.site().epoch == 6).await;
+        assert_eq!(c.site().dropbox_shared_folder_id.as_deref(), Some("3"));
+        cc.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn offline_edit_survives_rotation_and_flushes_before_ack() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.add(&s, &c, "c").await;
+        a.add(&s, &b, "b").await;
+        b.edit("Offline");
+        a.set_goal(17);
+        a.api(&s).revoke(&ws, "c").await.unwrap();
+        s.state().calls.clear();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.goal() == 17 && s.state().calls.iter().any(|v| v == "Ack:2")).await;
+        {
+            let state = s.state();
+            let idx = |kind: &str| state.calls.iter().position(|v| v == kind).unwrap();
+            assert!(idx("Delta:2") < idx("Ack:2"));
+            assert!(!state.calls.iter().any(|v| v == "Delta:1"));
+        }
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        until(|| a.name() == "Offline").await;
+        assert_eq!(b.name(), a.name());
+        assert_eq!(b.goal(), a.goal());
+        ca.shutdown().await.unwrap();
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap()
+}
+
+impl Peer {
+    fn pending(&self) -> Vec<OutboxEntry> {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| list_pending_outbox(db.conn(), &ws, 16))
+            .unwrap()
+    }
+    async fn deliver(&self, s: &Server) {
+        let site = self.site();
+        for row in self.pending() {
+            self.api(s).publish(&site, &row.bytes).await.unwrap();
+            self.with_db(|db| {
+                mark_outbox_delivered(db.conn(), &site.worksite_id, &row.envelope_id)
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn joiner_advances_past_prejoin_delta_and_collects_new_edits() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        s.state().page_size = 1;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.edit("Before");
+        let old = a.pending().remove(0).bytes;
+        a.deliver(&s).await;
+        a.add(&s, &b, "b").await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().dropbox_cursor.is_some() && s.state().calls.iter().any(|c| c == "Ack:1"))
+            .await;
+        assert!(s.state().folders["1"]
+            .files
+            .values()
+            .any(|file| file == &old));
+        let cursor = b.site().dropbox_cursor;
+        a.edit("After");
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        until(|| {
+            b.name() == "After"
+                && b.site().dropbox_cursor != cursor
+                && s.state().deleted.iter().any(|k| k == "Delta")
+        })
+        .await;
+        assert!(s.state().calls.iter().any(|c| c == "has_more"));
+        ca.shutdown().await.unwrap();
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn late_old_folder_edit_crosses_rotation_after_last_page() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c, d) = (
+            Peer::new("a"),
+            Peer::new("b"),
+            Peer::new("c"),
+            Peer::new("d"),
+        );
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.add(&s, &c, "c").await;
+        a.add(&s, &d, "d").await;
+        a.add(&s, &b, "b").await;
+        let last = a.pending().pop().unwrap();
+        d.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &last.bytes))
+            .unwrap();
+        assert_eq!(d.site().epoch, b.site().epoch);
+        a.api(&s).revoke(&ws, "c").await.unwrap();
+        d.edit("Late survivor");
+        d.deliver(&s).await;
+        s.state().page_size = 1;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().epoch == 5 && b.pending().is_empty()).await;
+        assert_eq!(b.name(), "Late survivor");
+        assert!(s
+            .state()
+            .uploads
+            .contains(&("dbid:b".into(), "Snapshot".into(), "2".into())));
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        until(|| a.name() == "Late survivor").await;
+        ca.shutdown().await.unwrap();
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn approval_upload_replays_exact_bytes_after_restart() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.ws();
+        let api = a.api(&s);
+        api.enable(&ws).await.unwrap();
+        let ticket = api.invite(&ws, "dbid:b").await.unwrap();
+        let request = b.api(&s).submit(&ticket).await.unwrap();
+        s.state().fail_approval = true;
+        assert!(api.approve(&ws, &ticket).await.is_err());
+        let pending = || {
+            a.with_db(|db| list_pending_approvals(db.conn(), &ws))
+                .unwrap()
+        };
+        let row = pending().pop().unwrap();
+        assert_eq!(row.target.as_deref(), Some("dbid:b"));
+        assert!(a
+            .with_db(|db| pending_access(db.conn(), &ws))
+            .unwrap()
+            .is_empty());
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        until(|| pending().is_empty()).await;
+        assert!(s.state().folders["1"]
+            .files
+            .values()
+            .any(|file| file == &row.bytes));
+        b.api(&s)
+            .receive_approval(&ticket, &request, false)
+            .await
+            .unwrap();
+        assert_eq!(b.site().epoch, 2);
+        assert_eq!(a.site().epoch, 2);
+        ca.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn already_removed_retries_pointer_and_cleans_late_invite() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.ws();
+        let api = a.api(&s);
+        api.enable(&ws).await.unwrap();
+        let late = api.invite(&ws, "dbid:b").await.unwrap();
+        s.state().modified = Some("2099-01-01T00:00:00Z".into());
+        b.api(&s).submit(&late).await.unwrap();
+        api.cleanup_expired(&ws, late.submit_by + 1).await.unwrap();
+        assert!(!s.state().folders["1"].access("dbid:b"));
+        let expired = api.invite(&ws, "dbid:d").await.unwrap();
+        s.state()
+            .folders
+            .get_mut("1")
+            .unwrap()
+            .pending
+            .remove("dbid:d");
+        api.cleanup_expired(&ws, expired.submit_by + 1)
+            .await
+            .unwrap();
+        assert!(a
+            .with_db(|db| pending_access(db.conn(), &ws))
+            .unwrap()
+            .is_empty());
+        s.state().modified = None;
+        a.add(&s, &b, "b").await;
+        s.state().fail_pointer = true;
+        assert!(api.revoke(&ws, "b").await.is_err());
+        assert!(!s.state().folders["1"].access("dbid:b"));
+        assert!(matches!(
+            b.api(&s).fetch_unseen(&b.site()).await,
+            Err(Error::AccessDenied)
+        ));
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        until(|| a.pending().is_empty()).await;
+        assert_eq!(
+            s.state()
+                .calls
+                .iter()
+                .filter(|v| *v == "not_a_member")
+                .count(),
+            2
+        );
+        ca.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn longpoll_honors_server_backoff() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let a = Peer::new("a");
+        let api = a.api(&s);
+        api.enable(&a.ws()).await.unwrap();
+        s.state().backoff = 1;
+        let watch = api.subscribe(&a.site()).await.unwrap();
+        let start = tokio::time::Instant::now();
+        watch.await.unwrap();
+        assert!(start.elapsed() >= Duration::from_secs(1));
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn poison_and_unverified_rotations_do_not_block_recovery() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+        let ws = a.ws();
+        let api = a.api(&s);
+        api.enable(&ws).await.unwrap();
+        a.add(&s, &c, "c").await;
+        a.add(&s, &b, "b").await;
+        let signed = a.pending().pop().unwrap().bytes;
+        let spam = (1..=70)
+            .map(|i| {
+                let mut bad = signed.clone();
+                *bad.last_mut().unwrap() ^= i;
+                assert!(b
+                    .with_db(|db| verify_rotation_candidate(db.conn(), &ws, &bad))
+                    .is_err());
+                bad
+            })
+            .collect();
+        api.revoke(&ws, "c").await.unwrap();
+        s.state().folders.get_mut("1").unwrap().wipe();
+        s.state().share_spam("dbid:b", spam);
+        let poison = b"malformed".to_vec();
+        let mut corrupt = signed;
+        *corrupt.last_mut().unwrap() ^= 1;
+        {
+            let mut state = s.state();
+            let f = state.folders.get_mut("2").unwrap();
+            f.inject(poison.clone());
+            f.inject(corrupt.clone());
+        }
+        a.edit("Still live");
+        let mut broken = a.pending().pop().unwrap().bytes;
+        *broken.last_mut().unwrap() ^= 1;
+        s.state()
+            .folders
+            .get_mut("2")
+            .unwrap()
+            .inject(broken.clone());
+        a.deliver(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.name() == "Still live" && b.site().dropbox_cursor.is_some()).await;
+        for file in [poison, corrupt, broken] {
+            assert!(s.state().folders["2"].files.values().any(|v| v == &file))
+        }
+        assert!(
+            s.state()
+                .calls
+                .iter()
+                .filter(|c| *c == "files/download:0")
+                .count()
+                == 0
+        );
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn simultaneous_revocations_remove_both_accounts() {
+    timeout(Duration::from_secs(10), merge_branches(false))
+        .await
+        .unwrap()
+}
+#[tokio::test]
+async fn simultaneous_revocations_leave_revoked_folder_owner_behind() {
+    timeout(Duration::from_secs(10), merge_branches(true))
+        .await
+        .unwrap()
+}
+async fn merge_branches(transfer: bool) {
+    let s = Server::start().await;
+    let (a, b, c, d) = (
+        Peer::new("a"),
+        Peer::new("b"),
+        Peer::new("c"),
+        Peer::new("d"),
+    );
+    let ws = a.ws();
+    a.api(&s).enable(&ws).await.unwrap();
+    a.add(&s, &c, "c").await;
+    a.add(&s, &d, "d").await;
+    a.add(&s, &b, "b").await;
+    let fork = b.site().epoch;
+    a.api(&s).revoke(&ws, "c").await.unwrap();
+    b.api(&s).revoke(&ws, "d").await.unwrap();
+    assert!(s.state().folders["2"].access("dbid:d"));
+    assert!(s.state().folders["3"].access("dbid:c"));
+    if transfer {
+        s.state().folders.get_mut("2").unwrap().transfer("dbid:d");
+    }
+    let ca = a.coordinator(&s);
+    ca.start_after_unlock().await.unwrap();
+    until(|| a.site().epoch == fork + 2 && a.pending().is_empty()).await;
+    let cb = b.coordinator(&s);
+    cb.start_after_unlock().await.unwrap();
+    until(|| b.site().epoch == fork + 2 && b.pending().is_empty()).await;
+    assert_eq!(
+        a.site().dropbox_shared_folder_id,
+        b.site().dropbox_shared_folder_id
+    );
+    assert_eq!(s.state().owner_denied, transfer);
+    assert_eq!(a.site().dropbox_shared_folder_id.as_deref(), Some("4"));
+    for peer in [&a, &b] {
+        let registry = peer
+            .with_db(|db| Ok(load_current_epoch_material(db.conn(), &ws)?.3))
+            .unwrap();
+        assert!(registry.cutoffs.contains_key("c") && registry.cutoffs.contains_key("d"));
+    }
+    for ns in ["2", "3", "4"] {
+        for peer in ["dbid:c", "dbid:d"] {
+            assert_eq!(
+                s.state().folders[ns].access(peer),
+                transfer && ns == "2" && peer == "dbid:d"
+            )
+        }
+    }
+    for peer in [c, d] {
+        assert!(matches!(
+            peer.api(&s).publish(&a.site(), b"denied").await,
+            Err(Error::AccessDenied)
+        ));
+    }
+    ca.shutdown().await.unwrap();
+    cb.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn gc_prunes_superseded_files_without_repair_echoes() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        let (ca, cb) = (a.coordinator(&s), b.coordinator(&s));
+        ca.start_after_unlock().await.unwrap();
+        cb.start_after_unlock().await.unwrap();
+        until(|| s.state().calls.iter().filter(|c| *c == "Ack:1").count() >= 2).await;
+        for (i, name) in ["First", "Second"].into_iter().enumerate() {
+            a.edit(name);
+            until(|| {
+                b.name() == name && s.state().deleted.iter().filter(|c| *c == "Delta").count() > i
+            })
+            .await;
+        }
+        let snapshots = || {
+            s.state()
+                .calls
+                .iter()
+                .filter(|c| *c == "Snapshot:1")
+                .count()
+        };
+        until(|| {
+            let state = s.state();
+            state.deleted.iter().any(|v| v == "Snapshot")
+                && state.deleted.iter().any(|v| v == "Ack")
+        })
+        .await;
+        sleep(Duration::from_millis(350)).await;
+        let count = snapshots();
+        assert!(count <= 5, "unexpected repairs: {count}");
+        sleep(Duration::from_millis(400)).await;
+        assert_eq!(snapshots(), count);
+        ca.shutdown().await.unwrap();
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn offline_retries_back_off_without_rescans_and_cancel_immediately() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let a = Peer::new("a");
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.with_db(|db| update_dropbox_sync_metadata(db.conn(), &ws, Some("1"), Some("1")))
+            .unwrap();
+        s.state().offline = true;
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        until(|| s.state().failures.len() >= 3).await;
+        {
+            let state = s.state();
+            let times = &state.failures;
+            assert!(times[1] - times[0] >= Duration::from_millis(500));
+            assert!(times[2] - times[1] >= Duration::from_secs(1));
+            assert!(times[2] - times[1] > times[1] - times[0]);
+            assert!(!state
+                .calls
+                .iter()
+                .any(|v| v == "files/list_folder:1" || v.starts_with("sharing/list_mountable")));
+        }
+        let start = tokio::time::Instant::now();
+        let guard = ca.quiesce().await;
+        assert!(start.elapsed() < Duration::from_millis(300));
+        drop(guard);
+        ca.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn same_epoch_fork_recovers_from_snapshot_before_cursor() {
+    timeout(Duration::from_secs(10), async {
+        use wobble_core::sync::crypto::{DataEnvelope, DataEnvelopeKind};
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.edit("Recovered branch");
+        let (snapshot, fork) = a
+            .with_db(|db| {
+                let (epoch, mut id, key, _) = load_current_epoch_material(db.conn(), &ws)?;
+                id[0] ^= 1;
+                let me = load_device_identity(db.conn())?.unwrap();
+                let (_, bytes, _) = DataEnvelope::seal(
+                    DataEnvelopeKind::Delta,
+                    epoch,
+                    id,
+                    &key,
+                    &me,
+                    &ws,
+                    vec![],
+                    vec![],
+                )?;
+                Ok((seal_snapshot(db.conn(), &ws)?, bytes))
+            })
+            .unwrap();
+        {
+            let mut state = s.state();
+            let folder = state.folders.get_mut("1").unwrap();
+            folder.inject(snapshot);
+            folder.inject(fork);
+        }
+        // Skip the preceding snapshot on normal catch-up.
+        b.with_db(|db| update_dropbox_sync_metadata(db.conn(), &ws, Some("1"), Some("4")))
+            .unwrap();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.name() == "Recovered branch" && b.site().dropbox_cursor.as_deref() != Some("4"))
+            .await;
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn denied_removal_requires_confirmed_ownership() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.ws();
+        let api = a.api(&s);
+        api.enable(&ws).await.unwrap();
+        a.add(&s, &b, "b").await;
+        s.state().deny_removal = true;
+        assert_eq!(api.revoke(&ws, "b").await, Err(Error::AccessDenied));
+        assert!(!a.pending().is_empty());
+        let state = s.state();
+        assert!(state
+            .calls
+            .iter()
+            .any(|c| c == "sharing/list_folder_members:1"));
+        assert!(state.folders["1"].access("dbid:b"));
+        assert!(!state.folders["2"].access("dbid:b"));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn audit_chain_after_restart() {
+    let s = Server::start().await;
+    let (a, b, c, d) = (
+        Peer::new("a"),
+        Peer::new("b"),
+        Peer::new("c"),
+        Peer::new("d"),
+    );
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    a.add(&s, &b, "b").await;
+    a.deliver(&s).await;
+    a.add(&s, &c, "c").await;
+    a.deliver(&s).await;
+    c.add(&s, &d, "d").await;
+    c.deliver(&s).await;
+    d.edit("Newest");
+    d.deliver(&s).await;
+    for _ in 0..2 {
+        let count = s.state().calls.iter().filter(|v| *v == "Ack:1").count();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| s.state().calls.iter().filter(|v| *v == "Ack:1").count() > count).await;
+        cb.shutdown().await.unwrap();
+    }
+    assert_eq!((b.site().epoch, b.name()), (4, "Newest".into()));
+}
+
+#[tokio::test]
+async fn audit_other_worksite_invite() {
+    let s = Server::start().await;
+    let (a, b) = (Peer::new("a"), Peer::new("b"));
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    b.api(&s).enable(&b.ws()).await.unwrap();
+    let ticket = a.api(&s).invite(&a.ws(), "dbid:b").await.unwrap();
+    let cb = b.coordinator(&s);
+    cb.start_after_unlock().await.unwrap();
+    until(|| b.site().dropbox_cursor.is_some()).await;
+    cb.shutdown().await.unwrap();
+    assert!(!s
+        .state()
+        .calls
+        .iter()
+        .any(|v| v == "sharing/mount_folder:1"));
+    b.api(&s).submit(&ticket).await.unwrap();
+}
+
+#[tokio::test]
+async fn audit_future_snapshot() {
+    let s = Server::start().await;
+    let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    a.add(&s, &b, "b").await;
+    a.deliver(&s).await;
+    a.add(&s, &c, "c").await;
+    a.deliver(&s).await;
+    c.edit("Snapshot only");
+    let ws = c.site().worksite_id;
+    let snapshot = c.with_db(|db| seal_snapshot(db.conn(), &ws)).unwrap();
+    c.api(&s).publish(&c.site(), &snapshot).await.unwrap();
+    let cb = b.coordinator(&s);
+    cb.start_after_unlock().await.unwrap();
+    until(|| s.state().calls.iter().any(|v| v == "Ack:1")).await;
+    cb.shutdown().await.unwrap();
+    assert_eq!(b.site().epoch, 3);
+    assert_eq!(b.name(), "Snapshot only");
+}
+
+#[tokio::test]
+async fn audit_failed_enable() {
+    let s = Server::start().await;
+    let a = Peer::new("a");
+    let ws = a.ws();
+    s.state().unverified = true;
+    assert_eq!(a.api(&s).enable(&ws).await, Err(Error::UnverifiedEmail));
+    s.state().unverified = false;
+    let ca = SyncCoordinator::dropbox(a.clone(), "fixture".to_string());
+    ca.start_after_unlock().await.unwrap();
+    assert_eq!(ca.worker_count().await, 0);
+    ca.shutdown().await.unwrap();
+    assert!(a.site().dropbox_shared_folder_id.is_none());
+    a.api(&s).enable(&ws).await.unwrap();
+}

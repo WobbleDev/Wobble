@@ -11,6 +11,8 @@
 	import { restoreWorkerField } from '#lib/client/worker-writes-api.ts';
 	import type { Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import PhoneIcon from '@lucide/svelte/icons/phone';
@@ -36,14 +38,20 @@
 
 	const editModel = getEditModel();
 
-	/** Puts one contact value on the clipboard and says so in the status line. */
-	async function copy(label: string, value: string) {
-		try {
-			await navigator.clipboard.writeText(value);
-			editModel.setStatus(m.workers_copied({ field: label }));
-		} catch {
-			editModel.fail(m.workers_copy_failed());
-		}
+	const emailCopy = new CopyFeedback(m.workers_copy_failed);
+	const phoneCopy = new CopyFeedback(m.workers_copy_failed);
+	$effect(() => {
+		void worker.id;
+		return () => {
+			emailCopy.dispose();
+			phoneCopy.dispose();
+		};
+	});
+
+	async function copy(feedback: CopyFeedback, label: string, value: string) {
+		await feedback.copy(value);
+		if (feedback.error) editModel.fail(feedback.error);
+		else if (feedback.copied) editModel.setStatus(m.workers_copied({ field: label }));
 	}
 
 	/** The field's write, bound to this Worker by value (see ticket 25). */
@@ -53,7 +61,7 @@
 </script>
 
 <div role="group" aria-label={m.workers_contact_heading()}>
-	<dl class="grid gap-0.5">
+	<dl class="grid gap-0.5" class:compact={!worker.email && !worker.phone}>
 		<!-- One editor per Worker: a selection change closes whoever's was open. -->
 		{#key worker.id}
 			<div class="min-w-0">
@@ -81,11 +89,13 @@
 									type="button"
 									variant="ghost"
 									size="icon-xs"
-									class={copyReveal}
+									class={emailCopy.copied ? 'text-ink' : copyReveal}
 									aria-label={m.workers_copy_email()}
-									onclick={() => void copy(m.workers_field_email(), worker.email)}
+									onclick={() => void copy(emailCopy, m.workers_field_email(), worker.email)}
 								>
-									<CopyIcon />
+									{#if emailCopy.copied}<CheckIcon
+											class="size-4 text-state-success"
+										/>{:else}<CopyIcon class="size-4" />{/if}
 								</Button>
 							{/if}
 						{/snippet}
@@ -121,11 +131,13 @@
 									type="button"
 									variant="ghost"
 									size="icon-xs"
-									class={copyReveal}
+									class={phoneCopy.copied ? 'text-ink' : copyReveal}
 									aria-label={m.workers_copy_phone()}
-									onclick={() => void copy(m.workers_field_phone(), worker.phone)}
+									onclick={() => void copy(phoneCopy, m.workers_field_phone(), worker.phone)}
 								>
-									<CopyIcon />
+									{#if phoneCopy.copied}<CheckIcon
+											class="size-4 text-state-success"
+										/>{:else}<CopyIcon class="size-4" />{/if}
 								</Button>
 							{/if}
 						{/snippet}
@@ -135,3 +147,13 @@
 		{/key}
 	</dl>
 </div>
+
+<style>
+	/* Empty contact actions can share the line. Give either editor the full line. */
+	.compact:not(:has(input)) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.compact:not(:has(input)) :global([data-value] + span) {
+		display: none;
+	}
+</style>

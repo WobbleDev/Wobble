@@ -25,7 +25,6 @@ struct DraftReply {
 /// `{draft}` for the Worker draft that was just stored.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct SavedDraftReply {
     draft: WorkerDraft,
 }
@@ -33,7 +32,6 @@ struct SavedDraftReply {
 /// `{workerId}` for the Worker draft that was just forgotten.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct DraftDeletedReply {
     worker_id: String,
 }

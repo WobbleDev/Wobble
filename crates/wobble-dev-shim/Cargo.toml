@@ -4,4 +4,4 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-wobble-core = { path = "../wobble-core" }
+wobble-core = { path = "../wobble-core", features = ["test-fixtures"] }

@@ -196,5 +196,3 @@ export function createMapDrag(host: MapDragHost) {
 		}
 	};
 }
-
-export type MapDrag = ReturnType<typeof createMapDrag>;

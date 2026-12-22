@@ -17,7 +17,7 @@ import {
 	isAbbreviationOrigin,
 	type AbbreviationOrigin
 } from '#lib/shared/text/abbreviation.ts';
-import { decodeAgitation, decodeLanguage, decodeWorker, isRecord } from './api-decode.ts';
+import { isRecord } from './api-decode.ts';
 import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { requestJson } from './request-json.ts';
 
@@ -43,16 +43,6 @@ export function takePrimedDataset(now = Date.now()): WorksiteDataset | undefined
 	return primed && now - primed.at <= 2000 ? primed.dataset : undefined;
 }
 
-function decodeWorksite(value: unknown): Worksite {
-	const worksite = value as Worksite;
-	return {
-		id: worksite.id,
-		name: worksite.name,
-		committeeGoal: worksite.committeeGoal
-	};
-}
-
-/** Validates one answer list from an untrusted reply: each answer is an id and its label. */
 function decodeAnswers(value: unknown): AttributeAnswer[] {
 	if (!Array.isArray(value)) throw new Error('Server returned an invalid attribute.');
 
@@ -136,20 +126,12 @@ export function decodeWorksiteDataset(value: unknown): WorksiteDataset {
 	const reply = value as DatasetReply;
 
 	return {
-		workers: decodeList(reply.workers, decodeWorker, 'Worker list'),
+		workers: decodeList(reply.workers, (item) => item as Worker, 'Worker list'),
 		attributes: decodeList(reply.attributes, decodeAttribute, 'attribute list'),
-		agitations: decodeList(
-			reply.agitations,
-			(item) => decodeAgitation({ agitation: item }),
-			'agitation list'
-		),
-		languages: decodeList(
-			reply.languages,
-			(item) => decodeLanguage({ language: item }),
-			'language list'
-		),
-		worksite: reply.worksite == null ? null : decodeWorksite(reply.worksite),
-		worksites: decodeList(reply.worksites, decodeWorksite, 'Worksite list'),
+		agitations: decodeList(reply.agitations, (item) => item as Agitation, 'agitation list'),
+		languages: decodeList(reply.languages, (item) => item as Language, 'language list'),
+		worksite: reply.worksite ?? null,
+		worksites: decodeList(reply.worksites, (item) => item as Worksite, 'Worksite list'),
 		settings: value.settings
 	};
 }

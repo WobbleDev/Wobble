@@ -37,9 +37,28 @@ pub(crate) const WORKER_DRAFT_HOLDER: &str = "workerDraft";
 
 /// The three independent surfaces a cardinality change can discard answers from: the saved
 /// value, unfinished draft update, and unfinished draft base.
-pub(crate) const VALUE_SURFACE: &str = "value";
-pub(crate) const WORKER_DRAFT_SURFACE: &str = "draft";
-pub(crate) const WORKER_BASE_SURFACE: &str = "base";
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum CardinalitySurface {
+    Value,
+    Draft,
+    Base,
+}
+
+impl CardinalitySurface {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Value => "value",
+            Self::Draft => "draft",
+            Self::Base => "base",
+        }
+    }
+}
+
+pub(crate) const VALUE_SURFACE: &str = CardinalitySurface::Value.as_str();
+pub(crate) const WORKER_DRAFT_SURFACE: &str = CardinalitySurface::Draft.as_str();
+pub(crate) const WORKER_BASE_SURFACE: &str = CardinalitySurface::Base.as_str();
 
 /// One leaf answer change and every holder the Save must resolve: a removal, or a merge
 /// whose holders follow the surviving answer by id.
@@ -161,12 +180,24 @@ pub struct MoveImpacts {
 }
 
 /// One holder's explicit resolution in the Save body.
+/// One holder's explicit resolution for a removed answer.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(
+        export,
+        rename = "RemovedAnswerHolderResolution",
+        rename_all = "camelCase"
+    )
+)]
 pub struct HolderResolution {
     pub worker_id: String,
     /// For a Worker draft holder, `draft` or `base`; absent for a saved Worker value.
+    #[cfg_attr(feature = "ts", ts(optional, type = "'draft' | 'base'"))]
     pub surface: Option<String>,
     /// The kept answer to replace the removed one with; absent means no answer.
+    #[cfg_attr(feature = "ts", ts(optional))]
     pub replacement: Option<String>,
 }
 
@@ -186,20 +217,6 @@ pub struct RemovedAttributeImpact {
     pub holders: Vec<HolderImpact>,
 }
 
-/// The TS union of cardinality surfaces, mirroring `CardinalitySurface`.
-#[cfg(feature = "ts")]
-#[derive(ts_rs::TS)]
-#[ts(export, rename = "CardinalitySurface")]
-#[allow(dead_code)]
-pub(crate) enum CardinalitySurfaceTs {
-    #[ts(rename = "value")]
-    Value,
-    #[ts(rename = "draft")]
-    Draft,
-    #[ts(rename = "base")]
-    Base,
-}
-
 /// One surface that loses answers when a Multi-Select becomes a Single-Select: the
 /// Worker's saved value, or one of its unfinished draft values. A Worker that recorded
 /// several answers would otherwise have all but one discarded silently.
@@ -214,7 +231,7 @@ pub struct CardinalityHolderImpact {
     pub worker_id: String,
     pub worker_name: String,
     /// `value` for the saved Worker answer, `draft` for draft update, `base` for draft base.
-    #[cfg_attr(feature = "ts", ts(as = "CardinalitySurfaceTs"))]
+    #[cfg_attr(feature = "ts", ts(as = "CardinalitySurface"))]
     pub surface: &'static str,
     /// The answers this surface holds, in recorded order and without duplicates.
     pub held: Vec<String>,
@@ -235,12 +252,12 @@ pub struct CardinalityImpact {
     pub attribute_id: String,
     #[cfg_attr(
         feature = "ts",
-        ts(as = "crate::attribute_migration::WorkerAttributeKindTs")
+        ts(as = "crate::attribute_migration::WorkerAttributeKind")
     )]
     pub from: String,
     #[cfg_attr(
         feature = "ts",
-        ts(as = "crate::attribute_migration::WorkerAttributeKindTs")
+        ts(as = "crate::attribute_migration::WorkerAttributeKind")
     )]
     pub to: String,
     pub holders: Vec<CardinalityHolderImpact>,
@@ -248,14 +265,25 @@ pub struct CardinalityImpact {
 
 /// One surface's explicit choice: the single answer it keeps, or no answer at all.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct CardinalityHolderResolution {
     pub worker_id: String,
+    #[cfg_attr(feature = "ts", ts(as = "CardinalitySurface"))]
     pub surface: String,
     pub retained: Option<String>,
 }
 
 /// The resolutions for one cardinality change.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct CardinalityResolution {
     pub attribute_id: String,
     pub holders: Vec<CardinalityHolderResolution>,
@@ -263,6 +291,11 @@ pub struct CardinalityResolution {
 
 /// The resolutions for one removed answer.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct RemovedAnswerResolution {
     pub attribute_id: String,
     pub answer_id: String,
@@ -272,6 +305,11 @@ pub struct RemovedAnswerResolution {
 /// The explicit acknowledgement of one removed Attribute. Worker values and drafts have no
 /// replacement to choose, so naming the Attribute is their explicit resolution.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct RemovedAttributeResolution {
     pub attribute_id: String,
 }
@@ -279,6 +317,11 @@ pub struct RemovedAttributeResolution {
 /// The acknowledgement of one cross-Attribute move or promotion that strips a saved Worker
 /// value: the source Attribute and the branch root (or promoted answer).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct AttributeMoveResolution {
     pub source_attribute_id: String,
     pub answer_id: String,
@@ -290,6 +333,11 @@ pub use self::mode_impacts::ModeChangeResolution;
 /// The Save body's resolutions. Every list may be empty when the change removes no held
 /// answer or Attribute.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(export, rename_all = "camelCase")
+)]
 pub struct ConfigurationResolutions {
     pub removed_answers: Vec<RemovedAnswerResolution>,
     pub removed_attributes: Vec<RemovedAttributeResolution>,
@@ -434,12 +482,21 @@ pub fn save_attributes_with_resolutions(
         definitions,
         lists_current,
     )?;
+    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
     apply_attribute_migration_plan(&tx, worksite, &plan, id_source)?;
     apply_prepared(&tx, worksite, &prepared)?;
     strip_moved_worker_drafts(
         &tx,
         worksite,
         &detect_attribute_moves(&existing, definitions),
+    )?;
+    crate::sync::capture::capture_attributes_save(
+        locale,
+        &tx,
+        worksite,
+        &existing,
+        definitions,
+        &workers_before,
     )?;
     tx.commit()?;
     // Only the save that observes a stale revision records the new one; see

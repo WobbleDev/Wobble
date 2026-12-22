@@ -42,12 +42,16 @@ Two things not to touch:
 
 - `src/lib/components/ui/` is a vendored copy of a component library, kept exactly as its authors
   ship it. It is not ours.
-- `contract/fixtures/scenarios.json` is the recorded contract the Rust core replays. The Node
-  recorder is gone (last present at the `pre-tauri-node` tag), so edit it only deliberately and together with
-  the Rust code that the change describes.
+- `contract/fixtures/responses.json` and `contract/vocabulary.json` hold the shared contract
+  between Rust and TypeScript. `contract/fixtures/responses.json` is generated and verified by
+  `crates/wobble-core/tests/core/contract_responses.rs` and decoded by
+  `src/lib/contract/scenario-decode.spec.ts`, so update it together with the Rust code it describes.
 
 The backend is the Rust crate `crates/wobble-core`; `crates/wobble-dev-shim` serves it over HTTP
-for browser runs and the Playwright suites, and `src-tauri/` is the desktop shell.
+for browser runs and the Playwright suites, and `src-tauri/` is the desktop shell. Large Rust
+source files in `crates/wobble-core/src/` keep unit tests in sibling `*_tests.rs` / `tests.rs`
+files, and integration tests live in three Cargo binaries: `tests/core.rs`, `tests/sync.rs`, and
+`tests/storage.rs`.
 
 ## Recipes
 
@@ -67,14 +71,17 @@ TypeScript side:
 
 Rust side, in `crates/wobble-core/src/`:
 
-5. `schema.rs` and `migration/attribute.rs` — the database column. Follow the supported
-   schema versions, migration behavior and backup requirements in [README.md](../README.md#data-storage); a schema change needs a compatible migration.
+5. `schema.rs` and `migration/attribute.rs` — the database column. The schema starts from a
+   **v31** baseline and upgrades v28, v29 and v30 databases in place (the v12→v27 migrations were
+   squashed). Follow the supported schema versions, migration behavior and backup requirements in
+   [README.md](../README.md#data-storage); a schema change needs a compatible migration.
 6. `serialization.rs` and `assembly.rs` — reading it out of the database and assembling a Worker.
 7. `worker_request.rs` and `service.rs` — decoding and validating the request, and saving it.
 8. `router.rs` only if the field needs a new route.
 
-Then update `contract/fixtures/scenarios.json` and `contract/route-table.md` to match, and run `npm run test:rust` — the replay fails on any unrecorded change in a response or in
-the database dump.
+Then update `contract/fixtures/responses.json` (via
+`crates/wobble-core/tests/core/contract_responses.rs`) and `contract/vocabulary.json` to match,
+and run `npm run test:rust` and `src/lib/contract/scenario-decode.spec.ts`.
 
 ### 2. Change an Assessment colour
 
@@ -101,10 +108,12 @@ its code. Add it to the sidebar's list in `src/lib/shell/navigation-rail.svelte`
 
 - `npx tauri dev` — start the desktop app.
 - `npm test` — the fast TypeScript tests.
-- `npm run test:rust` — format, clippy, and the Rust tests, including the contract replay.
+- `npm run test:rust` — format, clippy, and the Rust tests (including `contract_responses.rs` across the `core`, `sync`, and `storage` binaries).
 - `npm run check` — the type check.
 - `npm run lint` — formatting and style.
-- `npm run test:e2e` — the browser tests; slower, and they build the SPA and start the dev shim themselves.
+- `npm run test:e2e` — the four Playwright suites (`ui`, `regular`, `mapping`, `isolated`). `ui`
+  runs against the stateful in-memory `e2e/mock-api.ts` (no JSON recordings, no Rust shim); the
+  other three build the SPA and start the dev shim themselves.
 
 Always run `lint`, `check` and `test` before calling a change done.
 

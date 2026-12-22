@@ -12,9 +12,9 @@ The figures come from `support-summary.ts` -- `supportReading`, `assessmentCount
 `coverageReading`, `groupReadings`, the Agitation-by-group matrix
 (`agitationGroupMatrix`) and `leaderTarget`: the page adds no new arithmetic seam of its own.
 `overview-dashboard-presentation.ts` owns the presentation rules (heat ratio, cell
-shade and tone, shade-key steps, segment order, the hide-count-below-5% rule, floor
+shade and tone, segment order, the hide-count-below-5% rule, floor
 placement). Every figure and matrix cell opens its Workers through
-`summary-links.ts` plus `group-drilldown.ts`.
+`summary-links.ts`.
 
 Agitations headers show each Attribute value's stored Abbreviation (ADR 0046, generated in
 the core) through the shared display rule in `#lib/shared/text/abbreviation-label.ts`: the full

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * One ordinary Attribute in the record panel: its label, the current reading, and
 	 * an editor that opens as a popover from the reading, so the rows around it never
@@ -178,6 +179,7 @@
 		const workerName = worker.name;
 		const field = attribute.name;
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: () => update(next),
 			restore: () => update(previous),
 			refresh,
@@ -198,14 +200,17 @@
 
 		editing = false;
 		if (refocus) focusTrigger();
+		if (!report.refreshError) void tick().then(() => confirmChange(trigger));
 		onSaved?.(report);
 		return true;
 	}
 </script>
 
-<div class="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1">
-	<dt class="py-1 text-sm wrap-anywhere text-ink-3">{attribute.name}</dt>
-	<dd class="min-w-0 text-sm">
+<div class="flex min-w-0 flex-wrap items-start gap-x-2">
+	<dt class="max-w-full min-w-24 flex-none py-1 text-sm wrap-anywhere text-ink-3">
+		{attribute.name}
+	</dt>
+	<dd class="min-w-0 flex-[1_1_9rem] text-sm">
 		<Popover.Root open={editing} onOpenChange={setOpen}>
 			<!-- Kept raw: the reading is shown as text and edited from it; the ui Button would restyle it. -->
 			<Popover.Trigger

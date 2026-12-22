@@ -3,10 +3,14 @@
 	 * The map's toolbar: the filter, grouping and zoom controls that change what
 	 * the canvas draws.
 	 */
+	import GroupIcon from '@lucide/svelte/icons/group';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
 	import ZoomOutIcon from '@lucide/svelte/icons/zoom-out';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import { onDestroy, tick } from 'svelte';
+	import { parseZoomPercent } from '../zoom-input.ts';
 	import HighlighterIcon from '@lucide/svelte/icons/highlighter';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -97,6 +101,8 @@
 		 * centring the reset control asks for.
 		 */
 		onResetFrame: () => void;
+		/** Whether a nonempty map scene is currently drawn; disables Fit when false. */
+		hasScene?: boolean;
 		onClearFilters: () => void;
 		/** The canvas the Filter popover stays inside. */
 		boundary: HTMLElement | undefined;
@@ -134,12 +140,109 @@
 		onResumeUndo,
 		onReset,
 		onResetFrame,
+		hasScene = true,
 		onClearFilters,
 		boundary,
 		stripHeight = $bindable(0)
 	}: Props = $props();
 
 	const noneValue = '__none__';
+	let zoomOpen = $state(false);
+	const zoomPercent = $derived(Math.round((panZoom.zoom / panZoom.framedZoom) * 100));
+	let zoomDraft = $state('');
+	let zoomError = $state(false);
+	let zoomInputElement = $state<HTMLInputElement | null>(null);
+	const zoomErrorId = 'map-zoom-percent-error';
+
+	function openZoomPopover(nextOpen: boolean) {
+		zoomOpen = nextOpen;
+		if (nextOpen) {
+			zoomDraft = String(zoomPercent);
+			zoomError = false;
+			void tick().then(() => {
+				zoomInputElement?.focus();
+				zoomInputElement?.select();
+			});
+		} else {
+			zoomError = false;
+		}
+	}
+
+	function applyZoomDraft() {
+		const parsed = parseZoomPercent(zoomDraft);
+		if (parsed === undefined) {
+			zoomError = true;
+			zoomInputElement?.focus();
+			return;
+		}
+		zoomError = false;
+		panZoom.zoomToPercent(parsed);
+		zoomOpen = false;
+	}
+
+	let fitConfirmed = $state(false);
+	let fitPendingRevision = $state<number | undefined>(undefined);
+	let fitConfirmTimer: ReturnType<typeof setTimeout> | undefined;
+	let fitSnapshot: { zoom: number; panX: number; panY: number } | undefined;
+
+	function cancelFitConfirmation() {
+		if (fitConfirmTimer !== undefined) {
+			clearTimeout(fitConfirmTimer);
+			fitConfirmTimer = undefined;
+		}
+		fitConfirmed = false;
+		fitPendingRevision = undefined;
+		fitSnapshot = undefined;
+	}
+
+	function confirmFit() {
+		cancelFitConfirmation();
+		fitConfirmed = true;
+		fitSnapshot = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
+		fitConfirmTimer = setTimeout(() => {
+			fitConfirmed = false;
+			fitConfirmTimer = undefined;
+			fitSnapshot = undefined;
+		}, 1200);
+	}
+
+	function triggerFit() {
+		if (!hasScene) return;
+		cancelFitConfirmation();
+		onResetFrame();
+		if (panZoom.animating) {
+			fitPendingRevision = panZoom.revision;
+		} else {
+			confirmFit();
+		}
+	}
+
+	$effect(() => {
+		const animating = panZoom.animating;
+		const revision = panZoom.revision;
+		const zoom = panZoom.zoom;
+		const panX = panZoom.panX;
+		const panY = panZoom.panY;
+		if (fitPendingRevision !== undefined) {
+			if (revision !== fitPendingRevision) {
+				cancelFitConfirmation();
+			} else if (!animating) {
+				confirmFit();
+			}
+		} else if (
+			fitConfirmed &&
+			fitSnapshot &&
+			(zoom !== fitSnapshot.zoom || panX !== fitSnapshot.panX || panY !== fitSnapshot.panY)
+		) {
+			cancelFitConfirmation();
+		}
+	});
+
+	$effect(() => {
+		if (!hasScene) cancelFitConfirmation();
+	});
+
+	onDestroy(cancelFitConfirmation);
 
 	/** The undo offer confirms a clear or reset: it fades in, and fades out when it lapses. */
 	const offerMotion = $derived(transitionParams(MOTION_MS.base, motionIsReduced()));
@@ -351,10 +454,10 @@
      covering the small drawing area. -->
 <div
 	data-testid="mapping-control-strip"
-	class="order-1 flex flex-wrap items-start justify-between gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
+	class="map-strip order-1 grid items-center gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
 	bind:offsetHeight={stripHeight}
 >
-	<div class="pointer-events-auto relative">
+	<div class="search pointer-events-auto relative min-w-0">
 		<SearchIcon
 			class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2 text-ink-3"
 		/>
@@ -367,7 +470,7 @@
 			data-map-worker-search
 			placeholder={m.mapping_find_worker()}
 			aria-label={m.mapping_find_worker()}
-			class="min-h-tap w-44 pl-8 sm:w-56 lg:min-h-9"
+			class="min-h-tap w-full pl-8 md:min-h-9"
 			data-material="glass"
 		/>
 		{#if query}
@@ -450,7 +553,7 @@
 	     strip keeps its height and the drawing below does not shift as filters come and go. -->
 	<div
 		data-testid="mapping-chip-row"
-		class="pointer-events-auto -my-1 flex min-w-0 basis-full [scrollbar-width:thin] items-center gap-2 overflow-x-auto py-1 lg:flex-1 lg:basis-0 [&>*]:shrink-0"
+		class="chips pointer-events-auto -my-1 flex min-w-0 [scrollbar-width:thin] items-center gap-2 overflow-x-auto py-1 [&>*]:shrink-0"
 	>
 		{#each chips as chip (`${chip.attributeId}:${chip.value}`)}
 			<span
@@ -557,63 +660,14 @@
 	</div>
 
 	<div
-		class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 lg:shrink-0 lg:flex-nowrap"
+		class="tools pointer-events-auto flex min-w-0 flex-wrap items-center rounded-control border border-rule-strong"
+		data-material="glass"
 	>
-		<Popover.Root
-			onOpenChange={(open) => {
-				if (open) view.setHighlight(withStarterRule(view.highlight));
-			}}
-		>
-			<Popover.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="outline"
-						size="sm"
-						data-material="glass"
-						data-testid="highlight-trigger"
-						class="pointer-events-auto min-h-tap border-rule-strong md:min-h-9"
-					>
-						<HighlighterIcon />
-						{m.mapping_highlight()}
-					</Button>
-				{/snippet}
-			</Popover.Trigger>
-			<Popover.Content
-				align="start"
-				sideOffset={4}
-				collisionBoundary={boundary}
-				class="max-h-[min(32rem,70vh)] w-[22rem] max-w-full gap-3 overflow-y-auto rounded-surface bg-panel p-3 shadow-[var(--surface-shadow)]"
-			>
-				<div class="flex items-center justify-between gap-2">
-					<p class="field-label px-1">{m.mapping_highlight()}</p>
-					<Button
-						variant="ghost"
-						size="sm"
-						class="min-h-tap md:min-h-9"
-						data-testid="highlight-clear"
-						onclick={() => {
-							view.clearHighlight();
-							view.setHighlight(starterQuery());
-						}}>{m.mapping_highlight_clear()}</Button
-					>
-				</div>
-				<MapHighlightGroup
-					root={view.highlight}
-					group={view.highlight}
-					level={1}
-					vocabulary={view.highlightVocabulary}
-					onChange={(next) => view.setHighlight(next)}
-				/>
-				<p class="text-sm text-ink-3">{m.mapping_highlight_help()}</p>
-			</Popover.Content>
-		</Popover.Root>
-
 		<SavedViewsMenu
 			views={savedViews}
 			{boundary}
 			glass
-			class="pointer-events-auto min-h-tap border-rule-strong md:min-h-9"
+			class="min-h-tap border-transparent px-2 md:min-h-9"
 		/>
 
 		<MapFilterPanel
@@ -637,9 +691,12 @@
 							variant="outline"
 							size="sm"
 							data-material="glass"
-							class="pointer-events-auto min-h-tap border-rule-strong md:min-h-9"
+							data-active={view.groupBy !== ''}
+							title={groupButtonLabel}
+							class="min-h-tap min-w-0 border-transparent px-2 md:min-h-9"
 						>
-							{groupButtonLabel}
+							<GroupIcon />
+							<span class="max-w-52 truncate">{groupButtonLabel}</span>
 						</Button>
 					{/snippet}
 				</Popover.Trigger>
@@ -774,77 +831,303 @@
 				</Popover.Content>
 			</Popover.Root>
 		{/if}
-		<div
-			class="pointer-events-auto flex h-tap items-center gap-1 rounded-control border border-rule-strong p-px md:h-9"
-			data-material="glass"
+		<Popover.Root
+			onOpenChange={(open) => {
+				if (open) view.setHighlight(withStarterRule(view.highlight));
+			}}
 		>
-			<IconTip label={m.mapping_zoom_out()}>
+			<Popover.Trigger>
 				{#snippet child({ props })}
 					<Button
 						{...props}
-						variant="ghost"
-						size="icon-sm"
-						class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
-						aria-label={m.mapping_zoom_out()}
-						onclick={() => panZoom.zoomOut()}
+						variant="outline"
+						size="sm"
+						data-material="glass"
+						data-testid="highlight-trigger"
+						data-active={highlightSummary !== ''}
+						class="min-h-tap border-transparent px-2 md:min-h-9"
 					>
-						<ZoomOutIcon />
+						<HighlighterIcon />
+						{m.mapping_highlight()}
 					</Button>
 				{/snippet}
-			</IconTip>
-			<span class="num w-10 text-center text-xs text-ink-3">
-				<!-- Relative to the whole-map framing, which reads as 100%. -->
-				{Math.round((panZoom.zoom / panZoom.framedZoom) * 100)}%
-			</span>
-			<IconTip label={m.mapping_zoom_in()}>
+			</Popover.Trigger>
+			<Popover.Content
+				align="start"
+				sideOffset={4}
+				collisionBoundary={boundary}
+				class="max-h-[min(32rem,70vh)] w-[22rem] max-w-full gap-3 overflow-y-auto rounded-surface bg-panel p-3 shadow-[var(--surface-shadow)]"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<p class="field-label px-1">{m.mapping_highlight()}</p>
+					<Button
+						variant="ghost"
+						size="sm"
+						class="min-h-tap md:min-h-9"
+						data-testid="highlight-clear"
+						onclick={() => {
+							view.clearHighlight();
+							view.setHighlight(starterQuery());
+						}}>{m.mapping_highlight_clear()}</Button
+					>
+				</div>
+				<MapHighlightGroup
+					root={view.highlight}
+					group={view.highlight}
+					level={1}
+					vocabulary={view.highlightVocabulary}
+					onChange={(next) => view.setHighlight(next)}
+				/>
+				<p class="text-sm text-ink-3">{m.mapping_highlight_help()}</p>
+			</Popover.Content>
+		</Popover.Root>
+	</div>
+	<div
+		class="zoom pointer-events-auto flex h-tap items-center rounded-control border border-rule-strong p-px md:h-9"
+		data-material="glass"
+	>
+		<IconTip label={m.mapping_zoom_out()}>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					size="icon-sm"
+					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
+					aria-label={m.mapping_zoom_out()}
+					onclick={() => panZoom.zoomOut()}
+				>
+					<ZoomOutIcon />
+				</Button>
+			{/snippet}
+		</IconTip>
+		<Popover.Root open={zoomOpen} onOpenChange={openZoomPopover}>
+			<Popover.Trigger>
 				{#snippet child({ props })}
 					<Button
 						{...props}
 						variant="ghost"
-						size="icon-sm"
-						class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
-						aria-label={m.mapping_zoom_in()}
-						onclick={() => panZoom.zoomIn()}
+						size="sm"
+						class="num h-full w-12 px-1 text-xs"
+						aria-label={m.mapping_zoom_level({ percent: zoomPercent })}
 					>
-						<ZoomInIcon />
+						{zoomPercent}%
 					</Button>
 				{/snippet}
-			</IconTip>
-			<Separator orientation="vertical" class="h-5" />
-			<IconTip label={m.mapping_reset_zoom()}>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						size="icon-sm"
-						class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
-						aria-label={m.mapping_reset_zoom()}
-						onclick={onResetFrame}
-					>
+			</Popover.Trigger>
+			<Popover.Content
+				collisionBoundary={boundary}
+				class="flex w-36 max-w-[calc(100vw-1.5rem)] flex-col gap-1 p-1.5"
+			>
+				<form
+					class="flex flex-col gap-1"
+					onsubmit={(event) => {
+						event.preventDefault();
+						applyZoomDraft();
+					}}
+				>
+					<div class="relative flex items-center">
+						<Input
+							bind:ref={zoomInputElement}
+							type="text"
+							inputmode="numeric"
+							aria-label={m.mapping_zoom_percentage()}
+							aria-invalid={zoomError ? 'true' : undefined}
+							aria-describedby={zoomError ? zoomErrorId : undefined}
+							class="num h-8 pr-6 text-right text-xs"
+							bind:value={zoomDraft}
+							oninput={() => {
+								if (zoomError) zoomError = false;
+							}}
+							onkeydown={(event) => {
+								if (event.key === 'Escape') {
+									event.stopPropagation();
+									zoomOpen = false;
+								}
+							}}
+						/>
+						<span
+							aria-hidden="true"
+							class="pointer-events-none absolute right-2 text-xs text-ink-3"
+						>
+							%
+						</span>
+					</div>
+					{#if zoomError}
+						<p id={zoomErrorId} role="alert" class="text-danger px-0.5 text-[0.6875rem]">
+							{m.mapping_zoom_range_error()}
+						</p>
+					{/if}
+					<div class="flex flex-col gap-0">
+						{#each [50, 75, 100, 150, 200, 300, 400] as percent (percent)}
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								class="num justify-end aria-pressed:bg-chip"
+								aria-pressed={zoomPercent === percent}
+								onclick={() => {
+									panZoom.zoomToPercent(percent);
+									zoomOpen = false;
+								}}>{percent}%</Button
+							>
+						{/each}
+					</div>
+					<Button type="submit" variant="default" size="sm" class="mt-0.5 h-7 w-full text-xs">
+						{m.mapping_zoom_apply()}
+					</Button>
+				</form>
+			</Popover.Content>
+		</Popover.Root>
+		<IconTip label={m.mapping_zoom_in()}>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					size="icon-sm"
+					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
+					aria-label={m.mapping_zoom_in()}
+					onclick={() => panZoom.zoomIn()}
+				>
+					<ZoomInIcon />
+				</Button>
+			{/snippet}
+		</IconTip>
+		<Separator orientation="vertical" class="h-5" />
+		<IconTip label={m.mapping_reset_zoom()}>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					size="icon-sm"
+					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
+					aria-label={m.mapping_reset_zoom()}
+					disabled={!hasScene}
+					data-fit-confirmed={fitConfirmed ? 'true' : undefined}
+					onclick={triggerFit}
+				>
+					{#if fitConfirmed}
+						<CheckIcon class="size-4" />
+					{:else}
 						<MaximizeIcon />
-					</Button>
-				{/snippet}
-			</IconTip>
-		</div>
-		<!-- Button and keyboard zoom state their level; wheel and drag zoom stay silent. -->
-		<p class="sr-only" aria-live="polite">
-			{panZoom.announcedZoom === undefined
+					{/if}
+				</Button>
+			{/snippet}
+		</IconTip>
+	</div>
+	<!-- Button and keyboard zoom state their level; wheel and drag zoom stay silent. -->
+	<p class="sr-only" aria-live="polite">
+		{fitConfirmed
+			? m.mapping_map_fitted()
+			: panZoom.announcedZoom === undefined
 				? ''
 				: m.mapping_zoom_level({ percent: panZoom.announcedZoom })}
-		</p>
-		{#if refusals.groupingRefusal && groupingAttribute}
-			<div
-				data-testid="map-grouping-fallback"
-				data-material="glass"
-				role="status"
-				class="pointer-events-auto flex w-full items-center gap-2 rounded-item px-3 py-1 text-sm"
-			>
-				<span class="flex-1">{m.mapping_group_fallback({ attribute: groupingAttribute.name })}</span
-				>
-				<Button variant="ghost" size="sm" class="min-h-tap md:min-h-9" onclick={onClearGrouping}>
-					{m.mapping_group_clear()}
-				</Button>
-			</div>
-		{/if}
-	</div>
+	</p>
+	{#if refusals.groupingRefusal && groupingAttribute}
+		<div
+			data-testid="map-grouping-fallback"
+			data-material="glass"
+			role="status"
+			class="pointer-events-auto col-span-full flex w-full items-center gap-2 rounded-item px-3 py-1 text-sm"
+		>
+			<span class="flex-1">{m.mapping_group_fallback({ attribute: groupingAttribute.name })}</span>
+			<Button variant="ghost" size="sm" class="min-h-tap md:min-h-9" onclick={onClearGrouping}>
+				{m.mapping_group_clear()}
+			</Button>
+		</div>
+	{/if}
 </div>
+
+<style>
+	.map-strip {
+		grid-template-columns: clamp(10rem, 22%, 17rem) minmax(0, 1fr) auto auto;
+		grid-template-areas: 'search chips tools zoom';
+	}
+	.search {
+		grid-area: search;
+	}
+	.chips {
+		grid-area: chips;
+	}
+	.tools {
+		grid-area: tools;
+	}
+	.zoom {
+		grid-area: zoom;
+		justify-self: end;
+	}
+	.tools :global(button) {
+		min-height: calc(var(--tap-target) - 2px);
+		background: transparent;
+		backdrop-filter: none;
+	}
+	.tools :global(button:is(:hover, [aria-expanded='true'])) {
+		background: var(--hover);
+	}
+	.tools :global(button[data-active='true']) {
+		background: var(--chip);
+		font-weight: 600;
+	}
+	@media (width >= 48rem) {
+		.tools :global(button) {
+			min-height: calc(2.25rem - 2px);
+		}
+	}
+	@container (41rem <= width < 53rem) {
+		.map-strip {
+			grid-template-columns: minmax(8rem, 1fr) auto auto;
+			grid-template-areas: 'search tools zoom' 'chips chips chips';
+		}
+		.chips:empty {
+			display: none;
+		}
+		.map-strip:has(.chips:empty) {
+			grid-template-areas: 'search tools zoom';
+		}
+		.tools :global(button) {
+			padding-inline: 0.375rem;
+		}
+		.tools :global(svg) {
+			display: none;
+		}
+		.tools :global(button[title] span) {
+			max-width: clamp(7rem, 100cqw - 31rem, 13rem);
+		}
+	}
+	@container (width < 41rem) {
+		.map-strip {
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas: 'search zoom' 'tools tools' 'chips chips';
+		}
+		.tools {
+			justify-self: stretch;
+		}
+		.tools :global(button) {
+			flex: 1 1 auto;
+		}
+		.chips:empty {
+			display: none;
+		}
+		.map-strip:has(.chips:empty) {
+			grid-template-areas: 'search zoom' 'tools tools';
+		}
+	}
+	@container (width < 28rem) {
+		.map-strip {
+			gap: 0.375rem;
+			padding: 0.5rem;
+		}
+		.tools {
+			justify-self: stretch;
+		}
+		.tools :global(button) {
+			flex: 1 1 auto;
+			padding-inline: 0.25rem;
+		}
+		.tools :global(svg) {
+			display: none;
+		}
+		.zoom :global(button) {
+			min-width: var(--tap-target);
+		}
+	}
+</style>

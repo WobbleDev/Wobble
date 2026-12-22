@@ -497,6 +497,11 @@ describe('deriveVisibleGraph', () => {
 });
 
 describe('labelledWorkerIds', () => {
+	it('names the small filtered population, keeping a bounded priority set for dense drawings', () => {
+		const crew = Array.from({ length: 30 }, (_, i) => node(String(i), i));
+		expect(labelledWorkerIds(crew.slice(0, 8)).size).toBe(8);
+		expect([...labelledWorkerIds(crew)]).toEqual(['29', '28', '27', '26', '25']);
+	});
 	it('keeps the selected and hovered workers and fills the rest by Relationship count', () => {
 		const ids = labelledWorkerIds([node('a', 1), node('b', 9), node('c', 5), node('d', 7)], {
 			selectedId: 'a',

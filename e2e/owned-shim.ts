@@ -1,16 +1,22 @@
 import { expect, type APIRequest } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 /** Own the PID, database and port; a lifecycle test never stops the suite's server. */
 export async function ownedShim(requests: APIRequest, legacyFixture?: string) {
 	const directory = await mkdtemp(join(tmpdir(), 'wobble-boot-'));
 	const database = join(directory, 'owned.sqlite');
-	if (legacyFixture) await copyFile(legacyFixture, database);
+	if (legacyFixture) {
+		// A plaintext database from before encryption, built from its SQL dump.
+		const legacy = new DatabaseSync(database, { enableForeignKeyConstraints: false });
+		legacy.exec(await readFile(legacyFixture, 'utf8'));
+		legacy.close();
+	}
 	// The port AND the request context are allocated per start: a restarted server
 	// on the same port can inherit the browser's pooled keep-alive sockets, and one
 	// wedged pooled connection stalls a single asset fetch past every timeout while

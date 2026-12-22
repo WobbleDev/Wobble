@@ -9,7 +9,6 @@ import {
 	removeRule,
 	setClauseField,
 	setClauseOperator,
-	setClauseValues,
 	setGroupMatch,
 	starterQuery,
 	toggleClauseValue,
@@ -225,13 +224,6 @@ describe('setClauseOperator', () => {
 	});
 });
 
-describe('setClauseValues', () => {
-	it('replaces the values, dropping duplicates and keeping their order', () => {
-		const result = setClauseValues(editableQuery(), 'c1', ['es', 'en', 'es']);
-		expect(result.rules[0]).toMatchObject({ values: ['es', 'en'] });
-	});
-});
-
 describe('toggleClauseValue', () => {
 	it('adds a value that is absent and removes one that is present', () => {
 		const added = toggleClauseValue(editableQuery(), 'c1', 'fr');
@@ -247,7 +239,6 @@ describe('edits with an unknown id', () => {
 		expect(setGroupMatch(query, 'missing', 'any')).toBe(query);
 		expect(setClauseField(query, 'missing', { kind: 'agitations' })).toBe(query);
 		expect(setClauseOperator(query, 'missing', 'none')).toBe(query);
-		expect(setClauseValues(query, 'missing', ['en'])).toBe(query);
 		expect(toggleClauseValue(query, 'missing', 'en')).toBe(query);
 	});
 });
@@ -259,7 +250,6 @@ describe('immutability', () => {
 		setGroupMatch(query, 'g', 'all');
 		setClauseField(query, 'c1', { kind: 'agitations' });
 		setClauseOperator(query, 'c1', 'none');
-		setClauseValues(query, 'c1', ['x']);
 		toggleClauseValue(query, 'c1', 'fr');
 		addClause(query, 'g');
 		addGroup(query, 'top');

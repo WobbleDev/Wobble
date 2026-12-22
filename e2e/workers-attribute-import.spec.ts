@@ -58,7 +58,13 @@ test('a CSV imports answers for an existing Attribute, and an unknown value wait
 		)
 	});
 
-	// The column named for the Attribute is mapped; what each cell reads shows beside the row.
+	// The column named for the Attribute is suggested on Map columns.
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
+	await expect(importer.getByText('2 of 2 columns mapped')).toBeVisible();
+
+	// What each cell reads shows beside the row.
 	await expect(importer.locator('tr[data-csv-row="2"]')).toContainText('Trade: Cook and Spanish');
 	await expect(importer.locator('tr[data-csv-row="4"]')).toContainText(
 		'Trade: no answer in entry 2'
@@ -119,6 +125,11 @@ test('a possible duplicate lists its reasons and waits for Skip or Create separa
 		)
 	});
 
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
+	await expect(importer.getByText('3 of 3 columns mapped')).toBeVisible();
+
 	// Reasons, never a score or a ranking.
 	await expect(importer.locator('tr[data-csv-row="2"]')).toContainText('Ada Lovelace: same phone');
 	await expect(importer.locator('tr[data-csv-row="3"]')).toContainText(
@@ -128,8 +139,23 @@ test('a possible duplicate lists its reasons and waits for Skip or Create separa
 	await expect(importer.getByText('2 rows need a decision.')).toBeVisible();
 	await expect(importer.getByRole('button', { name: /^Import \d/ })).toBeDisabled();
 
+	await importer.getByRole('button', { name: 'Needs a decision (2)' }).click();
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(2);
 	await importer.getByRole('button', { name: 'Create separate, CSV row 2' }).click();
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(1);
+	await expect(importer.getByText('1 row needs a decision.')).toBeVisible();
+
+	// Editing the mapping and canceling keeps the existing decision intact.
+	await importer.getByRole('button', { name: 'Edit mapping' }).click();
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Cancel' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
+	await expect(importer.getByText('1 row needs a decision.')).toBeVisible();
+
 	await importer.getByRole('button', { name: 'Skip row, CSV row 3' }).click();
+	await expect(importer.getByText('All decisions made')).toBeVisible();
+	await importer.getByRole('button', { name: 'Problems only (2)' }).click();
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(2);
 	await importer.getByRole('button', { name: 'Import 2 contacts' }).click();
 
 	const completed = importer.getByRole('status').filter({ hasText: 'Imported' });
@@ -163,6 +189,8 @@ test('an answer removed between review and commit blocks the import and creates 
 		mimeType: 'text/csv',
 		buffer: Buffer.from('Name,Trade\nWorker 01,Spanish\n')
 	});
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await importer.getByRole('button', { name: 'Review rows' }).click();
 	await expect(importer.getByRole('button', { name: 'Import 1 contact' })).toBeEnabled();
 
 	// Same Attribute, one answer fewer: the set of Attributes is unchanged.

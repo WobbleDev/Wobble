@@ -68,6 +68,7 @@
 	"configuration_rename_value_aria": "Rename {text}",
 	"configuration_abbreviation_aria": "Short form of {name}",
 	"configuration_abbreviation_count": "{count} of {max}",
+	"configuration_abbreviation_collision": "Also used by {name}",
 	"configuration_untitled_option": "Untitled value",
 	"configuration_option_fallback": "value",
 	"configuration_enter_value": "Enter a value.",
@@ -292,5 +293,7 @@
 	"configuration_reorder_moved": "{name} moved to {position} of {count}.",
 	"configuration_reorder_at_end": "{name} stays at {position} of {count}.",
 	"configuration_reorder_dropped": "{name} dropped at {position} of {count}.",
-	"configuration_reorder_cancelled": "Reorder of {name} cancelled."
+	"configuration_reorder_cancelled": "Reorder of {name} cancelled.",
+	"configuration_delete_section_description_synced": "Deleting {name} permanently removes {cascade} from this computer only. Teammates’ synced copies are not affected.",
+	"configuration_delete_confirmation_description_synced": "This permanently deletes {name} and {cascade} from this computer only. Teammates’ synced copies are not affected. This cannot be undone."
 }

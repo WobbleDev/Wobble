@@ -4,6 +4,7 @@
 	 * preview names, and merge. Mounted only while open, so its model is born with the two
 	 * Workers it was opened for.
 	 */
+	import { untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import {
@@ -52,7 +53,7 @@
 				reloadFailed: m.workers_reload_failed()
 			}
 		},
-		workers
+		untrack(() => workers)
 	);
 
 	const scalarLabels: Record<string, () => string> = {
@@ -63,7 +64,7 @@
 	};
 
 	function nameOf(id: string | null): string {
-		return workers.find((worker) => worker.id === id)?.name ?? '';
+		return model.workers.find((worker) => worker.id === id)?.name ?? '';
 	}
 
 	function scalarValue(field: string, value: string): string {
@@ -145,7 +146,7 @@
 		<div class="grid max-h-[60vh] gap-4 overflow-y-auto">
 			<fieldset class="grid gap-1">
 				<legend class="mb-1 font-medium">{m.workers_merge_keep()}</legend>
-				{#each workers as worker (worker.id)}
+				{#each model.workers as worker (worker.id)}
 					<label class="flex min-h-tap items-start gap-2 py-1 lg:min-h-7">
 						<input
 							type="radio"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { changePassphrase } from '#lib/client/boot-api.ts';
@@ -9,6 +10,7 @@
 	import { createPassphraseChange } from '../passphrase-change.svelte.ts';
 	import SettingsRow from '../settings-row.svelte';
 	import SettingsWell from '../settings-well.svelte';
+	import DropboxAccount from '../dropbox-account.svelte';
 
 	let { encrypted }: { encrypted: boolean } = $props();
 
@@ -56,6 +58,7 @@
 			}}>{m.settings_change_password()}</Button
 		>
 	</SettingsRow>
+	<div class="m-3 mt-0 min-w-0 rounded-control bg-inset"><DropboxAccount /></div>
 </SettingsWell>
 
 <Dialog.Root
@@ -82,7 +85,9 @@
 			<Dialog.Description>{m.boot_forgot()}</Dialog.Description>
 		</Dialog.Header>
 		{#if change.receipt}
-			<p role="status" class="text-sm">{m.settings_passphrase_changed()}</p>
+			<p role="status" class="text-sm">
+				<SaveStatus state="saved">{m.settings_passphrase_changed()}</SaveStatus>
+			</p>
 			<p class="text-sm text-ink-2">{m.settings_passphrase_recovery()}</p>
 			<FileReceipt path={change.receipt} />
 			<Button

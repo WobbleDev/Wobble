@@ -35,10 +35,11 @@ describe('Agitations header host', () => {
 
 	it('shares the spare width of a page among its columns and chooses the labels again', () => {
 		// The pre-measure width is 160: four columns leave 40 each, less the 4px gap, the
-		// "(9)" count and the 12px chrome, so a 21-character label still fits and 22 does not.
+		// "(9)" count and the 12px chrome, so 21 characters fit on one line. A longer name can break at a space.
 		const narrow = headers({ columnsPerPage: 4 });
 		expect(narrow.pageLabels.get('front')).toBe('Front of House');
-		expect(narrow.pageLabels.get('customer')).toBe('Customer …');
+		expect(narrow.pageLabels.get('customer')).toBe('Customer Service North');
+		expect(headers({ columnsPerPage: 6 }).pageLabels.get('customer')).toBe('Customer …');
 		// One column per page gets the whole width, so every full name fits.
 		const wide = headers({ columnsPerPage: 1 });
 		expect([...wide.pageLabels.values()]).toEqual([

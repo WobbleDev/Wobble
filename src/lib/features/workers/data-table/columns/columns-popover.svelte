@@ -22,25 +22,39 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<Button {...props} variant="outline" size="sm" class="hidden shrink-0 lg:inline-flex">
+			<Button
+				{...props}
+				variant="outline"
+				size="sm"
+				class="hidden min-h-tap shrink-0 md:inline-flex lg:min-h-8"
+			>
 				{m.workers_column_columns()}
 			</Button>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="max-h-[70vh] overflow-y-auto">
-		<DropdownMenu.Group aria-label={m.workers_column_columns()}>
-			{#each visibilityOptions as option (option.id)}
-				{@const column = table.getColumn(option.id)}
-				{#if column}
-					<DropdownMenu.CheckboxItem
-						checked={column.getIsVisible()}
-						onCheckedChange={(checked) => column.toggleVisibility(checked === true)}
-						closeOnSelect={false}
-					>
-						{option.label}
-					</DropdownMenu.CheckboxItem>
-				{/if}
-			{/each}
-		</DropdownMenu.Group>
+	<DropdownMenu.Content
+		align="end"
+		class="grid max-h-[min(32rem,70vh)] w-[min(20rem,calc(100vw-24px))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0"
+	>
+		<div class="flex min-h-9 items-center border-b border-rule px-3 py-1.5">
+			<span class="text-sm font-semibold text-ink">{m.workers_column_columns()}</span>
+		</div>
+		<div class="min-h-0 overflow-y-auto overscroll-contain">
+			<DropdownMenu.Group aria-label={m.workers_column_columns()}>
+				{#each visibilityOptions as option (option.id)}
+					{@const column = table.getColumn(option.id)}
+					{#if column}
+						<DropdownMenu.CheckboxItem
+							class="min-h-8 gap-2 [@media(pointer:coarse)]:min-h-11"
+							checked={column.getIsVisible()}
+							onCheckedChange={(checked) => column.toggleVisibility(checked === true)}
+							closeOnSelect={false}
+						>
+							<span class="min-w-0 flex-1 truncate">{option.label}</span>
+						</DropdownMenu.CheckboxItem>
+					{/if}
+				{/each}
+			</DropdownMenu.Group>
+		</div>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

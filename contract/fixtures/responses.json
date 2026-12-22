@@ -1,0 +1,485 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/worksite/counts",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "counts": [
+        {
+          "workers": 0,
+          "worksiteId": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/worksite",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "worksite": {
+        "committeeGoal": 5,
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "My Worksite"
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/worksite",
+    "requestBody": {},
+    "status": 201,
+    "body": {
+      "worksite": {
+        "committeeGoal": 5,
+        "id": "00000000-0000-4000-8000-000000000005",
+        "name": "My Worksite 2"
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/views",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "views": []
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/dataset",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "agitations": [],
+      "attributes": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "kind": "category",
+          "name": "Department",
+          "options": []
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "kind": "category",
+          "name": "Role",
+          "options": []
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "kind": "tag",
+          "name": "Shifts",
+          "options": []
+        }
+      ],
+      "languages": [],
+      "settings": {
+        "colorBlindAssessments": false,
+        "dateFormat": "system",
+        "density": "standard",
+        "increaseContrast": false,
+        "language": "system",
+        "reduceMotion": "system",
+        "rememberWindow": true,
+        "textSize": "100",
+        "theme": "system",
+        "timeFormat": "system"
+      },
+      "workers": [],
+      "worksite": {
+        "committeeGoal": 5,
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "My Worksite"
+      },
+      "worksites": [
+        {
+          "committeeGoal": 5,
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "My Worksite"
+        },
+        {
+          "committeeGoal": 5,
+          "id": "00000000-0000-4000-8000-000000000005",
+          "name": "My Worksite 2"
+        }
+      ]
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/settings",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "settings": {
+        "colorBlindAssessments": false,
+        "dateFormat": "system",
+        "density": "standard",
+        "increaseContrast": false,
+        "language": "system",
+        "reduceMotion": "system",
+        "rememberWindow": true,
+        "textSize": "100",
+        "theme": "system",
+        "timeFormat": "system"
+      }
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/settings",
+    "requestBody": {
+      "theme": "dark"
+    },
+    "status": 200,
+    "body": {
+      "settings": {
+        "colorBlindAssessments": false,
+        "dateFormat": "system",
+        "density": "standard",
+        "increaseContrast": false,
+        "language": "system",
+        "reduceMotion": "system",
+        "rememberWindow": true,
+        "textSize": "100",
+        "theme": "dark",
+        "timeFormat": "system"
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/settings",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "settings": {
+        "colorBlindAssessments": false,
+        "dateFormat": "system",
+        "density": "standard",
+        "increaseContrast": false,
+        "language": "system",
+        "reduceMotion": "system",
+        "rememberWindow": true,
+        "textSize": "100",
+        "theme": "system",
+        "timeFormat": "system"
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/auto-backup",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "autoBackup": {
+        "available": true,
+        "enabled": false,
+        "failure": null,
+        "frequency": "daily",
+        "lastBackupAt": null
+      }
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/api/auto-backup",
+    "requestBody": {
+      "enabled": true,
+      "frequency": "daily"
+    },
+    "status": 200,
+    "body": {
+      "autoBackup": {
+        "available": true,
+        "enabled": true,
+        "failure": null,
+        "frequency": "daily",
+        "lastBackupAt": null
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/auto-backup/run",
+    "requestBody": {
+      "force": false
+    },
+    "status": 200,
+    "body": {
+      "autoBackup": {
+        "available": true,
+        "enabled": true,
+        "failure": null,
+        "frequency": "daily",
+        "lastBackupAt": "2026-01-02T03:04:05Z"
+      },
+      "ran": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/runtime",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "appVersion": "0.0.1",
+      "build": "wobble-core 0.0.1 (debug)",
+      "platform": "macOS · Apple silicon",
+      "schemaVersion": 31
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/data-file",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "modifiedAt": "2026-01-02T03:04:05Z",
+      "path": "/fixture/workers.sqlite",
+      "sizeBytes": 4096
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/sync/status",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "confirmed": [],
+      "confirmedAt": null,
+      "conflictBranches": [],
+      "deviceId": null,
+      "deviceName": null,
+      "epoch": 0,
+      "invites": [],
+      "lastSyncedAt": null,
+      "lifecycleState": "active",
+      "missingHistory": false,
+      "mode": "off",
+      "needsSetup": false,
+      "peers": [],
+      "pending": false,
+      "queued": 0,
+      "retrying": false,
+      "review": null,
+      "revokedPeers": [],
+      "uploadedAt": null,
+      "worksiteId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/sync/account",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "accountId": null,
+      "configured": false,
+      "deviceName": null,
+      "email": null,
+      "worksites": [
+        {
+          "activeCount": 0,
+          "lifecycleState": "active",
+          "mode": "off",
+          "pendingRequests": 0,
+          "worksiteId": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "activeCount": 0,
+          "lifecycleState": "active",
+          "mode": "off",
+          "pendingRequests": 0,
+          "worksiteId": "00000000-0000-4000-8000-000000000005"
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/workers",
+    "requestBody": {
+      "name": "Ada Lovelace"
+    },
+    "status": 201,
+    "body": {
+      "worker": {
+        "agitations": [],
+        "assessment": "Unassessed",
+        "attributes": {
+          "00000000-0000-4000-8000-000000000002": "",
+          "00000000-0000-4000-8000-000000000003": "",
+          "00000000-0000-4000-8000-000000000004": []
+        },
+        "email": "",
+        "id": "00000000-0000-4000-8000-000000000009",
+        "languages": [],
+        "name": "Ada Lovelace",
+        "notes": [],
+        "phone": "",
+        "relationships": []
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/api/worker-drafts/new",
+    "requestBody": null,
+    "status": 200,
+    "body": {
+      "draft": null
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/agitations",
+    "requestBody": {
+      "text": "Scheduling"
+    },
+    "status": 200,
+    "body": {
+      "agitation": {
+        "id": "00000000-0000-4000-8000-00000000000a",
+        "text": "Scheduling"
+      },
+      "created": true
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/languages",
+    "requestBody": {
+      "name": "Spanish"
+    },
+    "status": 200,
+    "body": {
+      "created": true,
+      "language": {
+        "id": "00000000-0000-4000-8000-00000000000b",
+        "name": "Spanish"
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/configuration/preview",
+    "requestBody": {
+      "agitations": [],
+      "attributes": [],
+      "languages": []
+    },
+    "status": 200,
+    "body": {
+      "abbreviations": [],
+      "attributeMoves": [],
+      "base": "00d98e9b15eb98e2",
+      "cardinality": [],
+      "changes": [
+        {
+          "affectedWorkers": 0,
+          "discardedValues": 0,
+          "entity": "attribute",
+          "id": "00000000-0000-4000-8000-000000000002",
+          "lossyWorkers": 0,
+          "operation": "remove"
+        },
+        {
+          "affectedWorkers": 0,
+          "discardedValues": 0,
+          "entity": "attribute",
+          "id": "00000000-0000-4000-8000-000000000003",
+          "lossyWorkers": 0,
+          "operation": "remove"
+        },
+        {
+          "affectedWorkers": 0,
+          "discardedValues": 0,
+          "entity": "attribute",
+          "id": "00000000-0000-4000-8000-000000000004",
+          "lossyWorkers": 0,
+          "operation": "remove"
+        },
+        {
+          "affectedWorkers": 0,
+          "discardedValues": 0,
+          "entity": "agitation",
+          "id": "00000000-0000-4000-8000-00000000000a",
+          "lossyWorkers": 0,
+          "operation": "remove"
+        },
+        {
+          "affectedWorkers": 0,
+          "discardedValues": 0,
+          "entity": "language",
+          "id": "00000000-0000-4000-8000-00000000000b",
+          "lossyWorkers": 0,
+          "operation": "remove"
+        }
+      ],
+      "modeChanges": [],
+      "moves": [],
+      "removedAnswers": [],
+      "removedAttributes": [
+        {
+          "affectedDrafts": 0,
+          "affectedWorkers": 0,
+          "answerIds": [],
+          "attributeId": "00000000-0000-4000-8000-000000000002",
+          "holders": [],
+          "removedValues": 0
+        },
+        {
+          "affectedDrafts": 0,
+          "affectedWorkers": 0,
+          "answerIds": [],
+          "attributeId": "00000000-0000-4000-8000-000000000003",
+          "holders": [],
+          "removedValues": 0
+        },
+        {
+          "affectedDrafts": 0,
+          "affectedWorkers": 0,
+          "answerIds": [],
+          "attributeId": "00000000-0000-4000-8000-000000000004",
+          "holders": [],
+          "removedValues": 0
+        }
+      ],
+      "totals": {
+        "affectedDrafts": 0,
+        "affectedWorkers": 0,
+        "discardedValues": 0,
+        "lossyWorkers": 0
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/configuration/abbreviations",
+    "requestBody": {
+      "agitations": [],
+      "attributes": [],
+      "languages": []
+    },
+    "status": 200,
+    "body": {
+      "abbreviations": []
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/erase",
+    "requestBody": {
+      "confirm": "erase"
+    },
+    "status": 200,
+    "body": {
+      "safetyCopyPath": "/fixture/workers.sqlite.pre-erase.sqlite"
+    }
+  }
+]

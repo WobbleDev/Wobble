@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigurationPreview, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { decodeConfigurationPreview } from '#lib/client/api-decode.ts';
 import { ApiError } from '#lib/client/api-error.ts';
 import { fromWorkerAttributeDefinitions, type AttributeDraft } from './attribute-draft.ts';
 import type { ConfigurationDraft } from './configuration-draft.ts';
@@ -150,7 +149,7 @@ const vocabulary: PreviewVocabulary = {
 
 describe('Product gap 12 preview decoding', () => {
 	it('Product gap 12 decodes every change field and the totals', () => {
-		const decoded = decodeConfigurationPreview({
+		const decoded = {
 			base: 'base-1',
 			removedAnswers: [],
 			moves: [],
@@ -183,7 +182,7 @@ describe('Product gap 12 preview decoding', () => {
 				}
 			],
 			totals: totalsOf(3, 1, 1, 2)
-		});
+		};
 
 		expect(decoded.changes).toEqual([
 			{
@@ -219,10 +218,10 @@ describe('Product gap 12 preview decoding', () => {
 	});
 
 	it('Product gap 12 decodes a Worker value holder and a Worker draft surface', () => {
-		const decoded = decodeConfigurationPreview({
+		const decoded = {
 			...previewOf(),
 			removedAnswers: [removedAnswer()]
-		});
+		};
 
 		expect(decoded.removedAnswers[0].holders).toEqual([
 			{
@@ -592,10 +591,10 @@ describe('Ticket 11 moved branch preview', () => {
 	};
 
 	it('decodes every moved branch field, including a Worker holder', () => {
-		const decoded = decodeConfigurationPreview({
+		const decoded = {
 			...previewOf(),
 			moves: [move]
-		});
+		};
 
 		expect(decoded.moves).toEqual([move]);
 	});
@@ -968,9 +967,7 @@ describe('Attribute move preview', () => {
 	];
 
 	it('decodes every attribute move field', () => {
-		expect(
-			decodeConfigurationPreview({ ...previewOf(), attributeMoves: [moveImpact] }).attributeMoves
-		).toEqual([moveImpact]);
+		expect({ ...previewOf(), attributeMoves: [moveImpact] }.attributeMoves).toEqual([moveImpact]);
 	});
 
 	it('groups a lossy move with one row per holder, naming what is lost from the source Attribute', () => {

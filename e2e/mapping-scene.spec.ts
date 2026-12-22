@@ -35,8 +35,8 @@ type Reading = {
 	frozen: boolean;
 	scale: number;
 	dots: Record<string, Xy>;
-	names: Record<string, Xy & { anchor: string }>;
-	ties: Record<string, string>;
+	names: Record<string, Xy>;
+	ties: Record<string, { start: Xy; middle: Xy; end: Xy }>;
 	headings: Record<string, Xy>;
 };
 
@@ -69,6 +69,7 @@ function read(page: Page): Promise<Reading> {
 		const root = document.querySelector<HTMLElement>('[data-testid="relationship-map-surface"]')!;
 		const layer = root.querySelector<SVGGElement>('[data-testid="relationship-map-layer"]')!;
 		const at = (x: string | null, y: string | null) => ({ x: Number(x), y: Number(y) });
+		const camera = layer.getScreenCTM()!;
 		return {
 			scene: root.dataset.sceneRevision ?? '',
 			manual: root.dataset.manualRevision ?? '',
@@ -76,7 +77,7 @@ function read(page: Page): Promise<Reading> {
 			camera: Number(root.dataset.cameraRevision),
 			report: root.getAttribute('data-composition-report'),
 			frozen: root.dataset.namesFrozen === 'true',
-			scale: layer.getScreenCTM()!.a,
+			scale: camera.a,
 			dots: Object.fromEntries(
 				[...root.querySelectorAll('circle[data-hit-for]')].map((c) => [
 					c.getAttribute('data-hit-for')!,
@@ -84,19 +85,34 @@ function read(page: Page): Promise<Reading> {
 				])
 			),
 			names: Object.fromEntries(
-				[...root.querySelectorAll('text[data-node-label]')].map((t) => [
-					t.getAttribute('data-node-label')!,
-					{
-						...at(t.getAttribute('x'), t.getAttribute('y')),
-						anchor: t.getAttribute('text-anchor')!
-					}
-				])
+				[...root.querySelectorAll('text[data-node-label]')].map((t) => {
+					// The rendered centre includes the text's own zoom compensation.
+					const box = t.getBoundingClientRect();
+					return [
+						t.getAttribute('data-node-label')!,
+						{
+							x: (box.left + box.width / 2 - camera.e) / camera.a,
+							y: (box.top + box.height / 2 - camera.f) / camera.d
+						}
+					];
+				})
 			),
 			ties: Object.fromEntries(
-				[...root.querySelectorAll('path[data-tie-id]')].map((p) => [
-					p.getAttribute('data-tie-id')!,
-					p.getAttribute('d')!
-				])
+				[...root.querySelectorAll<SVGPathElement>('path[data-tie-id]')].map((p) => {
+					const length = p.getTotalLength();
+					const sample = (distance: number) => {
+						const { x, y } = p.getPointAtLength(distance);
+						return { x, y };
+					};
+					return [
+						p.getAttribute('data-tie-id')!,
+						{
+							start: sample(0),
+							middle: sample(length / 2),
+							end: sample(length)
+						}
+					];
+				})
 			),
 			headings: Object.fromEntries(
 				[...root.querySelectorAll('text[data-region-label]')].map((t) => [
@@ -125,12 +141,27 @@ async function pointerAway(page: Page) {
 	await page.mouse.move(1, 1);
 }
 
-/** Which side of its dot a name stands, and how it is anchored: what a zoom must not change. */
-const side = (r: Reading, id: string) => ({
-	x: Math.sign(r.names[id].x - r.dots[id].x),
-	y: Math.sign(r.names[id].y - r.dots[id].y),
-	anchor: r.names[id].anchor
-});
+/** Subpixel rounding of a centred label doesn't put it on a different side. */
+function side(r: Reading, id: string) {
+	const direction = (delta: number) => (Math.abs(delta * r.scale) < 0.5 ? 0 : Math.sign(delta));
+	return {
+		x: direction(r.names[id].x - r.dots[id].x),
+		y: direction(r.names[id].y - r.dots[id].y)
+	};
+}
+
+function expectNameMovedWithDot(before: Reading, after: Reading, id: string) {
+	for (const axis of ['x', 'y'] as const) {
+		const gap = (r: Reading) => (r.names[id][axis] - r.dots[id][axis]) * r.scale;
+		expect(Math.abs(gap(after) - gap(before)), `name ${id} on ${axis}`).toBeLessThan(0.5);
+	}
+}
+
+function meetsDot(r: Reading, worker: string, tie: string) {
+	const { start, end } = r.ties[tie];
+	const dot = r.dots[worker];
+	return [start, end].some((p) => Math.hypot(p.x - dot.x, p.y - dot.y) * r.scale < 0.5);
+}
 
 function expectSameDots(after: Reading, before: Reading, except: ReadonlySet<string> = new Set()) {
 	for (const [id, point] of Object.entries(before.dots)) {
@@ -210,10 +241,10 @@ test('Free: a dot drag moves that Worker, its name and its tie ends, and Reset o
 }) => {
 	await open(page, free);
 	const before = await read(page);
-	const at = (r: Reading, w: string) => `${r.dots[w].x} ${r.dots[w].y}`;
 	const id = Object.keys(before.names).find((worker) =>
-		Object.values(before.ties).some((d) => d.includes(at(before, worker)))
+		Object.keys(before.ties).some((tie) => meetsDot(before, worker, tie))
 	)!;
+	expect(id, 'a visible name with a tie to drag').toBeDefined();
 	const start = await screenCentre(page, `circle[data-hit-for="${id}"]`);
 	await dragFrom(page, start, { x: 90, y: 60 });
 	await expect(surface(page)).toHaveAttribute('data-manual-revision', '1');
@@ -226,20 +257,15 @@ test('Free: a dot drag moves that Worker, its name and its tie ends, and Reset o
 	expect(after.dots[id].x - before.dots[id].x).toBeCloseTo(90 / before.scale, 1);
 	expect(after.dots[id].y - before.dots[id].y).toBeCloseTo(60 / before.scale, 1);
 	expectSameDots(after, before, new Set([id]));
-	expect(after.names[id].x - before.names[id].x).toBeCloseTo(
-		after.dots[id].x - before.dots[id].x,
-		6
-	);
+	expectNameMovedWithDot(before, after, id);
 	for (const [other, name] of Object.entries(before.names)) {
 		if (other !== id) expect(after.names[other], `name ${other}`).toEqual(name);
 	}
-	const incident = (tie: string) => tie.includes(at(after, id));
-	let attached = 0;
-	for (const [tieId, d] of Object.entries(after.ties)) {
-		if (incident(d)) attached += 1;
-		else expect(d, `tie ${tieId}`).toBe(before.ties[tieId]);
+	expect(Object.keys(after.ties).sort()).toEqual(Object.keys(before.ties).sort());
+	for (const tie of Object.keys(before.ties)) {
+		if (meetsDot(before, id, tie)) expect(meetsDot(after, id, tie), `tie ${tie}`).toBe(true);
+		else expect(after.ties[tie], `tie ${tie}`).toEqual(before.ties[tie]);
 	}
-	expect(attached).toBeGreaterThan(0);
 
 	await zoomIn(page).click();
 	await page.setViewportSize({ width: 900, height: 1200 });
@@ -288,12 +314,7 @@ test('Grouped: a group drag translates exactly that group, and nothing else move
 	for (const id of moved) {
 		expect(after.dots[id].x - before.dots[id].x).toBeCloseTo(dx, 1);
 		expect(after.dots[id].y - before.dots[id].y).toBeCloseTo(dy, 1);
-		if (before.names[id]) {
-			expect(after.names[id].x - before.names[id].x).toBeCloseTo(
-				after.dots[id].x - before.dots[id].x,
-				6
-			);
-		}
+		if (before.names[id]) expectNameMovedWithDot(before, after, id);
 	}
 	// A group dropped on its neighbour displaces no one: every unmoved dot is exactly where it was.
 	expectSameDots(after, before, new Set(moved));

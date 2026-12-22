@@ -200,3 +200,65 @@ fn discard_backup(path: &Path) {
         let _ = std::fs::remove_file(PathBuf::from(candidate));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Db;
+    use crate::schema::CURRENT_SCHEMA_VERSION;
+
+    fn scratch_path(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("wobble-upgrade-backup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    #[test]
+    fn write_and_verify_keyed_writes_single_file_backup_and_rejects_version_mismatch() {
+        let source = scratch_path("source.sqlite");
+        let backup = scratch_path("backup.sqlite");
+        let mismatched = scratch_path("mismatched.sqlite");
+        for path in [&source, &backup, &mismatched] {
+            discard_backup(path);
+        }
+
+        let db = Db::open_legacy_fixture(&source.to_string_lossy()).expect("source database opens");
+
+        write_and_verify_keyed(db.conn(), &backup, CURRENT_SCHEMA_VERSION, None)
+            .expect("matching-version backup passes verification");
+
+        let reopened =
+            crate::key::open_keyed_readonly(&backup, None).expect("backup reopens read-only");
+        let integrity: String = reopened
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .expect("integrity check runs");
+        assert_eq!(integrity, "ok");
+        assert_eq!(
+            schema::read_schema_version(&reopened).expect("reads backup schema version"),
+            Some(CURRENT_SCHEMA_VERSION)
+        );
+        drop(reopened);
+
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = backup.as_os_str().to_owned();
+            sidecar.push(suffix);
+            assert!(
+                !PathBuf::from(sidecar).exists(),
+                "settled backup must be a single file without {suffix}"
+            );
+        }
+
+        let err = write_and_verify_keyed(db.conn(), &mismatched, CURRENT_SCHEMA_VERSION + 1, None)
+            .expect_err("mismatched version must fail verification");
+        assert!(
+            err.to_string().contains("not the incoming version"),
+            "unexpected error: {err}"
+        );
+
+        drop(db);
+        for path in [&source, &backup, &mismatched] {
+            discard_backup(path);
+        }
+    }
+}

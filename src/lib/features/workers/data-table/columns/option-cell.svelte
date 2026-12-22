@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
@@ -11,7 +13,10 @@
 	import { formatList } from '#lib/i18n/format.ts';
 
 	type BaseProps = {
+		/** Optional worker ID so post-refresh highlights and Undo returns target this row. */
+		workerId?: string;
 		workerName: string;
+		showChevron?: boolean;
 		label: string;
 		/** The lower-case action name: "assessment", "languages", or an Attribute's own label. */
 		actionLabel?: string;
@@ -95,6 +100,7 @@
 		let report: DataTableEditReport | null = null;
 		const saved = await updateState.run(async () => {
 			const result = await runSingleEdit({
+				workerId: props.workerId,
 				apply,
 				restore: revert,
 				refresh: props.refresh,
@@ -106,6 +112,7 @@
 			report = result;
 		}, fallbackMessage);
 		if (saved && report) {
+			if (!(report as DataTableEditReport).refreshError) confirmChange(triggerNode);
 			props.onSaved?.(report);
 			// The write landed: hand the page back. A failed write keeps the menu
 			// open so the choice can be tried again.
@@ -186,10 +193,10 @@
 		bind:ref={triggerNode}
 		variant="ghost"
 		class={cn(
-			// A minimum, not a height: the row grows when a value wraps, and
-			// `h-auto` keeps the control's own body height out of the way.
-			'-mx-1 h-auto min-h-tap w-full max-w-full min-w-0 justify-start gap-1.5 rounded-item px-1 text-left font-normal lg:min-h-7',
-			updateState.pending && 'opacity-60'
+			// Extend into both negative margins to keep the full text width while
+			// preserving display padding, font, line height, alignment and row height.
+			'focus-visible:outline-focus -mx-1 h-auto min-h-tap w-[calc(100%+0.5rem)] min-w-0 justify-start gap-1.5 rounded-none px-1 text-left font-normal transition-[background-color] duration-(--motion-immediate) ease-out outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 aria-expanded:bg-inset motion-reduce:transition-none lg:min-h-7',
+			updateState.pending && 'cursor-progress'
 		)}
 		aria-label={props.type === 'multi' && props.selected.length > 0
 			? m.workers_cell_edit_selected({
@@ -213,6 +220,7 @@
 							title={labelOf(props.selected)}
 							data-cell-text>{labelOf(props.selected)}</span
 						>
+						{#if props.showChevron}<ChevronDownIcon class="mt-0.5 size-3.5 text-ink-3" />{/if}
 					</span>
 				{:else if props.showBadge}
 					<span

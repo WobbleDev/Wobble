@@ -17,7 +17,7 @@
    aria-current="page" so the state is not tone alone.
    ===================================================================== */
 [data-slot='sidebar-menu-button'] {
-	transition: background-color var(--motion-fast) var(--ease-out);
+	transition: background-color var(--motion-immediate) var(--ease-out);
 }
 [data-slot='sidebar-menu-button']:not([data-active='true']):hover {
 	background-color: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -52,4 +52,58 @@ html[data-motion='reduce'] [data-slot='sidebar-menu-button'] {
 [data-slot='sidebar'][data-mobile='true'] [data-slot='sheet-close']:hover {
 	background-color: var(--panel);
 	color: var(--ink);
+}
+
+/* One measured active-destination fill inside each contiguous navigation group.
+   Links stay fixed under the pointer; hover and focus remain independent. */
+[data-nav-group-list] {
+	position: relative;
+	isolation: isolate;
+	--nav-gap: 0.125rem;
+	gap: var(--nav-gap);
+}
+[data-nav-marker] {
+	position: absolute;
+	inset-inline: 0;
+	top: 0;
+	z-index: -1;
+	border-radius: var(--radius-md);
+	background: color-mix(in srgb, var(--ink) 11%, transparent);
+	opacity: 0;
+	pointer-events: none;
+}
+[data-nav-group-list] [data-slot='sidebar-menu-button'][data-active='true'],
+[data-nav-group-list] [data-slot='sidebar-menu-button'][data-active='true']:hover {
+	background-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+	html:not([data-motion='full']) [data-nav-marker] {
+		transition: none !important;
+	}
+}
+html[data-motion='reduce'] [data-nav-marker] {
+	transition: none !important;
+}
+
+/* Breakpoint handoff reveals only the incoming navigation control or rail. */
+[data-rail-enter='menu'] {
+	animation: nav-handoff-menu var(--motion-fast) var(--ease-out);
+}
+[data-rail-enter='rail'] {
+	animation: nav-handoff-rail var(--motion-fast) var(--ease-out);
+}
+@keyframes nav-handoff-menu {
+	from {
+		opacity: 0;
+		translate: -4px 0;
+	}
+}
+@keyframes nav-handoff-rail {
+	from {
+		opacity: 0;
+		translate: -4px 0;
+	}
+}
+[data-rail-sync-status][data-tone='error'] {
+	color: var(--state-error);
 }

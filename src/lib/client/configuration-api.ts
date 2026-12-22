@@ -1,3 +1,5 @@
+import type { AbbreviationsReply } from '#lib/client/generated/AbbreviationsReply.ts';
+import type { AgitationCreatedReply } from '#lib/client/generated/AgitationCreatedReply.ts';
 import type {
 	Agitation,
 	AttributeAnswer,
@@ -7,11 +9,6 @@ import type {
 	Language
 } from '#lib/domain-vocabulary.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import {
-	decodeAgitation,
-	decodeConfigurationPreview,
-	decodeAbbreviationSuggestions
-} from './api-decode.ts';
 import { jsonInit, localizedJsonInit, requestJson, requestVoid } from './request-json.ts';
 
 /** An Attribute answer in a Save payload; `mergedInto` folds it into the surviving answer's id. */
@@ -94,7 +91,7 @@ export function previewConfiguration(
 		'/api/configuration/preview',
 		localizedJsonInit('POST', request),
 		(status) => `Could not check these changes (HTTP ${status}).`,
-		decodeConfigurationPreview
+		(value) => value as ConfigurationPreview
 	);
 }
 
@@ -109,7 +106,7 @@ export function suggestAbbreviations(
 		'/api/configuration/abbreviations',
 		localizedJsonInit('POST', request),
 		(status) => `Could not suggest Abbreviations (HTTP ${status}).`,
-		decodeAbbreviationSuggestions
+		(value) => (value as AbbreviationsReply).abbreviations
 	);
 }
 
@@ -159,6 +156,6 @@ export function createAgitation(text: string): Promise<Agitation> {
 		'/api/agitations',
 		jsonInit('POST', { text }),
 		(status) => `Could not add the Agitation (HTTP ${status}).`,
-		decodeAgitation
+		(value) => (value as AgitationCreatedReply).agitation
 	);
 }

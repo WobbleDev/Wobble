@@ -94,13 +94,6 @@ function answersOf(attribute: WorkerAttributeDefinition): AttributeAnswer[] {
 	return attribute.answers;
 }
 
-/** True when a Worker holds the answer with this id for one Attribute (ADR 0030). */
-export function holdsAnswer(worker: Worker, attributeId: string, answerId: string): boolean {
-	const held = worker.attributes[attributeId];
-	if (held === undefined) return false;
-	return Array.isArray(held) ? held.includes(answerId) : held === answerId;
-}
-
 /**
  * The text a Worker's answer reads as, looked up from the answer ids: a string for
  * a Category, a list for a Tag, shaped as the Attribute's text was.
@@ -375,114 +368,6 @@ export function agitationReadings(
 		.map(({ id, text, count }) => ({ id, text, count }));
 }
 
-/**
- * Agitations grouped under one Attribute's visible regions, in configured order:
- * each group's top `perGroup` Agitations and how many it holds in all. Groups that
- * hold no Agitations are left out. Membership is the same shared projection and
- * frontier the Support breakdown counts, so the two tabs cannot disagree about a
- * cohort, a remainder or a system reading.
- */
-function agitationGroupsFor(
-	projection: PopulationProjection,
-	agitations: readonly Agitation[],
-	attribute: WorkerAttributeDefinition,
-	expandedIds: readonly string[],
-	perGroup: number
-): AgitationGroup[] {
-	return membershipsFor(projection, attribute, expandedIds).flatMap(
-		(membership): AgitationGroup[] => {
-			const all = agitationReadings(membership.members, agitations);
-			if (all.length === 0) return [];
-			return [
-				{
-					attributeId: attribute.id,
-					answerId: membership.answerId,
-					value: membership.value,
-					...(membership.noValue ? { noValue: true } : {}),
-					...(membership.remainder ? { remainder: true } : {}),
-					...(membership.description ? { description: membership.description } : {}),
-					...(membership.expandable !== undefined ? { expandable: membership.expandable } : {}),
-					...(membership.expanded !== undefined ? { expanded: membership.expanded } : {}),
-					workers: membership.members.length,
-					agitations: all.slice(0, Math.max(0, perGroup)),
-					held: all.length
-				}
-			];
-		}
-	);
-}
-
-/**
- * The Agitations breakdown over the shared filtered population: the Worker's own
- * answers, the same expanded branches and exact remainders as Support, and the same
- * system reading. A Worker counts once per group, so a held Agitation is never
- * doubled inside one group.
- */
-export function contextualAgitationsByGroup(
-	projection: PopulationProjection,
-	agitations: readonly Agitation[],
-	attribute: WorkerAttributeDefinition | undefined,
-	expandedIds: readonly string[] = [],
-	perGroup = 3
-): AgitationGroup[] {
-	if (!attribute) return [];
-	return agitationGroupsFor(projection, agitations, attribute, expandedIds, perGroup);
-}
-
-/**
- * The per-Worker Agitations breakdown, for callers that already hold the
- * Workers rather than a projection. It reads the same memberships as
- * `contextualAgitationsByGroup` with no contextual filter.
- */
-export function agitationsByCategory(
-	workers: readonly Worker[],
-	agitations: readonly Agitation[],
-	attribute: WorkerAttributeDefinition | undefined,
-	perGroup = 3
-): AgitationGroup[] {
-	if (!attribute) return [];
-	return agitationGroupsFor({ workers: [...workers] }, agitations, attribute, [], perGroup);
-}
-
-/** One held Agitation with its holders split across the six assessment levels. */
-export type AgitationSplit = AgitationCount & { levels: Record<AssessmentOption, number> };
-
-/**
- * Every held Agitation with its holders split by assessment, in the order of
- * `agitationReadings`, over the shared contextual population.
- */
-export function agitationSplits(
-	projection: PopulationProjection,
-	agitations: readonly Agitation[]
-): AgitationSplit[] {
-	return agitationReadings(projection.workers, agitations).map((reading) => ({
-		...reading,
-		levels: assessmentCounts(
-			projection.workers.filter((worker) => worker.agitations.includes(reading.id))
-		)
-	}));
-}
-
-/** The most-held Agitation as a share of every worker, Unassessed included. */
-export type AgitationHeadline = {
-	id: string;
-	text: string;
-	holders: number;
-	total: number;
-	share: number;
-};
-
-/** The top Agitation's headline reading, or null when nobody holds any. */
-export function topAgitationHeadline(
-	projection: PopulationProjection,
-	agitations: readonly Agitation[]
-): AgitationHeadline | null {
-	const [top] = agitationReadings(projection.workers, agitations);
-	if (!top) return null;
-	const total = projection.workers.length;
-	return { id: top.id, text: top.text, holders: top.count, total, share: top.count / total };
-}
-
 /** One group's holder count under each column Agitation. */
 export type AgitationMatrixRow = Omit<AgitationGroup, 'agitations' | 'held'> & {
 	/** Holder counts, one per column, in column order. */
@@ -490,9 +375,8 @@ export type AgitationMatrixRow = Omit<AgitationGroup, 'agitations' | 'held'> & {
 };
 
 /**
- * Groups of one Attribute against every held Agitation: the same memberships as
- * `contextualAgitationsByGroup`, columns in `agitationReadings` order, and the
- * table's highest count for shading.
+ * Groups of one Attribute against every held Agitation: columns in `agitationReadings`
+ * order, and the table's highest count for shading.
  */
 export function agitationGroupMatrix(
 	projection: PopulationProjection,

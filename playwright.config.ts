@@ -61,12 +61,14 @@ const uiPort = process.env.WOBBLE_E2E_PORT ?? '4174';
 
 export default defineConfig({
 	testDir: './e2e',
-	// 23 specs at one worker and 15 s each fit in 10 min.
+	// 4 specs at one worker and 15 s each fit in 10 min.
 	...(suite === 'mapping' ? { timeout: 15_000, globalTimeout: 600_000 } : {}),
-	testMatch: isUi ? uiSpecs : (selectedSpec ?? (areaMatch.length > 0 ? areaMatch : '**/*.spec.ts')),
-	...(isRegular
-		? { testIgnore: [...regularIgnored, ...(process.env.WOBBLE_E2E_RECORD === '1' ? [] : uiSpecs)] }
-		: {}),
+	testMatch: isUi
+		? areaMatch.length > 0
+			? uiSpecs.filter((spec) => areaMatch.includes(spec))
+			: uiSpecs
+		: (selectedSpec ?? (areaMatch.length > 0 ? areaMatch : '**/*.spec.ts')),
+	...(isRegular ? { testIgnore: [...regularIgnored, ...uiSpecs] } : {}),
 	...(flakyOnly ? { grep: /@flaky/ } : { ...(grep ? { grep } : {}), grepInvert: /@flaky/ }),
 	fullyParallel: true,
 	// `regular` gives each test its own Worksite on the one shim and `ui` has no database, so
@@ -99,13 +101,13 @@ export default defineConfig({
 		? {
 				// The `ui` suite answers `/api/` from recordings: serve the static SPA (adapter-static
 				// writes `index.html` as the fallback for deep links) with no Rust core.
-				command: `npm run build && npx vite preview --host 127.0.0.1 --port ${uiPort} --strictPort`,
+				command: `${process.env.WOBBLE_E2E_REUSE_BUILD === '1' ? '' : 'npm run build && '}npx vite preview --host 127.0.0.1 --port ${uiPort} --strictPort`,
 				url: `http://127.0.0.1:${uiPort}/workers`,
 				reuseExistingServer: false,
 				timeout: Number(process.env.WOBBLE_E2E_SERVER_TIMEOUT ?? 300_000)
 			}
 		: {
-				command: `rm -f "${databasePath}" "${databasePath}-shm" "${databasePath}-wal" "${databasePath}-journal" && npm run build && WOBBLE_DB_PATH="${databasePath}" WOBBLE_SHIM_PORT=${port} WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`,
+				command: `rm -f "${databasePath}" "${databasePath}-shm" "${databasePath}-wal" "${databasePath}-journal" && npm run build && WOBBLE_DB_PATH="${databasePath}" WOBBLE_SHIM_PORT=${port} WOBBLE_SYNC_FIXTURE=1 WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`,
 				url: `http://127.0.0.1:${port}/workers`,
 				// `scripts/e2e-server.sh` serves a prebuilt app; set WOBBLE_E2E_REUSE=1 to use it.
 				reuseExistingServer: process.env.WOBBLE_E2E_REUSE === '1',

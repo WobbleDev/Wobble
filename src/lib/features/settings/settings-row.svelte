@@ -46,10 +46,13 @@
 </script>
 
 <div
+	{id}
 	data-row={id}
 	data-unavailable={unavailable ? 'true' : undefined}
 	class={cn(
-		'grid gap-3 border-t border-rule px-6 py-4',
+		'grid min-w-0 gap-3 border-rule px-6 py-4',
+		id !== 'prv-dropbox' && 'border-t',
+		id === 'prv-dropbox' && 'rounded-control px-3',
 		!stacked && 'sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8'
 	)}
 >
@@ -60,7 +63,7 @@
 		{/if}
 	</div>
 	{#if children || unavailable}
-		<div class={cn('flex flex-wrap items-center gap-2', !stacked && 'sm:justify-end')}>
+		<div class={cn('flex min-w-0 flex-wrap items-center gap-2', !stacked && 'sm:justify-end')}>
 			{@render children?.()}
 			{#if unavailable}
 				<p id="{id}-unavailable" class="text-sm text-ink-3">{m.settings_not_available()}</p>

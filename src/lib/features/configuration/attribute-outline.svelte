@@ -30,6 +30,9 @@
 	import OutlineCount from './outline-count.svelte';
 	import { fold } from '#lib/shell/fold-motion.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
+	import { findAbbreviationCollision } from './abbreviation-draft.ts';
+	import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
+	import { scrollOutlineRowIntoView, washOutlineRow } from './outline-motion.ts';
 
 	/**
 	 * One Attribute as a treeitem: its own row (name, kind, counts) and, when unfolded,
@@ -151,6 +154,59 @@
 
 	/** The parent answer whose removal is waiting on a choice for its children. */
 	let pendingRemovalId = $state('');
+	/** Newly created answer waiting to enter its name editor, with superseding token and composer origin. */
+	let createdEntry = $state<{
+		id: string;
+		token: number;
+		origin: { kind: 'root' } | { kind: 'child'; parentId: string };
+	} | null>(null);
+	let reopenChildComposer = $state<{ parentId: string; token: number } | null>(null);
+	let createdFocusToken = 0;
+
+	async function enterCreatedAnswer(
+		id: string,
+		origin: { kind: 'root' } | { kind: 'child'; parentId: string }
+	) {
+		const token = ++createdFocusToken;
+		createdEntry = { id, token, origin };
+		await tick();
+		if (token !== createdFocusToken) return;
+		const row = document.querySelector<HTMLElement>(`[role="treeitem"][data-row-id="${id}"]`);
+		if (!row) return;
+		scrollOutlineRowIntoView(row, reducedMotion());
+		const face = row.firstElementChild instanceof HTMLElement ? row.firstElementChild : row;
+		washOutlineRow(face, reducedMotion());
+	}
+
+	function returnToOriginComposer(id: string) {
+		const entry = createdEntry;
+		if (!entry || entry.id !== id) return false;
+		const origin = entry.origin;
+		createdEntry = null;
+		createdFocusToken++;
+		if (origin.kind === 'root') {
+			void tick().then(() => document.getElementById(`${attribute.id}-new-option`)?.focus());
+			return true;
+		}
+		reopenChildComposer = { parentId: origin.parentId, token: ++createdFocusToken };
+		return true;
+	}
+
+	function clearCreatedEntry(id: string) {
+		if (createdEntry?.id === id) {
+			createdEntry = null;
+			createdFocusToken++;
+		}
+	}
+
+	// Scope or expansion switch supersedes any pending auto-edit focus.
+	$effect(() => {
+		void attribute.id;
+		void expanded;
+		createdFocusToken++;
+		createdEntry = null;
+	});
+
 	let editingName = $state(false);
 	let nameDraft = $state('');
 	let nameError = $state('');
@@ -205,6 +261,10 @@
 		onRename: (answerId, text) => onRenameOption(attribute.id, answerId, text),
 		abbreviationShown: (answer) => abbreviationShown(answer),
 		onAbbreviation: (answerId, text) => onEditAbbreviation(attribute.id, answerId, text),
+		collisionName(answer) {
+			const match = findAbbreviationCollision(answer, answers, abbreviationShown);
+			return match ? answerDisplayLabel(answers, match.id) : '';
+		},
 		onDuplicate: (answerId, text, survivorId) =>
 			onDuplicateOption(attribute.id, answerId, text, survivorId),
 		onRequestRemove: requestRemove,
@@ -214,6 +274,15 @@
 			// A child refusal belongs to its own composer, not the Attribute's foot field.
 			attribute.newOptionError = '';
 			return { id, error };
+		},
+		onChildCreated: (id, parentId) => void enterCreatedAnswer(id, { kind: 'child', parentId }),
+		createdEditToken: (answerId) => (createdEntry?.id === answerId ? createdEntry.token : 0),
+		reopenComposerToken: (parentId) =>
+			reopenChildComposer?.parentId === parentId ? reopenChildComposer.token : 0,
+		onCommitCreatedEnter: (answerId) => returnToOriginComposer(answerId),
+		onCancelCreatedEdit: (answerId) => {
+			clearCreatedEntry(answerId);
+			return false;
 		},
 		get reorder() {
 			return answerReorder;
@@ -266,7 +335,7 @@
 		data-testid="attribute-reorder"
 		data-action="reorder"
 		class={cn(
-			`flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 max-md:size-tap coarse:size-tap ${reordering ? 'cursor-grabbing' : 'cursor-grab'}`,
+			`flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 transition-colors group-hover/row:bg-inset group-hover/row:text-ink hover:bg-chip focus-visible:bg-inset focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 max-md:size-tap coarse:size-tap ${reordering ? 'cursor-grabbing' : 'cursor-grab'}`,
 			extra
 		)}
 		aria-label={m.configuration_attribute_reorder_handle({ name: displayName })}
@@ -305,8 +374,8 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${position}`}
 	>
-		<span class="size-1.5 shrink-0 rounded-full bg-action"></span>
-		<span class="h-px flex-1 bg-action"></span>
+		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 	</span>
 {/snippet}
 
@@ -370,7 +439,7 @@
 
 <div
 	role="treeitem"
-	aria-selected="false"
+	aria-selected={detail && expanded}
 	aria-level="1"
 	aria-expanded={expandable ? expanded : undefined}
 	aria-label={accessibleName}
@@ -394,9 +463,11 @@
 			'group/row relative grid min-h-10 items-center coarse:min-h-tap',
 			detail
 				? 'min-h-9 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] gap-1.5 rounded-item px-2.5'
-				: `${rowColumns} gap-1 px-1`,
+				: `${rowColumns} gap-2 px-1`,
 			// List and detail: no dropdown arrow; the whole row selects and a soft fill marks the pick.
-			detail && (expanded ? 'bg-hover' : 'hover:bg-hover')
+			detail && (expanded ? 'bg-inset font-semibold' : 'hover:bg-hover'),
+			placement.isDestination(attribute.id, '') &&
+				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong'
 		)}
 		onclick={selectFromRow}
 	>
@@ -450,16 +521,17 @@
 		{:else}
 			<button
 				type="button"
-				class="group flex size-8 items-center justify-center rounded-item p-0 max-md:size-tap coarse:size-tap"
+				class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
 				aria-label={m.configuration_attribute_toggle({ name: displayName })}
 				aria-expanded={expanded}
 				aria-controls={`${attribute.id}-answers`}
 				disabled={saving}
+				onpointerdown={(event) => event.stopPropagation()}
 				onclick={() => onToggleExpanded(attribute.id)}
 			>
-				<span class="flex size-6 items-center justify-center rounded-sm group-hover:bg-hover">
-					<ChevronDownIcon class={`size-4 transition-transform ${expanded ? '' : '-rotate-90'}`} />
-				</span>
+				<ChevronDownIcon
+					class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
+				/>
 			</button>
 
 			<div class="flex min-w-0 flex-wrap items-center gap-1">
@@ -505,7 +577,7 @@
 			transition:fold={{ floating: detail, reduced: reducedMotion() }}
 			bind:clientHeight={detailHeight}
 			class={cn(
-				detail && 'absolute top-1 right-0 left-56 border-s border-rule pl-4 [--abbr-w:5rem]'
+				detail && 'absolute top-1 right-0 left-56 border-s border-rule pl-4 [--abbr-w:6.25rem]'
 			)}
 			class:opacity-40={reordering}
 			data-testid={detail ? 'attribute-detail' : undefined}
@@ -549,11 +621,11 @@
 				</div>
 				<div
 					aria-hidden="true"
-					class="mt-5 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
+					class="mt-4 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
 				>
 					<span></span>
 					<span class="key min-w-0 truncate">{m.configuration_values_heading()}</span>
-					<span class="key text-right" data-testid="abbreviation-header"
+					<span class="key text-center" data-testid="abbreviation-header"
 						>{m.configuration_column_abbreviation()}</span
 					>
 					<span class="key text-right" data-testid="worker-count-header"
@@ -567,7 +639,9 @@
 				id={`${attribute.id}-answers`}
 				role="group"
 				data-testid="attribute-answers"
-				class={cn(!detail && 'ml-4 border-l border-rule pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1')}
+				class={cn(
+					!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
+				)}
 			>
 				{#each roots as answer (answer.id)}
 					<AnswerOutline
@@ -593,7 +667,7 @@
 			</div>
 			{#if placement.destination?.attributeId === attribute.id}
 				<div
-					class="sticky bottom-0 z-20 grid min-w-0 gap-0.5 bg-panel py-1 pl-2 text-xs leading-4 text-ink-2 {detail
+					class="sticky bottom-0 z-20 grid min-w-0 gap-0.5 rounded-control border border-rule-strong bg-panel p-2 text-xs leading-4 text-ink-2 shadow-sm {detail
 						? ''
 						: 'ml-4'}"
 					data-testid="placement-preview"
@@ -616,7 +690,14 @@
 					<Field.Error>{attribute.removalError}</Field.Error>
 				</div>
 			{/if}
-			<AttributeTools {attribute} {saving} {onAddOption} {placement} {detail} />
+			<AttributeTools
+				{attribute}
+				{saving}
+				{onAddOption}
+				onCreated={(id) => void enterCreatedAnswer(id, { kind: 'root' })}
+				{placement}
+				{detail}
+			/>
 		</div>
 	{/if}
 	{#if !expanded && placement.destination?.attributeId === attribute.id}

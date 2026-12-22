@@ -1,6 +1,9 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-	"onboarding_setup_title": "Set up your worksite",
+	"onboarding_setup_title": "Set up your Worksite",
+	"onboarding_create_title": "Create a Worksite",
+	"onboarding_creating": "Creating…",
+	"onboarding_continue_setup": "Continue setup",
 	"onboarding_setup_description": "Give this worksite a name or import contacts. You can configure Attributes and Agitations later in Configuration.",
 	"onboarding_worksite_name": "Worksite name",
 	"onboarding_skip_setup": "Skip setup",

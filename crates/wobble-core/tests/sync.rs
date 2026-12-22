@@ -1,0 +1,15 @@
+//! Sync CRDT, lifecycle, rotation, convergence, and transport integration tests.
+
+#[path = "common/mod.rs"]
+mod common;
+
+#[path = "sync/convergence.rs"]
+mod convergence;
+#[path = "sync/crdt.rs"]
+mod crdt;
+#[path = "sync/lifecycle.rs"]
+mod lifecycle;
+#[path = "sync/rotation.rs"]
+mod rotation;
+#[path = "sync/transport.rs"]
+mod transport;

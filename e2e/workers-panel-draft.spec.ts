@@ -336,6 +336,79 @@ test('Discard them forgets the draft and closes the editor', async ({ page, requ
 	expect(stored.workers.find((candidate) => candidate.id === draftKeeper)?.email).toBe('');
 });
 
+test('a slow discard closes its own editor and leaves the next Worker’s typing alone', async ({
+	page,
+	request
+}) => {
+	const { draftKeeper, other } = await seed(request);
+	await openWorkers(page);
+	await typeEmail(page, 'draft@example.test');
+	await waitForDraft(request, draftKeeper);
+	await page.reload();
+	await select(page, 'Draft Keeper');
+	await expect(page.getByTestId('restored-draft')).toBeVisible();
+
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(`**/api/worker-drafts/${draftKeeper}`, async (route) => {
+		if (route.request().method() === 'DELETE') await gate;
+		await route.continue();
+	});
+	try {
+		await page.getByRole('button', { name: 'Discard them' }).click();
+		await expect(inlineField(page).getByRole('textbox', { name: 'Email' })).toHaveCount(0);
+
+		await select(page, 'Other Worker');
+		await panel(page, 'Other Worker').getByRole('button', { name: 'Edit email' }).click();
+		await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
+	} finally {
+		release();
+	}
+
+	await expect.poll(() => storedDraft(request, draftKeeper)).toBeNull();
+	await waitForDraft(request, other);
+	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
+		'new@example.test'
+	);
+});
+
+test('canceling a field while its save reply is pending leaves no draft on reload', async ({
+	page,
+	request
+}) => {
+	const { draftKeeper } = await seed(request);
+	await openWorkers(page);
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(`**/api/worker-drafts/${draftKeeper}`, async (route) => {
+		if (route.request().method() !== 'PUT') return route.continue();
+		const response = await route.fetch();
+		await gate;
+		await route.fulfill({ response });
+	});
+	try {
+		await typeEmail(page, 'canceled@example.test');
+		// The core has accepted the draft but the panel has yet to hear about it.
+		await waitForDraft(request, draftKeeper);
+		const field = inlineField(page).getByRole('textbox', { name: 'Email' });
+		await field.press('Escape');
+		await expect(field).toHaveCount(0);
+	} finally {
+		release();
+	}
+	await expect.poll(() => storedDraft(request, draftKeeper)).toBeNull();
+	await expect(page.getByTestId('draft-status')).toHaveCount(0);
+	await page.reload();
+	await select(page, 'Draft Keeper');
+	await expect(
+		panel(page, 'Draft Keeper').getByRole('button', { name: 'Edit email' })
+	).toBeVisible();
+});
+
 test('hiding the page stores a pending draft before the autosave timer fires', async ({
 	page,
 	request

@@ -16,6 +16,11 @@
 	let { open, foldingText, survivorText, onConfirm, onCancel }: Props = $props();
 
 	const returnFocus = createFocusReturn(() => open);
+	let confirmed = false;
+
+	$effect(() => {
+		if (open) confirmed = false;
+	});
 </script>
 
 <AlertDialog.Root
@@ -24,7 +29,16 @@
 		if (!next) onCancel();
 	}}
 >
-	<AlertDialog.Content onCloseAutoFocus={returnFocus}>
+	<AlertDialog.Content
+		onCloseAutoFocus={(event) => {
+			if (confirmed) {
+				confirmed = false;
+				event.preventDefault();
+				return;
+			}
+			returnFocus(event);
+		}}
+	>
 		<AlertDialog.Header>
 			<AlertDialog.Title>
 				{m.configuration_merge_title({ survivorText })}
@@ -35,7 +49,12 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action onclick={onConfirm}>{m.configuration_merge_action()}</AlertDialog.Action>
+			<AlertDialog.Action
+				onclick={() => {
+					confirmed = true;
+					onConfirm();
+				}}>{m.configuration_merge_action()}</AlertDialog.Action
+			>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

@@ -1,14 +1,13 @@
 <script lang="ts">
 	/**
 	 * My Committee: the Leaders, in a column beside the focused bullseye. It stands
-	 * where the slid dashboard's strip is, above the chart, and reads the same Workers
+	 * at the left of the frame, above the chart, and reads the same Workers
 	 * the chart does. A row pins that Leader on the chart, as a click on their dot does,
 	 * and the chart glides to them.
 	 */
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import Link2Icon from '@lucide/svelte/icons/link-2';
-	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { assessmentGroupLabel, assessmentLabel } from '#lib/i18n/assessment.ts';
@@ -21,7 +20,6 @@
 	import { overviewFocus } from './overview-focus.svelte.ts';
 	import { committeeReading } from './committee-members.ts';
 	import { resolveGroupingAttribute } from './overview-grouping.svelte.ts';
-	import { flightFrames, motionReduced, travelOf } from './committee-flight.ts';
 
 	let {
 		workers,
@@ -59,7 +57,7 @@
 	let figureSize = $state<string | undefined>();
 	let column = $state<HTMLElement>();
 	let region = $state<HTMLElement>();
-	let head = $state<HTMLElement>();
+
 	/* The list scrolls when the column is short: fade its foot while more lies below. */
 	let more = $state(false);
 
@@ -81,24 +79,17 @@
 		};
 	});
 
-	/* The Committee coverage card flies in to be this column's head, and back out on leaving.
-	   The column's own box is the card grown: a clipped copy of it starts on the card's rect
-	   and opens to its place, on transform, clip-path and opacity alone. The dashboard has
-	   already faded by then, so nothing shows twice. Under reduced motion there is no flight,
-	   only the plain fade the stylesheet leaves. */
-	let flight: Animation | undefined;
 	let seen: boolean | undefined;
 	let focusTarget: string | null = null;
 	$effect.pre(() => {
 		const focused = focus.focused;
 		// The first run is the page arriving, not a change of focus.
-		if (seen === undefined || seen === focused || !column || !head) {
+		if (seen === undefined || seen === focused || !column) {
 			seen = focused;
 			return;
 		}
 		seen = focused;
-		flight?.cancel();
-		flight = undefined;
+
 		// Keyboard focus follows the control that took it: the card's toggle and the head's
 		// back button are two stops on one switch, and the one that was pressed goes inert.
 		const active = document.activeElement;
@@ -111,23 +102,6 @@
 				: active && column.contains(active)
 					? '[data-focus-toggle]'
 					: null;
-		const card = document.querySelector('[data-coverage-card]');
-		const dashboard = document.querySelector('[data-dashboard]');
-		if (!card || motionReduced()) return;
-		const travel = travelOf({
-			card: card.getBoundingClientRect(),
-			column: column.getBoundingClientRect(),
-			slide: dashboard ? new DOMMatrixReadOnly(getComputedStyle(dashboard).transform).m41 : 0
-		});
-		const node = column;
-		void tick().then(() => {
-			if (seen !== focused) return;
-			flight = node.animate(flightFrames(travel, focused), {
-				duration: 650,
-				easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-				fill: 'both'
-			});
-		});
 	});
 	$effect(() => {
 		void focus.focused;
@@ -146,6 +120,14 @@
 			if (!root || !frame) {
 				box = null;
 				return;
+			}
+			// Both cards share a grid. Their layout offsets stay stable through a
+			// reversal, even while their screen positions are changing.
+			const dashboard = root.querySelector<HTMLElement>('[data-dashboard]');
+			const card = dashboard?.querySelector<HTMLElement>('[data-coverage-card]');
+			const first = dashboard?.querySelector<HTMLElement>('section');
+			if (dashboard && card && first) {
+				dashboard.style.setProperty('--coverage-shift', first.offsetLeft - card.offsetLeft + 'px');
 			}
 			const units = root.querySelector('[data-coverage-units]');
 			figureSize = units ? getComputedStyle(units).fontSize : undefined;
@@ -181,12 +163,7 @@
 >
 	<!-- The head reads as the Committee coverage card does: the title, then the figure
 	     at its size, then the marks. -->
-	<header
-		bind:this={head}
-		class="flex flex-col pb-4"
-		class:border-b={!noLeaders}
-		class:border-rule={!noLeaders}
-	>
+	<header class="flex flex-col pb-4" class:border-b={!noLeaders} class:border-rule={!noLeaders}>
 		<div class="flex items-start justify-between gap-2">
 			<h2 id="committee-title" class="section-title">{m.overview_committee_title()}</h2>
 			<!-- The way back, where the card's way in stood, so the two read as one control. -->
@@ -288,10 +265,14 @@
 						</h3>
 					{/if}
 					<ul class="flex flex-col gap-px">
-						{#each section.members as member (member.id)}
+						{#each section.members as member, row (member.id)}
 							{@const pinned = focus.pinnedWorkerId === member.id}
 							<!-- The pinned row and the step it opens share one band. -->
-							<li class="rounded-control" class:bg-inset={pinned}>
+							<li
+								style:--step={Math.min(index + row, 5)}
+								class="rounded-control"
+								class:bg-inset={pinned}
+							>
 								<button
 									type="button"
 									class="flex w-full min-w-0 items-center gap-3 rounded-control px-2.5 py-2 text-start transition-colors hover:bg-inset focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
@@ -381,39 +362,38 @@
 </aside>
 
 <style>
-	/* The column's own fade runs on the dashboard's curve; the flight, when it runs, draws
-	   over it. The Leaders arrive after the head has landed and leave before it flies. */
+	/* The dashboard delivers the coverage figure. Open the list beneath it
+	   without scaling its type or moving the target for the back button. */
 	.committee-column {
 		opacity: 0;
-		transition: opacity var(--motion-travel) var(--ease-out);
+		clip-path: inset(0 0 max(0px, 100% - 7.75rem) 0 round var(--radius-surface));
+		transition:
+			opacity var(--motion-fast) var(--ease-out),
+			clip-path var(--motion-base) var(--ease-out);
 	}
 	.committee-column.is-focused {
 		opacity: 1;
+		clip-path: inset(0 0 0 0 round var(--radius-surface));
+		transition:
+			opacity var(--motion-base) var(--ease-out) 180ms,
+			clip-path var(--motion-slow) var(--ease-out) 200ms;
 	}
-	[data-committee-rows] {
+	[data-committee-rows] li {
 		opacity: 0;
-		transition: opacity 160ms ease-out;
+		translate: 0 4px;
+		transition:
+			opacity var(--motion-fast),
+			translate var(--motion-fast);
 	}
-	.is-focused [data-committee-rows] {
+	.is-focused [data-committee-rows] li {
 		opacity: 1;
-		transition: opacity 320ms ease-out 320ms;
+		translate: none;
+		transition-delay: calc(260ms + var(--step) * 24ms);
 	}
 	@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
 		.committee-column {
 			background: var(--panel);
 			backdrop-filter: none;
 		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		:global(html:not([data-motion='full'])) .committee-column,
-		:global(html:not([data-motion='full'])) [data-committee-rows] {
-			transition-duration: 1ms;
-			transition-delay: 0s;
-		}
-	}
-	:global(html[data-motion='reduce']) .committee-column,
-	:global(html[data-motion='reduce']) [data-committee-rows] {
-		transition-duration: 1ms;
-		transition-delay: 0s;
 	}
 </style>

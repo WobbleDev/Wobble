@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * The Workers table's bulk toolbar: the one surface that acts on a whole selection.
 	 *
@@ -10,6 +11,7 @@
 	 */
 	import { refreshWorkers } from '#lib/features/workers/refresh-workers.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
+	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
@@ -29,11 +31,8 @@
 		heldTagAnswerIds,
 		holdsAnswer
 	} from '../../answers.ts';
-	import { bulkCopy, selectedCount } from '../../copy.ts';
+	import { bulkCopy } from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { fly } from 'svelte/transition';
-	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
-	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import {
 		deleteWorker as deleteWorkerRequest,
@@ -44,8 +43,18 @@
 	import MergeDialog from '../../merge/merge-dialog.svelte';
 	import DeleteConfirmDialog from './delete-confirm-dialog.svelte';
 	import MenuSearch from '../filters/menu-search.svelte';
+	import MinusIcon from '@lucide/svelte/icons/minus';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import { createDataTableActionState } from './action-state.svelte.ts';
 	import { bulkValueState, createBulkActions } from './bulk-actions.ts';
+	import {
+		multiPreviewState,
+		nextMultiPreviewAction,
+		previewBaselineKey,
+		singleChoicePreview,
+		type MultiPreviewAction
+	} from './bulk-preview.ts';
 	import type { DataTableEditReport } from '../features.ts';
 	import type { WorkersSelection } from '../selection/selection.svelte.ts';
 
@@ -55,9 +64,9 @@
 		attributes: readonly WorkerAttributeDefinition[];
 		languages: readonly Language[];
 		reportEdit: (report: DataTableEditReport) => void;
-		/** Below lg the count is a button that opens the record sheet in summary mode. */
-		onOpenSummary: () => void;
-		/** The bar's own element, measured by the table so the fixed status line clears it. */
+		/** Publishes pending batch errors to the table footer so the toolbar never shifts. */
+		onErrorChange?: (message: string | null) => void;
+		/** The bar's own element, measured for confirmation feedback. */
 		barRef?: HTMLDivElement | null;
 		/** A delete is starting: the table records the row so focus can land on its replacement. */
 		onBeforeDelete?: (workerId: string) => void;
@@ -73,15 +82,12 @@
 		attributes,
 		languages,
 		reportEdit,
-		onOpenSummary,
+		onErrorChange,
 		barRef = $bindable(null),
 		onBeforeDelete,
 		onAfterDelete,
 		onFocusReturn
 	}: Props = $props();
-
-	/** The bar rises 8 px as it fades in: a selection is a state change worth seeing. It does not fade out, because the hint line it covers returns beneath it the moment the selection clears, and the two would overlap. */
-	const barMotion = $derived({ y: 8, ...transitionParams(MOTION_MS.base, motionIsReduced()) });
 
 	/** The complete, count-aware copy this bar's batches report with. */
 	const copy = bulkCopy();
@@ -99,11 +105,79 @@
 
 	const actionState = createDataTableActionState();
 
+	$effect(() => {
+		onErrorChange?.(actionState.errorMessage || null);
+	});
+
 	// The Edit and Actions menus hold the body's pointer events while open; a
 	// multi menu stays open across toggles (closeOnSelect is off), so a menu
 	// left open after its batch lands reads as the whole app freezing in place.
 	let editMenuOpen = $state(false);
 	let actionsMenuOpen = $state(false);
+
+	/** 4.18: Staged bulk change proposal (one value at a time). Zero writes happen before Apply. */
+	type StagedChange =
+		| {
+				kind: 'language';
+				language: Language;
+				action: Exclude<MultiPreviewAction, 'none'>;
+				baselineKey: string;
+		  }
+		| {
+				kind: 'tag';
+				attribute: WorkerAttributeDefinition;
+				answerId: string;
+				action: Exclude<MultiPreviewAction, 'none'>;
+				baselineKey: string;
+		  }
+		| {
+				kind: 'category';
+				attribute: WorkerAttributeDefinition;
+				answerId: string;
+				baselineKey: string;
+		  };
+
+	let staged = $state<StagedChange | null>(null);
+
+	function clearStaged() {
+		staged = null;
+	}
+
+	function currentBaselineKey(kind: StagedChange['kind'], id: string): string {
+		const ids = selected.map((worker) => worker.id);
+		if (kind === 'language') {
+			return previewBaselineKey(
+				ids,
+				selected.map((worker) => (worker.languages.includes(id) ? '1' : '0'))
+			);
+		}
+		const attribute = attributes.find((entry) => entry.id === id);
+		if (!attribute) return previewBaselineKey(ids, []);
+		if (kind === 'category') {
+			return previewBaselineKey(
+				ids,
+				selected.map((worker) => heldCategoryAnswerId(worker, attribute))
+			);
+		}
+		return previewBaselineKey(
+			ids,
+			selected.map((worker) => heldTagAnswerIds(worker, attribute).join(','))
+		);
+	}
+
+	const stagedIsStale = $derived.by(() => {
+		if (!staged) return false;
+		const id = staged.kind === 'language' ? staged.language.id : staged.attribute.id;
+		return currentBaselineKey(staged.kind, id) !== staged.baselineKey;
+	});
+
+	$effect(() => {
+		if (!editMenuOpen && !actionsMenuOpen) clearStaged();
+	});
+
+	$effect(() => {
+		if (stagedIsStale) clearStaged();
+	});
 
 	/** The view's edit model, so a batch saves open panel drafts before it starts. */
 	const editModel = getEditModel();
@@ -188,6 +262,7 @@
 		const built = report as DataTableEditReport | null;
 		if (saved && built) {
 			reportEdit(built);
+			if (!built.error && !built.refreshError) confirmChange(barRef);
 			// The batch landed: hand the page back. A refused batch keeps the menu
 			// open so the choice can be tried again.
 			editMenuOpen = false;
@@ -211,10 +286,80 @@
 		return bulkValueState(selected, (worker) => holdsAnswer(worker, attribute, answerId));
 	}
 
-	function toggleLanguage(language: Language, checked: boolean) {
-		void commit(copy.languagesFailed(selected.length), () =>
-			checked ? actions.addLanguage(selected, language) : actions.removeLanguage(selected, language)
-		);
+	function stageLanguage(language: Language) {
+		const state = languageState(language);
+		const currentAction: MultiPreviewAction =
+			staged?.kind === 'language' && staged.language.id === language.id ? staged.action : 'none';
+		const nextAction = nextMultiPreviewAction(state, currentAction);
+		if (nextAction === 'none') {
+			clearStaged();
+			return;
+		}
+		staged = {
+			kind: 'language',
+			language,
+			action: nextAction,
+			baselineKey: currentBaselineKey('language', language.id)
+		};
+	}
+
+	function stageTag(attribute: WorkerAttributeDefinition, answerId: string) {
+		const state = tagState(attribute, answerId);
+		const currentAction: MultiPreviewAction =
+			staged?.kind === 'tag' && staged.attribute.id === attribute.id && staged.answerId === answerId
+				? staged.action
+				: 'none';
+		const nextAction = nextMultiPreviewAction(state, currentAction);
+		if (nextAction === 'none') {
+			clearStaged();
+			return;
+		}
+		staged = {
+			kind: 'tag',
+			attribute,
+			answerId,
+			action: nextAction,
+			baselineKey: currentBaselineKey('tag', attribute.id)
+		};
+	}
+
+	function stageCategory(attribute: WorkerAttributeDefinition, answerId: string) {
+		if (answerId === MIXED) return;
+		const held = selected.map((worker) => heldCategoryAnswerId(worker, attribute));
+		if (!held.some((value) => value !== answerId)) {
+			clearStaged();
+			return;
+		}
+		staged = {
+			kind: 'category',
+			attribute,
+			answerId,
+			baselineKey: currentBaselineKey('category', attribute.id)
+		};
+	}
+
+	async function applyStaged() {
+		if (!staged || stagedIsStale || actionState.pending) return;
+		const pending = staged;
+		let saved: boolean;
+		if (pending.kind === 'language') {
+			saved = await commit(copy.languagesFailed(selected.length), () =>
+				pending.action === 'add'
+					? actions.addLanguage(selected, pending.language)
+					: actions.removeLanguage(selected, pending.language)
+			);
+		} else if (pending.kind === 'tag') {
+			saved = await commit(copy.changeFailed(pending.attribute.name, selected.length), () =>
+				pending.action === 'add'
+					? actions.addTag(selected, pending.attribute, pending.answerId)
+					: actions.removeTag(selected, pending.attribute, pending.answerId)
+			);
+		} else {
+			saved = await commit(copy.setFailed(pending.attribute.name, selected.length), () =>
+				actions.setCategoryValue(selected, pending.attribute, pending.answerId)
+			);
+		}
+		if (saved) clearStaged();
 	}
 
 	/** A sentinel no RadioItem carries, so a mixed Category checks none of them. */
@@ -234,19 +379,11 @@
 	}
 
 	function setCategoryValue(attribute: WorkerAttributeDefinition, value: string) {
-		if (value === MIXED) return;
-
-		void commit(copy.setFailed(attribute.name, selected.length), () =>
-			actions.setCategoryValue(selected, attribute, value)
-		);
+		stageCategory(attribute, value);
 	}
 
-	function toggleTag(attribute: WorkerAttributeDefinition, answerId: string, checked: boolean) {
-		void commit(copy.changeFailed(attribute.name, selected.length), () =>
-			checked
-				? actions.addTag(selected, attribute, answerId)
-				: actions.removeTag(selected, attribute, answerId)
-		);
+	function toggleTag(attribute: WorkerAttributeDefinition, answerId: string) {
+		stageTag(attribute, answerId);
 	}
 
 	/** Takes every value off the whole selection; Undo puts each Worker's own back. */
@@ -295,6 +432,61 @@
 	{/each}
 {/snippet}
 
+{#snippet previewBadge(
+	preview: ReturnType<typeof multiPreviewState>,
+	singleDelta?: { losses: number; gains: number }
+)}
+	<span class="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
+		{#if singleDelta}
+			{#if singleDelta.gains > 0}
+				<span class="inline-flex items-center gap-1 font-medium text-state-success">
+					<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
+					{m.workers_bulk_preview_add({ n: singleDelta.gains })}
+				</span>
+			{:else if singleDelta.losses > 0}
+				<span class="inline-flex items-center gap-1 font-medium text-state-error">
+					<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
+					{m.workers_bulk_preview_remove({ n: singleDelta.losses })}
+				</span>
+			{:else}
+				<span class="text-ink-3">{m.workers_bulk_preview_unchanged()}</span>
+			{/if}
+		{:else if preview.kind === 'add'}
+			<span class="inline-flex items-center gap-1 font-medium text-state-success">
+				<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_add({ n: preview.count })}
+			</span>
+		{:else if preview.kind === 'remove'}
+			<span class="inline-flex items-center gap-1 font-medium text-state-error">
+				<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_remove({ n: preview.count })}
+			</span>
+		{:else if preview.kind === 'mixed'}
+			<span class="inline-flex items-center gap-1 text-ink-2">
+				<MinusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_mixed()}
+			</span>
+		{:else}
+			<span class="text-ink-3">{m.workers_bulk_preview_unchanged()}</span>
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet applyPreviewFooter(enabled: boolean)}
+	<DropdownMenu.Separator />
+	<div class="flex items-center justify-end gap-2 p-2">
+		<Button
+			type="button"
+			size="sm"
+			class="min-h-8 [@media(pointer:coarse)]:min-h-11"
+			disabled={!enabled || stagedIsStale || actionState.pending}
+			onclick={() => void applyStaged()}
+		>
+			{m.workers_bulk_preview_apply()}
+		</Button>
+	</div>
+{/snippet}
+
 {#snippet languageItems()}
 	{#if languages.length === 0}
 		<div class="grid gap-0.5 px-2 py-1.5">
@@ -306,16 +498,23 @@
 			<MenuSearch label={m.workers_bulk_search_languages()} bind:value={languageSearch} />
 		{/if}
 		{#each matchingLanguages as language (language.id)}
+			{@const heldCount = selected.filter((worker) =>
+				worker.languages.includes(language.id)
+			).length}
 			{@const state = languageState(language)}
+			{@const action: MultiPreviewAction =
+				staged?.kind === 'language' && staged.language.id === language.id ? staged.action : 'none'}
+			{@const preview = multiPreviewState(heldCount, selected.length, action)}
 			<DropdownMenu.CheckboxItem
+				class="group gap-2"
 				checked={state === 'all'}
+				indeterminate={state === 'some'}
 				closeOnSelect={false}
 				disabled={actionState.pending}
-				onCheckedChange={() => toggleLanguage(language, state !== 'all')}
+				onCheckedChange={() => stageLanguage(language)}
 			>
-				{language.name}{#if state === 'some'}<span class="text-ink-3">
-						{m.workers_bulk_some()}</span
-					>{/if}
+				<span class="min-w-0 truncate">{language.name}</span>
+				{@render previewBadge(preview)}
 			</DropdownMenu.CheckboxItem>
 		{:else}
 			<div class="grid gap-0.5 px-2 py-1.5">
@@ -324,6 +523,7 @@
 				</p>
 			</div>
 		{/each}
+		{@render applyPreviewFooter(staged?.kind === 'language')}
 	{/if}
 {/snippet}
 
@@ -337,45 +537,82 @@
 		</div>
 	{:else if !storesList(attribute)}
 		{@const state = categoryState(attribute)}
-		{#if state.mixed}
+		{@const heldValues = selected.map((worker) => heldCategoryAnswerId(worker, attribute))}
+		{@const stagedTarget =
+			staged?.kind === 'category' && staged.attribute.id === attribute.id ? staged.answerId : null}
+		{#if state.mixed && stagedTarget === null}
 			<!-- A description, not a choice: nobody's answer is being reported as None. -->
-			<DropdownMenu.Item disabled>{m.workers_bulk_mixed()}</DropdownMenu.Item>
+			<DropdownMenu.Item disabled>
+				<MinusIcon class="size-4 shrink-0" aria-hidden="true" />
+				{m.workers_bulk_preview_mixed()}
+			</DropdownMenu.Item>
 			<DropdownMenu.Separator />
 		{/if}
 		<DropdownMenu.RadioGroup
-			value={state.value}
+			value={stagedTarget ?? state.value}
 			onValueChange={(value) => setCategoryValue(attribute, value)}
 		>
-			<DropdownMenu.RadioItem value="" disabled={actionState.pending}
-				>{m.common_none()}</DropdownMenu.RadioItem
-			>
+			{@const nonePreview =
+				stagedTarget !== null ? singleChoicePreview(heldValues, stagedTarget, '') : undefined}
+			<DropdownMenu.RadioItem value="" closeOnSelect={false} disabled={actionState.pending}>
+				<span class="min-w-0 truncate">{m.common_none()}</span>
+				{#if nonePreview}
+					{@render previewBadge({ kind: 'unchanged', count: 0 }, nonePreview)}
+				{/if}
+			</DropdownMenu.RadioItem>
 			{#each answerChoices(attribute) as option (option.value)}
-				<DropdownMenu.RadioItem value={option.value} disabled={actionState.pending}>
-					{option.label}
+				{@const optionPreview =
+					stagedTarget !== null
+						? singleChoicePreview(heldValues, stagedTarget, option.value)
+						: undefined}
+				<DropdownMenu.RadioItem
+					value={option.value}
+					closeOnSelect={false}
+					disabled={actionState.pending}
+				>
+					<span class="min-w-0 truncate">{option.label}</span>
+					{#if optionPreview}
+						{@render previewBadge({ kind: 'unchanged', count: 0 }, optionPreview)}
+					{/if}
 				</DropdownMenu.RadioItem>
 			{/each}
 		</DropdownMenu.RadioGroup>
 		{#if state.mixed}
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item
+				closeOnSelect={false}
 				disabled={actionState.pending}
 				onSelect={() => setCategoryValue(attribute, '')}
 			>
 				{m.workers_bulk_clear_for_all()}
 			</DropdownMenu.Item>
 		{/if}
+		{@render applyPreviewFooter(
+			staged?.kind === 'category' && staged.attribute.id === attribute.id
+		)}
 	{:else}
 		{#each answerChoices(attribute) as option (option.value)}
+			{@const heldCount = selected.filter((worker) =>
+				holdsAnswer(worker, attribute, option.value)
+			).length}
 			{@const state = tagState(attribute, option.value)}
+			{@const action: MultiPreviewAction =
+				staged?.kind === 'tag' &&
+				staged.attribute.id === attribute.id &&
+				staged.answerId === option.value
+					? staged.action
+					: 'none'}
+			{@const preview = multiPreviewState(heldCount, selected.length, action)}
 			<DropdownMenu.CheckboxItem
+				class="group gap-2"
 				checked={state === 'all'}
+				indeterminate={state === 'some'}
 				closeOnSelect={false}
 				disabled={actionState.pending}
-				onCheckedChange={() => toggleTag(attribute, option.value, state !== 'all')}
+				onCheckedChange={() => toggleTag(attribute, option.value)}
 			>
-				{option.label}{#if state === 'some'}<span class="text-ink-3">
-						{m.workers_bulk_some()}</span
-					>{/if}
+				<span class="min-w-0 truncate">{option.label}</span>
+				{@render previewBadge(preview)}
 			</DropdownMenu.CheckboxItem>
 		{/each}
 		{#if selected.some((worker) => heldTagAnswerIds(worker, attribute).length > 0)}
@@ -384,6 +621,7 @@
 				{m.workers_bulk_clear_for_all()}
 			</DropdownMenu.Item>
 		{/if}
+		{@render applyPreviewFooter(staged?.kind === 'tag' && staged.attribute.id === attribute.id)}
 	{/if}
 {/snippet}
 
@@ -436,53 +674,25 @@
 {/snippet}
 
 {#if selection.count > 0}
-	<!-- Pinned under the table; at lg it lies over the hint line's fixed slot, so checking rows resizes nothing. -->
+	<!-- Lives inside the filter bar's trailing action slot (4.04): crossfades with
+         New worker and avoids duplicating the anchored worker-count readout. -->
 	<div
 		bind:this={barRef}
 		data-testid="bulk-bar"
-		in:fly={barMotion}
-		class="sticky bottom-0 z-30 flex shrink-0 flex-nowrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule bg-inset px-3 py-2 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:absolute lg:inset-x-0 lg:bottom-0 lg:flex-wrap lg:px-4"
+		aria-busy={actionState.pending}
+		class="flex shrink-0 flex-nowrap items-center gap-2"
 	>
-		<div class="flex min-w-0 items-center gap-2 lg:flex-wrap">
-			<p
-				class="num min-w-0 truncate text-sm font-medium lg:overflow-visible lg:whitespace-normal"
-				role="status"
-				aria-live="polite"
-			>
-				<!-- Kept raw: the mobile count is a link-styled text button inside a sentence. -->
-				<button
-					type="button"
-					class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:hidden"
-					onclick={onOpenSummary}
-				>
-					{selectedCount(selection.count)}
-				</button><span class="max-lg:hidden">{selectedCount(selection.count)}</span
-				>{#if selection.outsideFilterCount > 0}
-					· {m.workers_outside_filters({ count: selection.outsideFilterCount })}{/if}
-			</p>
-			<Button
-				variant="outline"
-				size="sm"
-				class="min-h-tap shrink-0 lg:min-h-8"
-				aria-label={m.workers_clear_selection()}
-				disabled={actionState.pending}
-				onclick={() => {
-					selection.clear();
-					// The bar unmounts with the selection: focus goes back to the grid, not `<body>`.
-					onFocusReturn?.();
-				}}
-			>
-				<span class="lg:hidden">{m.workers_clear()}</span><span class="hidden lg:inline"
-					>{m.workers_clear_selection()}</span
-				>
-			</Button>
-		</div>
-
-		<!-- Below the Shell tier the actions fold into one menu so the bar stays on one line. -->
+		<!-- Compact container widths fold Edit/Merge/Delete into one Actions menu so search keeps 12rem. -->
 		<DropdownMenu.Root bind:open={actionsMenuOpen}>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Button {...props} variant="outline" size="sm" class="min-h-tap shrink-0 lg:hidden">
+					<Button
+						{...props}
+						variant="outline"
+						size="sm"
+						class="min-h-tap shrink-0 lg:h-8 lg:min-h-8 @[56rem]:hidden"
+						disabled={actionState.pending}
+					>
 						{m.workers_bulk_actions()}
 					</Button>
 				{/snippet}
@@ -522,11 +732,17 @@
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 
-		<div class="hidden flex-wrap items-center gap-2 lg:flex">
+		<div class="hidden shrink-0 items-center gap-2 @[56rem]:flex">
 			<DropdownMenu.Root bind:open={editMenuOpen}>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} variant="outline" size="sm" class="min-h-tap lg:min-h-8">
+						<Button
+							{...props}
+							variant="outline"
+							size="sm"
+							class="min-h-tap lg:h-8 lg:min-h-8"
+							disabled={actionState.pending}
+						>
 							{m.workers_bulk_edit()}
 						</Button>
 					{/snippet}
@@ -540,7 +756,7 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="min-h-tap lg:min-h-8"
+					class="min-h-tap lg:h-8 lg:min-h-8"
 					disabled={actionState.pending}
 					onclick={() => void openMerge()}
 				>
@@ -551,7 +767,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="min-h-tap border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive lg:min-h-8"
+				class="min-h-tap border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive lg:h-8 lg:min-h-8"
 				disabled={actionState.pending}
 				onclick={openDelete}
 			>
@@ -559,8 +775,27 @@
 			</Button>
 		</div>
 
-		{#if actionState.errorMessage}
-			<p class="basis-full text-xs text-destructive" role="alert">{actionState.errorMessage}</p>
+		<Button
+			variant="outline"
+			size="sm"
+			class="min-h-tap shrink-0 lg:h-8 lg:min-h-8"
+			aria-label={m.workers_clear_selection()}
+			disabled={actionState.pending}
+			onclick={() => {
+				selection.clear();
+				// The bar unmounts with the selection: focus goes back to the grid, not `<body>`.
+				onFocusReturn?.();
+			}}
+		>
+			<span class="@[56rem]:hidden">{m.workers_clear()}</span><span class="hidden @[56rem]:inline"
+				>{m.workers_clear_selection()}</span
+			>
+		</Button>
+
+		{#if actionState.errorMessage && !onErrorChange}
+			<p class="basis-full text-xs" role="alert">
+				<SaveStatus state="failed">{actionState.errorMessage}</SaveStatus>
+			</p>
 		{/if}
 	</div>
 {/if}

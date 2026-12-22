@@ -21,17 +21,18 @@
 	{#snippet child({ props })}
 		<Button
 			{...props}
+			data-shell-icon-button
 			variant="ghost"
 			size="icon"
-			class="size-tap lg:size-9"
+			class="inline-grid size-9 shrink-0 place-items-center p-0 coarse:size-11"
 			aria-label={themeLabel}
 			aria-pressed={settings.isDark}
 			onclick={() => void settings.update({ theme: settings.isDark ? 'light' : 'dark' })}
 		>
 			{#if settings.isDark}
-				<SunIcon />
+				<SunIcon class="size-[1.125rem]" strokeWidth={1.75} />
 			{:else}
-				<MoonIcon />
+				<MoonIcon class="size-[1.125rem]" strokeWidth={1.75} />
 			{/if}
 		</Button>
 	{/snippet}

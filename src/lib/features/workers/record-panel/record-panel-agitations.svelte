@@ -119,6 +119,7 @@
 		saving = true;
 		errorMessage = '';
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: async () => {
 				const agitation = existing ?? (await create(text));
 				agitationId = agitation.id;
@@ -160,6 +161,7 @@
 
 		removing = agitationId;
 		const report = await runSingleEdit({
+			workerId: worker.id,
 			apply: () => unassign(agitationId),
 			restore: () => assign(agitationId),
 			refresh,
@@ -174,13 +176,16 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-3">
-	<div class="flex items-center justify-between gap-2">
-		<h3 id={headingId} bind:this={heading} tabindex="-1" class="label">
-			{m.workers_agitations_heading()}
-		</h3>
-		{#if texts.length}
-			<span class="num text-xs text-ink-3" aria-hidden="true">{texts.length}</span>
+<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-2">
+	<div class="flex min-h-8 items-center justify-between gap-2">
+		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+				{m.workers_agitations_heading()}
+			</h3>
+			<span class="num text-[0.8125rem] font-normal text-ink-3">{texts.length}</span>
+		</div>
+		{#if !texts.length}
+			{@render addAgitationTrigger()}
 		{/if}
 	</div>
 	{#if texts.length}
@@ -207,124 +212,127 @@
 				</li>
 			{/each}
 		</ul>
+		{@render addAgitationTrigger()}
 	{/if}
-	<!-- The list is a popover over the panel, so opening it moves nothing around it. -->
-	<Popover.Root
-		open={adding}
-		onOpenChange={(open) => {
-			if (open) void openAdder();
-			else void closeAdder();
-		}}
-	>
-		<Popover.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					type="button"
-					variant="ghost"
-					size="sm"
-					class="min-h-tap justify-self-start lg:min-h-8"
-					bind:ref={addButton}
-				>
-					<PlusIcon class="size-4" />
-					{m.workers_agitation_add()}
-				</Button>
-			{/snippet}
-		</Popover.Trigger>
-		<Popover.Content
-			align="start"
-			collisionPadding={8}
-			class="w-72 gap-2 p-2"
-			onOpenAutoFocus={(event) => {
-				event.preventDefault();
-				search?.focus();
-			}}
-			onCloseAutoFocus={(event) => event.preventDefault()}
-			onInteractOutside={(event) => {
-				// Typed text is kept, as it is when the selection moves: Done or Escape closes it.
-				if (query.trim()) event.preventDefault();
+	{#snippet addAgitationTrigger()}
+		<!-- The list is a popover over the panel, so opening it moves nothing around it. -->
+		<Popover.Root
+			open={adding}
+			onOpenChange={(open) => {
+				if (open) void openAdder();
+				else void closeAdder();
 			}}
 		>
-			{#if candidates}
-				<div class="grid grid-cols-[minmax(0,1fr)] gap-2">
-					<Input
-						bind:ref={search}
-						bind:value={query}
-						type="search"
-						aria-label={m.workers_agitation_input()}
-						placeholder={m.workers_agitation_search()}
-						disabled={saving}
-						oninput={() => (errorMessage = '')}
-						onkeydown={(event) => {
-							if (event.isComposing) return;
-							if (event.key === 'Escape') {
-								event.preventDefault();
-								event.stopPropagation();
-								void closeAdder();
-							} else if (event.key === 'Enter') {
-								event.preventDefault();
-								void addAgitation();
-							}
-						}}
-					/>
-					{#if !candidates.exact}
-						<!-- Kept raw: a full-width row with the add text, not a button variant. -->
-						<button
-							type="button"
-							class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm text-ink-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:text-ink-3 disabled:opacity-60 lg:min-h-8"
-							disabled={saving || !query.trim()}
-							onclick={() => void addAgitation()}
-						>
-							{query.trim()
-								? m.workers_agitation_new({ text: query.trim() })
-								: m.workers_agitation_new_hint()}
-						</button>
-					{/if}
-					{#if candidates.matches.length}
-						<ul
-							aria-label={m.workers_agitation_list_aria()}
-							class="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain pb-1"
-						>
-							{#each candidates.matches as agitation (agitation.id)}
-								<li>
-									<!-- Kept raw: a full-width candidate row, not a button variant. -->
-									<button
-										type="button"
-										class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 lg:min-h-8"
-										disabled={saving}
-										onclick={() => void addAgitation(agitation)}
-									>
-										<span class="prose-value min-w-0 flex-1 truncate" title={agitation.text}
-											>{agitation.text}</span
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						type="button"
+						variant="ghost"
+						size="sm"
+						class="min-h-tap shrink-0 justify-self-start lg:min-h-8"
+						bind:ref={addButton}
+					>
+						<PlusIcon class="size-4" />
+						{m.workers_agitation_add()}
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content
+				align="start"
+				collisionPadding={8}
+				class="w-72 gap-2 p-2"
+				onOpenAutoFocus={(event) => {
+					event.preventDefault();
+					search?.focus();
+				}}
+				onCloseAutoFocus={(event) => event.preventDefault()}
+				onInteractOutside={(event) => {
+					// Typed text is kept, as it is when the selection moves: Done or Escape closes it.
+					if (query.trim()) event.preventDefault();
+				}}
+			>
+				{#if candidates}
+					<div class="grid grid-cols-[minmax(0,1fr)] gap-2">
+						<Input
+							bind:ref={search}
+							bind:value={query}
+							type="search"
+							aria-label={m.workers_agitation_input()}
+							placeholder={m.workers_agitation_search()}
+							disabled={saving}
+							oninput={() => (errorMessage = '')}
+							onkeydown={(event) => {
+								if (event.isComposing) return;
+								if (event.key === 'Escape') {
+									event.preventDefault();
+									event.stopPropagation();
+									void closeAdder();
+								} else if (event.key === 'Enter') {
+									event.preventDefault();
+									void addAgitation();
+								}
+							}}
+						/>
+						{#if !candidates.exact}
+							<!-- Kept raw: a full-width row with the add text, not a button variant. -->
+							<button
+								type="button"
+								class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm text-ink-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:text-ink-3 disabled:opacity-60 lg:min-h-8"
+								disabled={saving || !query.trim()}
+								onclick={() => void addAgitation()}
+							>
+								{query.trim()
+									? m.workers_agitation_new({ text: query.trim() })
+									: m.workers_agitation_new_hint()}
+							</button>
+						{/if}
+						{#if candidates.matches.length}
+							<ul
+								aria-label={m.workers_agitation_list_aria()}
+								class="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain pb-1"
+							>
+								{#each candidates.matches as agitation (agitation.id)}
+									<li>
+										<!-- Kept raw: a full-width candidate row, not a button variant. -->
+										<button
+											type="button"
+											class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 lg:min-h-8"
+											disabled={saving}
+											onclick={() => void addAgitation(agitation)}
 										>
-									</button>
-								</li>
-							{/each}
-						</ul>
-					{:else}
-						<p class="px-2 text-sm text-ink-3">
-							{query.trim() ? m.workers_agitation_no_match() : m.workers_agitation_none()}
-						</p>
-					{/if}
-					{#if errorMessage}
-						<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
-					{/if}
-					<!-- The footer sits below the scrolling list, never over it. -->
-					<div class="flex items-center justify-end gap-2 border-t border-rule pt-2">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							class="min-h-tap lg:min-h-8"
-							onclick={() => void closeAdder()}
-						>
-							{m.common_done()}
-						</Button>
+											<span class="prose-value min-w-0 flex-1 truncate" title={agitation.text}
+												>{agitation.text}</span
+											>
+										</button>
+									</li>
+								{/each}
+							</ul>
+						{:else}
+							<p class="px-2 text-sm text-ink-3">
+								{query.trim() ? m.workers_agitation_no_match() : m.workers_agitation_none()}
+							</p>
+						{/if}
+						{#if errorMessage}
+							<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
+						{/if}
+						<!-- The footer sits below the scrolling list, never over it. -->
+						<div class="flex items-center justify-end gap-2 border-t border-rule pt-2">
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								class="min-h-tap lg:min-h-8"
+								onclick={() => void closeAdder()}
+							>
+								{m.common_done()}
+							</Button>
+						</div>
 					</div>
-				</div>
-			{/if}
-		</Popover.Content>
-	</Popover.Root>
+				{/if}
+			</Popover.Content>
+		</Popover.Root>
+	{/snippet}
 	<!-- Below the section content, not tied to the panel: it outlives the panel's close. -->
 	{#if addedNotice}
 		<p class="text-xs text-muted-foreground">{m.workers_agitation_added_notice()}</p>

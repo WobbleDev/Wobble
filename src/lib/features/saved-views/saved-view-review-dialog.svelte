@@ -31,15 +31,18 @@
 			<Dialog.Header>
 				<Dialog.Title>{m.views_review_title({ name: review.view.name })}</Dialog.Title>
 			</Dialog.Header>
-			<ul class="flex flex-col gap-2" aria-label={m.views_review_list()}>
+			<ul
+				class="flex max-h-[55vh] flex-col gap-2 overflow-y-auto px-1"
+				aria-label={m.views_review_list()}
+			>
 				{#each review.problems as problem (problem.key)}
 					<li
-						class="flex items-center justify-between gap-3 rounded-surface border border-rule px-3 py-2"
+						class="flex items-start justify-between gap-3 border-b border-rule py-2"
 						data-testid="view-problem"
 					>
-						<span class="min-w-0 text-sm">
+						<span class="prose-value grid min-w-0 gap-1 text-sm">
 							<span class="font-medium">{problemPlace(problem)}</span>
-							<span class="text-muted-foreground"> · {problemReading(problem, attributes)}</span>
+							<span class="text-ink-3">{problemReading(problem, attributes)}</span>
 						</span>
 						<Button
 							variant="outline"

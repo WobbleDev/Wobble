@@ -257,12 +257,17 @@ const minRegionRadius = 34;
  */
 function memberBounds(bounds: readonly Point[]): Point[] {
 	const hull = convexHull(bounds);
-	const width =
-		Math.max(...hull.map((point) => point.x)) - Math.min(...hull.map((point) => point.x));
-	const height =
-		Math.max(...hull.map((point) => point.y)) - Math.min(...hull.map((point) => point.y));
-
-	if (hull.length >= 3 && Math.min(width, height) >= minRegionRadius) return hull;
+	// A diagonal row can be wide and tall yet leave almost no room for the dots.
+	// A convex hull is narrowest perpendicular to one of its edges. Distance to
+	// that edge is the triangle's double area divided by the edge length.
+	const roomy =
+		hull.length >= 3 &&
+		hull.every((a, index) => {
+			const b = hull[(index + 1) % hull.length];
+			const threshold = minRegionRadius * Math.hypot(b.x - a.x, b.y - a.y);
+			return hull.some((point) => Math.abs(crossProduct(a, b, point)) >= threshold);
+		});
+	if (roomy) return hull;
 
 	return convexHull(
 		bounds.flatMap((point) => [

@@ -5,6 +5,7 @@
  * the closing dialog may still hand focus back to its own trigger.
  */
 import { tick } from 'svelte';
+import { markFocusLanding } from '#lib/shared/focus-landing.ts';
 
 /** What the placement reads from the grid. */
 export type GridFocusHost = {
@@ -32,6 +33,7 @@ export type GridFocusEnvironment = {
 	focusLost: () => boolean;
 	focusSearch: () => void;
 	focusNewWorkerTrigger: () => void;
+	markLanding?: (target: HTMLElement | null | undefined) => void;
 };
 
 /** How long a removal keeps re-checking that focus did not fall to the page. */
@@ -51,7 +53,8 @@ const browser: GridFocusEnvironment = {
 	},
 	focusSearch: () => document.querySelector<HTMLElement>('[data-worker-search]')?.focus(),
 	focusNewWorkerTrigger: () =>
-		document.querySelector<HTMLElement>('[data-new-worker-trigger]')?.focus()
+		document.querySelector<HTMLElement>('[data-new-worker-trigger]')?.focus(),
+	markLanding: (target) => markFocusLanding(target)
 };
 
 export function createGridFocusReturn(host: GridFocusHost, env: GridFocusEnvironment = browser) {
@@ -75,11 +78,16 @@ export function createGridFocusReturn(host: GridFocusHost, env: GridFocusEnviron
 			const row = find(originId) ?? find(closedId);
 			if (!row) {
 				env.focusSearch();
+				if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+					env.markLanding?.(document.activeElement);
+				}
 				return;
 			}
 			const column = activeColumn();
 			const cell = column ? env.cell(row, column) : null;
-			(cell ?? row).focus();
+			const target = cell ?? row;
+			target.focus();
+			env.markLanding?.(target);
 		},
 
 		/** Records where a delete started, so its success can put focus back in the grid. */
@@ -109,11 +117,19 @@ export function createGridFocusReturn(host: GridFocusHost, env: GridFocusEnviron
 				const workerId = row?.id ?? host.activeCell()?.workerId;
 				if (workerId) {
 					placing = true;
-					void host.focusCell(workerId, activeColumn()).finally(() => (placing = false));
+					void host.focusCell(workerId, activeColumn()).finally(() => {
+						placing = false;
+						if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+							env.markLanding?.(document.activeElement);
+						}
+					});
 					return;
 				}
 				// The last Worker went: the table is empty, so its New Worker control takes focus.
 				env.focusNewWorkerTrigger();
+				if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+					env.markLanding?.(document.activeElement);
+				}
 			};
 
 			await env.settle();

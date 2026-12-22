@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import Check from '@lucide/svelte/icons/check';
-	import Copy from '@lucide/svelte/icons/copy';
+	import CopyLabel from '../copy-label.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { CopyFeedback } from '../copy-feedback.svelte.ts';
+	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
 	import DataErrorNotice from '../data-error-notice.svelte';
 	import LicencesDialog from '../licences-dialog.svelte';
 	import {
@@ -12,7 +11,6 @@
 		diagnosticText,
 		type RuntimeReading
 	} from '../runtime-details.ts';
-	import SettingsRow from '../settings-row.svelte';
 	import SettingsWell from '../settings-well.svelte';
 
 	let { runtime }: { runtime: RuntimeReading } = $props();
@@ -34,49 +32,66 @@
 			{m.settings_reading()}
 		</p>
 	{:else}
-		<dl>
-			{#each aboutRows as row (row.key)}
-				<div class="flex items-baseline justify-between gap-6 border-t border-rule px-6 py-3">
+		<dl class="grid grid-cols-2 border-t border-rule md:grid-cols-4">
+			{#each aboutRows as row, index (row.key)}
+				<div
+					class="grid min-w-0 content-start gap-1 px-5 py-4 {index >= 2
+						? 'border-t border-rule md:border-t-0'
+						: ''} {index % 2 === 1 ? 'border-l border-rule' : ''} {index === 2
+						? 'md:border-l md:border-rule'
+						: ''}"
+				>
 					<dt class="key">{row.key}</dt>
-					<dd class="num text-sm text-ink" data-selectable>{row.value}</dd>
+					<dd
+						class="min-w-0 font-mono text-sm wrap-anywhere text-ink tabular-nums"
+						class:font-semibold={index === 0}
+						data-selectable
+					>
+						{row.value}
+					</dd>
 				</div>
 			{/each}
 		</dl>
 	{/if}
-	<SettingsRow
+	<div
 		id="about-licences"
-		title={m.settings_licences()}
-		description={m.settings_licences_description()}
+		data-row="about-licences"
+		class="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-6 py-4"
 	>
-		<Button
-			type="button"
-			variant="outline"
-			class="min-h-tap md:min-h-9"
-			onclick={() => (licencesOpen = true)}
-		>
-			{m.settings_licences_button()}
-		</Button>
-	</SettingsRow>
-	<div class="flex flex-wrap items-center gap-2 border-t border-rule px-6 py-4">
-		<Button
-			type="button"
-			variant="outline"
-			class="min-h-tap md:min-h-9"
-			disabled={!canCopy}
-			onclick={() => void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
-		>
-			{#if copy.copied}
-				<Check aria-hidden="true" class="size-4" />
-				{m.settings_copied()}
-			{:else}
-				<Copy aria-hidden="true" class="size-4" />
-				{m.settings_copy_details()}
-			{/if}
-		</Button>
-		{#if copy.error}
-			<p role="alert" class="text-sm text-state-error">{copy.error}</p>
-		{/if}
+		<div class="grid min-w-0 gap-0.5">
+			<p id="about-licences-title" class="text-sm font-medium text-ink">
+				{m.settings_licences()}
+			</p>
+			<p id="about-licences-desc" class="max-w-prose text-sm text-ink-3">
+				{m.settings_licences_description()}
+			</p>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				type="button"
+				variant="outline"
+				class="min-h-tap md:min-h-9"
+				onclick={() => (licencesOpen = true)}
+			>
+				{m.settings_licences_button()}
+			</Button>
+			<Button
+				type="button"
+				variant="outline"
+				class="min-h-tap md:min-h-9"
+				disabled={!canCopy}
+				onclick={() =>
+					void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
+			>
+				<CopyLabel copied={copy.copied} label={m.settings_copy_details()} />
+			</Button>
+		</div>
 	</div>
+	{#if copy.error}
+		<p role="alert" class="border-t border-rule px-6 py-3 text-sm text-state-error">
+			{copy.error}
+		</p>
+	{/if}
 </SettingsWell>
 
 <LicencesDialog bind:open={licencesOpen} />

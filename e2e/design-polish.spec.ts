@@ -114,6 +114,7 @@ test('essential field labels read as 12px sentence sans; Overview card titles re
 	await expect(groupLabel).toHaveCSS('font-size', '12px');
 	await expect(groupLabel).toHaveCSS('text-transform', 'none');
 
+	await createWorker(request, { name: 'Ana', attributes: { [departmentId]: 'Front of House' } });
 	await page.goto('/overview');
 	await appReady(page);
 	const cardTitle = page.getByRole('heading', { name: 'Overall support' });
@@ -163,6 +164,9 @@ test('the Configuration toolbar keeps its settled state in the new ink', async (
 
 	// Dirtying the form raises the sections line the scoped rule re-inks. It takes
 	// a submitted agitation: half-typed input is not yet a dirty section.
+	// 8.11 shows an invitation button until clicked on empty lists.
+	const addButton = page.getByRole('button', { name: 'Add an agitation', exact: true });
+	if (await addButton.isVisible()) await addButton.click();
 	await page.getByLabel('Add an agitation').fill('Canvassing');
 	await page
 		.getByRole('button', { name: 'Add', exact: true })
@@ -212,4 +216,65 @@ test('the global dialogs open from each permitted view', async ({ page }) => {
 		await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toBeVisible();
 		await page.keyboard.press('Escape');
 	}
+});
+
+test('buttons use immediate feedback transitions and release pressed state on drag-away or blur', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+
+	const button = page.getByRole('button', { name: 'Import contacts' });
+	await expect(button).toBeVisible();
+	const before = (await button.boundingBox())!;
+
+	const style = await button.evaluate((el) => {
+		const cs = getComputedStyle(el);
+		return {
+			property: cs.transitionProperty,
+			duration: cs.transitionDuration
+		};
+	});
+	expect(style.property).not.toContain('all');
+	expect(style.property).not.toContain('outline');
+	expect(style.duration).toBe('0.1s');
+
+	// Hold pointer down, drag away, release: feedback clears and dialog stays closed.
+	await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+	await page.mouse.down();
+	await expect(button).toHaveAttribute('data-pressed', '');
+	await page.mouse.move(before.x - 40, before.y - 40);
+	await expect(button).not.toHaveAttribute('data-pressed');
+	await page.mouse.up();
+	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toHaveCount(0);
+
+	const after = (await button.boundingBox())!;
+	expect(after.width).toBeCloseTo(before.width, 1);
+	expect(after.height).toBeCloseTo(before.height, 1);
+
+	// Keyboard press engages feedback and blur clears it without activating.
+	await button.focus();
+	await page.keyboard.down('Space');
+	await expect(button).toHaveAttribute('data-pressed', '');
+	await button.blur();
+	await expect(button).not.toHaveAttribute('data-pressed');
+	await page.keyboard.up('Space');
+	await expect(page.getByRole('dialog', { name: 'Import contacts from CSV' })).toHaveCount(0);
+});
+
+test('the import dialog keeps one title, consistent inset, and compact stacking order', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Import contacts' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Import contacts from CSV' });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCount(1);
+	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS('font-size', '18px');
+	await expect(dialog.locator('[data-slot="dialog-title"]')).toHaveCSS('font-weight', '600');
+	// Cancel renders as the single close control on upload; no corner X button is duplicated.
+	await expect(dialog.locator(':scope > [data-slot="dialog-close"]')).toHaveCount(0);
+	await expect(dialog.locator('[data-slot="dialog-close"]')).toHaveCount(1);
 });

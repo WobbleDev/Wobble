@@ -15,8 +15,8 @@
  * A Worksite with six or more Attributes switches to readable floors: each
  * content column keeps its whole header (label, sort icon and filter button) and
  * its longest single value, or up to two Multi-Select chips, before the table
- * scrolls. Fewer Attributes keep the older shrink floor so a short table still
- * fits a narrow desktop frame without scrolling.
+ * scrolls. With fewer Attributes, sort and filter controls move below the labels
+ * as the table shrinks, before the grid needs to scroll.
  */
 
 /** The pinned checkbox column. The Name column's sticky offset is this same value. */
@@ -24,7 +24,7 @@ export const WORKERS_SELECT_REM = 2.75;
 
 const ASSESSMENT_REM = 9;
 /** The narrowest Assessment gets while the table still fits by shrinking. */
-export const ASSESSMENT_MIN_REM = 6;
+export const ASSESSMENT_MIN_REM = 7;
 
 /** A content-sized column never gets narrower than this, nor wider than this. */
 const CONTENT_MIN_REM = 6;
@@ -175,30 +175,19 @@ export function workersColumnRem(
 	return contentRem[columnId] ?? CONTENT_MIN_REM;
 }
 
-/** The sum of the visible columns' preferred widths, as a CSS length. */
-export function workersPreferredWidth(
-	visibleColumnIds: readonly string[],
-	contentRem: Readonly<Record<string, number>>
-): string {
-	let rem = 0;
-	let name = false;
-	for (const columnId of visibleColumnIds) {
-		if (columnId === 'name') name = true;
-		else rem += workersColumnRem(columnId, contentRem);
-	}
-	return name ? `calc(var(--workers-table-name-w) + ${rem}rem)` : `${rem}rem`;
-}
-
 /**
  * A shrinkable column's minimum width in a table that fits by shrinking. Pinned
  * columns (checkbox, Name) stay fixed at their preferred width; Assessment floors
- * at ASSESSMENT_MIN_REM and content columns at CONTENT_SHRINK_MIN_REM. A wide
+ * at ASSESSMENT_MIN_REM and content columns keep at least CONTENT_SHRINK_MIN_REM. A wide
  * Worksite uses `contentColumnNeedRem` instead, so its floors stay readable.
  */
-export function workersColumnMinRem(columnId: string, preferredRem: number): number {
+export function workersColumnMinRem(columnId: string, preferredRem: number, label = ''): number {
 	if (columnId === 'selection' || columnId === 'name') return preferredRem;
 	if (columnId === 'assessment') return Math.min(preferredRem, ASSESSMENT_MIN_REM);
-	return Math.min(preferredRem, CONTENT_SHRINK_MIN_REM);
+	// With the controls below the label, keep up to ten mono characters and
+	// the cell padding. A long custom name must not force the whole table wide.
+	const labelRem = Math.min(10, label.length) * HEADER_REM_PER_CHARACTER + 1.25;
+	return Math.min(preferredRem, Math.max(CONTENT_SHRINK_MIN_REM, labelRem));
 }
 
 /**

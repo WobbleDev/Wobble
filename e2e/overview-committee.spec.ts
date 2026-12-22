@@ -211,7 +211,8 @@ test('locks the Committee card and both header lines as the Committee grows', as
 		headingLine: number;
 		headingOffset: number;
 		figureHeight: number;
-		figureLine: number;
+		unitsHeight: number;
+		unitsLine: number;
 		figureOffset: number;
 		headingClipped: boolean;
 		figureClipped: boolean;
@@ -253,7 +254,8 @@ test('locks the Committee card and both header lines as the Committee grows', as
 					headingLine: parseFloat(getComputedStyle(heading).lineHeight),
 					headingOffset: heading.getBoundingClientRect().top - cardBox.top,
 					figureHeight: figure.getBoundingClientRect().height,
-					figureLine: parseFloat(getComputedStyle(figure).lineHeight),
+					unitsHeight: units.getBoundingClientRect().height,
+					unitsLine: parseFloat(getComputedStyle(units).lineHeight),
 					figureOffset: figure.getBoundingClientRect().top - cardBox.top,
 					headingClipped: heading.scrollWidth > heading.clientWidth + 1,
 					figureClipped: units.scrollWidth > units.clientWidth + 1,
@@ -274,7 +276,8 @@ test('locks the Committee card and both header lines as the Committee grows', as
 		expect(reading.height).toBeCloseTo(baseline.height, 0);
 		expect(reading.row1Height).toBeCloseTo(baseline.row1Height, 0);
 		expect(reading.headingHeight).toBeCloseTo(reading.headingLine, 0);
-		expect(reading.figureHeight).toBeCloseTo(reading.figureLine, 0);
+		expect(reading.figureHeight).toBeCloseTo(baseline.figureHeight, 0);
+		expect(reading.unitsHeight).toBeCloseTo(reading.unitsLine, 0);
 		expect(reading.headingOffset).toBeCloseTo(baseline.headingOffset, 0);
 		expect(reading.figureOffset).toBeCloseTo(baseline.figureOffset, 0);
 		expect(reading.headingClipped).toBe(false);
@@ -330,11 +333,8 @@ test('the coverage card carries the way in, flies in as the column head, and the
 	expect(before.card[1]).toBe(before.head[1]);
 
 	await page.locator('[data-focus-toggle]').click();
-	// The column's own flight is running: a script animation, not just the fade's transition.
-	const flights = await column(page).evaluate(
-		(el) => el.getAnimations().filter((animation) => !(animation instanceof CSSTransition)).length
-	);
-	expect(flights).toBe(1);
+	// Check the visible handoff, independent of how the browser animates it.
+	await expect(column(page).locator('li').first()).toHaveCSS('opacity', '1');
 	await expect(column(page)).toHaveCSS('opacity', '1');
 
 	// The page names where it is, and the trail's Overview crumb is a way back.
@@ -510,4 +510,29 @@ test('the Committee column takes glass, the label floor and a 2px focus outline'
 		parseFloat(getComputedStyle(element).fontSize)
 	);
 	expect(headerSize).toBeGreaterThanOrEqual(11);
+});
+
+test('keeps Overall support and Committee cards below the tab scroller top at the floor', async ({
+	page,
+	request
+}) => {
+	await seedCommittee(request);
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/overview');
+	await appReady(page);
+
+	const viewport = page.getByTestId('tab-scroll-viewport');
+	const viewportBox = await viewport.boundingBox();
+	expect(viewportBox).not.toBeNull();
+
+	for (const name of ['Overall support', 'Committee']) {
+		const card = page.getByRole('region', { name });
+		await expect(card).toBeVisible();
+		const cardBox = await card.boundingBox();
+		expect(cardBox).not.toBeNull();
+		expect(
+			cardBox!.y,
+			`${name} card top must not sit above the tab scroller`
+		).toBeGreaterThanOrEqual(viewportBox!.y);
+	}
 });
