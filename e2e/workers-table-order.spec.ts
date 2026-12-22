@@ -564,7 +564,7 @@ test.describe('npm run preview:scenario', () => {
 			response.end();
 		});
 		// 4173 is where vite.config.ts proxies `/api`. If a running dev shim holds it, the
-		// stand-in takes another port and the proxy is pointed there.
+		// stand-in takes another port, which the preview's proxy then targets.
 		const port = await listen(shim, 4173).catch(() => listen(shim, 0));
 		const shimPort = process.env.WOBBLE_SHIM_PORT;
 		process.env.WOBBLE_SHIM_PORT = String(port);
@@ -576,10 +576,13 @@ test.describe('npm run preview:scenario', () => {
 			);
 			expect(status).toBe(599);
 			expect([...opened.misses]).toEqual(['GET /api/not-a-route']);
+			// Outside the window nothing intercepts, as in another browser on the printed link.
+			const outside = await fetch(`${opened.url}/api/workers/any`, { method: 'DELETE' });
+			expect(outside.status).toBe(404);
 			expect(reached).toEqual([]);
-			// Outside the browser nothing intercepts, so the same path does reach the stand-in.
-			await fetch(`${opened.url}/api/not-a-route`);
-			expect(reached).toEqual(['/api/not-a-route']);
+			// The stand-in does record what reaches it.
+			await fetch(`http://127.0.0.1:${port}/api/control`);
+			expect(reached).toEqual(['/api/control']);
 		} finally {
 			await opened.close();
 			shim.close();

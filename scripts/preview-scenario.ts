@@ -3,12 +3,21 @@
 // mock (no Rust core, no database). Enter resets the data and reloads the screen.
 // `--check` does it without a window: open, reset once, time a stylesheet edit, exit 0 or 1.
 // Needs a Node that strips TypeScript types (22.18+ or 24), like verify.mjs.
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { createServer as createPortProbe, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from '@playwright/test';
-import { createServer } from 'vite';
+import { createServer, type Plugin } from 'vite';
 import { activateWorksite } from '../e2e/api.ts';
 import { createMockBackend, createMockRequest, type MockBackend } from '../e2e/mock-api.ts';
 import { installMockRoutes } from '../e2e/mock-routes.ts';
@@ -16,7 +25,7 @@ import type { Scenario } from '../e2e/scenarios/workers-filtered.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const scenarioDir = new URL('../e2e/scenarios/', import.meta.url);
-const stylesheet = new URL('../src/routes/layout.css', import.meta.url);
+const stylesheet = fileURLToPath(new URL('../src/routes/layout.css', import.meta.url));
 
 /** A backend holding the scenario's data. Ids count up, so every build is identical. */
 async function seededBackend(scenario: Scenario): Promise<MockBackend> {
@@ -35,14 +44,59 @@ const freePort = () =>
 		});
 	});
 
+/**
+ * A CSS file outside the repository that Vite serves as the end of the app's root stylesheet,
+ * so `--check` can time a real file change without writing to the source tree.
+ */
+function stylesheetProbe() {
+	// The real path: macOS reports changes under /private/var, not the /var link.
+	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'wobble-preview-')));
+	const file = join(directory, 'probe.css');
+	writeFileSync(file, '');
+	const remove = () => rmSync(directory, { recursive: true, force: true });
+	// Ctrl+C ends the process without `close()`.
+	process.once('exit', remove);
+	const plugin: Plugin = {
+		name: 'preview-stylesheet-probe',
+		enforce: 'pre',
+		transform(code, id) {
+			if (id.split('?')[0] !== stylesheet) return;
+			this.addWatchFile(file);
+			return code + readFileSync(file, 'utf8');
+		}
+	};
+	return {
+		file,
+		plugin,
+		remove() {
+			process.off('exit', remove);
+			remove();
+		}
+	};
+}
+
 /** Starts Vite and Chromium with the mock in front of `/api`. `open()` shows the screen. */
 export async function openScenario(scenario: Scenario, { headless }: { headless: boolean }) {
 	let backend = await seededBackend(scenario);
 	const port = await freePort();
+	const probe = stylesheetProbe();
 	const server = await createServer({
 		root,
 		configFile: `${root}vite.config.ts`,
-		server: { host: '127.0.0.1', port, strictPort: true }
+		plugins: [probe.plugin],
+		server: {
+			host: '127.0.0.1',
+			port,
+			strictPort: true,
+			// Only the window has the mock. A request from anywhere else, such as this server's
+			// link opened in another browser, gets a 404 and never reaches a running core.
+			proxy: {
+				'/api': {
+					target: `http://127.0.0.1:${process.env.WOBBLE_SHIM_PORT ?? 4173}`,
+					bypass: () => false
+				}
+			}
+		}
 	});
 	await server.listen();
 	const url = `http://127.0.0.1:${port}`;
@@ -82,6 +136,7 @@ export async function openScenario(scenario: Scenario, { headless }: { headless:
 	return {
 		url,
 		page,
+		probe: probe.file,
 		misses,
 		open,
 		/** A copy of everything the mock holds. */
@@ -95,43 +150,33 @@ export async function openScenario(scenario: Scenario, { headless }: { headless:
 		async close() {
 			await browser.close();
 			await server.close();
+			probe.remove();
 		}
 	};
 }
 
 /**
- * Appends a rule to the app's root stylesheet, waits for the open page to apply it without
- * reloading, and takes the rule out again. Returns the milliseconds it took.
+ * Writes a rule into the stylesheet probe and waits for the open page to apply it without
+ * reloading. Returns the milliseconds it took.
  */
-async function timeStylesheetEdit(page: Page): Promise<number> {
+async function timeStylesheetEdit(page: Page, probe: string): Promise<number> {
 	const token = `check-${process.pid}-${Date.now()}`;
-	const rule = `\n:root {\n\t--wobble-preview-check: ${token};\n}\n`;
-	// Removes only the added rule, so an edit made meanwhile survives.
-	const restore = () =>
-		writeFileSync(stylesheet, readFileSync(stylesheet, 'utf8').replace(rule, ''));
-
 	await page.evaluate(() => Reflect.set(window, 'previewCheckSamePage', true));
-	process.once('exit', restore);
 	const started = performance.now();
-	appendFileSync(stylesheet, rule);
-	try {
-		await page.waitForFunction(
-			(expected) =>
-				getComputedStyle(document.documentElement)
-					.getPropertyValue('--wobble-preview-check')
-					.trim() === expected,
-			token,
-			{ polling: 20, timeout: 30_000 }
-		);
-		const took = Math.round(performance.now() - started);
-		if (!(await page.evaluate(() => Reflect.get(window, 'previewCheckSamePage')))) {
-			throw new Error('The stylesheet edit reloaded the page instead of updating it.');
-		}
-		return took;
-	} finally {
-		restore();
-		process.off('exit', restore);
+	writeFileSync(probe, `\n:root {\n\t--wobble-preview-check: ${token};\n}\n`);
+	await page.waitForFunction(
+		(expected) =>
+			getComputedStyle(document.documentElement)
+				.getPropertyValue('--wobble-preview-check')
+				.trim() === expected,
+		token,
+		{ polling: 20, timeout: 30_000 }
+	);
+	const took = Math.round(performance.now() - started);
+	if (!(await page.evaluate(() => Reflect.get(window, 'previewCheckSamePage')))) {
+		throw new Error('The stylesheet edit reloaded the page instead of updating it.');
 	}
+	return took;
 }
 
 /** The `--check` run: 0 when the screen shows, resets and takes a stylesheet edit, else 1. */
@@ -141,7 +186,7 @@ export async function runCheck(scenario: Scenario, timeout?: number): Promise<0 
 		preview = await openScenario(scenario, { headless: true });
 		await preview.open(timeout);
 		await preview.reset();
-		const took = await timeStylesheetEdit(preview.page);
+		const took = await timeStylesheetEdit(preview.page, preview.probe);
 		console.log(`Stylesheet edit reached the open page in ${took} ms, without a reload.`);
 		if (preview.misses.size > 0) return 1;
 		console.log('The screen opened and reset.');
