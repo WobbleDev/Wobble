@@ -15,6 +15,10 @@ const relativeImportsNameTheirExtension = {
 	regex: '^\\.{1,2}/(?!\\$types$)(?!.*\\.(ts|js|svelte|json|css)$).*$',
 	message: 'Relative imports name their file extension (.ts, .svelte.ts, .svelte).'
 };
+const featuresStayClearOfShell = {
+	regex: '^(#lib|(\\.\\./)+)/?shell/(?!.*motion)',
+	message: 'src/lib/features/ must not import from shell/ (other than motion tokens).'
+};
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
@@ -115,11 +119,28 @@ export default defineConfig(
 			'no-restricted-imports': [
 				'error',
 				{
+					patterns: [relativeImportsNameTheirExtension, featuresStayClearOfShell]
+				}
+			]
+		}
+	},
+	{
+		// Mapping's layout code runs without the page around it. This reads direct imports;
+		// `engine/boundary.spec.ts` follows the indirect ones.
+		files: ['src/lib/features/mapping/{engine,layout,composition,routing}/**/*.ts'],
+		ignores: ['**/*.spec.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
 					patterns: [
 						relativeImportsNameTheirExtension,
+						featuresStayClearOfShell,
 						{
-							regex: '^(#lib|(\\.\\./)+)/?shell/(?!.*motion)',
-							message: 'src/lib/features/ must not import from shell/ (other than motion tokens).'
+							regex:
+								'^svelte($|/)|\\.svelte(\\.(ts|js))?$|^\\$app/|^@tauri-apps/|^(#lib|\\.{1,2})/(.*/)?((paraglide|i18n)(/|\\.|$)|(client(?!/generated/)|shell|canvas)/)',
+							message:
+								"Mapping's layout code must not import the page: Svelte, $app/, Tauri, translations, client/ (other than generated/), shell/ or canvas/."
 						}
 					]
 				}

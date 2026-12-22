@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { isRemainderIdentity } from './region-identity.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import {
 	branchAnswerIds,
 	collapseBranch,
 	expandBranch,
 	frontier,
-	isRemainderIdentity,
 	normalizeExpansion,
 	parseRemainderIdentity,
 	remainderIdentity,
