@@ -62,8 +62,7 @@
 		Worker,
 		WorkerNote,
 		WorkerNoteEdit,
-		WorkerNoteInput,
-		WorkerTextField
+		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -83,7 +82,6 @@
 		onDeleteWorker: (workerId: string) => Promise<void>;
 		onUpdateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
 		/** Writes one of the Worker's free-text fields from the record panel. */
-		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
 		/** Adds a Note from the record panel, answering the stored record. */
 		onAddNote: (workerId: string, note: WorkerNoteInput) => Promise<Worker>;
 		/** Takes one Note off the Worker by id. */
@@ -118,7 +116,6 @@
 		onUpdateAttribute,
 		onDeleteWorker,
 		onUpdateLanguages,
-		onUpdateField,
 		onAddNote,
 		onDeleteNote,
 		onEditNote,
@@ -1029,7 +1026,6 @@
 					{onShowOnMapping}
 					{onSelectWorker}
 					cohort={record.cohort}
-					{onUpdateField}
 					{onUpdateAttribute}
 					{onAddNote}
 					{onDeleteNote}
@@ -1067,7 +1063,6 @@
 		{onShowOnMapping}
 		{onSelectWorker}
 		cohort={record.cohort}
-		{onUpdateField}
 		{onUpdateAttribute}
 		{onAddNote}
 		{onDeleteNote}

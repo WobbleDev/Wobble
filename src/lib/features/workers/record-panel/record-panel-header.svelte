@@ -7,7 +7,7 @@
 	import { assessmentColorFor } from '#lib/shared/workers/assessment.ts';
 	import { assessmentOptions, type AssessmentOption } from '#lib/domain-vocabulary.ts';
 	import type { Snippet } from 'svelte';
-	import type { Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
+	import type { Worker } from '#lib/domain-vocabulary.ts';
 	import DataTableOptionCell from '../data-table/columns/option-cell.svelte';
 	import RecordPanelField from './record-panel-field.svelte';
 	import RecordPanelContact from './record-panel-contact.svelte';
@@ -32,17 +32,12 @@
 
 	let {
 		worker,
-		onUpdateField,
 		cohort = null,
-		refresh,
 		onSaved,
 		actions: surfaceActions
 	}: {
 		worker: Worker;
-		/** Writes the Worker's Email or Phone, passed on to Contact; the core validates it. */
-		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
 		cohort?: CohortNav | null;
-		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
 		/** A surface's own controls (the sheet's Close). */
 		actions?: Snippet;
@@ -53,8 +48,8 @@
 	const edits = getWorkerEdits();
 
 	/** The Name edit, bound to this Worker by value (see ticket 25). */
-	function saveName({ id, name }: Worker) {
-		return (value: string) => edits.setName({ id, name }, value);
+	function saveName(worker: Worker) {
+		return (value: string) => edits.setText(worker, 'name', value);
 	}
 </script>
 
@@ -71,7 +66,6 @@
 					editValueLabel={(value) => m.workers_edit_name_value({ value })}
 					value={worker.name}
 					placeholder={m.workers_add_name()}
-					workerName={worker.name}
 					draftKey="name"
 					onEdit={saveName(worker)}
 					{onSaved}
@@ -140,6 +134,6 @@
 	{/key}
 	<!-- Under the close button's row, not beside it, so a value gets the panel's full width. -->
 	<div class="mt-1">
-		<RecordPanelContact {worker} {onUpdateField} {refresh} {onSaved} />
+		<RecordPanelContact {worker} {onSaved} />
 	</div>
 </header>

@@ -17,7 +17,8 @@
 		updateWorkerAssessment,
 		updateWorkerAttribute as updateWorkerAttributeRequest,
 		updateWorkerField as updateWorkerFieldRequest,
-		updateWorkerLanguages as updateWorkerLanguagesRequest
+		updateWorkerLanguages as updateWorkerLanguagesRequest,
+		restoreWorkerField
 	} from '#lib/client/worker-writes-api.ts';
 	import type {
 		Agitation,
@@ -25,8 +26,7 @@
 		WorkerAttributeValues,
 		WorkerNote,
 		WorkerNoteEdit,
-		WorkerNoteInput,
-		WorkerTextField
+		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
@@ -44,7 +44,8 @@
 	setWorkerEdits(
 		createWorkerEdits({
 			writeAssessment: updateWorkerAssessment,
-			writeName: (workerId, name) => updateWorkerFieldRequest(workerId, 'name', name),
+			writeText: updateWorkerFieldRequest,
+			restorePhone: (workerId, phone) => restoreWorkerField(workerId, 'phone', phone),
 			refresh: () => activeWorksite.refresh()
 		})
 	);
@@ -87,10 +88,6 @@
 
 	function updateLanguages(workerId: string, languageIds: string[]) {
 		return updateWorkerLanguagesRequest(workerId, languageIds);
-	}
-
-	async function updateField(workerId: string, field: WorkerTextField, value: string) {
-		await updateWorkerFieldRequest(workerId, field, value);
 	}
 
 	function addNote(workerId: string, note: WorkerNoteInput) {
@@ -149,7 +146,6 @@
 		{person}
 		onUpdateAttribute={updateAttribute}
 		onUpdateLanguages={updateLanguages}
-		onUpdateField={updateField}
 		onAddNote={addNote}
 		onDeleteNote={deleteNote}
 		onEditNote={editNote}

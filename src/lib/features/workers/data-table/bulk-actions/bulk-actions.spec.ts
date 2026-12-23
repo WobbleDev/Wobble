@@ -127,9 +127,12 @@ function endpoints(
 			stored.set(workerId, assessment);
 			return { previousAssessment };
 		},
-		// No bulk action edits a Name.
-		writeName: async () => {
-			throw new Error('unexpected Name write');
+		// No bulk action edits a text field.
+		writeText: async () => {
+			throw new Error('unexpected text write');
+		},
+		restorePhone: async () => {
+			throw new Error('unexpected Phone restore');
 		},
 		refresh
 	};

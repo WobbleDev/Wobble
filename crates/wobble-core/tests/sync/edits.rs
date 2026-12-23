@@ -68,8 +68,8 @@ fn every_text_field_of_a_worker_reaches_the_other_device() {
 }
 
 /// One test per row, named for the function in `service.rs` whose edit it protects. The
-/// Assessment and Name rows are named for their field, as `operations/workers/edit.rs` makes
-/// those edits.
+/// Assessment, Name, Email and Phone rows are named for their field, as
+/// `operations/workers/edit.rs` makes those edits.
 macro_rules! cases {
     ($($name:ident: $case:expr,)*) => {$(
         #[test]
@@ -146,7 +146,7 @@ cases! {
         before: json!("Unassessed"),
         after: json!("Leader"),
     },
-    update_worker_field: Case {
+    update_worker_email: Case {
         setup: |a| vec![a.add_worker("Ada Example")],
         request: |_, ids| {
             patch(&ids[0], json!({ "field": "email", "value": "ada@example.test" }))
@@ -156,6 +156,15 @@ cases! {
         },
         before: json!(["Ada Example", "", ""]),
         after: json!(["Ada Example", "ada@example.test", ""]),
+    },
+    update_worker_phone: Case {
+        setup: |a| vec![a.add_worker("Ada Example")],
+        request: |_, ids| patch(&ids[0], json!({ "field": "phone", "value": "555-010-0101" })),
+        check: |peer, ids| {
+            json!(["name", "email", "phone"].map(|column| peer.worker(&ids[0], column)))
+        },
+        before: json!(["Ada Example", "", ""]),
+        after: json!(["Ada Example", "", "(555) 010-0101"]),
     },
     update_worker_name: Case {
         setup: |a| vec![a.add_worker("Ada Example")],
