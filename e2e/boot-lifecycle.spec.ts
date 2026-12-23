@@ -82,10 +82,11 @@ test('a new process locks existing data and exact credentials restore the same d
 		expect((await app.request.post('/api/worksite')).status()).toBe(423);
 		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
 		await page.getByLabel('Confirm passphrase', { exact: true }).fill(passphrase);
+		// Creating storage takes seconds of CPU on a busy machine, past a poll's 5 s: wait for
+		// the reply itself.
+		const storageCreated = page.waitForResponse('**/api/boot-create');
 		await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
-		await expect
-			.poll(async () => (await (await app.request.get('/api/boot-status')).json()).state)
-			.toBe('open');
+		expect((await storageCreated).status()).toBe(200);
 		const created = await app.request.post('/api/worksite');
 		expect(created.status()).toBe(201);
 		const renamed = await app.request.put('/api/worksite', { data: { name: 'Private Worksite' } });
