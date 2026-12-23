@@ -43,6 +43,7 @@ const groupNames = [
 ];
 
 // [free disk the step may use in GB, estimated minutes for all its samples]
+const shimGb = process.argv.includes('--small-target') ? 0.9 : 2.2;
 const cost = {
 	'npm-ci': [0.8, 3],
 	'vite-cold': [0.2, 3],
@@ -73,7 +74,7 @@ const cost = {
 	'tauri-edit': [4, 20],
 	'worktree-create': [0.3, 2],
 	'worktree-shim-noedit': [0.6, 15],
-	'worktree-shim-own-copy': [2.2, 15],
+	'worktree-shim-own-copy': [shimGb, 15],
 	merge: [0.3, 75]
 };
 const commandTimeoutMin = 90;
@@ -735,7 +736,7 @@ groups.setup = async () => {
 const need = (key) => ({ needGb: cost[key][0], estimateMin: cost[key][1] });
 /** The same, plus the dev shim's first build where the step will have to make it. */
 const needShim = (key) => ({
-	needGb: cost[key][0] + (existsSync(inRepo('target/debug/wobble-dev-shim')) ? 0 : 2.2),
+	needGb: cost[key][0] + (existsSync(inRepo('target/debug/wobble-dev-shim')) ? 0 : shimGb),
 	estimateMin: cost[key][1]
 });
 const clearVite = () => {
