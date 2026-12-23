@@ -17,8 +17,11 @@ pub(crate) enum WorkerEdit {
         /// What an Undo believes is stored. The edit is refused when something else is.
         expected: Option<AssessmentOption>,
     },
-    /// The Name, already trimmed and checked against `is_worker_name`.
-    Name { value: String },
+    /// One free-text field. The value arrives already trimmed and validated.
+    Text {
+        field: WorkerTextField,
+        value: String,
+    },
 }
 
 /// What an edit did.
@@ -54,8 +57,8 @@ pub(crate) fn edit_worker(
             }
             set_worker_assessment(&tx, worksite, worker_id, *value)?
         }
-        WorkerEdit::Name { value } => {
-            set_worker_text(&tx, worksite, worker_id, WorkerTextField::Name, value)?
+        WorkerEdit::Text { field, value } => {
+            set_worker_text(&tx, worksite, worker_id, *field, value)?
         }
     };
     if !found {

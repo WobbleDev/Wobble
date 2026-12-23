@@ -33,32 +33,6 @@ impl WorkerTextField {
             .into_iter()
             .find(|candidate| candidate.key() == field)
     }
-
-    /// The contact detail this field is, or `None` for the Name.
-    pub fn contact(self) -> Option<WorkerContactField> {
-        match self {
-            WorkerTextField::Name => None,
-            WorkerTextField::Email => Some(WorkerContactField::Email),
-            WorkerTextField::Phone => Some(WorkerContactField::Phone),
-        }
-    }
-}
-
-/// A text field that `update_worker_field` still writes. Name is not one: it is an edit of
-/// `operations/workers/edit.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerContactField {
-    Email,
-    Phone,
-}
-
-impl From<WorkerContactField> for WorkerTextField {
-    fn from(field: WorkerContactField) -> Self {
-        match field {
-            WorkerContactField::Email => WorkerTextField::Email,
-            WorkerContactField::Phone => WorkerTextField::Phone,
-        }
-    }
 }
 
 /// A Name holds something besides spaces.

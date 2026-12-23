@@ -22,12 +22,12 @@
 		WorkerAttributeValues,
 		WorkerNote,
 		WorkerNoteEdit,
-		WorkerNoteInput,
-		WorkerTextField
+		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { emptyValue } from '#lib/domain-vocabulary.ts';
 	import RecordPanelHeader from './record-panel-header.svelte';
+	import { textFieldLabel } from '../worker-edits.ts';
 	import RecordPanelAttributes from './record-panel-attributes.svelte';
 	import RecordPanelLanguages from './record-panel-languages.svelte';
 	import RecordPanelNotes from './record-panel-notes.svelte';
@@ -80,8 +80,6 @@
 		origin?: RecordOrigin | null;
 		/** Selects another Worker (a Relationship chip was clicked). */
 		onSelectWorker?: (workerId: string) => void;
-		/** Writes one of the Worker's free-text fields; the core validates it. */
-		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
 		/** Writes one Attribute's answer(s) from the record panel. */
 		onUpdateAttribute: (
 			workerId: string,
@@ -139,7 +137,6 @@
 		onSelectWorker,
 		cohort = null,
 		origin = null,
-		onUpdateField,
 		onUpdateAttribute,
 		onAddNote,
 		onDeleteNote,
@@ -315,11 +312,6 @@
 	 * was handed when its edit runs, so its Undo still names that Worker after the
 	 * selection has moved on (ticket 25).
 	 */
-	function fieldLabel(field: WorkerTextField): string {
-		if (field === 'name') return m.workers_field_name();
-		return field === 'email' ? m.workers_field_email() : m.workers_field_phone();
-	}
-
 	function forWorker<A extends unknown[], R>(
 		workerId: string,
 		write: (workerId: string, ...args: A) => R
@@ -383,9 +375,6 @@
 					editValueLabel={(value) => m.workers_edit_name_value({ value })}
 					value=""
 					placeholder={m.workers_add_name()}
-					workerName={m.workers_unnamed_worker()}
-					onSave={() => Promise.resolve()}
-					refresh={onRefresh}
 					onCreate={onCreateWithAttributes}
 					onCancelCreate={creating.onCancel}
 				/>
@@ -417,13 +406,11 @@
 		{#key `${worker.id}:${panelDraft.editorRevision}`}
 			<RecordPanelHeader
 				{worker}
-				{onUpdateField}
 				cohort={cohort &&
 				(cohort.total > 0 || cohort.outsideFilters) &&
 				(presentation === 'sheet' || cohort.guided)
 					? cohort
 					: null}
-				refresh={onRefresh}
 				onSaved={onEditSaved}
 				{actions}
 			/>
@@ -466,7 +453,7 @@
 								{#each panelDraft.differences as difference (difference.field)}
 									<li>
 										{m.workers_draft_compare({
-											field: fieldLabel(difference.field),
+											field: textFieldLabel(difference.field),
 											saved: difference.saved || m.workers_draft_compare_empty(),
 											draft: difference.draft || m.workers_draft_compare_empty()
 										})}

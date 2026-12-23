@@ -68,8 +68,8 @@ fn every_text_field_of_a_worker_reaches_the_other_device() {
 }
 
 /// One test per row, named for the function in `service.rs` whose edit it protects. The
-/// Assessment and Name rows are named for their field, as `operations/workers/edit.rs` makes
-/// those edits.
+/// Assessment, Name, Email and Phone rows are named for their field, as
+/// `operations/workers/edit.rs` makes those edits.
 macro_rules! cases {
     ($($name:ident: $case:expr,)*) => {$(
         #[test]
