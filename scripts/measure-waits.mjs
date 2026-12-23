@@ -5,7 +5,7 @@
 // Standalone on purpose: copied out with `git show` and run from anywhere.
 // Needs Node 22.18+, git, cargo and perl; runs on macOS and Linux.
 // Usage: node measure-waits.mjs --source <checkout> --commit <sha> --dir <new folder>
-//          [--only group,…] [--skip step,…] [--quick] [--until <ISO time>] [--floor-gb 8]
+//          [--only group,…] [--skip step,…] [--samples <most>] [--quick] [--until <ISO time>] [--floor-gb 8]
 //          [--history <checkout>] [--small-target]
 //        `--small-target` leaves debug info out of every build outside the `rust` group, to save disk.
 //        node measure-waits.mjs --report <results.json>
@@ -37,6 +37,7 @@ const groupNames = [
 	'servers',
 	'focused-browser',
 	'verify',
+	'app',
 	'worktrees',
 	'merge',
 	'history'
@@ -71,7 +72,8 @@ const cost = {
 	'verify-css': [0.3, 40],
 	'verify-rust-cold': [12, 45],
 	'verify-rust': [3, 45],
-	'tauri-edit': [4, 20],
+	'tauri-cold': [process.argv.includes('--small-target') ? 2 : 4, 15],
+	'tauri-edit': [0.5, 5],
 	'worktree-create': [0.3, 2],
 	'worktree-shim-noedit': [0.6, 15],
 	'worktree-shim-own-copy': [shimGb, 15],
@@ -81,9 +83,18 @@ const commandTimeoutMin = 90;
 
 const args = parseArgs({
 	options: Object.fromEntries([
-		...['source', 'commit', 'dir', 'only', 'skip', 'until', 'floor-gb', 'history', 'report'].map(
-			(name) => [name, { type: 'string' }]
-		),
+		...[
+			'source',
+			'commit',
+			'dir',
+			'only',
+			'skip',
+			'samples',
+			'until',
+			'floor-gb',
+			'history',
+			'report'
+		].map((name) => [name, { type: 'string' }]),
 		...['quick', 'small-target'].map((name) => [name, { type: 'boolean' }])
 	])
 }).values;
@@ -514,7 +525,10 @@ let group;
  * is in place around each sample; `plant` a regression to run once, which must fail.
  */
 async function measure(id, options, work) {
-	const { samples = 1, needGb, estimateMin, before, after } = options;
+	const { needGb, before, after } = options;
+	const planned = options.samples ?? 1;
+	const samples = quick ? 1 : Math.min(planned, Number(args.samples ?? planned));
+	const estimateMin = (options.estimateMin * samples) / planned;
 	// A step left out on request keeps what an earlier run measured.
 	if (skip.includes(id) && results.steps[id]) return;
 	const step = (results.steps[id] = {
@@ -602,7 +616,7 @@ async function measure(id, options, work) {
 		currentLog = logName();
 		writeFileSync(currentLog, '');
 		await before?.();
-		for (let index = 0; index < (quick ? 1 : samples); index++) {
+		for (let index = 0; index < samples; index++) {
 			if (!(await sample())) await sample();
 		}
 		for (let more = 0; more < 2 && estimateMin < 5 && spread(); more++) await sample();
@@ -1326,22 +1340,22 @@ groups.verify = async () => {
 		);
 	}
 	if (!results.steps['verify-rust'].skipped) results.facts.targetAfterVerifyGb = targetGb();
+};
+
+/** The app's own build, with all cores as `tauri dev` has it. It opens no window. */
+groups.app = async () => {
 	const tauri = 'cargo build -p wobble-tauri';
 	await measure(
-		'tauri-edit',
-		{
-			command: `CARGO_BUILD_JOBS=1 ${tauri}`,
-			samples: 3,
-			edit: 'rust',
-			...need('tauri-edit'),
-			async before() {
-				await ensureBuild();
-				await must(tauri, { extra: oneJob });
-			}
-		},
-		() => cargo(tauri, { warm: true })
+		'tauri-cold',
+		{ command: tauri, cold: true, ...need('tauri-cold'), before: ensureBuild },
+		() => cargo(tauri, { extra: {} })
 	);
-	if (!results.steps['tauri-edit'].skipped) results.facts.targetAfterTauriGb = targetGb();
+	await measure(
+		'tauri-edit',
+		{ command: tauri, samples: 3, edit: 'rust', ...need('tauri-edit') },
+		() => cargo(tauri, { extra: {}, warm: true })
+	);
+	results.facts.targetAfterTauriGb = targetGb();
 };
 
 const second = '.claude/worktrees/second';
