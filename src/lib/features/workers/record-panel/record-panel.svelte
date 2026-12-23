@@ -533,7 +533,7 @@
 					headingId="record-attributes"
 					refresh={onRefresh}
 					onSaved={onEditSaved}
-					onUpdate={(attributeId, value) => onUpdateAttribute(worker.id, attributeId, value)}
+					onUpdate={forWorker(worker.id, onUpdateAttribute)}
 				/>
 				{#if onUpdateLanguages}
 					<RecordPanelLanguages
