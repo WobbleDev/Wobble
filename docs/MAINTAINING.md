@@ -201,6 +201,12 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   `node scripts/verify.mjs --e2e-only --part 1` (add `--full` for the whole merge set). GitHub
   runs five macOS jobs at once, so a second PR's jobs may wait for a runner. The nightly run
   covers everything, including WebKit.
+- Fresh Linux machine: `scripts/linux-setup.sh` installs the system packages, `npm ci`, gitleaks
+  and the Rust packages, and builds ahead for as long as its time budget allows. CI's Rust job
+  takes the package list from it (`linux-setup.sh packages`). A cloud machine image runs the whole
+  script once, from the folder above the clone, with
+  `if [ -f Wobble/scripts/linux-setup.sh ]; then bash Wobble/scripts/linux-setup.sh || true; fi`.
+  It turns debug information off for builds on that machine (`~/.cargo/config.toml`).
 - Release smoke test: `.github/workflows/release-smoke.yml` builds the release app on macOS
   (`npx tauri build --bundles app`) and runs `scripts/smoke-release-app.sh`, which launches it and
   checks it stays up before quitting it. It is not a required check. Publishing, tagging, signing
