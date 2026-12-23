@@ -1203,10 +1203,12 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 		await editor(page).getByRole('radio', { name: 'Front of House' }).press('Escape');
 		await expect(trigger).toBeFocused();
 
-		// The editor is a popover over the panel: opening it moves no row.
+		// The editor is a popover over the panel: opening it moves no row. The click must not scroll:
+		// the trigger is near the panel's foot, where Playwright's own scroll, above all on a retry
+		// while something is still sliding, moves every row (#506).
 		const rowBefore = (await row.boundingBox())!;
 		const nextBefore = (await attributeRow(ada, 'Shifts').boundingBox())!;
-		await trigger.click();
+		await trigger.click({ scroll: 'none' });
 		const front = editor(page).getByRole('radio', { name: 'Front of House' });
 		await expect(front).toBeFocused();
 		await expect(front).toBeChecked();
