@@ -22,9 +22,9 @@
 		freeCanvasInMap,
 		freeCanvasInsets as readFreeCanvasInsets
 	} from '../layout/graph-free-canvas.ts';
-	import { cameraForSize, referenceFromCamera, noAnswerWords } from '../map-view-model.ts';
+	import { noAnswerWords } from '../map-view-model.ts';
 	import { smallNetworkLimit } from '../engine/types.ts';
-	import { framingPadding, labelGap } from '../engine/geometry.ts';
+	import { framingPadding } from '../engine/geometry.ts';
 	import { createSceneEngine, sceneFrame, sceneText, type SceneInput } from '../engine/scene.ts';
 	import {
 		applyManual,
@@ -42,12 +42,12 @@
 		textFontRequests
 	} from '../labels/graph-text-metrics.ts';
 	import { estimateTextSnapshot, nameFontPx, type TextSnapshot } from '../engine/text.ts';
-	import { boundsOf, frameWithNames, type Rect } from '../labels/map-name-framing.ts';
+	import { boundsOf, type Rect } from '../labels/map-name-framing.ts';
 	import { regionCounts } from '../map-reading.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { cubicInOut, cubicOut } from 'svelte/easing';
-	import { resolveIsolateReturn, type IsolateReturnSnapshot } from './isolate-return.ts';
-	import { computeDossierPanOffset, type ScreenRect } from './dossier-pan.ts';
+	import { createMapCamera, isolateGlideMs, type DossierBoxes } from './map-camera.svelte.ts';
+	import type { ScreenRect } from './dossier-pan.ts';
 	import {
 		canonicalPairKey,
 		recentRelationship
@@ -55,7 +55,6 @@
 	import type { WorkerGraphNode } from '../engine/graph.ts';
 	import type { MapViewModel } from '../map-view-model.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
-	import { afterMeasuredMapSurface } from '../map-readiness.ts';
 	import { interpretMapKey } from '../map-keyboard.ts';
 	import {
 		drawnNodeRadius,
@@ -169,10 +168,6 @@
 		children
 	}: Props = $props();
 
-	let fittingNames = $state(false);
-	let nameFitFrame: number | undefined;
-	/** 7.13: exact camera/reference captured once before entering Isolate. */
-	let isolateReturn: IsolateReturnSnapshot | undefined;
 	function currentIsolateReturnKey(): string {
 		return [
 			worksiteId,
@@ -186,7 +181,49 @@
 			settled.revision
 		].join('|');
 	}
-	let suppressDossierNudge = false;
+
+	/** Where the camera stands: framing, resize, Isolate and back, Reset, and the dossier nudge. */
+	const camera = createMapCamera({
+		panZoom: () => panZoom,
+		reducedMotion: () => reducedMotion,
+		size: () => ({ width, height }),
+		freeCanvas: () => freeCanvas,
+		layoutCanvas: () => layoutCanvas,
+		layoutKey: () => layoutKey,
+		fitKey: () => fitKey,
+		returnKey: currentIsolateReturnKey,
+		manualRevision: () => manualRevision,
+		measured: () => firstMeasured,
+		isolated: () => viewModel.isolated,
+		grouped: () => groupingAttribute !== undefined,
+		composed: () => hasPacket,
+		composedCap: () => groupedFitCap,
+		frame: () => settledFrame,
+		wholeFrame: () =>
+			sceneFrame({
+				arrangement: settled,
+				composed: scene.composed,
+				grouped: groupingAttribute !== undefined,
+				visibleNodes: viewModel.layoutNodes,
+				radiusFor: baseRadiusFor
+			}),
+		dots: () =>
+			viewModel.visibleNodes.flatMap((node) => {
+				const point = settled.positions.get(node.id);
+				return point ? [{ ...point, radius: baseRadiusFor(node) }] : [];
+			}),
+		landed: () => landed,
+		restingNameBoxes,
+		namesClipped,
+		onReframe: finishReveal,
+		onFramed: signalReady,
+		onFirstFrame: startFirstReveal,
+		selectedId: () => viewModel.selectedId,
+		sceneReady: () => sceneReady,
+		isolateMoving: () => isolateTransitionActive,
+		docked: () => floatingChrome.current && surfaceElement !== undefined,
+		dossierBoxes
+	});
 
 	/** 7.17: active transient relationship cue pair keys (pairKey -> active). */
 	let activeCueKeys = $state<ReadonlySet<string>>(new Set());
@@ -228,96 +265,36 @@
 		revealFrame = requestAnimationFrame(step);
 	}
 
-	/**
-	 * The camera a Free map's first framing settled on, once its standing names were fitted
-	 * clear of the canvas edge and the floating keys, and the canvas size it is valid for.
-	 * Reset returns to it: a name keeps its offset from its dot on screen, so any other pan
-	 * can stand one under a key it was placed clear of (#190).
-	 */
-	let fitCamera: { key: string; size: string; revision: number; camera: Camera } | undefined;
-
-	function savedFreeFrame(): Camera | undefined {
-		if (
-			fitCamera?.key !== fitKey ||
-			fitCamera.size !== `${width}x${height}` ||
-			fitCamera.revision !== manualRevision
-		)
-			return undefined;
-		return fitCamera.camera;
-	}
-
-	/** Finish whole-map framing against the names the renderer actually placed. */
-	function finishNameFit(bounds: Rect) {
-		if (nameFitFrame !== undefined) cancelAnimationFrame(nameFitFrame);
-		fittingNames = true;
-		let attempts = 0;
-		let clearFrames = 0;
-		const check = () => {
-			if (!landed || panZoom.animating) {
-				nameFitFrame = requestAnimationFrame(check);
-				return;
-			}
-			const layer = panZoom.layer;
-			const svg = layer?.ownerSVGElement;
-			const matrix = layer?.getScreenCTM();
-			const viewport = nameViewport();
-			const excluded = nameChrome(panZoom);
-			const clipped =
-				matrix &&
-				viewport &&
-				[...(layer?.querySelectorAll('text[data-node-label]') ?? [])].some((name) => {
-					const screen = name.getBoundingClientRect();
-					const box = {
-						left: (screen.left - matrix.e) / matrix.a,
-						right: (screen.right - matrix.e) / matrix.a,
-						top: (screen.top - matrix.f) / matrix.d,
-						bottom: (screen.bottom - matrix.f) / matrix.d
-					};
-					return (
-						box.left < viewport.left ||
-						box.right > viewport.right ||
-						box.top < viewport.top ||
-						box.bottom > viewport.bottom ||
-						excluded.some(
-							(reserved) =>
-								box.left < reserved.right &&
-								box.right > reserved.left &&
-								box.top < reserved.bottom &&
-								box.bottom > reserved.top
-						)
-					);
-				});
-			if (svg && !clipped && clearFrames++ < 2) {
-				nameFitFrame = requestAnimationFrame(check);
-				return;
-			}
-			if (clipped) clearFrames = 0;
-			if (svg && clipped && attempts++ < 24) {
-				const camera = panZoom.targetFor(bounds, framingPadding, undefined, panZoom.zoom * 0.97);
-				if (camera) {
-					panZoom.framedZoom = camera.zoom;
-					panZoom.setView(camera);
-					if (groupingAttribute === undefined)
-						anchorFreeNames({ zoom: camera.zoom, panX: camera.panX, panY: camera.panY });
-					nameFitFrame = requestAnimationFrame(check);
-					return;
-				}
-			}
-			nameFitFrame = undefined;
-			fittingNames = false;
-			// The camera is final only now, so this is where Free's names take their anchor.
-			if (groupingAttribute === undefined) {
-				anchorFreeNames();
-				fitCamera = {
-					key: untrack(() => fitKey),
-					revision: manualRevision,
-					size: `${width}x${height}`,
-					camera: { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY }
-				};
-			}
-			signalReady();
-		};
-		nameFitFrame = requestAnimationFrame(check);
+	/** Whether any drawn name crosses the canvas edge or a floating key; undefined with no map. */
+	function namesClipped(): boolean | undefined {
+		const layer = panZoom.layer;
+		if (!layer?.ownerSVGElement) return undefined;
+		const matrix = layer.getScreenCTM();
+		const viewport = nameViewport();
+		if (!matrix || !viewport) return false;
+		const excluded = nameChrome(panZoom);
+		return [...layer.querySelectorAll('text[data-node-label]')].some((name) => {
+			const screen = name.getBoundingClientRect();
+			const box = {
+				left: (screen.left - matrix.e) / matrix.a,
+				right: (screen.right - matrix.e) / matrix.a,
+				top: (screen.top - matrix.f) / matrix.d,
+				bottom: (screen.bottom - matrix.f) / matrix.d
+			};
+			return (
+				box.left < viewport.left ||
+				box.right > viewport.right ||
+				box.top < viewport.top ||
+				box.bottom > viewport.bottom ||
+				excluded.some(
+					(reserved) =>
+						box.left < reserved.right &&
+						box.right > reserved.left &&
+						box.top < reserved.bottom &&
+						box.bottom > reserved.top
+				)
+			);
+		});
 	}
 
 	/** An explicit search centres the match in the space beside its dossier.
@@ -325,13 +302,7 @@
 	function reveal(id: string) {
 		const point = drawn.get(id);
 		if (!point || viewModel.isolated || !sceneReady) return;
-		const camera = panZoom.targetFor({ ...point, width: 0, height: 0 }, 0, undefined, panZoom.zoom);
-		if (!camera) return;
-		if (reducedMotion) {
-			panZoom.setView(camera);
-			return;
-		}
-		panZoom.glideTo(camera, { start: performance.now(), duration: MOTION_MS.slow });
+		if (!camera.goTo(point)) return;
 		const ring = surfaceElement?.querySelector(
 			`[data-node-id="${CSS.escape(id)}"] [data-focus-ring]`
 		);
@@ -339,103 +310,6 @@
 			[{ strokeWidth: '2.5px' }, { strokeWidth: '5px', offset: 0.68 }, { strokeWidth: '2.5px' }],
 			{ duration: MOTION_MS.travel, easing: 'ease-in-out' }
 		);
-	}
-
-	/**
-	 * Recovers the view: the drawn Workers are centred in the free canvas at the
-	 * view's 100% (the whole-map framing), so
-	 * a panned-away map — and an isolated neighbourhood — comes back whole. It never
-	 * changes what is drawn, so it never leaves Isolate.
-	 */
-	function resetFrame() {
-		const bounds = drawnBounds();
-		if (!bounds) {
-			panZoom.resetView();
-			return;
-		}
-		if (viewModel.isolated) {
-			panZoom.centreOn(isolatedBounds() ?? bounds);
-			return;
-		}
-		// A Free map resets to the frame that holds its resting names too, at the whole-map
-		// framing's zoom or, when the window has since shrunk, only as much lower as they need.
-		const dots = groupingAttribute === undefined && !viewModel.isolated ? settledFrame : undefined;
-		if (dots) {
-			// On the canvas the map was framed for, Reset goes back to that framing itself. A
-			// resized canvas is framed afresh below, to the frame that holds its names.
-			const saved = savedFreeFrame();
-			if (saved && !chrome.right) {
-				panZoom.setView(saved);
-				panZoom.framedZoom = saved.zoom;
-				wholeMapFramedZoom = saved.zoom;
-				anchorFreeNames();
-				return;
-			}
-			const zoomFor = (frame: Rect) => {
-				const fit = panZoom.targetFor(frame, framingPadding)?.zoom;
-				return fit === undefined ? undefined : Math.min(panZoom.framedZoom, fit);
-			};
-			const { frame, zoom } = frameWithNames({ dots, namesAt: restingNameBoxes, zoomFor });
-			panZoom.centreOn(frame, zoom);
-			wholeMapFramedZoom = panZoom.framedZoom;
-			// Reset refits the camera, so it also refits the names' anchor.
-			anchorFreeNames();
-			return;
-		}
-		// A composed drawing resets to its initial frame: its packet's own fit, with no name-fit
-		// pass, so the screen-fixed labels keep the map space the packet evaluated.
-		if (hasPacket && !viewModel.isolated && settledFrame) {
-			const camera = panZoom.fitTo(settledFrame, framingPadding, groupedFitCap);
-			if (camera) {
-				panZoom.framedZoom = camera.zoom;
-				wholeMapFramedZoom = camera.zoom;
-			}
-			return;
-		}
-		panZoom.centreOn(bounds);
-	}
-
-	/** The extent of the isolated neighbourhood in map coordinates, padded for dot radii and labels. */
-	function isolatedBounds(): Rect | undefined {
-		if (viewModel.visibleNodes.length === 0) return undefined;
-		let minX = Number.POSITIVE_INFINITY;
-		let minY = Number.POSITIVE_INFINITY;
-		let maxX = Number.NEGATIVE_INFINITY;
-		let maxY = Number.NEGATIVE_INFINITY;
-
-		for (const node of viewModel.visibleNodes) {
-			const point = settled.positions.get(node.id);
-			if (!point) continue;
-			const margin = baseRadiusFor(node) + labelGap;
-			minX = Math.min(minX, point.x - margin);
-			minY = Math.min(minY, point.y - margin);
-			maxX = Math.max(maxX, point.x + margin);
-			maxY = Math.max(maxY, point.y + margin);
-		}
-
-		if (minX === Number.POSITIVE_INFINITY) return undefined;
-		return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-	}
-
-	/** The extent of every drawn dot in map coordinates: what a reset centres. */
-	function drawnBounds(): { x: number; y: number; width: number; height: number } | undefined {
-		const positions = targetPositions;
-		let minX = Number.POSITIVE_INFINITY;
-		let minY = Number.POSITIVE_INFINITY;
-		let maxX = Number.NEGATIVE_INFINITY;
-		let maxY = Number.NEGATIVE_INFINITY;
-
-		for (const node of viewModel.visibleNodes) {
-			const point = positions.get(node.id);
-			if (!point) continue;
-			minX = Math.min(minX, point.x);
-			minY = Math.min(minY, point.y);
-			maxX = Math.max(maxX, point.x);
-			maxY = Math.max(maxY, point.y);
-		}
-
-		if (minX === Number.POSITIVE_INFINITY) return undefined;
-		return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 	}
 
 	let width = $state(720);
@@ -461,295 +335,12 @@
 	const freeCanvas = $derived(freeCanvasBox(surface, chrome));
 
 	$effect(() => {
-		const box = freeCanvas;
-		panZoom.setInsets(box.y, height - (box.y + box.height), box.x, width - (box.x + box.width));
+		camera.applyInsets();
 	});
 
-	// A resize refits the camera, not the arrangement. The camera shown is a pure
-	// function of the live size: a reference camera, held in the layout canvas's
-	// frame, scaled by how far the canvas has since shrunk or grown. The organizer's
-	// own pan and zoom (and the framing) update the reference. Isolate's fit already
-	// follows the free canvas, so there the camera is only read.
-	let referenceCamera = { zoom: 1, panX: 0, panY: 0 };
-	/** The whole-map framing at the layout size; a resize scales it with the camera. */
-	let referenceFramedZoom = 1;
-	/** The whole-map framing's zoom, kept stable during Isolate so dot counter-scaling stays anchored. */
-	let wholeMapFramedZoom = $state(1);
-	let shownCamera: { zoom: number; panX: number; panY: number } | undefined;
-	let shownLayout: object | undefined;
-	$effect(() => {
-		const live = { width, height };
-		const layout = { width: layoutCanvas.width, height: layoutCanvas.height };
-		const current = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
-		const isolated = viewModel.isolated;
-		untrack(() => {
-			const relaid = shownLayout !== layoutCanvas;
-			const changed =
-				!shownCamera ||
-				current.zoom !== shownCamera.zoom ||
-				current.panX !== shownCamera.panX ||
-				current.panY !== shownCamera.panY;
-			shownLayout = layoutCanvas;
-			if (changed || relaid || isolated) {
-				referenceCamera = referenceFromCamera({ camera: current, layout, live });
-				referenceFramedZoom = referenceFromCamera({
-					camera: { zoom: panZoom.framedZoom, panX: 0, panY: 0 },
-					layout,
-					live
-				}).zoom;
-				shownCamera = current;
-				return;
-			}
-			// The 100% follows the window too, or the zoom limits — set from it —
-			// stay at the old size: a shrunk window left the camera pinned at the
-			// floor, and the wheel could not zoom out at all.
-			panZoom.framedZoom = cameraForSize({
-				reference: { zoom: referenceFramedZoom, panX: 0, panY: 0 },
-				layout,
-				live
-			}).zoom;
-			wholeMapFramedZoom = panZoom.framedZoom;
-			panZoom.setView(cameraForSize({ reference: referenceCamera, layout, live }));
-			shownCamera = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
-		});
-	});
-
-	function afterMeasuredSurface(frame: () => void) {
-		return afterMeasuredMapSurface(
-			() => ({
-				surface: { width, height },
-				svg: panZoom.layer?.ownerSVGElement?.getBoundingClientRect()
-			}),
-			frame
-		);
-	}
-
-	let fittedKey = '';
-	/** Whether the last framing was Isolate's, so the framing that leaves it glides back. */
-	let fitWasIsolated = false;
-	/**
-	 * What the camera was last framed for, readable by the drawing's readiness. Empty until
-	 * the first framing: until then the drawing waits unseen, because it would otherwise
-	 * show for a frame or two at the unframed camera, a fragment in a corner, before the
-	 * fitted map replaces it.
-	 */
-	let fittedMirror = $state('');
-
-	// Re-frame when the visible set changes, so a filtered map fills the canvas
-	// again. The first load frames the whole map too, so a narrow screen sees the
-	// worksite instead of a body running off both edges. An ungrouped first frame
-	// keeps its natural size rather than zooming a sparse map up to the ceiling.
-	$effect(() => {
-		// Every re-frame trigger is named here: the visible set, Isolate's focus, and the
-		// layout key (data, filters, Grouping, Sub-grouping, layout mode). A dot drag changes
-		// the arrangement without changing this key, and must not jump the camera under the
-		// pointer: the anchor stays and the names follow their dots at the kept sides. There
-		// is no public arrangement revision to add without reframing on every drag.
-		// Isolating, or isolating someone else, is a new frame over the same dots.
-		const key = fitKey;
-		if (!firstMeasured || !panZoom.layer || layoutCanvas.key !== layoutKey || key === fittedKey)
-			return;
-
-		const isInitial = fittedKey === '';
-		// Leaving Isolate travels back on the same timed glide that went in.
-		const leavingIsolate = fitWasIsolated;
-		const enteringIsolate = !fitWasIsolated && viewModel.isolated;
-		fitWasIsolated = viewModel.isolated;
-
-		if (!isInitial) finishReveal();
-
-		// 7.13: capture the pre-Isolate painted camera once, before the first camera mutation.
-		if (enteringIsolate && !isolateReturn) {
-			const currentCam = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
-			const layoutSize = { width: layoutCanvas.width, height: layoutCanvas.height };
-			const liveSize = { width, height };
-			isolateReturn = {
-				key: currentIsolateReturnKey(),
-				camera: currentCam,
-				framedZoom: panZoom.framedZoom,
-				width,
-				height,
-				layout: layoutSize,
-				reference: referenceFromCamera({ camera: currentCam, layout: layoutSize, live: liveSize }),
-				referenceFramedZoom: referenceFromCamera({
-					camera: { zoom: panZoom.framedZoom, panX: 0, panY: 0 },
-					layout: layoutSize,
-					live: liveSize
-				}).zoom
-			};
-		}
-
-		// Isolate frames its neighbourhood with the shared camera rather than moving dots.
-		if (viewModel.isolated) {
-			const frameIsolate = () => {
-				fittedKey = key;
-				fittedMirror = key;
-				if (isInitial) {
-					const wholeBox = sceneFrame({
-						arrangement: settled,
-						composed: scene.composed,
-						grouped: groupingAttribute !== undefined,
-						visibleNodes: viewModel.layoutNodes,
-						radiusFor: baseRadiusFor
-					});
-					const wholeCamera = wholeBox
-						? panZoom.targetFor(
-								wholeBox,
-								framingPadding,
-								groupingAttribute === undefined ? 1.2 : undefined
-							)
-						: undefined;
-					if (wholeCamera) wholeMapFramedZoom = wholeCamera.zoom;
-				}
-				const bounds = isolatedBounds();
-				const camera = bounds ? panZoom.targetFor(bounds, 56, wholeMapFramedZoom * 3) : undefined;
-				freeAnchorCamera = undefined;
-				if (camera) {
-					panZoom.framedZoom = camera.zoom;
-					if (isInitial || reducedMotion) panZoom.setView(camera);
-					else {
-						isolateTargetCamera = camera;
-						panZoom.glideTo(camera, { start: performance.now(), duration: glideDuration });
-					}
-				} else {
-					panZoom.framedZoom = 1;
-					panZoom.resetView();
-				}
-				signalReady();
-			};
-			const cancel = afterMeasuredSurface(frameIsolate);
-			return () => cancel();
-		}
-
-		// Grouped is exactly when the map draws regions.
-		const framed = groupingAttribute !== undefined;
-		const fitCap = framed ? groupedFitCap : 1.2;
-
-		const target = settledFrame;
-		const staticFrame = reducedMotion;
-		/** Free: the dots' frame with the names that stand at rest, and the zoom they fit at. */
-		const withNames = (dots: Rect) =>
-			frameWithNames({
-				dots,
-				namesAt: restingNameBoxes,
-				zoomFor: (box) => panZoom.targetFor(box, framingPadding, fitCap)?.zoom
-			});
-		const frame = () => {
-			fittedKey = key;
-			fittedMirror = key;
-
-			// The first frame is placed at once, so no animation is still moving under
-			// the pointer when the organizer starts to interact. Later frames travel to
-			// the predicted resting extent; reduced motion frames the real rendered box
-			// once the static pass has painted it. A composed drawing is the exception: its
-			// names and headings were placed at the camera that frames the packet's own
-			// frame, so every framing of it, the first or a re-solve's, goes there. The
-			// rendered box also holds the names drawn before the re-solve, and framing it
-			// pans the drawing away from the camera the packet was solved for, which can
-			// leave a reused name under a floating key (#210).
-			// Whichever way it arrives, the whole-map framing is the view's 100%.
-			// Reuse the whole-map fit, including its sparse-map cap and name adjustments.
-			// Measuring the outgoing Isolate drawing can leave the map magnified.
-			// 7.13: restore the pre-Isolate camera when returning with the same base key.
-			let resolvedReturn: ReturnType<typeof resolveIsolateReturn> | undefined;
-			if (leavingIsolate) {
-				resolvedReturn = resolveIsolateReturn(isolateReturn, {
-					key: currentIsolateReturnKey(),
-					width,
-					height,
-					layout: { width: layoutCanvas.width, height: layoutCanvas.height }
-				});
-				isolateReturn = undefined;
-				suppressDossierNudge = true;
-			}
-			const saved = leavingIsolate && !framed ? savedFreeFrame() : undefined;
-			if (resolvedReturn) {
-				panZoom.framedZoom = resolvedReturn.framedZoom;
-				wholeMapFramedZoom = resolvedReturn.framedZoom;
-				if (!framed) anchorFreeNames(resolvedReturn.camera);
-				if (staticFrame) panZoom.setView(resolvedReturn.camera);
-				else {
-					isolateTargetCamera = resolvedReturn.camera;
-					panZoom.glideTo(resolvedReturn.camera, {
-						start: performance.now(),
-						duration: glideDuration
-					});
-				}
-			} else if (saved) {
-				panZoom.framedZoom = saved.zoom;
-				wholeMapFramedZoom = saved.zoom;
-				anchorFreeNames(saved);
-				if (staticFrame) panZoom.setView(saved);
-				else {
-					isolateTargetCamera = saved;
-					panZoom.glideTo(saved, { start: performance.now(), duration: glideDuration });
-				}
-			} else if (isInitial || (staticFrame && framed && hasPacket && target)) {
-				const named = target && !framed ? withNames(target) : undefined;
-				const camera = target
-					? panZoom.fitTo(named?.frame ?? target, framingPadding, named?.zoom ?? fitCap)
-					: undefined;
-				if (camera) {
-					panZoom.framedZoom = camera.zoom;
-					wholeMapFramedZoom = camera.zoom;
-					if (!framed) anchorFreeNames(camera);
-				}
-			} else if (staticFrame) {
-				const box = panZoom.layer?.getBBox();
-				const camera = box
-					? panZoom.fitTo(
-							{ x: box.x, y: box.y, width: box.width, height: box.height },
-							framingPadding,
-							fitCap
-						)
-					: undefined;
-				if (camera) {
-					panZoom.framedZoom = camera.zoom;
-					wholeMapFramedZoom = camera.zoom;
-					if (!framed) anchorFreeNames(camera);
-				}
-			} else {
-				if (target) {
-					const named = !framed ? withNames(target) : undefined;
-					const camera = panZoom.targetFor(
-						named?.frame ?? target,
-						framingPadding,
-						named?.zoom ?? fitCap
-					);
-					if (camera) {
-						panZoom.framedZoom = camera.zoom;
-						wholeMapFramedZoom = camera.zoom;
-						if (!framed) anchorFreeNames(camera);
-						if (leavingIsolate) {
-							isolateTargetCamera = camera;
-							panZoom.glideTo(camera, { start: performance.now(), duration: glideDuration });
-						} else panZoom.glideTo(camera, { start: performance.now(), duration: MOTION_MS.slow });
-					}
-				}
-			}
-			if (framed) anchorFreeNames();
-			// A composed drawing is framed at its packet's own fit, where its names and
-			// headings were placed. Lowering the camera to fit a clipping resting name
-			// would draw the packet off-reference: the screen-fixed labels would then
-			// occupy larger map-space boxes than the packet evaluated, and the published
-			// conflict report would no longer describe the drawing. Free maps keep the
-			// name-fitting pass.
-			if (target && !hasPacket) finishNameFit(target);
-			else {
-				signalReady();
-			}
-			if (isInitial) startFirstReveal();
-		};
-
-		// Read the SVG only after the measured arrangement has reached the DOM.
-		const cancel = afterMeasuredSurface(frame);
-		return () => {
-			cancel();
-			if (nameFitFrame !== undefined) cancelAnimationFrame(nameFitFrame);
-			nameFitFrame = undefined;
-			fittingNames = false;
-		};
-	});
+	// The effects stay here, in this order; the camera reads what it needs through its host.
+	$effect(() => camera.followSize());
+	$effect(() => camera.follow());
 
 	/** How many Workers every drawn region holds, keyed the way the layout keys them. */
 	const counts = $derived(
@@ -1042,13 +633,11 @@
 	 * dots stay proportional during Isolate and manual zoom-ins.
 	 */
 	const radiusFor = (node: WorkerGraphNode) =>
-		drawnNodeRadius(baseRadiusFor(node), panZoom.zoom, wholeMapFramedZoom);
+		drawnNodeRadius(baseRadiusFor(node), panZoom.zoom, camera.wholeMapZoom);
 
 	/** The drawn positions, published once per frame after the easing pass. */
 	let drawn = $state<Map<string, Point>>(new Map());
 
-	/** How long Isolate's glide takes, in ms: long enough to read as travel, short enough to feel direct. */
-	const glideDuration = 420;
 	/**
 	 * Whether the drawn dots rest exactly on the arrangement's positions. Final
 	 * paths are published for exactly those positions, so they draw only once the
@@ -1122,33 +711,13 @@
 	}
 
 	/**
-	 * The camera Free's standing names chose their side and ring at: the whole-map fitting.
-	 * Ordinary zoom, pan, hover and selection leave it alone; a fit or reset
-	 * moves it. A resize only scales the camera, and the names replay at their kept sides.
-	 */
-	let freeAnchorCamera = $state<{ zoom: number; panX: number; panY: number } | undefined>();
-
-	/** Anchor Free's standing names at a camera, or drop the anchor outside Free. */
-	function anchorFreeNames(camera?: { zoom: number; panX: number; panY: number }) {
-		// Isolate refits the drawn set to the free canvas and has no whole-map framing to
-		// anchor to, so its names are placed anew at each camera, as they always were.
-		if (groupingAttribute !== undefined || viewModel.isolated) {
-			freeAnchorCamera = undefined;
-			return;
-		}
-		freeAnchorCamera = camera
-			? { ...camera }
-			: { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
-	}
-
-	/**
 	 * The side and ring each standing name chose at the anchor camera. Placement at another
 	 * zoom replays these while the spot stays clear, so zooming does not rearrange names.
 	 */
 	const freeKept = $derived.by(() => {
-		const camera = freeAnchorCamera;
-		if (!camera || groupingAttribute !== undefined || viewModel.isolated) return undefined;
-		return keptNames(nameScene, camera);
+		const anchor = camera.nameAnchor;
+		if (!anchor || groupingAttribute !== undefined || viewModel.isolated) return undefined;
+		return keptNames(nameScene, anchor);
 	});
 
 	/** The boxes of the names that stand at rest on the settled Free arrangement at a zoom. */
@@ -1324,7 +893,7 @@
 		preparationError = undefined;
 		const step = () => {
 			steadyFrame = undefined;
-			if (panZoom.animating || !landed || fittingNames) {
+			if (panZoom.animating || !landed || camera.fittingNames) {
 				if (frames++ >= 180) {
 					preparationError = 'Map preparation did not complete within 180 frames';
 					return;
@@ -1366,111 +935,60 @@
 		activeCueKeys = next;
 	});
 
-	/** 7.16: nudge the selected worker's dot+label clear of docked overlays on explicit new selection. */
-	let lastNudgedSelectedId = '';
-	$effect(() => {
-		const id = viewModel.selectedId;
-		if (!id) {
-			lastNudgedSelectedId = '';
-			suppressDossierNudge = false;
-			return;
-		}
-		if (
-			id === lastNudgedSelectedId ||
-			viewModel.isolated ||
-			isolateTransitionActive ||
-			suppressDossierNudge ||
-			!sceneReady ||
-			!floatingChrome.current ||
-			!surfaceElement
-		) {
-			return;
-		}
-		lastNudgedSelectedId = id;
-		const frame = requestAnimationFrame(() => {
-			if (
-				!surfaceElement ||
-				viewModel.selectedId !== id ||
-				viewModel.isolated ||
-				isolateTransitionActive ||
-				!floatingChrome.current
-			) {
-				return;
-			}
-			const nodeGroup = surfaceElement.querySelector<SVGGElement>(
-				`[data-node-id="${CSS.escape(id)}"]`
-			);
-			const dotEl = nodeGroup?.querySelector<SVGCircleElement>(
-				'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
-			);
-			if (!dotEl) return;
-			const toScreen = (r: DOMRect): ScreenRect => ({
-				left: r.left,
-				top: r.top,
-				right: r.right,
-				bottom: r.bottom
-			});
-			const dot = toScreen(dotEl.getBoundingClientRect());
-			const labelEl = surfaceElement.querySelector<SVGTextElement>(
-				`text[data-node-label="${CSS.escape(id)}"]`
-			);
-			const labelRect = labelEl ? toScreen(labelEl.getBoundingClientRect()) : undefined;
-			const target: ScreenRect = labelRect
-				? {
-						left: Math.min(dot.left, labelRect.left),
-						top: Math.min(dot.top, labelRect.top),
-						right: Math.max(dot.right, labelRect.right),
-						bottom: Math.max(dot.bottom, labelRect.bottom)
-					}
-				: dot;
-			const canvas = toScreen(surfaceElement.getBoundingClientRect());
-			const obstacles: ScreenRect[] = [];
-			// Final docked dossier bounds (w-80 = 320px, right-3 = 12px), never animated intermediate bounds.
-			obstacles.push({
+	/** The selected dot, its name and what docks over the canvas, in screen pixels. */
+	function dossierBoxes(id: string): DossierBoxes | undefined {
+		if (!surfaceElement || !floatingChrome.current) return undefined;
+		const nodeGroup = surfaceElement.querySelector<SVGGElement>(
+			`[data-node-id="${CSS.escape(id)}"]`
+		);
+		const dotEl = nodeGroup?.querySelector<SVGCircleElement>(
+			'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
+		);
+		if (!dotEl) return undefined;
+		const toScreen = (r: DOMRect): ScreenRect => ({
+			left: r.left,
+			top: r.top,
+			right: r.right,
+			bottom: r.bottom
+		});
+		const labelEl = surfaceElement.querySelector<SVGTextElement>(
+			`text[data-node-label="${CSS.escape(id)}"]`
+		);
+		const canvas = toScreen(surfaceElement.getBoundingClientRect());
+		// Final docked dossier bounds (w-80 = 320px, right-3 = 12px), never animated intermediate bounds.
+		const obstacles: ScreenRect[] = [
+			{
 				left: canvas.right - 12 - 320,
 				top: canvas.top + stripHeight,
 				right: canvas.right - 12,
 				bottom: canvas.bottom - Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0) - 24
-			});
-			if (stripHeight > 0) {
-				obstacles.push({
-					left: canvas.left,
-					top: canvas.top,
-					right: canvas.right,
-					bottom: canvas.top + stripHeight
-				});
 			}
-			for (const selector of [
-				'[data-testid="mapping-bottom-bar"]',
-				'[data-testid="mapping-dot-key"]'
-			]) {
-				const el = surfaceElement
-					.closest('[data-testid="relationship-map-canvas"]')
-					?.querySelector(selector);
-				if (el) obstacles.push(toScreen(el.getBoundingClientRect()));
-			}
-			const offset = computeDossierPanOffset({
-				target,
-				dot,
-				canvas,
-				obstacles,
-				clearance: 12
+		];
+		if (stripHeight > 0) {
+			obstacles.push({
+				left: canvas.left,
+				top: canvas.top,
+				right: canvas.right,
+				bottom: canvas.top + stripHeight
 			});
-			if (!offset || (offset.dx === 0 && offset.dy === 0)) return;
-			const nextCamera = {
-				zoom: panZoom.zoom,
-				panX: panZoom.panX + offset.dx,
-				panY: panZoom.panY + offset.dy
-			};
-			if (reducedMotion) panZoom.setView(nextCamera);
-			else
-				panZoom.glideTo(nextCamera, {
-					start: performance.now(),
-					duration: MOTION_MS.base
-				});
-		});
-		return () => cancelAnimationFrame(frame);
-	});
+		}
+		for (const selector of [
+			'[data-testid="mapping-bottom-bar"]',
+			'[data-testid="mapping-dot-key"]'
+		]) {
+			const el = surfaceElement
+				.closest('[data-testid="relationship-map-canvas"]')
+				?.querySelector(selector);
+			if (el) obstacles.push(toScreen(el.getBoundingClientRect()));
+		}
+		return {
+			dot: toScreen(dotEl.getBoundingClientRect()),
+			name: labelEl ? toScreen(labelEl.getBoundingClientRect()) : undefined,
+			canvas,
+			obstacles
+		};
+	}
+	$effect(() => camera.followSelection());
 
 	/**
 	 * The drawing is complete for the scene on screen: arranged, framed, landed and its
@@ -1479,9 +997,9 @@
 	const sceneReady = $derived(
 		frozenNames?.key === nameSceneKey &&
 			frozenNames.fit === fitKey &&
-			fittedMirror === fitKey &&
+			camera.framedKey === fitKey &&
 			landed &&
-			!fittingNames &&
+			!camera.fittingNames &&
 			!panZoom.animating &&
 			!panZoom.isPanning &&
 			!drag.draggedGroup &&
@@ -1494,12 +1012,12 @@
 	 * newly revealed labels stay continuously anchored and fade in smoothly during the zoom.
 	 */
 	const isolatePreviewFrozen = $derived.by((): ReadonlyMap<string, FrozenName> | undefined => {
-		if (!isolateTransitionActive || !isolateTargetCamera) return undefined;
+		if (!isolateTransitionActive || !camera.isolateTarget) return undefined;
 		if (!viewModel.isolated && cachedWholeMapFrozen?.key === nameSceneKey) {
 			return cachedWholeMapFrozen.names;
 		}
-		const targetCam = isolateTargetCamera;
-		const targetWholeZoom = viewModel.isolated ? wholeMapFramedZoom : targetCam.zoom;
+		const targetCam = camera.isolateTarget;
+		const targetWholeZoom = viewModel.isolated ? camera.wholeMapZoom : targetCam.zoom;
 		const previewScene: NameScene = {
 			...nameScene,
 			radiusFor: (node) => drawnNodeRadius(baseRadiusFor(node), targetCam.zoom, targetWholeZoom),
@@ -1611,7 +1129,7 @@
 		drawn = new SvelteMap(target);
 		departures = [];
 		landed = true;
-		if (readyPending && !fittingNames) {
+		if (readyPending && !camera.fittingNames) {
 			readyPending = false;
 			announceReady();
 		}
@@ -1640,7 +1158,6 @@
 	let previousRegionKeys = new Set<string>();
 	let transitionFrozenNames = $state.raw<ReadonlyMap<string, FrozenName> | undefined>(undefined);
 	let isolateTransitionActive = $state(false);
-	let isolateTargetCamera = $state.raw<Camera | undefined>(undefined);
 	let isolateGlideStarted = false;
 	/**
 	 * Everyone drawn before the change, in that order. The fading ones are drawn in their old places in
@@ -1667,7 +1184,6 @@
 	);
 	let fadeTimer: ReturnType<typeof setTimeout> | undefined;
 	onDestroy(() => {
-		isolateReturn = undefined;
 		finishReveal();
 		for (const timer of cueTimers.values()) clearTimeout(timer);
 		cueTimers.clear();
@@ -1688,7 +1204,7 @@
 		previousRegionKeys = new Set();
 		transitionFrozenNames = undefined;
 		isolateTransitionActive = false;
-		isolateTargetCamera = undefined;
+		camera.clearIsolateTarget();
 		isolateGlideStarted = false;
 	}
 	$effect(() => {
@@ -1755,11 +1271,11 @@
 				previousRegionKeys = regionKeysOf(nodes, prev, groupingAttribute, subGroupingAttribute);
 				transitionFrozenNames = frozenNames?.names;
 				isolateTransitionActive = true;
-				isolateTargetCamera = undefined;
+				camera.clearIsolateTarget();
 				isolateGlideStarted = false;
 				panZoom.prepareGlide();
 				clearTimeout(fadeTimer);
-				fadeTimer = setTimeout(clearIsolateTransition, glideDuration + 250);
+				fadeTimer = setTimeout(clearIsolateTransition, isolateGlideMs + 250);
 			}
 			isolateBefore = isolate;
 			nodesBefore = nodes;
@@ -1850,9 +1366,9 @@
 				);
 			}
 			const cam =
-				isolateTargetCamera ??
+				camera.isolateTarget ??
 				untrack(() => ({ zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY }));
-			const targetWholeZoom = viewModel.isolated ? wholeMapFramedZoom : cam.zoom;
+			const targetWholeZoom = viewModel.isolated ? camera.wholeMapZoom : cam.zoom;
 			return labelViewRegions({
 				arranger: engine.arrange,
 				arrangement: scene.request,
@@ -2102,14 +1618,14 @@
 		focusOnNode = event.target !== surfaceElement;
 	}}
 >
-	{@render children?.({ resetFrame, reveal })}
+	{@render children?.({ resetFrame: camera.reset, reveal })}
 
 	<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- the compiler's a11y warnings below are suppressed for a deliberate keyboard target; the accessible name is the aria-label. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
 		bind:this={surfaceElement}
 		data-testid="relationship-map-surface"
-		data-map-settled={landed && !fittingNames ? 'true' : undefined}
+		data-map-settled={landed && !camera.fittingNames ? 'true' : undefined}
 		data-scene-revision={settled.revision}
 		data-layout-solves={automatic && engine.solves}
 		data-camera-revision={panZoom.revision}
@@ -2182,7 +1698,7 @@
 		<Chart.ChartContainer
 			config={chartConfig}
 			class={`aspect-auto h-full w-full ${
-				fittedMirror === ''
+				camera.framedKey === ''
 					? 'opacity-0'
 					: reducedMotion
 						? ''
@@ -2197,7 +1713,7 @@
 							class:instant={reducedMotion}
 							data-testid="relationship-map-layer"
 							transform={`translate(${panZoom.panX} ${panZoom.panY}) scale(${panZoom.zoom})`}
-							style:visibility={fittedMirror === '' ? 'hidden' : undefined}
+							style:visibility={camera.framedKey === '' ? 'hidden' : undefined}
 						>
 							<g style:opacity={revealOpacity}>
 								<MapRegionsLayer
