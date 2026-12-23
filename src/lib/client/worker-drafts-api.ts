@@ -74,7 +74,7 @@ async function drain(key: string, queue: Queue): Promise<void> {
 		// The core may still handle an overtaken write, over the newer one. Once it is
 		// answered, the newest goes again.
 		if (!answered) {
-			const resend = () => void enqueue(key, newest.get(key)!).catch(() => {});
+			const resend = () => void enqueue(key, { ...newest.get(key)! }).catch(() => {});
 			void flight?.then(resend, resend);
 		}
 	} while (queue.latest !== queue.sent);

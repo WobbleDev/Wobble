@@ -465,13 +465,18 @@ describe('PanelDraftState', () => {
 	 */
 	function unorderedCore() {
 		let stored: WorkerDraftInput | null = null;
-		const held: { handle: (status?: number) => void }[] = [];
+		const held: { handle: (status?: number) => void; handleUnanswered: () => () => void }[] = [];
 		const write = (next: () => WorkerDraftInput | null) =>
 			new Promise<ScriptedReply>((resolve) => {
 				held.push({
 					handle: (status = 200) => {
 						if (status === 200) stored = next();
 						resolve({ status });
+					},
+					/** Stores now; the returned call sends the reply. */
+					handleUnanswered: () => {
+						stored = next();
+						return () => resolve({});
 					}
 				});
 			});
@@ -605,6 +610,25 @@ describe('PanelDraftState', () => {
 		}
 	});
 
+	it('sends the newest again when the old save is answered before the newer one is', async () => {
+		try {
+			const { core, done } = await stalledSave();
+			await vi.advanceTimersByTimeAsync(10_000);
+			const answerNewer = core.held.pop()!.handleUnanswered();
+			core.held.pop()!.handle();
+			await vi.advanceTimersByTimeAsync(0);
+			answerNewer();
+			await vi.advanceTimersByTimeAsync(0);
+
+			vi.useRealTimers();
+			await core.handleNewestFirst();
+			await done;
+			expect(core.stored()?.update.phone).toBe('555');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('stops waiting to quit after two seconds, and sends what still waits', async () => {
 		try {
 			const { core, done } = await stalledSave();
@@ -614,7 +638,10 @@ describe('PanelDraftState', () => {
 			expect(core.held).toHaveLength(1);
 			await vi.advanceTimersByTimeAsync(1);
 			expect(core.held).toHaveLength(2);
-			await vi.advanceTimersByTimeAsync(500);
+			// The copy just sent gets half a second before the app may exit.
+			await vi.advanceTimersByTimeAsync(499);
+			expect(quit).toBe(false);
+			await vi.advanceTimersByTimeAsync(1);
 			expect(quit).toBe(true);
 
 			vi.useRealTimers();
