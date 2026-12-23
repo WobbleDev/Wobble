@@ -374,6 +374,76 @@ test.describe('Worksite deletion', () => {
 		await expect(page.getByText('Typed after the delete')).toHaveCount(0);
 	});
 
+	test('failed read after typing asks nothing natively', async ({ page, context }) => {
+		await removeEveryWorksite(context);
+		const doomed = await nameWorksite(context, await createWorksite(context), testId('Doomed'));
+		const survivor = await nameWorksite(context, await createWorksite(context), testId('Survivor'));
+		await activateWorksite(context, doomed.id);
+		const dialog = await openConfirmation(page, doomed);
+		const prompts: string[] = [];
+		page.on('dialog', (prompt) => {
+			prompts.push(prompt.type());
+			void prompt.accept();
+		});
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let reads = 0;
+		await page.route('**/api/dataset', async (route) => {
+			if (reads++ === 0) {
+				await gate;
+				await route.fulfill({ status: 500, body: '{}' });
+			} else await route.fallback();
+		});
+		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
+		await expect.poll(() => reads).toBe(1);
+		await typeWorksiteName(page, 'Typed after the delete');
+		release();
+		await expect(page).toHaveURL(/\/overview$/);
+		await expect(
+			page.getByRole('button', { name: `Active Worksite: ${survivor.name}` })
+		).toBeVisible();
+		expect(prompts).toEqual([]);
+	});
+
+	test('the next Worksite and a failed delete still guard a draft', async ({ page, context }) => {
+		await removeEveryWorksite(context);
+		const doomed = await nameWorksite(context, await createWorksite(context), testId('Doomed'));
+		const survivor = await nameWorksite(context, await createWorksite(context), testId('Survivor'));
+		await activateWorksite(context, doomed.id);
+		const discard = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+		const workers = page.getByRole('link', { name: 'Workers', exact: true }).first();
+		// 1. a refused delete: the Worksite still exists
+		let refuse = true;
+		await page.route('**/api/worksite', (route) =>
+			refuse && route.request().method() === 'DELETE'
+				? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no"}' })
+				: route.fallback()
+		);
+		let dialog = await openConfirmation(page, doomed);
+		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
+		await expect(dialog.getByRole('alert')).toBeVisible();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await typeWorksiteName(page, 'Real draft one');
+		await workers.click();
+		await expect(discard).toBeVisible();
+		await discard.getByRole('button').first().click();
+		await expect(page).toHaveURL(/\/configuration$/);
+		// 2. delete it with that draft open, then draft in the survivor
+		refuse = false;
+		await page.getByRole('button', { name: deleteWorksiteButton }).click();
+		dialog = page.getByRole('alertdialog');
+		await expect(dialog.getByText(/unsaved/i)).toBeVisible();
+		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
+		await expect(page).toHaveURL(/\/overview$/);
+		await context.setExtraHTTPHeaders({});
+		await page.getByRole('link', { name: 'Configuration', exact: true }).first().click();
+		await expect(page.getByRole('button', { name: 'Edit worksite name' })).toBeVisible();
+		await expect(page.getByText(survivor.name).first()).toBeVisible();
+		await typeWorksiteName(page, 'Real draft two');
+		await workers.click();
+		await expect(discard).toBeVisible();
+	});
+
 	test('warns it is the only Worksite and returns to the create-a-worksite state', async ({
 		page,
 		context
