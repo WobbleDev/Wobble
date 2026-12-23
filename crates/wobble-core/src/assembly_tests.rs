@@ -257,6 +257,68 @@ fn reports_a_stored_attribute_value_outside_the_vocabulary() {
     );
 }
 
+/// The rules are built once for the whole read, so every Worker after the first must still
+/// be held to them.
+#[test]
+fn refuses_a_later_workers_value_that_breaks_its_attributes_rules() {
+    let (db, _ids, worksite) = seeded();
+    add_worker(db.conn(), &worksite, "w1", "Valid");
+    add_worker(db.conn(), &worksite, "w2", "Corrupt");
+    let attributes = attributes_of(db.conn(), &worksite);
+    let categories: Vec<&str> = attributes
+        .iter()
+        .filter(|attribute| attribute.kind == "category")
+        .map(|attribute| attribute.id.as_str())
+        .collect();
+    let (category, multi) = (categories[0], categories[1]);
+    let tag = attributes
+        .iter()
+        .find(|attribute| attribute.kind == "tag")
+        .unwrap()
+        .id
+        .as_str();
+    let answers = [
+        (category, json!([{ "id": "kitchen", "value": "Kitchen" }])),
+        (tag, json!([{ "id": "dinner", "value": "Dinner" }])),
+        (
+            multi,
+            json!([
+                { "id": "floor", "value": "Floor", "mode": "multi" },
+                { "id": "host", "value": "Host", "parentId": "floor" },
+                { "id": "server", "value": "Server", "parentId": "floor" },
+                { "id": "office", "value": "Office" }
+            ]),
+        ),
+    ];
+    for (attribute_id, options) in &answers {
+        db.conn()
+            .execute(
+                "UPDATE worker_attributes SET options = ?1 WHERE id = ?2",
+                params![serde_json::to_string(options).unwrap(), attribute_id],
+            )
+            .unwrap();
+    }
+
+    for (attribute_id, valid, invalid) in [
+        (category, json!("kitchen"), json!("dinner")),
+        (tag, json!(["dinner"]), json!(["kitchen"])),
+        (multi, json!(["host", "server"]), json!(["host", "office"])),
+    ] {
+        set_value(db.conn(), "w1", attribute_id, &valid);
+        set_value(db.conn(), "w2", attribute_id, &valid);
+        let read = read_workers(db.conn(), &Some(worksite.clone())).unwrap();
+        assert_eq!(read.len(), 2);
+
+        set_value(db.conn(), "w2", attribute_id, &invalid);
+        let error = read_workers(db.conn(), &Some(worksite.clone())).unwrap_err();
+        assert!(
+            matches!(&error, Error::Message(message) if message == "Invalid attribute values stored for worker w2."),
+            "{invalid} was not refused: {error:?}"
+        );
+        set_value(db.conn(), "w2", attribute_id, &valid);
+    }
+}
+
 #[test]
 fn reports_a_worker_missing_one_attribute_value() {
     let (db, _ids, worksite) = seeded();
@@ -346,7 +408,7 @@ fn decoders_report_their_own_message_for_a_corrupt_column() {
     );
     assert_eq!(decode_assessment("Hostile", "w1").unwrap(), "Hostile");
 
-    let error = decode_attributes("[]", "w1", &[]).unwrap_err();
+    let error = decode_attributes("[]", "w1", &AttributeValueRules::new(&[])).unwrap_err();
     assert!(
         matches!(error, Error::Message(message) if message == "Invalid attribute values stored for worker w1.")
     );
