@@ -457,6 +457,26 @@ mod tests {
         assert!(OpenDatabase::open(&live, secret("backup")).is_err());
     }
     #[test]
+    fn an_opened_database_has_the_larger_page_cache() {
+        let cache_size = |db: &Db| {
+            db.conn()
+                .query_row("PRAGMA cache_size", [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let files = Files::new();
+        let live = files.live();
+        create(&live, &secret("installation"), "records");
+
+        // An ordinary unlock, then the reopen that follows a restore or a passphrase change.
+        let opened = OpenDatabase::open(&live, secret("installation")).unwrap();
+        assert_eq!(cache_size(opened.db().unwrap()), -16000);
+        drop(opened);
+        let reopened =
+            Db::reopen_verified(live.to_str().unwrap(), &secret("installation")).unwrap();
+        assert_eq!(cache_size(&reopened), -16000);
+    }
+
+    #[test]
     fn unlock_never_creates_a_missing_file() {
         let files = Files::new();
         let live = files.live();

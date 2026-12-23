@@ -12,12 +12,16 @@ use crate::schema::{self, DEFAULT_WORKSITE_NAME};
 /// flush the drive's write cache; SQLite only issues `F_FULLFSYNC` when `fullfsync` is on (and
 /// `checkpoint_fullfsync` for WAL checkpoints). The bundled SQLCipher leaves both off, so a power
 /// loss could drop recent commits. A single-user app can afford the extra write cost.
+///
+/// `cache_size` is in KiB when negative. The 2 MB default is smaller than a large Worksite's Sync
+/// document, which then left the cache during every save and was decrypted from disk again.
 const RUNTIME_PRAGMAS_NO_WAL: &str = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; \
-     PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON;";
+     PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON; PRAGMA cache_size = -16000;";
 
 /// The same pragmas plus the switch to WAL journaling.
 const RUNTIME_PRAGMAS: &str = "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; \
-     PRAGMA busy_timeout = 5000; PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON;";
+     PRAGMA busy_timeout = 5000; PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON; \
+     PRAGMA cache_size = -16000;";
 
 /// An open database with the Node-identical pragmas applied.
 pub struct Db {
