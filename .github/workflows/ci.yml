@@ -67,6 +67,19 @@ jobs:
           else
             echo "e2e_full=false" >> "$GITHUB_OUTPUT"
           fi
+  # This repository is public: every author and committer email in a PR must be a GitHub noreply
+  # address. Runs on every PR, docs-only ones included. The log names commit ids only.
+  identity:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: scripts/check-commit-identity.sh "$BASE_SHA..$HEAD_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   # Blocking: lint, types, unit, Rust. The checks run as parallel jobs so the slowest one sets
   # the wall time; the `verify` job at the end is the single required check (branch protection
   # points at it) and passes when every job it needs passed or was skipped (docs-only PRs, and
@@ -140,13 +153,13 @@ jobs:
       - run: rm -rf src/lib/client/generated && npm run gen:types
       - run: git add -N src/lib/client/generated && git diff --exit-code HEAD -- src/lib/client/generated
   verify:
-    needs: [changes, lint, types-and-unit, guards, rust]
+    needs: [changes, identity, lint, types-and-unit, guards, rust]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "changes=${{ needs.changes.result }} lint=${{ needs.lint.result }} types-and-unit=${{ needs.types-and-unit.result }} guards=${{ needs.guards.result }} rust=${{ needs.rust.result }}"
-          case "${{ needs.changes.result }}${{ needs.lint.result }}${{ needs.types-and-unit.result }}${{ needs.guards.result }}${{ needs.rust.result }}" in
+          echo "changes=${{ needs.changes.result }} identity=${{ needs.identity.result }} lint=${{ needs.lint.result }} types-and-unit=${{ needs.types-and-unit.result }} guards=${{ needs.guards.result }} rust=${{ needs.rust.result }}"
+          case "${{ needs.changes.result }}${{ needs.identity.result }}${{ needs.lint.result }}${{ needs.types-and-unit.result }}${{ needs.guards.result }}${{ needs.rust.result }}" in
             *failure*|*cancelled*) exit 1 ;;
           esac
   # Non-blocking on PRs; the full run is nightly (nightly-e2e.yml).
