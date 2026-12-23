@@ -3,7 +3,10 @@
 # commits (gitleaks + local denylist); then the whole-repo lint, the type-check and the full
 # unit run (these used to run on every commit; once per push is enough), unless `npm run verify`
 # already passed all three on exactly these files. The checks above and the guards always run.
+# Every check but the last three judges what is being pushed, whatever is checked out.
+remote_name=$1
 pushed=
+public=
 zero=0000000000000000000000000000000000000000
 while read -r local_ref local_sha remote_ref remote_sha; do
 	if [ "$remote_ref" = "refs/heads/main" ]; then
@@ -12,6 +15,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	fi
 	[ "$local_sha" = "$zero" ] && continue
 	pushed="$pushed $local_sha"
+	git cat-file -e "$remote_sha^{commit}" 2>/dev/null && public="$public $remote_sha"
 	if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
 		scripts/check-commit-identity.sh "$remote_sha..$local_sha" || exit 1
 	else
@@ -24,10 +28,23 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		scripts/check-pushed-leaks.sh "$remote_sha..$local_sha" || exit 1
 	fi
 done
-# These read tracked files only, so a `verify` run before `git add` did not see a new file.
-for guard in check-e2e-settings-writes check-fixture-pii check-old-names; do
-	node "scripts/$guard.mjs" || exit 1
-done
+# The guards. Personal data is looked for in every commit this remote does not have yet, since a
+# line removed again later is still published. The other two are code rules, judged on the tips.
+if [ -n "$pushed" ]; then
+	tips=
+	for sha in $pushed; do
+		# A tag of a file or a tree has no commit to judge.
+		tip=$(git rev-parse --quiet --verify "$sha^{commit}") && tips="$tips $tip"
+	done
+	# shellcheck disable=SC2086
+	commits=$(git rev-list $pushed --not --remotes="$remote_name" $public) || exit 1
+	# shellcheck disable=SC2086
+	node scripts/check-fixture-pii.mjs --commits $commits || exit 1
+	# shellcheck disable=SC2086
+	node scripts/check-old-names.mjs --commits $tips || exit 1
+	# shellcheck disable=SC2086
+	node scripts/check-e2e-settings-writes.mjs --commits $tips || exit 1
+fi
 # Any failure here, a crash included, means the three checks run.
 # shellcheck disable=SC2086
 node scripts/verified-push.ts $pushed 2>/dev/null && exit 0

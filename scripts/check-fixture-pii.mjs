@@ -4,9 +4,12 @@
 // Prints file:line and a category only, never the matched text (this repo is public).
 // Synthetic values to use instead: name@example.com, 555-01xx numbers (e.g. 555-555-0123),
 // UK Ofcom drama ranges (+44 20 7946 0xxx), and made-up streets only in prose, not as "12 Name Street".
-// Usage: node scripts/check-fixture-pii.mjs [dir ...]   (defaults to the dirs below)
+// Usage: node scripts/check-fixture-pii.mjs [dir ...]   (the checked-out files; defaults to the dirs below)
+//        node scripts/check-fixture-pii.mjs --commits [commit ...]   (the files each commit adds or
+//        changes in those dirs, as committed: the pre-push hook)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { changedFiles, contents } from './git-content.mjs';
 
 const DEFAULT_DIRS = ['src', 'e2e', 'crates', 'contract', 'messages', 'docs', 'static', 'scripts'];
 const SKIP_FILE =
@@ -42,11 +45,6 @@ const fictionalIntl = (digits) =>
 	/^(44207946|447700900|441632960|441174960|441914980|44113496|441214960)/.test(digits) ||
 	/^(\d)\1+$/.test(digits);
 
-const dirs = process.argv.slice(2).length ? process.argv.slice(2) : DEFAULT_DIRS;
-const files = execFileSync('git', ['ls-files', '-z', '--', ...dirs], { encoding: 'utf8' })
-	.split('\0')
-	.filter((f) => f && !SKIP_FILE.test(f));
-
 const hits = new Map(); // "file\tcategory" -> lines
 const add = (file, category, line) => {
 	const key = `${file}\t${category}`;
@@ -54,13 +52,8 @@ const add = (file, category, line) => {
 	hits.get(key).push(line);
 };
 
-for (const file of files) {
-	let buf;
-	try {
-		buf = readFileSync(file);
-	} catch {
-		continue;
-	}
+/** `name` is the file, led by its commit when one is being judged. */
+const scan = (name, buf) => {
 	// Binary files (SQLite fixtures): scan the printable runs.
 	const text = buf.includes(0)
 		? buf.toString('latin1').replace(/[^\x20-\x7e\n]+/g, '\n')
@@ -68,17 +61,45 @@ for (const file of files) {
 	text.split('\n').forEach((line, i) => {
 		const n = i + 1;
 		for (const m of line.matchAll(EMAIL)) {
-			if (!SAFE_EMAIL.test(m[0]) && !SAFE_EMAIL_DOMAIN.test(m[1])) add(file, 'email', n);
+			if (!SAFE_EMAIL.test(m[0]) && !SAFE_EMAIL_DOMAIN.test(m[1])) add(name, 'email', n);
 		}
 		for (const m of line.matchAll(PHONE_NANP)) {
-			if (!fictionalNanp(m[1], m[2], m[3])) add(file, 'phone', n);
+			if (!fictionalNanp(m[1], m[2], m[3])) add(name, 'phone', n);
 		}
 		for (const m of line.matchAll(PHONE_INTL)) {
-			if (!fictionalIntl(m[0].replace(/\D/g, ''))) add(file, 'phone', n);
+			if (!fictionalIntl(m[0].replace(/\D/g, ''))) add(name, 'phone', n);
 		}
-		if (ADDRESS.test(line)) add(file, 'street-address', n);
+		if (ADDRESS.test(line)) add(name, 'street-address', n);
 		ADDRESS.lastIndex = 0;
 	});
+};
+
+const args = process.argv.slice(2);
+let scanned;
+if (args[0] === '--commits') {
+	const files = changedFiles(args.slice(1)).filter(
+		({ file }) => DEFAULT_DIRS.includes(file.split('/')[0]) && !SKIP_FILE.test(file)
+	);
+	const blobs = contents(files.map(({ object }) => object));
+	for (const { commit, file, object } of files) {
+		scan(`${commit.slice(0, 10)} ${file}`, blobs.get(object));
+	}
+	scanned = files.length;
+} else {
+	const dirs = args.length ? args : DEFAULT_DIRS;
+	const files = execFileSync('git', ['ls-files', '-z', '--', ...dirs], { encoding: 'utf8' })
+		.split('\0')
+		.filter((f) => f && !SKIP_FILE.test(f));
+	for (const file of files) {
+		let buf;
+		try {
+			buf = readFileSync(file);
+		} catch {
+			continue;
+		}
+		scan(file, buf);
+	}
+	scanned = files.length;
 }
 
 if (hits.size > 0) {
@@ -93,4 +114,4 @@ if (hits.size > 0) {
 	);
 	process.exit(1);
 }
-console.log(`fixture-pii: clean (${files.length} files scanned)`);
+console.log(`fixture-pii: clean (${scanned} files scanned)`);

@@ -36,6 +36,7 @@ describe('a push', { timeout: 60_000 }, () => {
 			'check-e2e-settings-writes.mjs',
 			'check-fixture-pii.mjs',
 			'check-old-names.mjs',
+			'git-content.mjs',
 			'verified-push.ts',
 			'verify-record.ts'
 		].map((name) => `scripts/${name}`)
