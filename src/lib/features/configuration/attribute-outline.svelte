@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import type { AnswerReorder } from './answer-reorder.svelte.ts';
+	import { createAttributeNameEdit } from './attribute-name-edit.svelte.ts';
 	import type { AttributePlacement } from './attribute-placement.svelte.ts';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
@@ -18,11 +19,7 @@
 		type AttributeDraft
 	} from './attribute-draft.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
-	import {
-		getAttributeNameError,
-		getAttributeOptionError,
-		hasChildAnswers
-	} from './attribute-validation.ts';
+	import { getAttributeOptionError, hasChildAnswers } from './attribute-validation.ts';
 	import { visibleValues, type ValueTextCheck } from './configuration-draft.ts';
 	import AnswerOutline, { type AnswerActions } from './answer-outline.svelte';
 	import AttributeTools from './attribute-tools.svelte';
@@ -207,10 +204,16 @@
 		createdEntry = null;
 	});
 
-	let editingName = $state(false);
-	let nameDraft = $state('');
-	let nameError = $state('');
 	let nameButton = $state<HTMLButtonElement>();
+	const nameEdit = createAttributeNameEdit({
+		get attribute() {
+			return attribute;
+		},
+		get allAttributes() {
+			return allAttributes;
+		},
+		focusButton: () => nameButton?.focus()
+	});
 
 	function requestRemove(optionId: string) {
 		if (hasChildAnswers(attribute, optionId)) {
@@ -218,29 +221,6 @@
 			return;
 		}
 		onRemoveOption(attribute.id, optionId);
-	}
-
-	function startNameEdit() {
-		nameDraft = attribute.name;
-		nameError = '';
-		editingName = true;
-	}
-
-	function commitNameEdit(restoreFocus = false) {
-		if (!editingName) return;
-		const nextName = nameDraft.trim();
-		nameError = getAttributeNameError(nextName, allAttributes, attribute.id);
-		if (nameError) return;
-		attribute.name = nextName;
-		editingName = false;
-		if (restoreFocus) void tick().then(() => nameButton?.focus());
-	}
-
-	function cancelNameEdit() {
-		nameDraft = attribute.name;
-		nameError = '';
-		editingName = false;
-		void tick().then(() => nameButton?.focus());
 	}
 
 	function toggleType() {
@@ -380,29 +360,20 @@
 {/snippet}
 
 {#snippet nameEditor(heading: boolean)}
-	{#if editingName}
+	{#if nameEdit.editing}
 		<Input
-			bind:value={nameDraft}
+			bind:value={nameEdit.draft}
 			class={cn(
 				'min-h-8 min-w-0 flex-1 px-2 py-1 text-sm md:min-h-8',
 				heading && 'text-base font-semibold'
 			)}
 			aria-label={m.configuration_attribute_name()}
-			aria-invalid={Boolean(nameError)}
-			aria-describedby={nameError ? `${attribute.id}-name-error` : undefined}
+			aria-invalid={Boolean(nameEdit.error)}
+			aria-describedby={nameEdit.error ? `${attribute.id}-name-error` : undefined}
 			autofocus
-			oninput={() => (nameError = getAttributeNameError(nameDraft, allAttributes, attribute.id))}
-			onkeydown={(event) => {
-				if (event.key === 'Enter') {
-					event.preventDefault();
-					commitNameEdit(true);
-				} else if (event.key === 'Escape') {
-					event.preventDefault();
-					event.stopPropagation();
-					cancelNameEdit();
-				}
-			}}
-			onblur={() => commitNameEdit()}
+			oninput={nameEdit.input}
+			onkeydown={nameEdit.keydown}
+			onblur={nameEdit.blur}
 		/>
 	{:else}
 		<div
@@ -421,7 +392,7 @@
 					)}
 					aria-label={m.configuration_attribute_rename({ name: displayName })}
 					title={`${displayName} — ${attributeType}: ${typeHelp}`}
-					onclick={startNameEdit}
+					onclick={nameEdit.start}
 				>
 					{displayName}
 				</button>
@@ -538,7 +509,7 @@
 				{@render reorderHandle('')}
 				<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					{@render nameEditor(false)}
-					{#if !editingName}
+					{#if !nameEdit.editing}
 						<button
 							type="button"
 							class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
@@ -553,9 +524,9 @@
 							{attributeType}
 						</button>
 					{/if}
-					{#if nameError}
+					{#if nameEdit.error}
 						<div class="basis-full">
-							<Field.Error id={`${attribute.id}-name-error`}>{nameError}</Field.Error>
+							<Field.Error id={`${attribute.id}-name-error`}>{nameEdit.error}</Field.Error>
 						</div>
 					{/if}
 				</div>
@@ -586,8 +557,8 @@
 				<div class="flex min-h-6 items-center gap-2">
 					{@render nameEditor(true)}
 				</div>
-				{#if nameError}
-					<Field.Error id={`${attribute.id}-name-error`}>{nameError}</Field.Error>
+				{#if nameEdit.error}
+					<Field.Error id={`${attribute.id}-name-error`}>{nameEdit.error}</Field.Error>
 				{/if}
 				<div
 					role="group"
