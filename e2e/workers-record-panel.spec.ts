@@ -524,6 +524,52 @@ test('a saved Email is still there after a reload', async ({ page, request }) =>
 	await expect(inspector(page, 'Ada Lovelace')).toContainText('ada.king@example.test');
 });
 
+test('a refused Email keeps the editor open with what was typed, and writes nothing', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await selectWorker(page, 'Ada Lovelace');
+	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit email' }).click();
+	const input = inlineField(page).getByLabel('Email', { exact: true });
+	await input.fill('not an address');
+	await input.press('Enter');
+
+	await expect(inlineField(page).getByRole('alert')).toContainText(
+		"That doesn't look like an email address."
+	);
+	await expect(input).toHaveValue('not an address');
+	await expect(input).toBeFocused();
+	await expect(page.getByTestId('status-line')).not.toContainText('Saved');
+
+	const stored = (await (await request.get('/api/dataset')).json()) as {
+		workers: { name: string; email: string }[];
+	};
+	expect(stored.workers.find((worker) => worker.name === 'Ada Lovelace')?.email).toBe(
+		'ada@example.test'
+	);
+});
+
+test('clearing the Email and saving removes it, and Undo puts it back', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await selectWorker(page, 'Ada Lovelace');
+	const ada = inspector(page, 'Ada Lovelace');
+	const email = ada.getByRole('button', { name: 'Edit email' });
+	await email.click();
+	const input = inlineField(page).getByLabel('Email', { exact: true });
+	await input.fill('');
+	await input.press('Enter');
+
+	await expect(page.getByTestId('status-line')).toContainText("Saved Ada Lovelace's Email");
+	await expect(email).toContainText('Add email');
+
+	await page.getByTestId('status-line').getByRole('button', { name: 'Undo' }).click();
+	await expect(email).toContainText('ada@example.test');
+});
+
 test('Escape puts the Phone back and returns focus to its value button', async ({
 	page,
 	request
