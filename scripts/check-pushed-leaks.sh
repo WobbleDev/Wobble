@@ -19,26 +19,13 @@ else
 fi
 
 deny="${WOBBLE_DENYLIST:-$HOME/wobble-archive/move-denylist/denylist.txt}"
-if [ ! -f "$deny" ]; then
-	echo "pre-push: WARNING denylist not found, skipping real-string check. Set WOBBLE_DENYLIST to enable." >&2
+if [ -f "$deny" ]; then
+	node scripts/check-pushed-denylist.mjs "$deny" "$@" || rc=1
+elif [ -n "$WOBBLE_DENYLIST" ] || [ -e "$HOME/wobble-archive" ]; then
+	# This computer should have one, so its absence is a fault.
+	echo "pre-push: the denylist is missing or cannot be reached. Restore it, or correct WOBBLE_DENYLIST." >&2
+	rc=1
 else
-	hits=0
-	for c in $(git rev-list "$@"); do
-		short=$(git rev-parse --short "$c")
-		if git log -1 --format=%B "$c" | grep -aiqF -f "$deny"; then
-			echo "pre-push: denylist hit in commit message of $short" >&2
-			hits=$((hits + 1))
-		fi
-		for f in $(git diff-tree --no-commit-id --name-only -r --diff-filter=AM "$c"); do
-			if git show "$c:$f" 2>/dev/null | grep -aiqF -f "$deny"; then
-				echo "pre-push: denylist hit in $f (commit $short)" >&2
-				hits=$((hits + 1))
-			fi
-		done
-	done
-	if [ "$hits" -gt 0 ]; then
-		echo "pre-push: $hits denylist hit(s). Matched text is intentionally not printed." >&2
-		rc=1
-	fi
+	echo "pre-push: WARNING denylist not found, skipping real-string check. Set WOBBLE_DENYLIST to enable." >&2
 fi
 exit $rc
