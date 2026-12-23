@@ -475,6 +475,78 @@ test('a negative Assessment in the panel header saves at once, with no confirm',
 });
 
 /**
+ * An Attribute's Undo belongs to the Worker that was edited, whoever is selected by
+ * the time it is pressed.
+ */
+test.describe('Attribute Undo after selecting another Worker', () => {
+	const edits = [
+		{ field: 'Department', pick: 'Back of House', before: 'Front of House' },
+		{ field: 'Shifts', pick: 'Brunch', before: 'Dinner' }
+	];
+
+	/** Ada holds an answer to each Attribute; Grace holds none. */
+	async function seedAdaAndGrace(request: APIRequestContext) {
+		const [departmentId, shiftsId] = await addAttributes(request, [
+			{ name: 'Department', kind: 'category', options: ['Front of House', 'Back of House'] },
+			{ name: 'Shifts', kind: 'tag', options: ['Dinner', 'Brunch'] }
+		]);
+		await addWorkers(request, [
+			{
+				name: 'Ada Lovelace',
+				attributes: { [departmentId]: 'Front of House', [shiftsId]: ['Dinner'] }
+			},
+			{ name: 'Grace Hopper', attributes: { [departmentId]: '', [shiftsId]: [] } }
+		]);
+	}
+
+	for (const { field, pick, before } of edits) {
+		for (const saveLandsLate of [false, true]) {
+			const when = saveLandsLate ? 'when the save lands after the switch' : 'after a saved edit';
+			test(`${field}: Undo puts back Ada's answer, not Grace's, ${when}`, async ({
+				page,
+				request
+			}) => {
+				await openWorkersTable(page, request, { seed: seedAdaAndGrace });
+				let release = () => {};
+				const held = new Promise<void>((resolve) => (release = resolve));
+				if (saveLandsLate) {
+					await page.route('**/api/workers/*', async (route) => {
+						if (route.request().method() === 'PATCH') await held;
+						await route.continue();
+					});
+				}
+				const ada = inspector(page, 'Ada Lovelace');
+				const grace = inspector(page, 'Grace Hopper');
+				const status = page.getByTestId('status-line');
+
+				await selectWorker(page, 'Ada Lovelace');
+				await expect(attributeReading(ada, field)).toHaveText(before);
+				await attributeRow(ada, field).getByRole('button').click();
+				await editor(page).getByLabel(pick).check();
+				const sent = page.waitForRequest((sending) => sending.method() === 'PATCH');
+				await editor(page).getByRole('button', { name: 'Save' }).click();
+				const adaUrl = (await sent).url();
+
+				if (!saveLandsLate) await expect(status).toContainText("Saved Ada Lovelace's");
+				await selectWorker(page, 'Grace Hopper');
+				await expect(grace).toBeVisible();
+				const gracesOwn = await attributeReading(grace, field).innerText();
+				release();
+				await expect(status).toContainText("Saved Ada Lovelace's");
+
+				const undone = page.waitForRequest((sending) => sending.method() === 'PATCH');
+				await status.getByRole('button', { name: 'Undo' }).click();
+				expect((await undone).url()).toBe(adaUrl);
+				await expect(status).toContainText('Undone');
+				await expect(attributeReading(grace, field)).toHaveText(gracesOwn);
+				await selectWorker(page, 'Ada Lovelace');
+				await expect(attributeReading(ada, field)).toHaveText(before);
+			});
+		}
+	}
+});
+
+/**
  * The panel's own field editors (ticket 10): Name, Email and Phone are value
  * buttons that turn into a full-width input with Save and Cancel beneath it.
  */
