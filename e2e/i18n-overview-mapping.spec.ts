@@ -173,6 +173,7 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 	);
 });
 
-test('throwaway synthetic failure for #422', () => {
-	expect(1).toBe(2);
+test('throwaway slow test for #422', async () => {
+	test.setTimeout(900_000);
+	await new Promise((done) => setTimeout(done, 900_000));
 });
