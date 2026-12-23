@@ -154,6 +154,9 @@ test('a possible duplicate lists its reasons and waits for Skip or Create separa
 
 	await importer.getByRole('button', { name: 'Skip row, CSV row 3' }).click();
 	await expect(importer.getByText('All decisions made')).toBeVisible();
+	// The decided row fades out, then the centred dialog shrinks and its buttons move down. A
+	// press that straddles that move is no click, so wait for the row to be gone (#562).
+	await expect(importer.locator('[data-csv-row]')).toHaveCount(0);
 	await importer.getByRole('button', { name: 'Problems only (2)' }).click();
 	await expect(importer.locator('[data-csv-row]')).toHaveCount(2);
 	await importer.getByRole('button', { name: 'Import 2 contacts' }).click();
