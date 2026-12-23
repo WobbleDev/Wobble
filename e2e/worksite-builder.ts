@@ -29,6 +29,16 @@ export type WorksiteWorkerSeed = {
 	notes?: { id: string; text: string; timestamp: string }[];
 };
 
+/**
+ * An Attribute id of this Worksite's own. Ids are unique across Worksites, and the specs' shim
+ * holds many, while a preview's reset on a fresh backend must give back the same ids.
+ */
+export async function worksiteScopedId(request: APIRequestContext, name: string): Promise<string> {
+	const reply = await request.get('/api/worksite');
+	const { worksite } = (await reply.json()) as { worksite: { id: string } };
+	return `${name}-${worksite.id}`;
+}
+
 /** Adds or replaces the Worksite's Attributes; returns their ids in the order given. */
 export async function addAttributes(
 	request: APIRequestContext,

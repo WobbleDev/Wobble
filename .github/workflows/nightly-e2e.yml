@@ -81,7 +81,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci
-      - run: npx playwright install webkit
+      # Chromium too: the preview:scenario tests launch it from any project.
+      - run: npx playwright install webkit chromium
       # Tab reaching buttons follows macOS Keyboard navigation, which is off on a fresh runner.
       # Turn it on so the Tab specs test the app, not the runner's default.
       - run: defaults write -g AppleKeyboardUIMode -int 3

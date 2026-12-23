@@ -83,11 +83,12 @@ test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear o
 	const id = underKey.leftOffWorkerId;
 	const name = page.locator(`text[data-node-label="${id}"]`);
 	await expect(name).toHaveCount(0);
-	// The legend covers much of this dot, so point at a part of it that shows.
+	// The legend covers much of this dot, so point at a part of it that shows. Whole pixels
+	// only: WebKit drops a pointer's fraction, which can take it off the edge of the dot.
 	const point = await page.locator(`circle[data-hit-for="${id}"]`).evaluate((dot) => {
 		const box = dot.getBoundingClientRect();
-		for (let y = box.top + 1; y < box.bottom; y += 2)
-			for (let x = box.left + 1; x < box.right; x += 2)
+		for (let y = Math.ceil(box.top); y < box.bottom; y += 1)
+			for (let x = Math.ceil(box.left); x < box.right; x += 1)
 				if (document.elementFromPoint(x, y) === dot) return { x, y };
 		return undefined;
 	});
