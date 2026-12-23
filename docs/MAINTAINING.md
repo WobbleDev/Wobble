@@ -178,7 +178,8 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   changed paths call for (`npm run verify -- --dry-run` prints the plan first): the Playwright areas
   they belong to; `@smoke` for shared code; `@smoke` and the layout specs for the stylesheets
   (`src/routes/layout.css` and `src/routes/styles/`); and all of `ui` when its mock, fixtures or the
-  client change, or for a `src/` file no area owns.
+  client change, or for a `src/` file no area owns. Changes are counted from where the branch leaves
+  `origin/main`, committed or not; without a common commit it stops and says how to fetch one.
 - `npm run test:e2e:smoke` — the `@smoke` subset of the browser tests.
 - Git hooks: `pre-commit` formats and lints the staged files and runs the unit specs that import
   them (seconds); `pre-push` runs the leak checks, the whole-repo lint, `check` and the full unit
