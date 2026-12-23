@@ -175,6 +175,30 @@ function expectNoJumpAtTheEnd(seen: Frame[]) {
 	const last = seen.findLastIndex((frame) => farthest(frame.dots, rest.dots) > 0.01);
 	expect(last).toBeGreaterThan(5);
 	expect(Object.keys(seen[last]!.names).sort()).toEqual(Object.keys(rest.names).sort());
+	for (const [id, at] of Object.entries(rest.names)) {
+		const off = Math.hypot(seen[last]!.names[id]!.x - at.x, seen[last]!.names[id]!.y - at.y);
+		if (off < 1) continue;
+		const path = [0, 1, 6, 13, 20, 24, last - 1, last, last + 1, last + 2, seen.length - 1].map(
+			(i) => {
+				const f = seen[i];
+				const n = f?.names[id];
+				const d = f?.dots[id];
+				return n && d
+					? `${i}:${Math.round(n.x - d.x)},${Math.round(n.y - d.y)}@${Math.round(d.x)},${Math.round(d.y)}`
+					: `${i}:none`;
+			}
+		);
+		console.log(
+			'JUMP',
+			id.slice(0, 8),
+			'last',
+			last,
+			'off',
+			Math.round(off),
+			id === selected ? 'selected' : '',
+			path.join(' ')
+		);
+	}
 	expect(farthest(seen[last]!.names, rest.names)).toBeLessThan(1);
 }
 
