@@ -112,7 +112,7 @@ test('the first reveal does not play when motion is reduced', async ({ page }) =
 	await page.route('**/api/dataset', (route) => route.fulfill({ json: dataset }));
 	await page.clock.install();
 	await page.goto('/mapping', { waitUntil: 'commit' });
-	await page.clock.pauseAt(new Date(Date.now() + 1000));
+	await page.clock.pauseAt(new Date(Date.now() + 60_000));
 	await expect(async () => {
 		await page.clock.runFor(16);
 		expect(await surface(page).getAttribute('data-map-settled', { timeout: 100 })).toBe('true');
@@ -132,7 +132,7 @@ for (const touched of [false, true]) {
 		await page.route('**/api/dataset', (route) => route.fulfill({ json: dataset }));
 		await page.clock.install();
 		await page.goto('/mapping', { waitUntil: 'commit' });
-		await page.clock.pauseAt(new Date(Date.now() + 1000));
+		await page.clock.pauseAt(new Date(Date.now() + 60_000));
 		const seen: number[] = [];
 		await expect(async () => {
 			await page.clock.runFor(16);
