@@ -58,12 +58,18 @@ export function formatRelativeTime(
 	return format.format(Math.round(seconds / (60 * 60)), 'hour');
 }
 
+/** The collator for the preferred languages last seen, as building one costs far more than comparing. */
+let nameCollator: { languages: string; collator: Intl.Collator } | undefined;
+
 /** Name order for the Workers table and Relationship candidates. */
 export function compareNames(first: string, second: string): number {
-	return new Intl.Collator(toLocales(systemLocales()), {
-		numeric: true,
-		sensitivity: 'base'
-	}).compare(first, second);
+	const locales = systemLocales();
+	const languages = locales.join();
+	if (nameCollator?.languages !== languages) {
+		const collator = new Intl.Collator(locales, { numeric: true, sensitivity: 'base' });
+		nameCollator = { languages, collator };
+	}
+	return nameCollator.collator.compare(first, second);
 }
 
 /** The visible date of an instant, in the chosen format. */
