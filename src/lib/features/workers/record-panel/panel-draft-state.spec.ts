@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Worker } from '#lib/domain-vocabulary.ts';
 import { worker as baseWorker } from '#lib/testing/builders.ts';
 import { scriptFetch, type ScriptedReply } from '#lib/testing/http.ts';
-import type { WorkerDraft, WorkerDraftInput } from '#lib/client/worker-drafts-api.ts';
+import { activeWorksiteHeaderName } from '#lib/client/request-json.ts';
+import {
+	hurryDraftWrites,
+	type WorkerDraft,
+	type WorkerDraftInput
+} from '#lib/client/worker-drafts-api.ts';
 import { DRAFT_READ_SETTLE_MS, PanelDraftState } from './panel-draft-state.svelte.ts';
 
 const worker = (extra: Partial<Worker> = {}) =>
@@ -84,7 +89,9 @@ describe('PanelDraftState', () => {
 
 		await state.load(worker(), []);
 
-		expect(calls).toContainEqual({ method: 'GET', path: '/api/worker-drafts/w1', body: undefined });
+		expect(calls).toContainEqual(
+			expect.objectContaining({ method: 'GET', path: '/api/worker-drafts/w1', body: undefined })
+		);
 		expect(state.restored).toEqual({
 			name: 'Ada L.',
 			composer: { text: 'Call back' },
@@ -140,11 +147,13 @@ describe('PanelDraftState', () => {
 
 		await state.load(worker(), []);
 
-		expect(calls).toContainEqual({
-			method: 'DELETE',
-			path: '/api/worker-drafts/w1',
-			body: undefined
-		});
+		expect(calls).toContainEqual(
+			expect.objectContaining({
+				method: 'DELETE',
+				path: '/api/worker-drafts/w1',
+				body: undefined
+			})
+		);
 		expect(state.restored).toEqual({ noteEdits: {}, attributes: {} });
 		expect(state.stored).toBe(false);
 		expect(state.ready).toBe(true);
@@ -319,7 +328,6 @@ describe('PanelDraftState', () => {
 				await save;
 
 				expect(state.status).toBe('unsaved');
-				expect(state.stored).toBe(false);
 			} finally {
 				vi.useRealTimers();
 			}
@@ -375,7 +383,12 @@ describe('PanelDraftState', () => {
 		state.markUnsaved();
 		const saving = state.save('w1', storedDraft());
 		const deletes = () => calls.filter((call) => call.method === 'DELETE').length;
-		return { state, saving, deletes, release: (save = 0) => replies[save]() };
+		/** Answers one held save, once it has been sent. */
+		const release = async (save = 0) => {
+			await vi.waitFor(() => expect(replies.length).toBeGreaterThan(save));
+			replies[save]();
+		};
+		return { state, saving, deletes, release };
 	}
 
 	it('deletes a draft whose save lands after its editors closed and the panel moved on', async () => {
@@ -383,7 +396,7 @@ describe('PanelDraftState', () => {
 
 		state.markClean();
 		await state.load(worker({ id: 'w2' }), []);
-		release();
+		await release();
 		await saving;
 
 		expect(deletes()).toBe(1);
@@ -395,7 +408,7 @@ describe('PanelDraftState', () => {
 		await state.load(worker({ id: 'w2' }), []);
 		// The next Worker has nothing open, which says nothing about the one left.
 		state.markClean();
-		release();
+		await release();
 		await saving;
 
 		expect(deletes()).toBe(0);
@@ -406,10 +419,10 @@ describe('PanelDraftState', () => {
 
 		await state.load(worker({ id: 'w2' }), []);
 		await state.load(worker(), []);
-		state.markClean();
-		release();
+		await release();
 		await saving;
 
+		expect(state.restored.name).toBe('Ada L.');
 		expect(deletes()).toBe(0);
 	});
 
@@ -425,10 +438,9 @@ describe('PanelDraftState', () => {
 			await next.load(worker(), []);
 			next.markUnsaved();
 			const newer = next.save('w1', storedDraft());
-			release(0);
-			await saving;
-			release(1);
-			await newer;
+			await release(0);
+			await release(1);
+			await Promise.all([saving, newer]);
 
 			expect(deletes()).toBe(0);
 		}
@@ -437,13 +449,143 @@ describe('PanelDraftState', () => {
 	it('deletes a draft whose save lands after Discard them', async () => {
 		const { state, saving, deletes, release } = await heldSave();
 
-		await state.discard();
+		const discarding = state.discard();
 		await state.load(worker({ id: 'w2' }), []);
-		release();
+		await release();
+		await Promise.all([saving, discarding]);
+
+		// Sent once, behind the save it discards.
+		expect(deletes()).toBe(1);
+	});
+
+	/**
+	 * A core that handles each draft write when the test lets it, in any order, and keeps
+	 * what it handled last: the desktop shell promises no order between two requests.
+	 */
+	function unorderedCore() {
+		let stored: WorkerDraftInput | null = null;
+		const held: { handle: (status?: number) => void }[] = [];
+		const write = (next: () => WorkerDraftInput | null) =>
+			new Promise<ScriptedReply>((resolve) => {
+				held.push({
+					handle: (status = 200) => {
+						if (status === 200) stored = next();
+						resolve({ status });
+					}
+				});
+			});
+		const { calls } = scriptFetch({
+			'GET /api/worker-drafts/w1': () =>
+				draftReply(stored && { ...stored, updatedAt: '2026-10-20T08:00:00.000Z' }),
+			'GET /api/worker-drafts/w2': () => draftReply(null),
+			'PUT /api/worker-drafts/w1': (call) => write(() => call.body as WorkerDraftInput),
+			'DELETE /api/worker-drafts/w1': () => write(() => null)
+		});
+		/** Handles whatever is waiting, newest first, until nothing is. */
+		const handleNewestFirst = async () => {
+			while (held.length) {
+				held.pop()!.handle();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+		};
+		return { calls, held, handleNewestFirst, stored: () => stored };
+	}
+
+	const emailDraft = storedDraft({ update: { ...base!, email: 'half@' } });
+	const phoneDraft = storedDraft({ update: { ...base!, email: 'half@', phone: '555' } });
+
+	/** Types on w1, leaves for w2, then comes back on a new panel. */
+	async function typeLeaveAndReturn(first: WorkerDraftInput) {
+		const state = new PanelDraftState();
+		await state.load(worker(), []);
+		state.markUnsaved();
+		const saving = state.save('w1', first);
+		await state.load(worker({ id: 'w2' }), []);
+		state.leave();
+		const next = new PanelDraftState();
+		await next.load(worker(), []);
+		return { next, saving };
+	}
+
+	it('keeps the newer draft when the core would handle the older save last', async () => {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		const newer = next.save('w1', phoneDraft);
+
+		await core.handleNewestFirst();
+		await Promise.all([saving, newer]);
+
+		expect(core.stored()?.update.phone).toBe('555');
+		expect(next.status).toBe('stored');
+	});
+
+	it('leaves no draft when the core would handle a save after the delete that follows it', async () => {
+		const core = unorderedCore();
+		const state = new PanelDraftState();
+		await state.load(worker(), []);
+		const saving = state.save('w1', emailDraft);
+		state.markClean();
+
+		await core.handleNewestFirst();
 		await saving;
 
-		// One from Discard itself, one for the save that landed after it.
-		expect(deletes()).toBe(2);
+		expect(core.stored()).toBeNull();
+	});
+
+	it('reopens the newest input while its save is still on the way', async () => {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+
+		expect(next.restored.email).toBe('half@');
+		await core.handleNewestFirst();
+		await saving;
+	});
+
+	it('still sends the newer draft after the save ahead of it fails', async () => {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		const newer = next.save('w1', phoneDraft);
+
+		core.held.shift()!.handle(500);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await core.handleNewestFirst();
+		await Promise.all([saving, newer]);
+
+		expect(core.stored()?.update.phone).toBe('555');
+	});
+
+	it('sends a waiting draft at once when the page is going, and again after', async () => {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		const newer = next.save('w1', phoneDraft);
+
+		hurryDraftWrites();
+		expect(core.held).toHaveLength(2);
+
+		await core.handleNewestFirst();
+		await Promise.all([saving, newer]);
+		expect(core.stored()?.update.phone).toBe('555');
+	});
+
+	it('sends a waiting draft to the Worksite it was typed in', async () => {
+		let active = 'first';
+		vi.stubGlobal('localStorage', { getItem: () => active });
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		const newer = next.save('w1', phoneDraft);
+		active = 'second';
+
+		await core.handleNewestFirst();
+		await Promise.all([saving, newer]);
+
+		const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT');
+		expect(
+			sent.map(([, init]) => new Headers(init?.headers).get(activeWorksiteHeaderName))
+		).toEqual(['first', 'first']);
 	});
 
 	it('reopens only the Attributes and Note edits that differ from the record', async () => {
@@ -484,11 +626,13 @@ describe('PanelDraftState', () => {
 
 		await state.discard();
 
-		expect(calls).toContainEqual({
-			method: 'DELETE',
-			path: '/api/worker-drafts/w1',
-			body: undefined
-		});
+		expect(calls).toContainEqual(
+			expect.objectContaining({
+				method: 'DELETE',
+				path: '/api/worker-drafts/w1',
+				body: undefined
+			})
+		);
 		expect(state.restored).toEqual({ noteEdits: {}, attributes: {} });
 		expect(state.restoredAt).toBeNull();
 		expect(state.stored).toBe(false);

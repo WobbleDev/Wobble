@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { settleDraftWrites } from '#lib/client/worker-drafts-api.ts';
 	import { resolve } from '$app/paths';
 	import { onMount, setContext, tick, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
@@ -304,14 +305,18 @@
 	});
 
 	/* Cmd+Q, the app menu's Quit and the Dock all arrive as one quit request. Clean, it
-	   quits at once; dirty, it asks first. Stay leaves the app running. */
+	   quits once any draft write on the way has landed; dirty, it asks first. Stay leaves
+	   the app running. */
 	$effect(() =>
 		onQuitRequested(() => {
 			void unsaved.request({
 				title: m.unsaved_title(),
 				description: m.unsaved_quit(),
 				confirmLabel: m.unsaved_discard_and_quit(),
-				run: () => exitApp()
+				run: async () => {
+					await settleDraftWrites();
+					await exitApp();
+				}
 			});
 		})
 	);
