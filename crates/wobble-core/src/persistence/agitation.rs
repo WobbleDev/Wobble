@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -96,30 +96,14 @@ pub fn find_unknown_agitation_ids(
 }
 
 /// `saveWorkerAgitations`: the worker's assignments go, then each id is inserted through
-/// the same-Worksite `EXISTS` guards. Atomic: it joins the caller's transaction or opens its own.
+/// the same-Worksite `EXISTS` guards. The caller holds the transaction.
 pub fn save_worker_agitations(
     conn: &Connection,
     worksite: &Worksite,
     worker_id: &str,
     ids: &[String],
 ) -> Result<()> {
-    // The DELETE and the INSERTs must land together: in autocommit mode the DELETE would commit
-    // alone and a later INSERT failure would leave the Worker with only some of its rows. A caller
-    // that already holds a transaction supplies it; otherwise open one here.
-    let transaction = if conn.is_autocommit() {
-        Some(Transaction::new_unchecked(
-            conn,
-            TransactionBehavior::Deferred,
-        )?)
-    } else {
-        None
-    };
-    let write_conn: &Connection = match &transaction {
-        Some(transaction) => transaction,
-        None => conn,
-    };
-
-    write_conn.execute(
+    conn.execute(
         "DELETE FROM worker_agitations \
          WHERE worker_id = ?1 \
            AND worker_id IN (SELECT id FROM workers WHERE worksite_id = ?2) \
@@ -127,7 +111,7 @@ pub fn save_worker_agitations(
         params![worker_id, worksite.id, worksite.id],
     )?;
 
-    let mut insert = write_conn.prepare(
+    let mut insert = conn.prepare(
         "INSERT INTO worker_agitations (worker_id, agitation_id) \
          SELECT ?1, ?2 \
          WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?3 AND worksite_id = ?4) \
@@ -144,10 +128,6 @@ pub fn save_worker_agitations(
         ])?;
     }
 
-    drop(insert);
-    if let Some(transaction) = transaction {
-        transaction.commit()?;
-    }
     Ok(())
 }
 
@@ -175,17 +155,14 @@ pub fn unassign_agitation(conn: &Connection, worker_id: &str, agitation_id: &str
 }
 
 /// `createAgitation`: an already-listed text wins and keeps its stored spelling,
-/// otherwise a new row is minted. One deferred transaction; no trim here — the route
-/// trims.
+/// otherwise a new row is minted. No trim here — the route trims.
 pub fn create_agitation(
     conn: &Connection,
     worksite: &Worksite,
     text: &str,
     id_source: &impl IdSource,
 ) -> Result<AgitationCreateResult> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    let result = match find_agitation_by_text(&tx, worksite, text)? {
+    let result = match find_agitation_by_text(conn, worksite, text)? {
         Some(agitation) => AgitationCreateResult {
             created: false,
             agitation,
@@ -195,13 +172,10 @@ pub fn create_agitation(
                 id: id_source.next_id(),
                 text: text.to_owned(),
             };
-            tx.execute(
+            conn.execute(
                 "INSERT INTO agitations (id, worksite_id, text) VALUES (?1, ?2, ?3)",
                 params![agitation.id, worksite.id, agitation.text],
             )?;
-            crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-                crdt.upsert_agitation(&agitation.id, &agitation.text)
-            })?;
 
             AgitationCreateResult {
                 created: true,
@@ -209,8 +183,6 @@ pub fn create_agitation(
             }
         }
     };
-
-    tx.commit()?;
 
     Ok(result)
 }
@@ -281,7 +253,7 @@ pub fn validate_agitation_merges(
 }
 
 /// `replaceAgitations`: ids left out are deleted, kept rows are parked on throwaway
-/// text and then rewritten, unknown ids are inserted — all in one deferred
+/// text and then rewritten, unknown ids are inserted — all in the caller's
 /// transaction, so a text swap never trips `UNIQUE (worksite_id, text)`.
 pub fn replace_agitations(
     conn: &Connection,
@@ -295,7 +267,7 @@ pub fn replace_agitations(
 /// `replaceAgitations` with merges: as above, plus each merge remaps the folded
 /// Agitation's assignments to its survivor (a Worker holding both holds the survivor
 /// once), then deletes the folded row. Survivors keep their id and position; every
-/// check runs before the first write, and the one transaction rolls back on any error.
+/// check runs before the first write, and the caller's transaction rolls back on any error.
 pub fn replace_agitations_with_merges(
     conn: &Connection,
     worksite: &Worksite,
@@ -303,16 +275,10 @@ pub fn replace_agitations_with_merges(
     merges: &[AgitationMerge],
     id_source: &impl IdSource,
 ) -> Result<Vec<Agitation>> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    // Unlike the attribute replace, this check lives *inside* the transaction, as the
-    // TS `db.transaction` callback does. The read-only preview calls the same helper.
-    reject_foreign_agitation_ids(&tx, worksite, agitations)?;
-    let previous = get_agitations(&tx, &Some(worksite.clone()))?;
-    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
+    reject_foreign_agitation_ids(conn, worksite, agitations)?;
 
     let stored_ids = {
-        let mut statement = tx.prepare("SELECT id FROM agitations WHERE worksite_id = ?1")?;
+        let mut statement = conn.prepare("SELECT id FROM agitations WHERE worksite_id = ?1")?;
         let ids = statement
             .query_map([&worksite.id], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
@@ -325,14 +291,15 @@ pub fn replace_agitations_with_merges(
     validate_agitation_merges(&stored_ids, &kept_ids, merges)?;
 
     {
-        let mut remap_shared = tx.prepare(
+        let mut remap_shared = conn.prepare(
             "DELETE FROM worker_agitations WHERE agitation_id = ?1 \
                AND worker_id IN (SELECT worker_id FROM worker_agitations WHERE agitation_id = ?2)",
         )?;
         let mut remap =
-            tx.prepare("UPDATE worker_agitations SET agitation_id = ?2 WHERE agitation_id = ?1")?;
-        let mut fold = tx.prepare("DELETE FROM agitations WHERE id = ?1 AND worksite_id = ?2")?;
+            conn.prepare("UPDATE worker_agitations SET agitation_id = ?2 WHERE agitation_id = ?1")?;
+        let mut fold = conn.prepare("DELETE FROM agitations WHERE id = ?1 AND worksite_id = ?2")?;
         for merge in merges {
+            crate::edits::fold(conn, "agitation", &merge.folded_id, &merge.survivor_id)?;
             remap_shared.execute(params![merge.folded_id, merge.survivor_id])?;
             remap.execute(params![merge.folded_id, merge.survivor_id])?;
             fold.execute(params![merge.folded_id, worksite.id])?;
@@ -340,7 +307,8 @@ pub fn replace_agitations_with_merges(
     }
 
     {
-        let mut delete = tx.prepare("DELETE FROM agitations WHERE id = ?1 AND worksite_id = ?2")?;
+        let mut delete =
+            conn.prepare("DELETE FROM agitations WHERE id = ?1 AND worksite_id = ?2")?;
         for stored_id in &stored_ids {
             if !kept_ids.contains(stored_id.as_str()) {
                 delete.execute(params![stored_id, worksite.id])?;
@@ -350,7 +318,7 @@ pub fn replace_agitations_with_merges(
 
     {
         let mut park =
-            tx.prepare("UPDATE agitations SET text = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
+            conn.prepare("UPDATE agitations SET text = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
         for agitation in agitations {
             if stored_ids.contains(&agitation.id) {
                 // `__updating_${randomUUID()}`: the parking text is thrown away by the
@@ -367,9 +335,9 @@ pub fn replace_agitations_with_merges(
 
     {
         let mut rename =
-            tx.prepare("UPDATE agitations SET text = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
+            conn.prepare("UPDATE agitations SET text = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
         let mut insert =
-            tx.prepare("INSERT INTO agitations (id, worksite_id, text) VALUES (?1, ?2, ?3)")?;
+            conn.prepare("INSERT INTO agitations (id, worksite_id, text) VALUES (?1, ?2, ?3)")?;
         for agitation in agitations {
             if stored_ids.contains(&agitation.id) {
                 rename.execute(params![agitation.text, agitation.id, worksite.id])?;
@@ -378,16 +346,6 @@ pub fn replace_agitations_with_merges(
             }
         }
     }
-
-    crate::sync::capture::capture_agitations_replace(
-        &tx,
-        worksite,
-        &previous,
-        agitations,
-        merges,
-        &workers_before,
-    )?;
-    tx.commit()?;
 
     get_agitations(conn, &Some(worksite.clone()))
 }

@@ -96,3 +96,21 @@ fn a_row_changed_twice_is_one_net_change_and_one_put_back_is_none() {
     db.conn().execute_batch(&rename("Dee Example")).unwrap();
     assert_eq!(record(&db, ""), []);
 }
+
+/// A name column compares without case, and Sync still has to hear of the new spelling.
+#[test]
+fn a_change_of_case_is_recorded() {
+    let db = Db::open(":memory:").unwrap();
+    db.conn()
+        .execute_batch(
+            "INSERT INTO worksites (id, name) VALUES ('ws', 'Example Works');
+             INSERT INTO agitations (id, worksite_id, text) VALUES ('a', 'ws', 'pay')",
+        )
+        .unwrap();
+    let text = |text: &str| serde_json::json!(["a", "ws", text]).as_array().cloned();
+
+    assert_eq!(
+        record(&db, "UPDATE agitations SET text = 'Pay'"),
+        [(text("pay"), text("Pay"))]
+    );
+}

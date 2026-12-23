@@ -11,7 +11,7 @@ use crate::db::Db;
 use crate::error::Result;
 use crate::handle::Response;
 
-pub(crate) use record::install;
+pub(crate) use record::{fold, install};
 
 /// Runs one edit on the open database. An error, or a response of 300 or above, saves and sends
 /// nothing. `edit` must not open a transaction of its own.
@@ -30,7 +30,8 @@ pub(crate) fn save(
         return Ok(response);
     }
     let rows = record::finish(&tx)?;
-    feed::tell_sync(&tx, &rows)?;
+    let folds = record::take_folds(&tx)?;
+    feed::tell_sync(&tx, &rows, &folds)?;
     tx.commit()?;
     Ok(response)
 }
