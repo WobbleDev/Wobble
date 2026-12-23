@@ -205,8 +205,6 @@ for (const [index, check] of plan.entries()) {
 		echo: !quiet,
 		env: {
 			...process.env,
-			CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '1',
-			RUST_TEST_THREADS: process.env.RUST_TEST_THREADS ?? '1',
 			...check.env,
 			...(check.name.startsWith('e2e:') ? { WOBBLE_E2E_RUN_DIR: checkDir(check) } : {})
 		}

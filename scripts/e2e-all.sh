@@ -5,8 +5,9 @@
 # Usage: scripts/e2e-all.sh [suite ...]   (default: isolated regular mapping ui)
 # WOBBLE_E2E_FILES narrows a suite to named spec files (see playwright.config.ts).
 set -eu
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-1}
-export RUST_TEST_THREADS=${RUST_TEST_THREADS:-1}
+jobs=$(node "$(dirname "$0")/rust-jobs.mjs")
+# shellcheck disable=SC2086,SC2163
+export $jobs
 # shellcheck source=heavy-lock.sh
 . "$(dirname "$0")/heavy-lock.sh"
 started_ms=$(($(date +%s) * 1000))
