@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { machine, rustJobs } from './rust-jobs.mjs';
 import {
 	chromium,
 	request as playwrightRequest,
@@ -167,8 +168,8 @@ async function buildShim(): Promise<void> {
 	const cargo = spawn('cargo', ['build', '-p', 'wobble-dev-shim'], {
 		cwd: root,
 		stdio: 'inherit',
-		// One job unless told otherwise, as the other scripts do, for small laptops.
-		env: { ...process.env, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '1' }
+		// As many jobs as the other scripts use.
+		env: { ...process.env, ...rustJobs(machine(), process.env) }
 	});
 	const [code] = await once(cargo, 'exit');
 	if (code !== 0) throw new Error('cargo build -p wobble-dev-shim failed.');

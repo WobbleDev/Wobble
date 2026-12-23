@@ -130,8 +130,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    # The GitHub runner has 4 cores and 16 GB; `test:rust` defaults to one job at a time for
-    # small laptops, so lift that here.
+    # The GitHub runner has 4 cores and 16 GB, so scripts/rust-jobs.mjs would pick these too.
+    # They are set here so that CI does not depend on what it reads from the machine.
     env:
       CARGO_BUILD_JOBS: 4
       RUST_TEST_THREADS: 4
