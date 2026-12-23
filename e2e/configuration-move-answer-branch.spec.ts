@@ -213,7 +213,9 @@ test('@ticket-11 previews and confirms moving a branch, preserving every holder 
 	);
 	await sourceHandle.scrollIntoViewIfNeeded();
 	await sourceHandle.hover();
-	await targetLabel.scrollIntoViewIfNeeded();
+	// A drag held within 44px of the column's top or bottom edge auto-scrolls it, which moves the
+	// rows from under the pointer and past the destination. Centre the destination before measuring.
+	await targetLabel.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
 	const sourceBox = await sourceHandle.boundingBox();
 	const targetBox = await targetLabel.boundingBox();
 	expect(sourceBox).not.toBeNull();
