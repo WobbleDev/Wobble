@@ -38,6 +38,7 @@ export async function installMockRoutes(
 			await route.fulfill({
 				status: res.status,
 				contentType: 'application/json',
+				headers: res.headers,
 				body: JSON.stringify(res.body)
 			});
 		}

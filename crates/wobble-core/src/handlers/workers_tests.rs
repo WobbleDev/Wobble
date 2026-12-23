@@ -511,20 +511,6 @@ fn patch_worker_note_edit_keeps_the_written_time_and_marks_only_a_real_change() 
     assert_eq!(after["text"], "Fixed");
     assert_eq!(after["timestamp"], note["timestamp"]);
     assert!(after["editedAt"].is_string());
-
-    let undone = dispatch(
-        &db,
-        &note_patch(
-            &worker_id,
-            "edit",
-            json!({ "id": id, "text": "First", "editedAt": null }),
-        ),
-        &ids,
-    );
-    let back = notes_of(&undone)[0].clone();
-    assert_eq!(back["text"], "First");
-    assert!(back.get("editedAt").is_none());
-    assert_eq!(back["timestamp"], note["timestamp"]);
 }
 
 #[test]
@@ -570,77 +556,6 @@ fn patch_worker_note_delete_takes_one_note_off_and_leaves_the_rest() {
     );
     assert_eq!(response.status, 200);
     assert_eq!(notes_of(&response).len(), 1);
-}
-
-#[test]
-fn patch_worker_note_restore_puts_the_deleted_note_back_exactly() {
-    let (db, ids) = seeded();
-    let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
-    let added = dispatch(
-        &db,
-        &note_patch(&worker_id, "add", json!({ "text": "First" })),
-        &ids,
-    );
-    let id = notes_of(&added)[0]["id"]
-        .as_str()
-        .expect("the added note id")
-        .to_owned();
-
-    // An edit gives the Note an `editedAt` to put back with it too.
-    let edited = dispatch(
-        &db,
-        &note_patch(
-            &worker_id,
-            "edit",
-            json!({ "id": id, "text": "First, corrected" }),
-        ),
-        &ids,
-    );
-    let note = notes_of(&edited)[0].clone();
-
-    let deleted = dispatch(
-        &db,
-        &note_patch(&worker_id, "delete", json!({ "id": id })),
-        &ids,
-    );
-    assert_eq!(notes_of(&deleted).len(), 0);
-
-    let restored = dispatch(&db, &note_patch(&worker_id, "restore", note.clone()), &ids);
-    assert_eq!(restored.status, 200, "{}", restored.body);
-    // Every field the client held comes back byte-identical, written time included.
-    assert_eq!(notes_of(&restored), vec![note.clone()]);
-
-    // A second restore of a Note that is already there writes nothing.
-    let again = dispatch(&db, &note_patch(&worker_id, "restore", note.clone()), &ids);
-    assert_eq!(again.status, 200);
-    assert_eq!(notes_of(&again), vec![note]);
-}
-
-#[test]
-fn patch_worker_note_restore_refuses_a_deleted_or_unknown_worker() {
-    let (db, ids) = seeded();
-    let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
-    let note = json!({
-        "id": "n1",
-        "text": "First",
-        "timestamp": "2026-10-07T09:15:00.000Z"
-    });
-
-    let deleted = dispatch(
-        &db,
-        &request("DELETE", &format!("/api/workers/{worker_id}"), None),
-        &ids,
-    );
-    assert_eq!(deleted.status, 200);
-
-    for target in [worker_id.as_str(), "ghost"] {
-        let response = dispatch(&db, &note_patch(target, "restore", note.clone()), &ids);
-        assert_eq!(response.status, 404, "{target}");
-        assert_eq!(
-            response.body,
-            json!({ "message": "Worker not found.", "code": "worker_not_found" })
-        );
-    }
 }
 
 /// The Relationships one Worker reads, as `GET /api/dataset` wrote them.

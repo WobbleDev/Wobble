@@ -32,8 +32,9 @@
 		onBeforeDelete?.(worker.id);
 		const outcome: { report?: DataTableEditReport } = {};
 		await deletion.run(async () => {
-			// No restore: a deletion has no Undo, only a reload that can be retried.
+			// A delete answers no edit number: it has no Undo, only a reload that can be retried.
 			outcome.report = await runSingleEdit({
+				workerName: worker.name,
 				apply: () => onDelete(worker.id),
 				refresh,
 				summary: m.workers_delete_worker_summary({ worker: worker.name }),

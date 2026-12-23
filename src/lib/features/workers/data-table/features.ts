@@ -13,6 +13,7 @@ import {
 	tableFeatures
 } from '@tanstack/svelte-table';
 import type { WorkerEdits } from '../worker-edits.ts';
+import type { EditNumber } from '#lib/client/request-json.ts';
 import type { WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
 import type { WorkersSelection } from './selection/selection.svelte.ts';
 
@@ -87,9 +88,9 @@ export type DataTableMeta = {
 		workerId: string,
 		attributeId: string,
 		value: WorkerAttributeValue
-	) => Promise<void>;
+	) => Promise<EditNumber>;
 	setAssessment: WorkerEdits['setAssessment'];
-	updateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
+	updateLanguages: (workerId: string, languageIds: string[]) => Promise<EditNumber>;
 	reportEdit: (report: DataTableEditReport) => void;
 	/** Shows a write that did not save, in plain words. */
 	reportFailure: (message: string) => void;

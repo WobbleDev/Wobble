@@ -11,12 +11,8 @@
 	import RecordPanelNoteEntry from './record-panel-note-entry.svelte';
 	import RecordPanelNoteComposer from './record-panel-note-composer.svelte';
 	import type { DataTableEditReport } from '../data-table/features.ts';
-	import type {
-		Worker,
-		WorkerNote,
-		WorkerNoteEdit,
-		WorkerNoteInput
-	} from '#lib/domain-vocabulary.ts';
+	import type { Worker, WorkerNoteEdit, WorkerNoteInput } from '#lib/domain-vocabulary.ts';
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { fade, fly } from 'svelte/transition';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
@@ -28,20 +24,17 @@
 		onAddNote,
 		onDeleteNote,
 		onEditNote,
-		onRestoreNote,
 		refresh,
 		onSaved
 	}: {
 		worker: Worker;
 		headingId: string;
-		/** Adds a Note and answers the stored record. */
-		onAddNote: (note: WorkerNoteInput) => Promise<Worker>;
+		/** Adds a Note. */
+		onAddNote: (note: WorkerNoteInput) => Promise<EditNumber>;
 		/** Takes one Note off by id. */
-		onDeleteNote: (noteId: string) => Promise<void>;
+		onDeleteNote: (noteId: string) => Promise<EditNumber>;
 		/** Rewrites one Note in place. */
-		onEditNote: (edit: WorkerNoteEdit) => Promise<void>;
-		/** Puts a deleted Note back exactly as it was. */
-		onRestoreNote: (note: WorkerNote) => Promise<void>;
+		onEditNote: (edit: WorkerNoteEdit) => Promise<EditNumber>;
 		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
 	} = $props();
@@ -59,7 +52,7 @@
 			<span class="num text-[0.8125rem] font-normal text-ink-3">{worker.notes.length}</span>
 		</div>
 	</div>
-	<RecordPanelNoteComposer {worker} onAdd={onAddNote} onDelete={onDeleteNote} {refresh} {onSaved} />
+	<RecordPanelNoteComposer {worker} onAdd={onAddNote} {refresh} {onSaved} />
 	{#if worker.notes.length}
 		<ul class="grid gap-4">
 			{#each shown as note (note.id)}
@@ -72,7 +65,6 @@
 						{note}
 						onEdit={onEditNote}
 						onDelete={onDeleteNote}
-						onRestore={onRestoreNote}
 						onDeleted={() => heading?.focus()}
 						{refresh}
 						{onSaved}

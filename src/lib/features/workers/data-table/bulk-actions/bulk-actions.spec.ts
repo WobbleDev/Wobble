@@ -9,6 +9,9 @@ import {
 } from './bulk-actions.ts';
 import { createWorkerEdits, type WorkerEditsHost } from '../../worker-edits.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
+
+const undoEdit = vi.hoisted(() => vi.fn());
+vi.mock('#lib/client/worker-writes-api.ts', () => ({ undoEdit }));
 import type { DataTableEditReport } from '../features.ts';
 
 /** The English copy the component passes in, so the reports read as users see them. */
@@ -125,14 +128,11 @@ function endpoints(
 			calls.updateAssessment.push([workerId, assessment]);
 			const previousAssessment = stored.get(workerId) ?? 'Supporter';
 			stored.set(workerId, assessment);
-			return { previousAssessment };
+			return { previousAssessment, edit: null };
 		},
 		// No bulk action edits a text field.
 		writeText: async () => {
 			throw new Error('unexpected text write');
-		},
-		restorePhone: async () => {
-			throw new Error('unexpected Phone restore');
 		},
 		refresh
 	};
@@ -577,15 +577,18 @@ describe('a single-Worker edit', () => {
 		const calls = { apply: 0, restore: 0, refresh: 0 };
 		let refreshFails = options.refreshFails ?? 0;
 		let restoreFails = options.restoreFails ?? 0;
+		undoEdit.mockReset();
+		undoEdit.mockImplementation(async () => {
+			calls.restore += 1;
+			if (restoreFails-- > 0) throw new Error('restore rejected');
+			return { restored: 1, kept: 0 };
+		});
 		return {
 			calls,
 			apply: async () => {
 				calls.apply += 1;
 				if (options.applyFails) throw new Error('write rejected');
-			},
-			restore: async () => {
-				calls.restore += 1;
-				if (restoreFails-- > 0) throw new Error('restore rejected');
+				return 3;
 			},
 			refresh: async () => {
 				calls.refresh += 1;
@@ -594,8 +597,11 @@ describe('a single-Worker edit', () => {
 		};
 	}
 
-	const base = { summary: 'Assessment for Ana set to Ally', fallback: 'Could not save.' };
-
+	const base = {
+		workerName: 'Ana',
+		summary: 'Assessment for Ana set to Ally',
+		fallback: 'Could not save.'
+	};
 	it('reports the change and offers Undo when the write and reload succeed', async () => {
 		const f = fakes();
 		const report = await runSingleEdit({ ...base, ...f });
@@ -652,7 +658,6 @@ describe('a single-Worker edit', () => {
 		const failing = await runSingleEdit({
 			...base,
 			apply: f.apply,
-			restore: f.restore,
 			refresh: async () => {
 				throw new Error('reload rejected');
 			}
@@ -676,12 +681,22 @@ describe('a single-Worker edit', () => {
 		expect(second).toMatchObject({ restored: 1, remaining: 0, error: null });
 	});
 
-	it('never offers Undo without a restore, as with deletion', async () => {
+	it('runs what follows an Undo only when it put the change back', async () => {
+		const onUndone = vi.fn();
+		const kept = await runSingleEdit({ ...base, ...fakes(), onUndone });
+		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+		await undoOf(kept)();
+		expect(onUndone).not.toHaveBeenCalled();
+
+		await undoOf(await runSingleEdit({ ...base, ...fakes(), onUndone }))();
+		expect(onUndone).toHaveBeenCalledTimes(1);
+	});
+
+	it('offers no Undo for a save with no edit number, as with deletion', async () => {
 		const f = fakes({ refreshFails: 1 });
 		const report = await runSingleEdit({
-			summary: 'Ana deleted',
-			fallback: 'Could not delete.',
-			apply: f.apply,
+			...base,
+			apply: async () => {},
 			refresh: f.refresh
 		});
 

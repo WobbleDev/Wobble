@@ -14,7 +14,10 @@ import type { Worker } from '../src/lib/client/generated/Worker.ts';
 import type { WorkerAttributeDefinition } from '../src/lib/client/generated/WorkerAttributeDefinition.ts';
 import type { Worksite } from '../src/lib/client/generated/Worksite.ts';
 
-type MockResponse = { status: number; body: unknown };
+type MockResponse = { status: number; body: unknown; headers?: Record<string, string> };
+
+/** One value an edit changed on one Worker, which is what its Undo puts back. */
+type Change = { id: string; key: keyof Worker; before: unknown; after: unknown };
 
 export type MockBackend = {
 	worksite: Worksite;
@@ -131,6 +134,48 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 	const workers: Worker[] = [];
 	const views: SavedView[] = [];
 	let settings: AppSettings = { ...defaultAppSettings };
+
+	const edits = new Map<number, Change[]>();
+	let lastEdit = 0;
+	const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+	/** Numbers a Worker edit as the core does, remembering what it changed for `/api/undo`. */
+	const remembered = (edit: () => MockResponse): MockResponse => {
+		const stored = structuredClone(workers);
+		const reply = edit();
+		if (reply.status >= 300) return reply;
+		const changes = workers.flatMap((worker) => {
+			const before = stored.find((other) => other.id === worker.id);
+			if (!before) return [];
+			return (Object.keys(worker) as (keyof Worker)[])
+				.filter((key) => !same(before[key], worker[key]))
+				.map((key) => ({ id: worker.id, key, before: before[key], after: worker[key] }));
+		});
+		if (changes.length === 0) return reply;
+		edits.set(++lastEdit, structuredClone(changes));
+		return { ...reply, headers: { 'x-wobble-edit': String(lastEdit) } };
+	};
+
+	/** Puts an edit back unless something newer is stored, all of it or none. */
+	const undo = (edit: unknown): MockResponse => {
+		const changes = typeof edit === 'number' ? edits.get(edit) : undefined;
+		if (!changes) {
+			const message = 'This edit can no longer be undone.';
+			return { status: 409, body: { message, code: 'undo_expired' } };
+		}
+		edits.delete(edit as number);
+		const held = changes.map((change) => ({
+			change,
+			worker: workers.find((worker) => worker.id === change.id)
+		}));
+		if (!held.every(({ change, worker }) => worker && same(worker[change.key], change.after))) {
+			return { status: 200, body: { restored: 0, kept: 1 } };
+		}
+		for (const { change, worker } of held) {
+			Object.assign(worker!, { [change.key]: change.before });
+		}
+		return { status: 200, body: { restored: 1, kept: 0 } };
+	};
 
 	const dataset = (): DatasetReply => ({
 		workers,
@@ -376,6 +421,9 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 			}
 			return { status: 201, body: { worker } };
 		}
+		if (method === 'POST' && path === '/api/undo') {
+			return undo(payload?.edit);
+		}
 		if (path.startsWith('/api/workers/')) {
 			const id = path.slice('/api/workers/'.length);
 			const worker = workers.find((w) => w.id === id);
@@ -383,76 +431,80 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 				return { status: 404, body: { message: 'Worker not found.', code: 'worker_not_found' } };
 			}
 			if (method === 'PUT' && payload) {
-				if (typeof payload.name === 'string') worker.name = payload.name;
-				if (typeof payload.email === 'string') worker.email = payload.email;
-				if (typeof payload.phone === 'string') worker.phone = payload.phone;
-				if (typeof payload.assessment === 'string') {
-					worker.assessment = normalizeAssessment(payload.assessment);
-				}
-				if (payload.attributes && typeof payload.attributes === 'object') {
-					worker.attributes = {
-						...worker.attributes,
-						...(payload.attributes as Record<string, string | string[]>)
-					};
-				}
-				if (Array.isArray(payload.agitations))
-					worker.agitations = [...(payload.agitations as string[])];
-				if (Array.isArray(payload.languages))
-					worker.languages = [...(payload.languages as string[])];
-				if (Array.isArray(payload.notes)) worker.notes = [...(payload.notes as Worker['notes'])];
-				if (Array.isArray(payload.relationships)) {
-					syncRelationships(workers, worker, payload.relationships as string[]);
-				}
-				return { status: 200, body: { worker } };
-			}
-			if (method === 'PATCH' && payload) {
-				if (payload.field === 'assessment' && typeof payload.value === 'string') {
-					const previousAssessment = worker.assessment;
-					if (payload.expected !== undefined && payload.expected !== previousAssessment) {
-						return {
-							status: 409,
-							body: {
-								message: 'The assessment is not the expected one.',
-								code: 'assessment_changed'
-							}
+				return remembered(() => {
+					if (typeof payload.name === 'string') worker.name = payload.name;
+					if (typeof payload.email === 'string') worker.email = payload.email;
+					if (typeof payload.phone === 'string') worker.phone = payload.phone;
+					if (typeof payload.assessment === 'string') {
+						worker.assessment = normalizeAssessment(payload.assessment);
+					}
+					if (payload.attributes && typeof payload.attributes === 'object') {
+						worker.attributes = {
+							...worker.attributes,
+							...(payload.attributes as Record<string, string | string[]>)
 						};
 					}
-					worker.assessment = normalizeAssessment(payload.value);
-					return { status: 200, body: { worker, previousAssessment } };
-				} else if (
-					(payload.field === 'name' || payload.field === 'email' || payload.field === 'phone') &&
-					typeof payload.value === 'string'
-				) {
-					worker[payload.field] = payload.value;
-				} else if (payload.field === 'agitations' && Array.isArray(payload.value)) {
-					worker.agitations = [...(payload.value as string[])];
-				} else if (payload.field === 'languages' && Array.isArray(payload.value)) {
-					worker.languages = [...(payload.value as string[])];
-				} else if (
-					(payload.field === 'relationship' || payload.field === 'relationships') &&
-					(typeof payload.targetId === 'string' ||
-						typeof (payload.value as { id?: unknown } | undefined)?.id === 'string')
-				) {
-					const targetId =
-						typeof payload.targetId === 'string'
-							? payload.targetId
-							: (payload.value as { id: string }).id;
-					const next =
-						payload.action === 'remove'
-							? worker.relationships.filter((rel) => rel !== targetId)
-							: [...worker.relationships, targetId];
-					syncRelationships(workers, worker, next);
-				} else if (typeof payload.attributeId === 'string' && 'value' in payload) {
-					// The core takes exactly `{ attributeId, value }`, and refuses `field` beside them.
-					if (Object.keys(payload).some((key) => key !== 'attributeId' && key !== 'value')) {
-						const message = 'Request must include an attribute ID and value.';
-						return { status: 400, body: { message, code: 'invalid_worker' } };
+					if (Array.isArray(payload.agitations))
+						worker.agitations = [...(payload.agitations as string[])];
+					if (Array.isArray(payload.languages))
+						worker.languages = [...(payload.languages as string[])];
+					if (Array.isArray(payload.notes)) worker.notes = [...(payload.notes as Worker['notes'])];
+					if (Array.isArray(payload.relationships)) {
+						syncRelationships(workers, worker, payload.relationships as string[]);
 					}
-					worker.attributes[payload.attributeId] = payload.value as string | string[];
-				} else {
-					return unhandled(`${method} ${path} for field ${String(payload.field)}`);
-				}
-				return { status: 200, body: { worker } };
+					return { status: 200, body: { worker } };
+				});
+			}
+			if (method === 'PATCH' && payload) {
+				return remembered(() => {
+					if (payload.field === 'assessment' && typeof payload.value === 'string') {
+						const previousAssessment = worker.assessment;
+						if (payload.expected !== undefined && payload.expected !== previousAssessment) {
+							return {
+								status: 409,
+								body: {
+									message: 'The assessment is not the expected one.',
+									code: 'assessment_changed'
+								}
+							};
+						}
+						worker.assessment = normalizeAssessment(payload.value);
+						return { status: 200, body: { worker, previousAssessment } };
+					} else if (
+						(payload.field === 'name' || payload.field === 'email' || payload.field === 'phone') &&
+						typeof payload.value === 'string'
+					) {
+						worker[payload.field] = payload.value;
+					} else if (payload.field === 'agitations' && Array.isArray(payload.value)) {
+						worker.agitations = [...(payload.value as string[])];
+					} else if (payload.field === 'languages' && Array.isArray(payload.value)) {
+						worker.languages = [...(payload.value as string[])];
+					} else if (
+						(payload.field === 'relationship' || payload.field === 'relationships') &&
+						(typeof payload.targetId === 'string' ||
+							typeof (payload.value as { id?: unknown } | undefined)?.id === 'string')
+					) {
+						const targetId =
+							typeof payload.targetId === 'string'
+								? payload.targetId
+								: (payload.value as { id: string }).id;
+						const next =
+							payload.action === 'remove'
+								? worker.relationships.filter((rel) => rel !== targetId)
+								: [...worker.relationships, targetId];
+						syncRelationships(workers, worker, next);
+					} else if (typeof payload.attributeId === 'string' && 'value' in payload) {
+						// The core takes exactly `{ attributeId, value }`, and refuses `field` beside them.
+						if (Object.keys(payload).some((key) => key !== 'attributeId' && key !== 'value')) {
+							const message = 'Request must include an attribute ID and value.';
+							return { status: 400, body: { message, code: 'invalid_worker' } };
+						}
+						worker.attributes[payload.attributeId] = payload.value as string | string[];
+					} else {
+						return unhandled(`${method} ${path} for field ${String(payload.field)}`);
+					}
+					return { status: 200, body: { worker } };
+				});
 			}
 			if (method === 'DELETE') {
 				const idx = workers.findIndex((w) => w.id === id);
@@ -485,7 +537,7 @@ export function createMockRequest(backend: MockBackend): APIRequestContext {
 				statusText: () => (res.status < 400 ? 'OK' : 'MockError'),
 				text: async () => JSON.stringify(res.body),
 				json: async () => res.body,
-				headers: () => ({ 'content-type': 'application/json' })
+				headers: () => ({ 'content-type': 'application/json', ...res.headers })
 			};
 		};
 	return {

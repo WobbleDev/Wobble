@@ -1,8 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/client/api-error.ts';
 import type { AssessmentOption } from '#lib/domain-vocabulary.ts';
 import { worker } from '#lib/testing/builders.ts';
 import { createWorkerEdits } from './worker-edits.ts';
+
+const undoEdit = vi.hoisted(() =>
+	vi.fn<(edit: number) => Promise<{ restored: number; kept: number }>>(async () => ({
+		restored: 1,
+		kept: 0
+	}))
+);
+vi.mock('#lib/client/worker-writes-api.ts', () => ({ undoEdit }));
+beforeEach(() => undoEdit.mockClear());
 
 /** A core holding these Assessments, which another device may change with `stored.set`. */
 function setup(initial: Record<string, AssessmentOption> = { a: 'Supporter' }) {
@@ -15,21 +24,19 @@ function setup(initial: Record<string, AssessmentOption> = { a: 'Supporter' }) {
 				throw new ApiError(409, 'changed', 'assessment_changed');
 			}
 			stored.set(id, assessment);
-			return { previousAssessment };
+			return { previousAssessment, edit: 7 };
 		}
 	);
-	const writeText = vi.fn<(id: string, field: string, value: string) => Promise<void>>(
-		async () => {}
+	const writeText = vi.fn<(id: string, field: string, value: string) => Promise<number | null>>(
+		async () => 8
 	);
-	const restorePhone = vi.fn<(id: string, value: string) => Promise<void>>(async () => {});
 	const refresh = vi.fn(async () => {});
 	return {
 		stored,
 		writeAssessment,
 		writeText,
-		restorePhone,
 		refresh,
-		edits: createWorkerEdits({ writeAssessment, writeText, restorePhone, refresh })
+		edits: createWorkerEdits({ writeAssessment, writeText, refresh })
 	};
 }
 const ada = worker({ id: 'a', name: 'Ada Example', assessment: 'Supporter' });
@@ -37,7 +44,7 @@ const bea = worker({ id: 'b', name: 'Bea Example', assessment: 'Activist' });
 const cam = worker({ id: 'c', name: 'Cam Example', assessment: 'Hostile' });
 
 describe('one Assessment edit', () => {
-	it('writes once, refreshes once, and Undo puts the previous value back', async () => {
+	it('writes once, refreshes once, and Undo takes back that edit', async () => {
 		const { writeAssessment, refresh, edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
 		expect(report.message).toBe("Saved Ada Example's Assessment");
@@ -48,39 +55,32 @@ describe('one Assessment edit', () => {
 		const undone = await report.undo!();
 		expect(undone).toMatchObject({ restored: 1, remaining: 0, error: null, refreshError: null });
 		expect(undone.keptMessage).toBeUndefined();
-		expect(writeAssessment.mock.calls[1]).toEqual(['a', 'Supporter', 'Leader']);
+		expect(undoEdit.mock.calls).toEqual([[7]]);
+		expect(writeAssessment).toHaveBeenCalledTimes(1);
 		expect(refresh).toHaveBeenCalledTimes(2);
 	});
 
-	it('puts back the value the core replaced, not the older one on the page', async () => {
-		const { stored, edits } = setup({ a: 'Hostile' });
+	it('says that a later edit was left in place, and has nothing left to retry', async () => {
+		const { refresh, edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
-		await report.undo!();
-		expect(stored.get('a')).toBe('Hostile');
-	});
-
-	it('leaves a later edit in place, says so, and has nothing left to retry', async () => {
-		const { stored, writeAssessment, refresh, edits } = setup();
-		const report = await edits.setAssessment(ada, 'Leader');
-		stored.set('a', 'Activist');
+		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
 
 		const undone = await report.undo!();
 		expect(undone).toMatchObject({ restored: 0, remaining: 0, error: null });
 		expect(undone.restoredWorkerIds).toBeUndefined();
 		expect(undone.keptMessage).toBe(
-			"Ada Example's Assessment was changed again since, so it was left as it is."
+			'Ada Example was changed again since, so that was left as it is.'
 		);
-		expect(stored.get('a')).toBe('Activist');
 		expect(refresh).toHaveBeenCalledTimes(2);
 
 		await report.undo!();
-		expect(writeAssessment).toHaveBeenCalledTimes(2);
+		expect(undoEdit).toHaveBeenCalledTimes(1);
 	});
 
-	it('reports a Worker who is gone as a failed Undo, as before', async () => {
-		const { stored, edits } = setup();
+	it('reports an Undo the core refused as a failed Undo, which can be tried again', async () => {
+		const { edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
-		stored.delete('a');
+		undoEdit.mockRejectedValueOnce(new ApiError(409, 'gone', 'undo_expired'));
 		expect(await report.undo!()).toMatchObject({ restored: 0, remaining: 1, error: 'gone' });
 	});
 
@@ -105,8 +105,8 @@ describe('one Assessment edit', () => {
 	});
 });
 
-describe('one Name edit', () => {
-	it('writes once, refreshes once, and Undo puts the previous Name back', async () => {
+describe('one text field edit', () => {
+	it('writes once, refreshes once, and Undo takes back that edit', async () => {
 		const { writeText, refresh, edits } = setup();
 		const report = await edits.setText(ada, 'name', 'Ada Renamed');
 		expect(report.message).toBe("Saved Ada Example's Name");
@@ -115,8 +115,15 @@ describe('one Name edit', () => {
 		expect(refresh).toHaveBeenCalledTimes(1);
 
 		expect(await report.undo!()).toMatchObject({ restored: 1, remaining: 0, error: null });
-		expect(writeText.mock.calls[1]).toEqual(['a', 'name', 'Ada Example']);
+		expect(undoEdit.mock.calls).toEqual([[8]]);
+		expect(writeText).toHaveBeenCalledTimes(1);
 		expect(refresh).toHaveBeenCalledTimes(2);
+	});
+
+	it('offers no Undo when the save changed nothing', async () => {
+		const { writeText, edits } = setup();
+		writeText.mockResolvedValueOnce(null);
+		expect((await edits.setText(ada, 'name', 'Ada Example')).undo).toBeUndefined();
 	});
 
 	it('neither refreshes nor offers Undo when the write was refused, and keeps the code', async () => {
@@ -126,16 +133,6 @@ describe('one Name edit', () => {
 		expect(report).toMatchObject({ error: 'gone', errorCode: 'worker_not_found' });
 		expect(report.undo).toBeUndefined();
 		expect(refresh).not.toHaveBeenCalled();
-	});
-});
-
-describe('one Phone edit', () => {
-	it('undoes through the restore write, which takes a number the save would refuse', async () => {
-		const { writeText, restorePhone, edits } = setup();
-		const report = await edits.setText({ ...ada, phone: '555-0100' }, 'phone', '(555) 010-0100');
-		await report.undo!();
-		expect(writeText.mock.calls).toEqual([['a', 'phone', '(555) 010-0100']]);
-		expect(restorePhone.mock.calls).toEqual([['a', '555-0100']]);
 	});
 });
 

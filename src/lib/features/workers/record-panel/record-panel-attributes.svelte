@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	/**
 	 * The record panel's ordinary Attributes: one row per configured Attribute, in
 	 * configured order, each reading and edited where it is shown. Single-Select holds
@@ -33,7 +34,7 @@
 		mode?: 'saved' | 'pending';
 		refresh?: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
-		onUpdate?: (attributeId: string, value: WorkerAttributeValue) => Promise<void>;
+		onUpdate?: (attributeId: string, value: WorkerAttributeValue) => Promise<EditNumber>;
 		onPendingChange?: (attributeId: string, value: WorkerAttributeValue) => void;
 	} = $props();
 </script>

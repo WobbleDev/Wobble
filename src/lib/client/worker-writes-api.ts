@@ -6,24 +6,40 @@ import type {
 	WorkerAttributeValue,
 	WorkerAttributeValues,
 	WorkerImportContact,
-	WorkerNote,
 	WorkerNoteEdit,
 	WorkerNoteInput,
 	WorkerTextField
 } from '#lib/domain-vocabulary.ts';
 import { decodeImportResult, type ImportResult } from './api-decode.ts';
-import { jsonInit, requestJson, requestVoid } from './request-json.ts';
+import {
+	jsonInit,
+	requestEdit,
+	requestJson,
+	requestVoid,
+	type EditNumber
+} from './request-json.ts';
 
-/** Sends a Worker patch; the reply body is not read by any caller. */
+/** Sends one Worker patch and answers the edit's number; no caller reads the reply body. */
 async function patchWorker(
 	workerId: string,
 	payload: unknown,
 	fallbackMessage: (status: number) => string
-): Promise<void> {
-	await requestVoid(
+): Promise<EditNumber> {
+	const { edit } = await requestEdit(
 		`/api/workers/${encodeURIComponent(workerId)}`,
 		jsonInit('PATCH', payload),
 		fallbackMessage
+	);
+	return edit;
+}
+
+/** Puts back what one edit changed. `kept` counts what was left alone for something newer. */
+export function undoEdit(edit: number): Promise<{ restored: number; kept: number }> {
+	return requestJson(
+		'/api/undo',
+		jsonInit('POST', { edit }),
+		(status) => `Could not undo that change (HTTP ${status}).`,
+		(value) => value as { restored: number; kept: number }
 	);
 }
 
@@ -31,7 +47,7 @@ export function updateWorkerAttribute(
 	workerId: string,
 	attributeId: string,
 	value: WorkerAttributeValue
-): Promise<void> {
+): Promise<EditNumber> {
 	return patchWorker(
 		workerId,
 		{ attributeId, value },
@@ -40,46 +56,29 @@ export function updateWorkerAttribute(
 }
 
 /**
- * Saves an Assessment, and answers the value it replaced. With `expected`, which is what an
- * Undo sends, the core refuses with `assessment_changed` when something else is stored.
+ * Saves an Assessment, and answers the value it replaced. With `expected`, which is what a
+ * bulk Undo sends, the core refuses with `assessment_changed` when something else is stored.
  */
-export function updateWorkerAssessment(
+export async function updateWorkerAssessment(
 	workerId: string,
 	assessment: AssessmentOption,
 	expected?: AssessmentOption
-): Promise<AssessmentReply> {
-	return requestJson(
+): Promise<AssessmentReply & { edit: EditNumber }> {
+	const { body, edit } = await requestEdit(
 		`/api/workers/${encodeURIComponent(workerId)}`,
 		jsonInit('PATCH', { field: 'assessment', value: assessment, expected }),
-		(status) => `Could not save assessment (HTTP ${status}).`,
-		(value) => value as AssessmentReply
+		(status) => `Could not save assessment (HTTP ${status}).`
 	);
+	return { ...(body as AssessmentReply), edit };
 }
 
-/** Sends one Worker patch whose reply is the stored record. */
-function patchWorkerForRecord(
-	workerId: string,
-	payload: unknown,
-	fallbackMessage: (status: number) => string
-): Promise<Worker> {
-	return requestJson(
-		`/api/workers/${encodeURIComponent(workerId)}`,
-		jsonInit('PATCH', payload),
-		fallbackMessage,
-		(value) => (value as WorkerReply).worker
-	);
-}
-
-/**
- * Writes one of the Worker's free-text fields, and answers the stored record.
- * The core validates the value; the reply is untrusted like every other.
- */
+/** Writes one of the Worker's free-text fields. The core validates the value. */
 export function updateWorkerField(
 	workerId: string,
 	field: WorkerTextField,
 	value: string
-): Promise<Worker> {
-	return patchWorkerForRecord(
+): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field, value },
 		(status) => `Could not save the ${field} (HTTP ${status}).`
@@ -87,46 +86,29 @@ export function updateWorkerField(
 }
 
 /**
- * Puts a previous stored value back, which is what a field's Undo sends. Phone uses
- * it because the value it restores may predate the format and the strict patch refuses
- * it; the core accepts a restore verbatim.
+ * Adds one Note to the Worker. The core mints the Note's id and `timestamp`, so only the
+ * text is sent.
  */
-export function restoreWorkerField(
-	workerId: string,
-	field: 'phone',
-	value: string
-): Promise<Worker> {
-	return patchWorkerForRecord(
-		workerId,
-		{ field, value, action: 'restore' },
-		(status) => `Could not put the ${field} back (HTTP ${status}).`
-	);
-}
-
-/**
- * Adds one Note to the Worker and answers the stored record. The core mints the
- * Note's id and `timestamp`, so only the text is sent.
- */
-export function addWorkerNote(workerId: string, note: WorkerNoteInput): Promise<Worker> {
-	return patchWorkerForRecord(
+export function addWorkerNote(workerId: string, note: WorkerNoteInput): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'notes', action: 'add', value: note },
 		(status) => `Could not add the Note (HTTP ${status}).`
 	);
 }
 
-/** Rewrites one Note's text in place and answers the stored record. */
-export function editWorkerNote(workerId: string, edit: WorkerNoteEdit): Promise<Worker> {
-	return patchWorkerForRecord(
+/** Rewrites one Note's text in place. */
+export function editWorkerNote(workerId: string, edit: WorkerNoteEdit): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'notes', action: 'edit', value: edit },
 		(status) => `Could not save the Note (HTTP ${status}).`
 	);
 }
 
-/** Takes one Note off the Worker by id and answers the stored record. */
-export function deleteWorkerNote(workerId: string, noteId: string): Promise<Worker> {
-	return patchWorkerForRecord(
+/** Takes one Note off the Worker by id. */
+export function deleteWorkerNote(workerId: string, noteId: string): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'notes', action: 'delete', value: { id: noteId } },
 		(status) => `Could not delete the Note (HTTP ${status}).`
@@ -134,41 +116,35 @@ export function deleteWorkerNote(workerId: string, noteId: string): Promise<Work
 }
 
 /**
- * Puts a deleted Note back exactly as it was, which is what its Undo sends: the
- * whole Note, id and written time included, rather than a new one.
+ * Adds one Relationship pair. The pair is symmetric, so either Worker may be the one named;
+ * the core normalizes it.
  */
-export function restoreWorkerNote(workerId: string, note: WorkerNote): Promise<Worker> {
-	return patchWorkerForRecord(
-		workerId,
-		{ field: 'notes', action: 'restore', value: note },
-		(status) => `Could not put the note back (HTTP ${status}).`
-	);
-}
-
-/**
- * Adds one Relationship pair and answers the stored record. The pair is symmetric,
- * so either Worker may be the one named; the core normalizes it.
- */
-export function addWorkerRelationship(workerId: string, otherWorkerId: string): Promise<Worker> {
-	return patchWorkerForRecord(
+export function addWorkerRelationship(
+	workerId: string,
+	otherWorkerId: string
+): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'relationships', action: 'add', value: { id: otherWorkerId } },
 		(status) => `Could not add the Relationship (HTTP ${status}).`
 	);
 }
 
-/** Removes one Relationship pair and answers the stored record. */
-export function removeWorkerRelationship(workerId: string, otherWorkerId: string): Promise<Worker> {
-	return patchWorkerForRecord(
+/** Removes one Relationship pair. */
+export function removeWorkerRelationship(
+	workerId: string,
+	otherWorkerId: string
+): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'relationships', action: 'remove', value: { id: otherWorkerId } },
 		(status) => `Could not remove the Relationship (HTTP ${status}).`
 	);
 }
 
-/** Links one worksite Agitation to this Worker and answers the stored record. */
-export function assignWorkerAgitation(workerId: string, agitationId: string): Promise<Worker> {
-	return patchWorkerForRecord(
+/** Links one worksite Agitation to this Worker. */
+export function assignWorkerAgitation(workerId: string, agitationId: string): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'agitations', action: 'assign', value: { id: agitationId } },
 		(status) => `Could not add the Agitation (HTTP ${status}).`
@@ -179,8 +155,11 @@ export function assignWorkerAgitation(workerId: string, agitationId: string): Pr
  * Unlinks one Agitation from this Worker only; the worksite's Agitation and every
  * other Worker's assignment stay (ADR-0004).
  */
-export function unassignWorkerAgitation(workerId: string, agitationId: string): Promise<Worker> {
-	return patchWorkerForRecord(
+export function unassignWorkerAgitation(
+	workerId: string,
+	agitationId: string
+): Promise<EditNumber> {
+	return patchWorker(
 		workerId,
 		{ field: 'agitations', action: 'unassign', value: { id: agitationId } },
 		(status) => `Could not remove the Agitation (HTTP ${status}).`
@@ -222,7 +201,10 @@ export async function createWorker(
 	);
 }
 
-export function updateWorkerLanguages(workerId: string, languageIds: string[]): Promise<void> {
+export function updateWorkerLanguages(
+	workerId: string,
+	languageIds: string[]
+): Promise<EditNumber> {
 	return patchWorker(
 		workerId,
 		{ field: 'languages', value: languageIds },

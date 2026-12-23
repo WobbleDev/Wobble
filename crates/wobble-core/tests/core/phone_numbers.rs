@@ -291,6 +291,13 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
 fn undo_restores_a_previous_phone_that_predates_the_format() {
     let harness = Harness::new("restore");
     let worker_id = harness.create_worker("Ada");
+    // The whole-record update keeps any other value as it is.
+    let old = harness.handle(
+        "PUT",
+        &format!("/api/workers/{worker_id}"),
+        Some(harness.update_body("Ada", "555-0100")),
+    );
+    assert_eq!(old.status, 200, "{}", old.body);
 
     let saved = harness.handle(
         "PATCH",
@@ -299,7 +306,7 @@ fn undo_restores_a_previous_phone_that_predates_the_format() {
     );
     assert_eq!(saved.status, 200, "{}", saved.body);
 
-    // The previous value was not a clean number, so only the restore path accepts it.
+    // The previous value was not a clean number: no patch can write it, and Undo puts it back.
     let refused = harness.handle(
         "PATCH",
         &format!("/api/workers/{worker_id}"),
@@ -308,27 +315,14 @@ fn undo_restores_a_previous_phone_that_predates_the_format() {
     assert_eq!(refused.status, 400, "{}", refused.body);
     assert_eq!(refused.body["code"], json!("invalid_worker"));
 
-    let restored = harness.handle(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
-        Some(json!({ "field": "phone", "value": " 555-0100 ", "action": "restore" })),
-    );
-    assert_eq!(restored.status, 200, "{}", restored.body);
-    assert_eq!(restored.body["worker"]["phone"], json!("555-0100"));
+    let edit = saved
+        .headers
+        .iter()
+        .find(|(name, _)| name == "x-wobble-edit")
+        .and_then(|(_, id)| id.parse::<u64>().ok())
+        .expect("the saved edit's number");
+    let undone = harness.handle("POST", "/api/undo", Some(json!({ "edit": edit })));
+    assert_eq!(undone.status, 200, "{}", undone.body);
+    assert_eq!(undone.body, json!({ "restored": 1, "kept": 0 }));
     assert_eq!(harness.stored_phone(&worker_id), "555-0100");
-
-    // Restore is a Phone-only exemption, not a general way around validation.
-    for body in [
-        json!({ "field": "email", "value": "not-an-address", "action": "restore" }),
-        json!({ "field": "name", "value": "", "action": "restore" }),
-        json!({ "field": "phone", "value": "555-0100", "action": "relax" }),
-    ] {
-        let response = harness.handle(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
-            Some(body.clone()),
-        );
-        assert_eq!(response.status, 400, "{body}: {}", response.body);
-        assert_eq!(response.body["code"], json!("invalid_worker"), "{body}");
-    }
 }

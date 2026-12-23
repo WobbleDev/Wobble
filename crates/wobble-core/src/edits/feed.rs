@@ -53,7 +53,7 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             "worker_relationships" => crdt.set_relationship(row.id(0), row.id(1), present)?,
             _ if sent_whole.contains(row.id(0)) => {}
             "workers" => tell_worker(crdt, row)?,
-            "worker_attribute_values" => tell_attribute_value(crdt, row)?,
+            "worker_attribute_values" => tell_attribute_value(conn, crdt, row)?,
             "worker_agitations" => {
                 crdt.set_worker_member(row.id(0), "agitations", row.id(1), present)?
             }
@@ -84,10 +84,21 @@ fn tell_worker(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
     Ok(())
 }
 
-/// A removed value is not sent: only an Attribute that is gone takes one away.
-fn tell_attribute_value(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
+/// A value removed while its Attribute is still there, as an Undo does, is sent as no answer.
+/// One whose Attribute is gone is not sent: deleting the Attribute takes it away.
+fn tell_attribute_value(conn: &Connection, crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
     let Some(new) = &row.new else {
-        return Ok(());
+        let attribute = conn
+            .prepare_cached("SELECT 1 FROM worker_attributes WHERE id = ?1")?
+            .exists([row.id(1)])?;
+        let Some(old) = row.old.as_ref().filter(|_| attribute) else {
+            return Ok(());
+        };
+        let none = match parse(&old[2])? {
+            Value::Array(_) => Value::Array(Vec::new()),
+            _ => Value::String(String::new()),
+        };
+        return crdt.set_worker_attribute_value(row.id(0), row.id(1), &none);
     };
     let value = parse(&new[2])?;
     // The same value written another way is not a change.

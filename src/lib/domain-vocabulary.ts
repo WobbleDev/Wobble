@@ -66,11 +66,8 @@ export type WorkerTextField = (typeof workerTextFields)[number];
 /** What a caller sends to add a Note: the core mints the id, `timestamp` and `editedAt`. */
 export type WorkerNoteInput = Pick<WorkerNote, 'text'>;
 
-/**
- * An in-place Note edit. `editedAt` is sent only by an Undo, to put back the
- * earlier edit time exactly (`null` for a Note never edited before).
- */
-export type WorkerNoteEdit = WorkerNoteInput & { id: string; editedAt?: string | null };
+/** An in-place Note edit. */
+export type WorkerNoteEdit = WorkerNoteInput & { id: string };
 
 export type WorkerImportContact = Pick<Worker, 'name'> & Partial<Pick<Worker, 'email' | 'phone'>>;
 

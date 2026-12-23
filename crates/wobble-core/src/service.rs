@@ -347,8 +347,7 @@ pub fn add_worker_note(
 
 /// `editWorkerNote`: rewrites one Note's text in place. Its `timestamp` (when
 /// it was written) never changes. `editedAt` moves to now only when the text
-/// actually changed, unless the caller restores an earlier `editedAt` (an Undo), in
-/// which case it is put back exactly. A note id that is not there writes nothing.
+/// actually changed. A note id that is not there writes nothing.
 pub fn edit_worker_note(
     conn: &Connection,
     worksite: Option<&Worksite>,
@@ -372,9 +371,7 @@ pub fn edit_worker_note(
         return read_worker(conn, &Some(worksite.clone()), worker_id);
     };
 
-    let changed = note.get("text").and_then(Value::as_str) != Some(text);
-    let restored = edit.get("editedAt");
-    if !changed && restored.is_none() {
+    if note.get("text").and_then(Value::as_str) == Some(text) {
         return read_worker(conn, &Some(worksite.clone()), worker_id);
     }
 
@@ -383,21 +380,10 @@ pub fn edit_worker_note(
     if let Some(object) = note.as_object_mut() {
         object.remove("occurredOn");
     }
-    match restored {
-        Some(Value::Null) => {
-            if let Some(object) = note.as_object_mut() {
-                object.remove("editedAt");
-            }
-        }
-        Some(stamp) => note["editedAt"] = stamp.clone(),
-        None => {
-            let now: String =
-                conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
-                    row.get(0)
-                })?;
-            note["editedAt"] = Value::from(now);
-        }
-    }
+    let now: String = conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+        row.get(0)
+    })?;
+    note["editedAt"] = Value::from(now);
 
     save_worker_notes(conn, worksite, worker_id, &Value::Array(notes))?;
 
@@ -429,38 +415,6 @@ pub fn delete_worker_note(
     if kept.len() < worker.notes.as_array().map_or(0, Vec::len) {
         save_worker_notes(conn, worksite, worker_id, &Value::Array(kept))?;
     }
-
-    read_worker(conn, &Some(worksite.clone()), worker_id)
-}
-
-/// `restoreWorkerNote`: puts a deleted Note back exactly as it was — the same id,
-/// text, `timestamp` and `editedAt` — which is what its Undo sends.
-/// The list reads by written time, so putting it back is all the position it needs. A note
-/// id that is already there writes nothing, so a second Undo cannot duplicate it.
-pub fn restore_worker_note(
-    conn: &Connection,
-    worksite: Option<&Worksite>,
-    worker_id: &str,
-    note: &Value,
-) -> Result<Option<Worker>> {
-    let Some(worksite) = worksite else {
-        return Ok(None);
-    };
-    let Some(worker) = read_worker(conn, &Some(worksite.clone()), worker_id)? else {
-        return Ok(None);
-    };
-    let note_id = note.get("id").and_then(Value::as_str).unwrap_or_default();
-
-    let mut notes = worker.notes.as_array().cloned().unwrap_or_default();
-    if notes
-        .iter()
-        .any(|existing| existing.get("id").and_then(Value::as_str) == Some(note_id))
-    {
-        return read_worker(conn, &Some(worksite.clone()), worker_id);
-    }
-
-    notes.push(note.clone());
-    save_worker_notes(conn, worksite, worker_id, &Value::Array(notes))?;
 
     read_worker(conn, &Some(worksite.clone()), worker_id)
 }
@@ -1263,9 +1217,6 @@ pub fn patch_worker_from_payload(
                     worker_id,
                     value.get("id").and_then(Value::as_str).unwrap_or_default(),
                 )?,
-                WorkerNoteAction::Restore => {
-                    restore_worker_note(conn, worksite, worker_id, &value)?
-                }
             }
             .into()
         }

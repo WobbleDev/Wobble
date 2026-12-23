@@ -21,16 +21,19 @@ import type { WorkerAttributeDefinition, WorkerAttributeValue } from '#lib/domai
 import { pickAnswer } from '#lib/shared/workers/select-mode.ts';
 import { heldCategoryAnswerId, heldTagAnswerIds } from '../../answers.ts';
 import { ApiError } from '#lib/client/api-error.ts';
+import type { EditNumber } from '#lib/client/request-json.ts';
+import { undoEdit } from '#lib/client/worker-writes-api.ts';
+import { m } from '#lib/paraglide/messages.js';
 import type { DataTableEditReport, DataTableUndoResult } from '../features.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
 
 export type BulkEndpoints = {
-	updateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
+	updateLanguages: (workerId: string, languageIds: string[]) => Promise<unknown>;
 	updateAttribute: (
 		workerId: string,
 		attributeId: string,
 		value: WorkerAttributeValue
-	) => Promise<void>;
+	) => Promise<unknown>;
 	/** Removes a Worker outright. There is no restore endpoint to pair with it. */
 	deleteWorker: (workerId: string) => Promise<void>;
 	/** Reloads the Workers table once a batch has landed, rather than once per Worker. */
@@ -38,15 +41,15 @@ export type BulkEndpoints = {
 };
 
 /**
- * Takes one change back. `'kept'` says that a later edit was found and left in place, which
- * settles that Worker: it is not a failure, and a retry does not try it again.
+ * Takes one change back. Answering `'kept'` says that a later edit was found and left in place,
+ * which settles that Worker: it is not a failure, and a retry does not try it again.
  */
-type Restore = () => Promise<void | 'kept'>;
+type Restore = () => Promise<unknown>;
 
 /** The one direction of a change and the call that takes it back. */
 type Step = {
 	workerId: string;
-	apply: () => Promise<void>;
+	apply: () => Promise<unknown>;
 	restore: Restore;
 };
 
@@ -116,7 +119,7 @@ async function reload(refresh: () => Promise<void>, fallback: string): Promise<s
  * Applies alone, not steps: a deletion has no restoration to pair with them.
  */
 async function runApplies(
-	applies: readonly (() => Promise<void>)[],
+	applies: readonly (() => Promise<unknown>)[],
 	refresh: () => Promise<void>,
 	fallback: string
 ): Promise<{ applied: number; applyError: string | null; refreshError: string | null }> {
@@ -144,7 +147,7 @@ async function runApplies(
  */
 function resumableUndo<T>(
 	items: readonly T[],
-	restore: (item: T) => Promise<void | 'kept'>,
+	restore: (item: T) => Promise<unknown>,
 	refresh: () => Promise<void>,
 	fallback: string,
 	workerIdOf?: (item: T) => string | undefined,
@@ -161,7 +164,7 @@ function resumableUndo<T>(
 
 		while (remaining.length > 0) {
 			const item = remaining[0];
-			let outcome: void | 'kept';
+			let outcome: unknown;
 			try {
 				outcome = await restore(item);
 			} catch (cause) {
@@ -193,15 +196,16 @@ function resumableUndo<T>(
 	};
 }
 
-/** One Worker's change: the write, its way back (absent for deletion), and the reload. */
+/** One Worker's change: the write and the reload. Its Undo is the core's, by edit number. */
 export type SingleEdit = {
 	/** Optional worker ID so post-refresh highlights and Undo returns can target the exact row. */
 	workerId?: string;
-	apply: () => Promise<void>;
-	/** Absent when the change cannot be taken back, as with deletion. */
-	restore?: Restore;
-	/** Required when `restore` can answer `'kept'`. */
-	keptMessage?: KeptMessage;
+	/** Names the Worker when an Undo finds a newer value and leaves it. */
+	workerName: string;
+	/** Saves, and answers the edit's number; nothing when the change cannot be taken back. */
+	apply: () => Promise<EditNumber | void>;
+	/** Runs after an Undo that put the change back. */
+	onUndone?: () => void;
 	/** Reloads the Workers table. Run after the write, never as part of it. */
 	refresh: () => Promise<void>;
 	/** The report's message once the write has landed. */
@@ -216,8 +220,9 @@ export type SingleEdit = {
  * failure, with a retry that only reloads, and the Undo for what landed.
  */
 export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditReport> {
+	let number: EditNumber | void;
 	try {
-		await edit.apply();
+		number = await edit.apply();
 	} catch (error) {
 		return {
 			message: edit.fallback,
@@ -227,17 +232,21 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 	}
 
 	const refreshError = await reload(edit.refresh, edit.fallback);
-	const { restore, refresh, workerId } = edit;
-	const undo = restore
-		? resumableUndo(
-				[restore],
-				(step) => step(),
-				refresh,
-				edit.fallback,
-				workerId ? () => workerId : undefined,
-				edit.keptMessage
-			)
-		: undefined;
+	const { refresh, workerId, workerName, onUndone } = edit;
+	const undo =
+		typeof number === 'number'
+			? resumableUndo(
+					[number],
+					async (saved) => {
+						if ((await undoEdit(saved)).kept > 0) return 'kept';
+						onUndone?.();
+					},
+					refresh,
+					edit.fallback,
+					workerId ? () => workerId : undefined,
+					() => m.workers_undo_kept({ worker: workerName })
+				)
+			: undefined;
 
 	return {
 		message: edit.summary,
