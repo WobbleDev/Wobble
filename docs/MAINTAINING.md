@@ -107,8 +107,8 @@ Showing and editing it, in TypeScript:
    `BUILTIN_WORKER_COLUMNS` in `crates/wobble-core/src/sync/canonicalize.rs`, or saved views drop it.
 10. **Record panel:** `src/lib/features/workers/record-panel/record-panel-contact.svelte` is where
     Email and Phone are edited. Also extend `fieldKind` in
-    `src/lib/features/workers/record-panel/record-panel-field.svelte` and `fieldLabel` in
-    `src/lib/features/workers/record-panel/record-panel.svelte`. Its words go in `messages/en.json`
+    `src/lib/features/workers/record-panel/record-panel-field.svelte` and `textFieldLabel` in
+    `src/lib/features/workers/worker-edits.ts`. Its words go in `messages/en.json`
     and `messages/es-419.json`.
 
 Getting it to other devices:
@@ -124,7 +124,7 @@ Getting it to other devices:
     absorbed one (look for `w.phone.is_empty()`). The compiler does not flag it, and without it the
     value is lost when two devices merge the same pair in opposite directions.
 14. **Two-device test:** `crates/wobble-core/tests/sync/edits.rs`. Add the field to the
-    `update_worker` case.
+    `update_worker` case, and add a row of its own for the single-field edit.
 
 A whole-record save must contain every text field, so many existing Rust tests answer 400 until
 their Worker bodies include the new one.

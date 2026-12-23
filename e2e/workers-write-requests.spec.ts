@@ -19,6 +19,38 @@ test('editing an Assessment reloads the dataset once', async ({ page, request })
 	await expect.poll(() => datasetRequests).toBe(1);
 });
 
+test('saving an Email or a Phone sends the save, one dataset read and one status check', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { rows: 8 });
+	await page.locator('tbody tr[data-worker-id]').filter({ hasText: 'Ada Lovelace' }).click();
+	const panel = page.getByTestId('record-panel');
+	await expect(panel.getByRole('button', { name: 'Edit email' })).toBeVisible();
+
+	let sent: string[] = [];
+	page.on('request', (made) => {
+		const { pathname } = new URL(made.url());
+		// The panel reads its draft and the settings on its own clock; a save asks for neither.
+		if (/^\/api\/(?!settings|worker-drafts)/.test(pathname))
+			sent.push(`${made.method()} ${pathname.replace(/workers\/.+/, 'workers/:id')}`);
+	});
+
+	for (const [button, label, value] of [
+		['Edit email', 'Email', 'ada.king@example.test'],
+		['Edit phone', 'Phone', '5550100100']
+	]) {
+		sent = [];
+		await panel.getByRole('button', { name: button }).click();
+		await panel.getByLabel(label, { exact: true }).fill(value);
+		await panel.getByLabel(label, { exact: true }).press('Enter');
+		await expect(page.getByTestId('status-line')).toContainText(`Saved Ada Lovelace's ${label}`);
+		await expect
+			.poll(() => [...sent].sort())
+			.toEqual(['GET /api/boot-status', 'GET /api/dataset', 'PATCH /api/workers/:id']);
+	}
+});
+
 test('an inline Attribute edit and a bulk Attribute edit each reload the dataset once', async ({
 	page,
 	request

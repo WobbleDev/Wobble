@@ -8,7 +8,6 @@
 	 */
 	import RecordPanelField from './record-panel-field.svelte';
 	import type { DataTableEditReport } from '../data-table/features.ts';
-	import { restoreWorkerField } from '#lib/client/worker-writes-api.ts';
 	import type { Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
@@ -18,17 +17,13 @@
 	import PhoneIcon from '@lucide/svelte/icons/phone';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
+	import { getWorkerEdits } from '../worker-edits.ts';
 
 	let {
 		worker,
-		onUpdateField,
-		refresh,
 		onSaved
 	}: {
 		worker: Worker;
-		/** Writes one of the Worker's free-text fields; the core validates it. */
-		onUpdateField: (workerId: string, field: WorkerTextField, value: string) => Promise<void>;
-		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
 	} = $props();
 
@@ -54,9 +49,11 @@
 		else if (feedback.copied) editModel.setStatus(m.workers_copied({ field: label }));
 	}
 
-	/** The field's write, bound to this Worker by value (see ticket 25). */
-	function saveField(workerId: string, field: WorkerTextField) {
-		return (value: string) => onUpdateField(workerId, field, value);
+	const edits = getWorkerEdits();
+
+	/** The field's edit, bound to this Worker by value (see ticket 25). */
+	function saveText(worker: Worker, field: WorkerTextField) {
+		return (value: string) => edits.setText(worker, field, value);
 	}
 </script>
 
@@ -76,10 +73,8 @@
 						type="email"
 						value={worker.email}
 						placeholder={m.workers_add_email()}
-						workerName={worker.name}
 						draftKey="email"
-						onSave={saveField(worker.id, 'email')}
-						{refresh}
+						onEdit={saveText(worker, 'email')}
 						{onSaved}
 					>
 						{#snippet lead()}<MailIcon class="size-3.5" aria-hidden="true" />{/snippet}
@@ -115,13 +110,8 @@
 						value={worker.phone}
 						placeholder={m.workers_add_phone()}
 						inputPlaceholder={m.workers_phone_placeholder()}
-						workerName={worker.name}
 						draftKey="phone"
-						onSave={saveField(worker.id, 'phone')}
-						onRestore={async (value) => {
-							await restoreWorkerField(worker.id, 'phone', value);
-						}}
-						{refresh}
+						onEdit={saveText(worker, 'phone')}
 						{onSaved}
 					>
 						{#snippet lead()}<PhoneIcon class="size-3.5" aria-hidden="true" />{/snippet}

@@ -12,7 +12,6 @@ use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::attribute_persistence::{
     default_attribute_values, get_worker_attributes, save_worker_attribute_values,
 };
-use crate::domain::worker_text::WorkerContactField;
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 use crate::language_persistence::{find_unknown_language_ids, save_worker_languages};
@@ -25,7 +24,7 @@ use crate::relationship_persistence::{
 use crate::schema::Worksite;
 use crate::serialization::{is_worker_attribute_values, is_worker_import_contacts};
 use crate::worker_draft_persistence::rekey_new_worker_drafts;
-use crate::worker_persistence::{insert_worker_record_with_attributes, set_worker_text};
+use crate::worker_persistence::insert_worker_record_with_attributes;
 use crate::worker_request::{
     decode_worker_patch, decode_worker_update, WorkerAgitationAction, WorkerNoteAction,
     WorkerPatch, WorkerPatchDecode, WorkerRelationshipAction, WorkerUpdateDecode,
@@ -315,34 +314,6 @@ pub fn delete_worker(
     tx.commit()?;
 
     Ok(removed > 0)
-}
-
-/// `updateWorkerField`: a Worker's Email or Phone, or nothing when no row matched. The
-/// row is scoped by Worksite, so an unknown Worker and one of another Worksite are the
-/// same answer. The value arrives already trimmed and validated.
-pub fn update_worker_field(
-    conn: &Connection,
-    worksite: Option<&Worksite>,
-    worker_id: &str,
-    field: WorkerContactField,
-    value: &str,
-) -> Result<Option<Worker>> {
-    let Some(worksite) = worksite else {
-        return Ok(None);
-    };
-
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if !set_worker_text(&tx, worksite, worker_id, field.into(), value)? {
-        return Ok(None);
-    }
-
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
-    tx.commit()?;
-    Ok(worker)
 }
 
 /// `addWorkerNote`: appends one Note to the Worker's stored list. The core mints the
@@ -1227,8 +1198,8 @@ impl From<WorkerEditResult> for WorkerPatchOutcome {
     }
 }
 
-/// A Name edit answers with the Worker alone, as the other text fields do.
-fn name_outcome(result: WorkerEditResult) -> WorkerPatchOutcome {
+/// A text edit answers with the Worker alone.
+fn text_outcome(result: WorkerEditResult) -> WorkerPatchOutcome {
     match result {
         WorkerEditResult::Saved { after, .. } => WorkerPatchOutcome::Updated { worker: after },
         other => other.into(),
@@ -1313,16 +1284,12 @@ pub fn patch_worker_from_payload(
         WorkerPatch::Languages { value } => {
             update_worker_languages(conn, worksite, worker_id, &value)?.into()
         }
-        WorkerPatch::Text { field, value } => match (field.contact(), worksite) {
-            (Some(contact), _) => {
-                update_worker_field(conn, worksite, worker_id, contact, &value)?.into()
+        WorkerPatch::Text { field, value } => match worksite {
+            Some(worksite) => {
+                let edit = WorkerEdit::Text { field, value };
+                text_outcome(edit_worker(conn, worksite, worker_id, &edit)?)
             }
-            // The one text field that is not a contact detail is the Name.
-            (None, Some(worksite)) => {
-                let edit = WorkerEdit::Name { value };
-                name_outcome(edit_worker(conn, worksite, worker_id, &edit)?)
-            }
-            (None, None) => WorkerPatchOutcome::NotFound,
+            None => WorkerPatchOutcome::NotFound,
         },
         WorkerPatch::Note { action, value } => {
             // The decode proved each action's payload carries its own keys.
