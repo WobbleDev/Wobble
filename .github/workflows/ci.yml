@@ -55,7 +55,7 @@ jobs:
             fi
             # What `npm run test:rust` reads: the crates, the Tauri shell, the contract fixtures the
             # core replays, the generated types, the toolchain files, and the CI definition itself.
-            if grep -qE '^(crates|src-tauri|contract)/|(^|/)Cargo\.toml$|^(deny\.toml|rust-toolchain(\.toml)?|package\.json)$|^\.cargo/|^src/lib/client/generated/|^\.github/(workflows/ci\.yml|actions/)' <<<"$files"; then
+            if grep -qE '^(crates|src-tauri|contract)/|(^|/)Cargo\.toml$|^(deny\.toml|rust-toolchain(\.toml)?|package\.json)$|^\.cargo/|^src/lib/client/generated/|^scripts/linux-setup\.sh$|^\.github/(workflows/ci\.yml|actions/)' <<<"$files"; then
               rust=true
             fi
           fi
@@ -157,7 +157,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: . -> target
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev build-essential
+      - run: scripts/linux-setup.sh packages
       - run: npm run test:rust
       # The committed TypeScript types must be what the Rust types generate now. Generation only
       # writes files, so the folder is emptied first: a removed type's file then shows as deleted.

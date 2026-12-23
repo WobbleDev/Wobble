@@ -39,6 +39,7 @@
 	import { relativeTime } from '#lib/shared/text/format.ts';
 	import { buildPanelDraft, hasUnsavedInput } from './panel-draft.ts';
 	import { panelMode } from './panel-mode.ts';
+	import { hurryDraftWrites } from '#lib/client/worker-drafts-api.ts';
 	import { PanelDraftState, setPanelDraft } from './panel-draft-state.svelte.ts';
 	import { recordOriginOffsetY, type RecordOrigin } from './record-origin.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -293,9 +294,12 @@
 	// Hiding or unloading the page stores a pending draft immediately (best effort).
 	$effect(() => {
 		const onVisibility = () => {
-			if (document.visibilityState === 'hidden') flushDraft();
+			if (document.visibilityState === 'hidden') onPageHide();
 		};
-		const onPageHide = () => flushDraft();
+		const onPageHide = () => {
+			flushDraft();
+			hurryDraftWrites();
+		};
 		window.addEventListener('pagehide', onPageHide);
 		document.addEventListener('visibilitychange', onVisibility);
 		return () => {
