@@ -8,9 +8,13 @@
 // Without a common commit it stops before any check; `--base <ref>` overrides it.
 // `--e2e-only` drops lint, check, test and test:rust from the plan (CI runs those in their own
 // jobs) and keeps only the selected Playwright runs.
+// `--full` (with `--e2e-only`) takes the full merge set instead of the affected areas, and
+// `--part 1|2|3` keeps one CI job's share of the browser runs (verify-routing.ts).
+// `--parts` only prints, as JSON, which shares have anything to run.
 // `--quiet` sends check output only to the logs; `--summary <file>` also appends the closing
 // summary to that file (CI's job page).
-// Usage: npm run verify [-- --base <ref>] [--dry-run] [--e2e-only] [--quiet] [--out <file>]
+// Usage: npm run verify [-- --base <ref>] [--dry-run] [--e2e-only [--full] [--part <n>]] [--parts]
+//        [--quiet] [--out <file>]
 import { spawnSync } from 'node:child_process';
 import {
 	appendFileSync,
@@ -36,7 +40,14 @@ import {
 	writeRecord,
 	writtenSince
 } from './verify-record.ts';
-import { hasSmokeTag, planChecks, routeChanges } from './verify-routing.ts';
+import {
+	browserParts,
+	fullSelection,
+	hasSmokeTag,
+	planChecks,
+	routeChanges,
+	selectionPart
+} from './verify-routing.ts';
 
 const args = process.argv.slice(2);
 // `--name value` or `--name=value`; `undefined` when it is not given at all.
@@ -53,8 +64,26 @@ const option = (name) => {
 	return value;
 };
 // Read before anything runs, so a missing value stops the run at once.
-const [baseOption, outOption, summaryFile] = ['--base', '--out', '--summary'].map(option);
-const dryRun = args.includes('--dry-run');
+const [baseOption, outOption, summaryFile, partOption] = [
+	'--base',
+	'--out',
+	'--summary',
+	'--part'
+].map(option);
+const listParts = args.includes('--parts');
+const dryRun = listParts || args.includes('--dry-run');
+const e2eOnly = listParts || args.includes('--e2e-only');
+const full = args.includes('--full');
+const part = browserParts.find((n) => String(n) === partOption);
+if (partOption !== undefined && !part) {
+	console.error(`--part takes one of ${browserParts.join(', ')}. No checks ran.`);
+	process.exit(1);
+}
+// Either one would drop checks from a run that reads as a whole verification.
+if ((full || part) && !e2eOnly) {
+	console.error('--full and --part need --e2e-only. No checks ran.');
+	process.exit(1);
+}
 const quiet = args.includes('--quiet');
 // Machine-wide heavy lock (same protocol as scripts/heavy-lock.sh); nested e2e-all.sh skips it.
 const heavyLock = join(process.env.TMPDIR || tmpdir(), 'wobble-heavy.lock');
@@ -160,13 +189,28 @@ const changed = [
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const specFiles = readdirSync('e2e').filter((file) => file.endsWith('.spec.ts'));
-const selection = routeChanges(changed, {
+const config = {
 	specFiles,
 	smokeSpecs: specFiles.filter((file) => hasSmokeTag(readFileSync(join('e2e', file), 'utf8'))),
 	areas: readJson('e2e/areas.json'),
 	suites: readJson('e2e/suites.json'),
 	uiSpecs: (await import('../e2e/ui-specs.ts')).uiSpecs
-});
+};
+// Balances the two halves of `regular`; tests made in a loop count once, which is close enough.
+const testCount = (file) =>
+	readFileSync(join('e2e', file), 'utf8').match(/^\s*test\(/gm)?.length ?? 1;
+const routed = routeChanges(changed, config);
+const whole = full ? fullSelection(routed, config) : routed;
+const selection = part ? selectionPart(whole, part, config, testCount) : whole;
+
+if (listParts) {
+	const busy = browserParts.filter((n) => {
+		const share = selectionPart(whole, n, config, testCount);
+		return planChecks(share, '0').some((check) => check.name.startsWith('e2e:'));
+	});
+	console.log(JSON.stringify(busy));
+	process.exit(0);
+}
 
 const freePort = () =>
 	new Promise((resolvePort) => {
@@ -179,9 +223,7 @@ const freePort = () =>
 
 const revision = git('rev-parse', 'HEAD')[0];
 const fullPlan = planChecks(selection, await freePort());
-const plan = args.includes('--e2e-only')
-	? fullPlan.filter((check) => check.name.startsWith('e2e:'))
-	: fullPlan;
+const plan = e2eOnly ? fullPlan.filter((check) => check.name.startsWith('e2e:')) : fullPlan;
 const out = outOption ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
 
 if (dryRun || !quiet) {
