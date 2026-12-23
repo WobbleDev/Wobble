@@ -39,8 +39,19 @@ type Write = {
 	draft: WorkerDraft | null;
 	send: () => Promise<void>;
 };
-type Queue = { latest: Write; sent: Write; done: Promise<void> };
+type Queue = {
+	latest: Write;
+	sent: Write;
+	done: Promise<void>;
+	/** Stops waiting for the write in flight. */
+	overtake: () => void;
+	stall?: ReturnType<typeof setTimeout>;
+};
+/** How long a newer write waits for one that may never be answered, before it goes anyway. */
+const STALLED_WRITE_MS = 10_000;
 const queues = new Map<string, Queue>();
+/** The newest write made for each Worker, to send again if an overtaken one turns up late. */
+const newest = new Map<string, Write>();
 
 /** Sends the newest write until none is waiting, and ends as the last one did. */
 async function drain(key: string, queue: Queue): Promise<void> {
@@ -48,10 +59,23 @@ async function drain(key: string, queue: Queue): Promise<void> {
 	do {
 		queue.sent = queue.latest;
 		failure = null;
+		const overtaken = new Promise<void>((resolve) => (queue.overtake = resolve));
+		const sent = queue.sent;
+		let answered = false;
+		let flight: Promise<void> | undefined;
 		try {
-			await queue.sent.send();
+			flight = sent.send().finally(() => (answered = true));
+			await Promise.race([flight, overtaken]);
 		} catch (error) {
 			failure = { error };
+		}
+		clearTimeout(queue.stall);
+		queue.stall = undefined;
+		// The core may still handle an overtaken write, over the newer one. Once it is
+		// answered, the newest goes again.
+		if (!answered) {
+			const resend = () => void enqueue(key, newest.get(key)!).catch(() => {});
+			void flight?.then(resend, resend);
 		}
 	} while (queue.latest !== queue.sent);
 	queues.delete(key);
@@ -75,13 +99,18 @@ function writeDraft(
 		send: () => requestVoid(path, { ...init, headers }, fallbackMessage)
 	};
 
-	const key = `${worksiteId}/${workerId}`;
+	return enqueue(`${worksiteId}/${workerId}`, write);
+}
+
+function enqueue(key: string, write: Write): Promise<void> {
+	newest.set(key, write);
 	const running = queues.get(key);
 	if (running) {
 		running.latest = write;
+		running.stall ??= setTimeout(() => running.overtake(), STALLED_WRITE_MS);
 		return running.done;
 	}
-	const queue: Queue = { latest: write, sent: write, done: Promise.resolve() };
+	const queue: Queue = { latest: write, sent: write, done: Promise.resolve(), overtake: () => {} };
 	queues.set(key, queue);
 	queue.done = drain(key, queue);
 	return queue.done;
@@ -99,18 +128,24 @@ export function pendingDraftWrite(workerId: string): WorkerDraft | null | undefi
  * The page is being hidden or unloaded and may not live to take its turn: send what waits
  * now. It stays queued and is sent again in order, should the page live.
  */
-export function hurryDraftWrites(): void {
+export function hurryDraftWrites(): Promise<unknown> {
+	const hurried: Promise<void>[] = [];
 	for (const { latest, sent } of queues.values()) {
-		if (latest !== sent) void latest.send().catch(() => {});
+		if (latest !== sent) hurried.push(latest.send());
 	}
+	return Promise.allSettled(hurried);
 }
 
-/** Waits for the draft writes on the way, but never long enough to trap a quit. */
+/**
+ * Waits for the draft writes on the way, but never long enough to trap a quit. Past the
+ * limit, what still waits is sent rather than dropped.
+ */
 export async function settleDraftWrites(limitMs = 2000): Promise<void> {
-	await Promise.race([
-		Promise.allSettled([...queues.values()].map((queue) => queue.done)),
-		new Promise((resolve) => setTimeout(resolve, limitMs))
-	]);
+	const within = (work: Promise<unknown>, ms: number) =>
+		Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))]);
+	await within(Promise.allSettled([...queues.values()].map((queue) => queue.done)), limitMs);
+	// A moment for the core to take them before the app exits.
+	await within(hurryDraftWrites(), 500);
 }
 
 /** Writes (or replaces) one Worker's draft. */

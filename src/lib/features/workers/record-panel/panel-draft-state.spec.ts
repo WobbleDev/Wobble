@@ -6,6 +6,7 @@ import { scriptFetch, type ScriptedReply } from '#lib/testing/http.ts';
 import { activeWorksiteHeaderName } from '#lib/client/request-json.ts';
 import {
 	hurryDraftWrites,
+	settleDraftWrites,
 	type WorkerDraft,
 	type WorkerDraftInput
 } from '#lib/client/worker-drafts-api.ts';
@@ -568,6 +569,60 @@ describe('PanelDraftState', () => {
 		await core.handleNewestFirst();
 		await Promise.all([saving, newer]);
 		expect(core.stored()?.update.phone).toBe('555');
+	});
+
+	/** A first save with no answer yet, and newer typing waiting behind it. */
+	async function stalledSave() {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		vi.useFakeTimers();
+		const newer = next.save('w1', phoneDraft);
+		return { core, done: Promise.all([saving, newer]) };
+	}
+
+	it('sends the newer draft after a while when a save is never answered', async () => {
+		try {
+			const { core, done } = await stalledSave();
+			await vi.advanceTimersByTimeAsync(9_999);
+			expect(core.held).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(core.held).toHaveLength(2);
+			core.held.pop()!.handle();
+			await done;
+			expect(core.stored()?.update.phone).toBe('555');
+
+			// The first one is handled after all: the newer draft is sent over it again.
+			core.held.pop()!.handle();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(core.stored()?.update.phone).toBe('');
+			core.held.pop()!.handle();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(core.stored()?.update.phone).toBe('555');
+			expect(core.held).toHaveLength(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('stops waiting to quit after two seconds, and sends what still waits', async () => {
+		try {
+			const { core, done } = await stalledSave();
+			let quit = false;
+			void settleDraftWrites().then(() => (quit = true));
+			await vi.advanceTimersByTimeAsync(1_999);
+			expect(core.held).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(core.held).toHaveLength(2);
+			await vi.advanceTimersByTimeAsync(500);
+			expect(quit).toBe(true);
+
+			vi.useRealTimers();
+			await core.handleNewestFirst();
+			await done;
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('sends a waiting draft to the Worksite it was typed in', async () => {
