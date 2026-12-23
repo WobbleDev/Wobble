@@ -1002,6 +1002,32 @@ test.describe('Phone entry (ticket 01)', () => {
 		await expect(inlineField(page).getByRole('textbox', { name: 'Phone' })).toHaveValue('(555) 01');
 	});
 
+	test('a half-typed Phone is kept when its draft save replies after switching Workers', async ({
+		page,
+		request
+	}) => {
+		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/api/worker-drafts/*', async (route) => {
+			if (route.request().method() !== 'PUT') return route.continue();
+			await held;
+			await route.continue();
+		});
+		await selectWorker(page, 'Ada Lovelace');
+		const { input } = await openPhone(page);
+		const sent = page.waitForRequest((r) => r.method() === 'PUT');
+		await input.fill('55501');
+		await sent;
+		await selectWorker(page, 'Grace Hopper');
+		const replied = page.waitForResponse((r) => r.request().method() === 'PUT');
+		release();
+		await replied;
+
+		await selectWorker(page, 'Ada Lovelace');
+		await expect(inlineField(page).getByRole('textbox', { name: 'Phone' })).toHaveValue('(555) 01');
+	});
+
 	test('unsaved Phone typing is kept in the draft as shown', async ({ page, request }) => {
 		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
 		await selectWorker(page, 'Ada Lovelace');
@@ -3124,4 +3150,38 @@ test.describe('E6 folds product-gap-10 Languages card', () => {
 
 		expect(mutations).toEqual([]);
 	});
+});
+
+test('a late draft save does not reopen a saved Email', async ({ page, request }) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/api/worker-drafts/*', async (route) => {
+		if (route.request().method() !== 'PUT') return route.continue();
+		await held;
+		await route.continue();
+	});
+	const isDraft = (method: string) => (r: { method(): string; url(): string }) =>
+		r.method() === method && r.url().includes('/api/worker-drafts/');
+	await selectWorker(page, 'Ada Lovelace');
+	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit email' }).click();
+	const sent = page.waitForRequest(isDraft('PUT'));
+	await inlineField(page).getByLabel('Email', { exact: true }).fill('ada.flush@example.test');
+	await sent;
+	await selectWorker(page, 'Grace Hopper');
+	await expect(page.getByTestId('status-line')).toContainText("Saved Ada Lovelace's Email");
+	const deleted = page.waitForResponse((r) => isDraft('DELETE')(r.request()));
+	release();
+	await deleted;
+	await page.reload();
+	await appReady(page);
+	// The record shows the saved value first. A stored draft reopens the editor only once read.
+	const read = page.waitForResponse((r) => isDraft('GET')(r.request()));
+	await selectWorker(page, 'Ada Lovelace');
+	await (await read).finished();
+	await page.evaluate(
+		() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+	);
+	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveCount(0);
+	await expect(inspector(page, 'Ada Lovelace')).toContainText('ada.flush@example.test');
 });

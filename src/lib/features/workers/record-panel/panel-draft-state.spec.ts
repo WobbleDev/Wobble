@@ -358,6 +358,71 @@ describe('PanelDraftState', () => {
 		expect(state.stored).toBe(false);
 	});
 
+	/** A draft save the test answers by hand, after the panel has moved on. */
+	async function heldSave() {
+		let release: () => void = () => {};
+		const { calls } = scriptFetch({
+			'GET /api/worker-drafts/w1': () => draftReply(null),
+			'GET /api/worker-drafts/w2': () => draftReply(null),
+			'PUT /api/worker-drafts/w1': () =>
+				new Promise<ScriptedReply>((resolve) => {
+					release = () => resolve({});
+				}),
+			'DELETE /api/worker-drafts/w1': () => ({})
+		});
+		const state = new PanelDraftState();
+		await state.load(worker(), []);
+		state.markUnsaved();
+		const saving = state.save('w1', storedDraft());
+		const deletes = () => calls.filter((call) => call.method === 'DELETE').length;
+		return { state, saving, deletes, release: () => release() };
+	}
+
+	it('deletes a draft whose save lands after its editors closed and the panel moved on', async () => {
+		const { state, saving, deletes, release } = await heldSave();
+
+		state.markClean();
+		await state.load(worker({ id: 'w2' }), []);
+		release();
+		await saving;
+
+		expect(deletes()).toBe(1);
+	});
+
+	it('keeps unsaved input whose draft save lands after the panel moved on', async () => {
+		const { state, saving, deletes, release } = await heldSave();
+
+		await state.load(worker({ id: 'w2' }), []);
+		// The next Worker has nothing open, which says nothing about the one left.
+		state.markClean();
+		release();
+		await saving;
+
+		expect(deletes()).toBe(0);
+	});
+
+	it('keeps unsaved input when the same Worker is selected again before the reply', async () => {
+		const { state, saving, deletes, release } = await heldSave();
+
+		await state.load(worker({ id: 'w2' }), []);
+		await state.load(worker(), []);
+		state.markClean();
+		release();
+		await saving;
+
+		expect(deletes()).toBe(0);
+	});
+
+	it('does not reopen an editor that would hold what the record already holds', async () => {
+		const update = { ...base!, email: 'ada@new.example.test', phone: '(555) 01' };
+		scriptFetch({ 'GET /api/worker-drafts/w1': () => draftReply(storedDraft({ update })) });
+		const state = new PanelDraftState();
+
+		await state.load(worker({ email: 'ada@new.example.test' }), []);
+
+		expect(state.restored).toEqual({ phone: '(555) 01', noteEdits: {}, attributes: {} });
+	});
+
 	it('Discard forgets the stored draft and closes what it reopened', async () => {
 		const { calls } = scriptFetch({
 			'GET /api/worker-drafts/w1': () => draftReply(storedDraft()),

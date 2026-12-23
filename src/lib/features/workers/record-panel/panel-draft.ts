@@ -124,6 +124,23 @@ export function readPanelDraft(stored: WorkerDraft): OpenEditors {
 	return open;
 }
 
+/** The editors left once those holding exactly what the record holds are dropped. */
+export function withoutSavedInput(worker: Worker, open: OpenEditors): OpenEditors {
+	const left = { ...open, noteEdits: { ...open.noteEdits }, attributes: { ...open.attributes } };
+	for (const field of workerTextFields) {
+		if (left[field]?.trim() === worker[field]) delete left[field];
+	}
+	for (const [attributeId, value] of Object.entries(left.attributes)) {
+		if (sameAttributeValue(value, worker.attributes[attributeId])) {
+			delete left.attributes[attributeId];
+		}
+	}
+	for (const note of worker.notes) {
+		if (left.noteEdits[note.id]?.text.trim() === note.text) delete left.noteEdits[note.id];
+	}
+	return left;
+}
+
 export function hasOpenEditors(open: OpenEditors): boolean {
 	return (
 		workerTextFields.some((field) => open[field] !== undefined) ||

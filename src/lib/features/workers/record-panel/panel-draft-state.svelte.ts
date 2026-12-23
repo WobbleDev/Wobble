@@ -22,11 +22,15 @@ import {
 	hasOpenEditors,
 	noEditors,
 	readPanelDraft,
+	withoutSavedInput,
 	type OpenEditors,
 	type PanelTextField
 } from './panel-draft.ts';
 
 const KEY = Symbol('panel-draft');
+
+/** A draft save that is obsolete must not leave its draft behind, however late it lands. */
+type DraftWrite = { obsolete: boolean };
 
 /**
  * How long a newly selected Worker must stay selected before its stored draft is read.
@@ -57,6 +61,10 @@ export class PanelDraftState {
 	// A Worker can be selected again while a request from the first visit is still in flight.
 	private visit = 0;
 	private writeRevision = 0;
+	/** The newest draft save sent for each Worker. */
+	private readonly newestWrites: Record<string, DraftWrite> = {};
+	/** The draft save this visit sent last, which closing every editor makes obsolete. */
+	private write: DraftWrite | null = null;
 
 	/** The panel has flushed its last draft. Ignore replies after unmount. */
 	leave() {
@@ -66,6 +74,7 @@ export class PanelDraftState {
 
 	async load(worker: Worker | null, attributes: readonly WorkerAttributeDefinition[]) {
 		const visit = ++this.visit;
+		this.write = null;
 		const id = worker?.id ?? null;
 		this.workerId = id;
 		// Reset only what holds something: replacing an already-empty value would still
@@ -92,7 +101,8 @@ export class PanelDraftState {
 		}
 		if (this.visit !== visit) return;
 		if (draft) {
-			const reopen = readPanelDraft(draft);
+			// A draft left behind by a late save can repeat what the record already holds.
+			const reopen = withoutSavedInput(worker, readPanelDraft(draft));
 			if (hasOpenEditors(reopen)) {
 				this.restored = reopen;
 				this.editorRevision += 1;
@@ -118,6 +128,7 @@ export class PanelDraftState {
 	markClean() {
 		this.writeRevision += 1;
 		this.status = 'idle';
+		if (this.write) this.write.obsolete = true;
 		if (!this.stored) return;
 		this.stored = false;
 		this.restoredAt = null;
@@ -127,16 +138,25 @@ export class PanelDraftState {
 	async save(id: string, payload: WorkerDraftInput) {
 		if (id !== this.workerId) return;
 		const visit = this.visit;
-		const write = ++this.writeRevision;
+		const revision = ++this.writeRevision;
+		const write: DraftWrite = { obsolete: false };
+		this.write = write;
+		this.newestWrites[id] = write;
 		try {
 			await saveWorkerDraft(id, payload);
 		} catch {
-			if (this.visit === visit && this.writeRevision === write) this.status = 'failed';
+			if (this.visit === visit && this.writeRevision === revision) this.status = 'failed';
 			return;
 		}
-		if (this.visit !== visit) return;
+		if (this.visit !== visit) {
+			// The panel has moved on. Delete only an obsolete draft that no newer save replaced.
+			if (write.obsolete && this.newestWrites[id] === write) {
+				void deleteWorkerDraft(id).catch(() => {});
+			}
+			return;
+		}
 		this.stored = true;
-		if (this.writeRevision === write) this.status = 'stored';
+		if (this.writeRevision === revision) this.status = 'stored';
 		// The save succeeded after Escape or a commit. Remove the obsolete draft only
 		// if the same visit is still clean, leaving any newer typing intact.
 		else if (this.status === 'idle') this.markClean();
@@ -167,6 +187,7 @@ export class PanelDraftState {
 	async discard() {
 		const id = this.workerId;
 		this.visit += 1;
+		if (this.write) this.write.obsolete = true;
 		// Close now. By the time the delete returns the organizer may be editing someone else.
 		this.editorRevision += 1;
 		this.open = noEditors();
