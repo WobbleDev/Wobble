@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-push guardrail: never push straight to main; leak checks on the pushed
+# Pre-push guardrail: never push straight to main; author and committer emails, then leak checks on the pushed
 # commits (gitleaks + local denylist); then the whole-repo lint, the type-check and the full
 # unit run (these used to run on every commit; once per push is enough).
 zero=0000000000000000000000000000000000000000
@@ -9,6 +9,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		exit 1
 	fi
 	[ "$local_sha" = "$zero" ] && continue
+	if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+		scripts/check-commit-identity.sh "$remote_sha..$local_sha" || exit 1
+	else
+		# A new branch, or a remote tip this clone has not fetched.
+		scripts/check-commit-identity.sh "$local_sha" --not --remotes || exit 1
+	fi
 	if [ "$remote_sha" = "$zero" ]; then
 		scripts/check-pushed-leaks.sh "$local_sha" --not --remotes || exit 1
 	else

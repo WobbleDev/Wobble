@@ -183,6 +183,12 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
 - Git hooks: `pre-commit` formats and lints the staged files and runs the unit specs that import
   them (seconds); `pre-push` runs the leak checks, the whole-repo lint, `check` and the full unit
   run. Run `npm run test:e2e` (or leave it to the nightly run) for the full browser set.
+- A fresh clone runs **no hooks** until `npm ci` or `npm install` has pointed git at `.githooks`.
+- Commit identity: this repository is public, so author and committer emails must be GitHub noreply
+  addresses. Set it in the clone (`git config user.email`, with the address from
+  https://github.com/settings/emails). `pre-commit`, `pre-merge-commit`, `pre-push` and the CI
+  `identity` job run `scripts/check-commit-identity.sh`. CI only sees commits that are already
+  pushed, and so already public.
 - CI: lint, types plus unit, and Rust run as parallel jobs behind one required `verify` check;
   the PR e2e job runs only the affected areas unless the change touches dependencies, build or
   test config, the Rust core or shared test helpers. The nightly run covers everything, including

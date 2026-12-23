@@ -1,0 +1,3 @@
+#!/bin/sh
+# `git merge` skips pre-commit, so a merge commit gets its identity check here.
+exec scripts/check-commit-identity.sh current
