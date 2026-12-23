@@ -68,6 +68,15 @@ describe('createBulkStaging', () => {
 		expect(staging.isStale).toBe(false);
 	});
 
+	it('stages another answer of the same tag afresh', () => {
+		const { staging, first, second } = setup();
+		first.attributes.shifts = [];
+		second.attributes.shifts = [];
+		staging.chooseTag(shifts, 'day');
+		staging.chooseTag(shifts, 'night');
+		expect(staging.choice).toMatchObject({ kind: 'tag', answerId: 'night', action: 'add' });
+	});
+
 	it('allows None, ignores the mixed sentinel and clears a shared Category answer', () => {
 		const { staging } = setup();
 		staging.chooseCategory(department, '');
