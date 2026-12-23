@@ -478,3 +478,75 @@ test('a draft the core refuses is not reported as stored', async ({ page, reques
 	);
 	expect(await storedDraft(request, draftKeeper)).toBeNull();
 });
+
+/** Holds the first draft PUT before it reaches the core, which then handles it late (#554). */
+async function holdFirstDraftSave(page: Page, id: string) {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let reached = () => {};
+	const sent = new Promise<void>((resolve) => (reached = resolve));
+	let handled = () => {};
+	const landed = new Promise<void>((resolve) => (handled = resolve));
+	let holding = false;
+	await page.route(`**/api/worker-drafts/${id}`, async (route) => {
+		if (holding || route.request().method() !== 'PUT') return route.fallback();
+		holding = true;
+		reached();
+		await held;
+		await route.fulfill({ response: await route.fetch() });
+		handled();
+	});
+	return { sent, landed, release };
+}
+
+/** An Email draft save held while the Email itself saves; then Phone half typed on a second visit. */
+async function typeAcrossAHeldSave(page: Page, request: APIRequestContext) {
+	const { draftKeeper } = await seed(request);
+	await openWorkers(page);
+	const hold = await holdFirstDraftSave(page, draftKeeper);
+	await typeEmail(page, 'keeper@example.test');
+	await hold.sent;
+	await select(page, 'Other Worker');
+	await expect(page.getByTestId('status-line')).toContainText("Saved Draft Keeper's Email");
+	await select(page, 'Draft Keeper');
+	const keeper = panel(page, 'Draft Keeper');
+	await expect(keeper).toBeVisible();
+	// Past the settle delay, so the stored draft has been read before typing.
+	await page.waitForTimeout(400);
+	await keeper.getByRole('button', { name: 'Edit phone' }).click();
+	await inlineField(page).getByRole('textbox', { name: 'Phone' }).fill('55501');
+	await select(page, 'Other Worker');
+	return { draftKeeper, hold };
+}
+
+const storedPhone = async (request: APIRequestContext, id: string) =>
+	((await storedDraft(request, id)) as { update: { phone: string } } | null)?.update.phone ?? '';
+
+test('an older draft save handled late does not overwrite newer typing', async ({
+	page,
+	request
+}) => {
+	const { draftKeeper, hold } = await typeAcrossAHeldSave(page, request);
+	// Time for a second save to overtake the held one, were one sent.
+	await page.waitForTimeout(500);
+	hold.release();
+	await hold.landed;
+
+	await expect.poll(() => storedPhone(request, draftKeeper)).toContain('01');
+	await page.waitForTimeout(500);
+	expect(await storedPhone(request, draftKeeper)).toContain('01');
+});
+
+test('quitting waits for the draft write still queued', async ({ page, request }) => {
+	const { draftKeeper, hold } = await typeAcrossAHeldSave(page, request);
+	await page.evaluate(() => {
+		window.addEventListener('wobble:exit-requested', () => (document.title = 'exited'));
+		window.dispatchEvent(new Event('wobble:quit-requested'));
+	});
+	await page.waitForTimeout(500);
+	expect(await page.title()).not.toBe('exited');
+	hold.release();
+
+	await expect(page).toHaveTitle('exited');
+	expect(await storedPhone(request, draftKeeper)).toContain('01');
+});

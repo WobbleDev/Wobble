@@ -70,7 +70,8 @@ export interface VerifyRecord {
 	revision: string;
 	dirty: boolean;
 	base: string;
-	selection: Selection & { changedPaths: string[]; checks: string[] };
+	/** `leftToCi`: checks this run would have made, and did not (`--leave-to-ci`). */
+	selection: Selection & { changedPaths: string[]; checks: string[]; leftToCi?: string[] };
 	startedAt: string;
 	finishedAt: string | null;
 	durationMs: number | null;
@@ -311,6 +312,11 @@ const oneLine = (text: string) => text.replace(/[\u0000-\u001f]+/g, ' ');
  * At most 15 lines: names, paths and commands only, never a check's output, because CI job
  * pages are public.
  */
+export const leftToCiLines = ({ selection }: VerifyRecord) =>
+	selection.leftToCi?.length
+		? [`NOT RUN here (the pull request's checks must pass them): ${selection.leftToCi.join(', ')}`]
+		: [];
+
 export function summaryLines(
 	record: VerifyRecord,
 	present: string | null,
@@ -322,7 +328,9 @@ export function summaryLines(
 		state === 'out of date'
 			? ` (the checks ${record.firstFailure ? 'failed' : 'passed'}, but the files changed)`
 			: '';
-	const lines = [`Verify: ${state}${why}`];
+	// In the headline, so that a run with checks left out cannot read as a whole one.
+	const part = record.selection.leftToCi?.length ? ', PARTIAL: some checks are left to CI' : '';
+	const lines = [`Verify: ${state}${why}${part}`];
 	if (!start || (record.verdict !== 'unfinished' && !end)) {
 		lines.push('Tree: could not be read, so this result cannot count as current');
 	} else {
@@ -343,6 +351,7 @@ export function summaryLines(
 			: `${check} ${status}`
 	);
 	lines.push(`Checks: ${checks.join(', ') || 'none selected'}`);
+	lines.push(...leftToCiLines(record));
 	const browser = record.results.flatMap(({ check, e2e }) =>
 		e2e
 			? [
