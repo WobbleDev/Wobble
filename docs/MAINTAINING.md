@@ -240,3 +240,5 @@ Three files: `src/lib/shell/navigation-rail.svelte` (the control),
 - `README.md` — running it, the database, and backups.
 - `AGENTS.md` — the rules this codebase is built to.
 - Each folder under `src/lib` has a short `README.md` of its own.
+
+Throwaway line for the #422 gate check.
