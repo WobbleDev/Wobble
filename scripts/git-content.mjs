@@ -2,7 +2,7 @@
 // checked-out files. Replace refs are ignored: a push sends the real objects.
 import { execFileSync } from 'node:child_process';
 
-const git = (args, input) =>
+export const git = (args, input) =>
 	execFileSync('git', args, {
 		input,
 		maxBuffer: 1024 * 1024 * 1024,

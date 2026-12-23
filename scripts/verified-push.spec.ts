@@ -33,6 +33,7 @@ describe('a push', { timeout: 60_000 }, () => {
 		...[
 			'check-commit-identity.sh',
 			'check-pushed-leaks.sh',
+			'check-pushed-denylist.mjs',
 			'check-e2e-settings-writes.mjs',
 			'check-fixture-pii.mjs',
 			'check-old-names.mjs',

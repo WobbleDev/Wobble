@@ -22,34 +22,6 @@ deny="${WOBBLE_DENYLIST:-$HOME/wobble-archive/move-denylist/denylist.txt}"
 if [ ! -f "$deny" ]; then
 	echo "pre-push: WARNING denylist not found, skipping real-string check. Set WOBBLE_DENYLIST to enable." >&2
 else
-	hits=0
-	for c in $(git rev-list "$@"); do
-		short=$(git rev-parse --short "$c")
-		if git log -1 --format=%B "$c" | grep -aiqF -f "$deny"; then
-			echo "pre-push: denylist hit in commit message of $short" >&2
-			hits=$((hits + 1))
-		fi
-		# Every file the commit adds or changes: a merge's own changes (-c) and a first commit
-		# (--root) included, names passed whole (-z). A deleted file has nothing to read.
-		# shellcheck disable=SC2016
-		found=$(git diff-tree --no-commit-id --name-only -r -c --root --no-renames -z "$c" |
-			xargs -0 sh -c '
-				c=$1 short=$2 deny=$3
-				shift 3
-				for f; do
-					if git show "$c:$f" 2>/dev/null | grep -aiqF -f "$deny"; then
-						echo "pre-push: denylist hit in $f (commit $short)"
-					fi
-				done
-			' sh "$c" "$short" "$deny")
-		if [ -n "$found" ]; then
-			printf '%s\n' "$found" >&2
-			hits=$((hits + $(printf '%s\n' "$found" | wc -l)))
-		fi
-	done
-	if [ "$hits" -gt 0 ]; then
-		echo "pre-push: $hits denylist hit(s). Matched text is intentionally not printed." >&2
-		rc=1
-	fi
+	node scripts/check-pushed-denylist.mjs "$deny" "$@" || rc=1
 fi
 exit $rc

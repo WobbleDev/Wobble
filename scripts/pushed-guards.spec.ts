@@ -2,7 +2,7 @@
 // The pre-push guards judge the commits being pushed, not the checkout: the real hook and its
 // scripts in a throwaway repository, pushing to a bare one. The npm checks do nothing here.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, repository, temporary, useThrowawayRepositories, write } from './verify-test-repo.ts';
@@ -21,6 +21,7 @@ const hookFiles = [
 	...[
 		'check-commit-identity.sh',
 		'check-pushed-leaks.sh',
+		'check-pushed-denylist.mjs',
 		'check-e2e-settings-writes.mjs',
 		'check-fixture-pii.mjs',
 		'check-old-names.mjs',
@@ -233,5 +234,101 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 
 		// A new name on the remote: an unrelated history cannot update the old one.
 		expectListed(root, 'notes.txt', 'work:fresh');
+	});
+
+	const denylist = (root: string, text = `${listed}\n`) => write(root, '../denylist', text);
+	/** The leak checks alone, as the hook runs them for a new branch. */
+	const leaks = (root: string) => {
+		// A gitleaks that passes, so that only the denylist check can refuse.
+		write(root, '../bin/gitleaks', '#!/bin/sh\n');
+		chmodSync(join(root, '../bin/gitleaks'), 0o755);
+		return spawnSync('sh', ['scripts/check-pushed-leaks.sh', 'HEAD', '--not', '--remotes=origin'], {
+			cwd: root,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				PATH: `${join(root, '../bin')}:${process.env.PATH}`,
+				WOBBLE_DENYLIST: join(root, '../denylist')
+			}
+		});
+	};
+
+	it('checks a forced push over a remote tip this clone never fetched', () => {
+		const root = clone();
+		const elsewhere = join(dirname(root), 'elsewhere');
+		own(dirname(root), 'clone', '--quiet', '--branch', 'work', 'origin.git', elsewhere);
+		git(elsewhere, 'commit', '--quiet', '--allow-empty', '-m', 'moved');
+		git(elsewhere, 'push', '--quiet', 'origin', 'work');
+		commit(root, 'notes.txt', `${listed}\n`);
+		denylist(root);
+
+		expectRefused(push(root, '+work'), 'denylist hit in notes.txt');
+	});
+
+	it('refuses when a file cannot be read', () => {
+		const root = clone();
+		commit(root, 'notes.txt', 'unreadable\n');
+		const object = own(root, 'rev-parse', 'HEAD:notes.txt').trim();
+		rmSync(join(root, '.git/objects', object.slice(0, 2), object.slice(2)));
+		denylist(root);
+
+		const run = leaks(root);
+		expect(run.status, run.stderr).not.toBe(0);
+	});
+
+	it.each([
+		['a name on the denylist', 'denylist hit in notes.txt', {}],
+		['a personal email', 'not a GitHub noreply address', { GIT_AUTHOR_EMAIL: email }]
+	])('checks a commit with %s that another remote has', (_, finding, env) => {
+		const root = clone();
+		git(dirname(root), 'init', '--quiet', '--bare', 'private.git');
+		own(root, 'remote', 'add', 'private', '../private.git');
+		write(root, 'notes.txt', finding.startsWith('denylist') ? `${listed}\n` : 'x\n');
+		own(root, 'add', '-A');
+		const made = spawnSync('git', ['commit', '--quiet', '-m', 'x'], {
+			cwd: root,
+			env: { ...process.env, ...env }
+		});
+		expect(made.status).toBe(0);
+		own(root, 'push', '--quiet', '--no-verify', 'private', 'work');
+		denylist(root);
+
+		expectRefused(push(root, 'work:new-branch'), finding);
+	});
+
+	it('checks file names, without repeating them', () => {
+		const root = clone();
+		commit(root, `notes/${listed}.txt`, 'x\n');
+		denylist(root);
+
+		const result = push(root, 'work');
+		expectRefused(result, 'denylist hit in a file name');
+		expect(result.output).not.toContain(listed);
+	});
+
+	it('checks the message of an annotated tag on a public commit', () => {
+		const root = clone();
+		own(root, 'tag', '-a', 'v1', '-m', `for ${listed}`);
+		denylist(root);
+
+		expectRefused(push(root, 'v1'), 'denylist hit in tag');
+	});
+
+	it('checks author names', () => {
+		const root = clone();
+		write(root, 'notes.txt', 'x\n');
+		own(root, 'add', '-A');
+		own(root, 'commit', '--quiet', '-m', 'x', `--author=${listed} <1+a@users.noreply.github.com>`);
+		denylist(root);
+
+		expectRefused(push(root, 'work'), 'denylist hit in author or committer');
+	});
+
+	it('reads a denylist saved with Windows line endings', () => {
+		const root = clone();
+		commit(root, 'notes.txt', `${listed}\n`);
+		denylist(root, `${listed}\r\nsomeone else\r\n`);
+
+		expectRefused(push(root, 'work'), 'denylist hit in notes.txt');
 	});
 });

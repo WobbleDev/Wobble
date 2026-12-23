@@ -5,6 +5,8 @@
 # already passed all three on exactly these files. The checks above and the guards always run.
 # Every check but the last three judges what is being pushed, whatever is checked out.
 remote_name=$1
+# A push sends the real objects.
+export GIT_NO_REPLACE_OBJECTS=1
 pushed=
 public=
 zero=0000000000000000000000000000000000000000
@@ -16,17 +18,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	[ "$local_sha" = "$zero" ] && continue
 	pushed="$pushed $local_sha"
 	git cat-file -e "$remote_sha^{commit}" 2>/dev/null && public="$public $remote_sha"
-	if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-		scripts/check-commit-identity.sh "$remote_sha..$local_sha" || exit 1
-	else
-		# A new branch, or a remote tip this clone has not fetched.
-		scripts/check-commit-identity.sh "$local_sha" --not --remotes || exit 1
-	fi
-	if [ "$remote_sha" = "$zero" ]; then
-		scripts/check-pushed-leaks.sh "$local_sha" --not --remotes || exit 1
-	else
-		scripts/check-pushed-leaks.sh "$remote_sha..$local_sha" || exit 1
-	fi
+	# What this remote does not have yet, whatever other remotes hold. Its old tip may be one this
+	# clone never fetched.
+	known=
+	git cat-file -e "$remote_sha^{commit}" 2>/dev/null && known=$remote_sha
+	# shellcheck disable=SC2086
+	scripts/check-commit-identity.sh "$local_sha" --not --remotes="$remote_name" $known || exit 1
+	# shellcheck disable=SC2086
+	scripts/check-pushed-leaks.sh "$local_sha" --not --remotes="$remote_name" $known || exit 1
 done
 # The guards. Personal data is looked for in every commit this remote does not have yet, since a
 # line removed again later is still published. The other two are code rules, judged on the tips.
