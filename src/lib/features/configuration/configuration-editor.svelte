@@ -316,7 +316,13 @@
 			</SectionCard>
 		</div>
 
-		<WorksiteDangerZone {worksite} {worksiteCount} {workerCount} />
+		<WorksiteDangerZone
+			{worksite}
+			{worksiteCount}
+			{workerCount}
+			hasUnsavedDraft={configurationDraft.hasUnsavedChanges}
+			onDeleted={() => (draftState.worksiteDeleted = true)}
+		/>
 	</div>
 
 	<!-- Zero-height anchor at the foot (-mt-6 cancels its flex gap): the bar overlays the pad's end instead of resizing the scroll region, and the anchor sticks to the viewport foot so the bar stays in view while you edit above it. -->

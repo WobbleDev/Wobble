@@ -1328,6 +1328,9 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 	request,
 	context
 }) => {
+	// The passphrase change and each restore derive a database key many times over, about 5 s
+	// each on a 4-core Linux machine, release build or debug. The whole test takes about 25 s.
+	test.setTimeout(90_000);
 	const exported = join(tmpdir(), `wobble-e2e-encrypted-${process.pid}-${Date.now()}.sqlite`);
 	tempSources.push(exported);
 	const nextPassphrase = 'New isolated Settings fixture credential';
@@ -1340,11 +1343,14 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 	const released = new Promise<void>((done) => {
 		release = done;
 	});
-	let responseStatus = 0;
+	let replied: (status: number) => void = () => {};
+	const replyStatus = new Promise<number>((done) => {
+		replied = done;
+	});
 	let credentialRestored = false;
 	await page.route('**/api/boot-change-passphrase', async (route) => {
 		const upstream = await route.fetch();
-		responseStatus = upstream.status();
+		replied(upstream.status());
 		await released;
 		await route.fulfill({ response: upstream });
 	});
@@ -1385,7 +1391,8 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 		await expect(dialog.getByLabel('New passphrase', { exact: true })).toHaveValue(nextPassphrase);
 		await dialog.getByLabel('Confirm new passphrase', { exact: true }).fill(nextPassphrase);
 		await dialog.getByRole('button', { name: 'Change passphrase', exact: true }).click();
-		await expect.poll(() => responseStatus).toBe(200);
+		// Wait for the reply itself: a poll gives up after 5 s, which the change can exceed.
+		expect(await replyStatus).toBe(200);
 		await expect(dialog.getByLabel('Current passphrase', { exact: true })).toHaveValue('');
 		await expect(dialog.getByLabel('New passphrase', { exact: true })).toHaveValue('');
 		await expect(dialog.getByLabel('Confirm new passphrase', { exact: true })).toHaveValue('');
@@ -1432,7 +1439,9 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 		credentialRestored = true;
 	} finally {
 		release();
-		await page.unroute('**/api/boot-change-passphrase');
+		// Let the held reply finish first. Unrouting under it throws "Route is already handled",
+		// which ends the test and hides the failure that brought it here.
+		await page.unrouteAll({ behavior: 'wait' });
 		if (!credentialRestored) {
 			const reset = await request.post('/api/boot-change-passphrase', {
 				data: { current: nextPassphrase, next: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }

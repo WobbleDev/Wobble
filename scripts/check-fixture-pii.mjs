@@ -24,6 +24,9 @@ const SAFE_EMAIL_DOMAIN = new RegExp(
 	].join('|'),
 	'i'
 );
+// GitHub's own address, the committer of its merges and web edits. Only this exact address (as in
+// data-safety.sh): any other @github.com address is a person's.
+const SAFE_EMAIL = /^noreply@github\.com$/i;
 const PHONE_NANP = /(?<![\w.])(?:\+?1[ .-])?\(?([2-9]\d{2})\)?[ .-](\d{3})[ .-](\d{4})(?![\w])/g;
 const PHONE_INTL = /(?<![\w.])\+\d{1,3}[ .-]?\(?\d{1,4}\)?[ .-]?\d{3,4}[ .-]?\d{3,4}(?![\w])/g;
 const ADDRESS =
@@ -65,7 +68,7 @@ for (const file of files) {
 	text.split('\n').forEach((line, i) => {
 		const n = i + 1;
 		for (const m of line.matchAll(EMAIL)) {
-			if (!SAFE_EMAIL_DOMAIN.test(m[1])) add(file, 'email', n);
+			if (!SAFE_EMAIL.test(m[0]) && !SAFE_EMAIL_DOMAIN.test(m[1])) add(file, 'email', n);
 		}
 		for (const m of line.matchAll(PHONE_NANP)) {
 			if (!fictionalNanp(m[1], m[2], m[3])) add(file, 'phone', n);

@@ -18,6 +18,7 @@
 	import { resolve } from '$app/paths';
 	import type { PersonPartition } from '#lib/shared/workers/person-state.svelte.ts';
 	import { createRecordCohort } from './record/record-cohort.svelte.ts';
+	import { createPanelNavigation } from './record/panel-navigation.svelte.ts';
 	import { filterParamsKey } from './filters/url-filters.svelte.ts';
 	import DataTableRow from './rows/row.svelte';
 	import { createNewWorker } from './rows/new-worker.svelte.ts';
@@ -394,18 +395,9 @@
 		if (target instanceof HTMLInputElement && target.type !== 'checkbox') return;
 		keyboard.endRange();
 		if (selection.count > 0) selection.clear();
-		else if (person.workersSelectedId !== null) closeRecordPanel();
+		else if (person.workersSelectedId !== null) panel.closeRecordPanel();
 		else return;
 		event.preventDefault();
-	}
-
-	/** Close the desktop card: drop the selection (or cancel creating) and return focus to the row. */
-	function closeRecordPanel() {
-		const id = person.workersSelectedId;
-		const origin = person.workersReturn?.sourceFocus?.workerId ?? null;
-		if (newWorker.open) newWorker.cancel();
-		else record.drop();
-		if (id !== null) void gridFocus.afterClose(id, origin);
 	}
 
 	/** Where focus lands when the control that held it is removed by its own action. */
@@ -484,7 +476,7 @@
 			await tick();
 			person.workersSelectedId = worker.id;
 			record.capture(null);
-			sheetRequested = mobileViewport.current;
+			panel.setSheet(mobileViewport.current);
 		},
 		reportAdded: (name, refreshed, created) => {
 			// Undo is bound to this Worker by value (ticket 25).
@@ -500,41 +492,19 @@
 				document.querySelector<HTMLElement>('[data-new-worker-trigger]')?.focus()
 			)
 	});
-	/**
-	 * Below `lg` the record opens in a sheet, but only from an explicit row activation
-	 * (click, tap, Enter): an open Worker carried over from a wider window, or one still
-	 * open after a resize, never opens it. Cleared on close and when the window widens.
-	 */
-	let sheetRequested = $state(false);
-	/**
-	 * The sheet shows "N Selected" instead of a Worker: set by tapping the bulk bar's
-	 * count (also an explicit activation), kept through the sheet's slide-out so it
-	 * never flashes the empty hint, and dropped on the next row activation.
-	 */
-	let summaryMode = $state(false);
-	$effect(() => {
-		if (!mobileViewport.current) {
-			sheetRequested = false;
-			summaryMode = false;
-		}
+	/** Opening and closing the record: the sheet below `lg`, focus, and what is announced. */
+	const panel = createPanelNavigation({
+		person: () => person,
+		isMobile: () => mobileViewport.current,
+		checkedCount: () => selection.count,
+		creating: () => newWorker.open,
+		cancelCreating: () => newWorker.cancel(),
+		openName: () => record.selectedWorker?.name ?? null,
+		dropRecord: () => record.drop(),
+		returnFocus: (closedId, originId) => gridFocus.afterClose(closedId, originId)
 	});
-	$effect(() => {
-		if (selection.count === 0 && summaryMode) {
-			summaryMode = false;
-			sheetRequested = false;
-		}
-	});
-	function openSummary() {
-		summaryMode = mobileViewport.current;
-		sheetRequested = mobileViewport.current;
-	}
-	/** Focus into the open record's heading, where a cohort step lands. */
-	async function focusRecordHeading() {
-		await tick();
-		document
-			.querySelector<HTMLElement>('[data-testid="record-panel"] [data-record-heading]')
-			?.focus();
-	}
+	$effect(() => panel.forgetSheetWhenWide());
+	$effect(() => panel.closeEmptySummary());
 
 	function currentFiltersHash() {
 		return filterParamsKey(new URLSearchParams(window.location.search));
@@ -551,9 +521,9 @@
 		flushDrafts: () => editModel.flushDrafts(),
 		scrollToRow: (index) => virtualization.scrollToIndex(index),
 		isMobile: () => mobileViewport.current,
-		setSheet: (open) => (sheetRequested = open),
-		focusHeading: focusRecordHeading,
-		closeRecord: closeRecordPanel,
+		setSheet: (open) => panel.setSheet(open),
+		focusHeading: () => panel.focusRecordHeading(),
+		closeRecord: () => panel.closeRecordPanel(),
 		filtersHash: currentFiltersHash
 	});
 
@@ -568,29 +538,12 @@
 			]),
 		filtersHash: currentFiltersHash,
 		flushDrafts: () => editModel.flushDrafts(),
-		setSheet: (open) => (sheetRequested = open),
+		setSheet: (open) => panel.setSheet(open),
 		isMobile: () => mobileViewport.current
 	});
 
-	/**
-	 * What a screen reader hears when the desktop record opens: the panel's own label.
-	 * Cleared on close so reopening the same Worker announces again; the sheet below
-	 * `lg` is a dialog and announces itself.
-	 */
-	let recordNotice = $state('');
-	$effect(() => {
-		if (mobileViewport.current || !record.selectedWorker) {
-			recordNotice = '';
-			return;
-		}
-		recordNotice = m.workers_panel_details_named({ name: record.selectedWorker.name });
-	});
-
-	/** Checking a row closes the desktop card for good: the open Worker is dropped, not parked. */
-	$effect(() => {
-		if (!mobileViewport.current && selection.count > 0 && !newWorker.open)
-			person.workersSelectedId = null;
-	});
+	$effect(() => panel.announceRecord());
+	$effect(() => panel.closeRecordOnCheck());
 	const cardOpen = $derived(newWorker.open || !!record.selectedWorker || record.cohortEmpty);
 
 	/** What the desktop card last showed; the outro keeps showing it once the selection is gone. */
@@ -614,14 +567,14 @@
 	 * core refuses keeps the selection where it was and leaves the editor open.
 	 */
 	async function onSelectWorker(workerId: string): Promise<boolean> {
-		summaryMode = false;
+		panel.leaveSummary();
 		if (workerId === person.workersSelectedId && !newWorker.open) {
-			sheetRequested = mobileViewport.current;
+			panel.setSheet(mobileViewport.current);
 			return true;
 		}
 		if (!(await editModel.flushDrafts())) return false;
 		person.workersSelectedId = workerId;
-		sheetRequested = mobileViewport.current;
+		panel.setSheet(mobileViewport.current);
 		return true;
 	}
 
@@ -771,7 +724,7 @@
 				{columnOrder.columnMoveNotice}
 			</p>
 			<p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="workers-record-notice">
-				{recordNotice}
+				{panel.recordNotice}
 			</p>
 			<p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="workers-cohort-notice">
 				{cohortRebuild.notice}
@@ -783,7 +736,7 @@
 				{languages}
 				{savedViews}
 				{selection}
-				onOpenSummary={openSummary}
+				onOpenSummary={panel.openSummary}
 				workerCount={table.getFilteredRowModel().rows.length}
 			>
 				{#snippet bulkActions()}
@@ -977,7 +930,7 @@
 											virtualIndex={virtualItem.index}
 											rowIndex={rows.indexOf(item.row) + 2}
 											onSelect={onOpenRow}
-											onClose={closeRecordPanel}
+											onClose={panel.closeRecordPanel}
 											onMove={keyboard.move}
 											onToggle={onToggleRow}
 											grid={!mobileViewport.current}
@@ -1058,7 +1011,7 @@
 				transition:fly={cardMotion}
 			>
 				<RecordPanel
-					onClose={closeRecordPanel}
+					onClose={panel.closeRecordPanel}
 					worker={heldCard.worker}
 					origin={recordOrigin.current}
 					creating={heldCard.creating
@@ -1096,11 +1049,11 @@
 {#if mobileViewport.current}
 	<RecordPanel
 		presentation="sheet"
-		worker={newWorker.open || !sheetRequested || summaryMode
+		worker={newWorker.open || !panel.sheetRequested || panel.summaryMode
 			? null
 			: (record.selectedWorker ?? null)}
-		checkedCount={summaryMode ? selection.count : 0}
-		summaryOpen={summaryMode && sheetRequested && !newWorker.open}
+		checkedCount={panel.summaryMode ? selection.count : 0}
+		summaryOpen={panel.summaryMode && panel.sheetRequested && !newWorker.open}
 		creating={newWorker.open ? { onCreate: newWorker.create, onCancel: newWorker.cancel } : null}
 		workers={data}
 		{attributes}
@@ -1125,11 +1078,7 @@
 		onEditSaved={reportEdit}
 		onBeforeDelete={gridFocus.noteRemoval}
 		onAfterDelete={gridFocus.afterRemoval}
-		onClose={() => {
-			sheetRequested = false;
-			if (newWorker.open) newWorker.cancel();
-			else if (!summaryMode) record.drop();
-		}}
+		onClose={panel.closeSheet}
 	/>
 {/if}
 
