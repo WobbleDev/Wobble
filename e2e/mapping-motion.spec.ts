@@ -2,6 +2,7 @@
  * The map's movement, one 16 ms frame at a time: the first reveal, a change of Relationships, and
  * Isolate in and out. The page's clock is stepped, so a slow machine sees the same frames.
  */
+import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { waitForMapInteraction, waitForSceneReady } from './map.ts';
@@ -175,6 +176,28 @@ test('dots glide to a new arrangement and names land with them', async ({ page }
  * the Isolate camera stops, as the canvas did before the motion moved out of it (#503).
  */
 function expectNoJumpAtTheEnd(seen: Frame[], flips = 0) {
+	// TEMP: every frame of the move, to compare two canvases in WebKit.
+	seen.forEach((frame, at) => {
+		const round = (marks: Record<string, Mark>) =>
+			Object.keys(marks)
+				.sort()
+				.map((id) => {
+					const { x, y, opacity } = marks[id]!;
+					return [id, x.toFixed(2), y.toFixed(2), opacity.toFixed(4)].join();
+				});
+		const text = JSON.stringify([round(frame.dots), round(frame.names), frame.reveal]);
+		console.log('FRAME', flips, at, createHash('sha1').update(text).digest('hex').slice(0, 12));
+	});
+	{
+		const end = seen.at(-1)!;
+		const final = seen.findLastIndex((frame) => farthest(frame.dots, end.dots) > 0.01);
+		for (const id of Object.keys(end.names)) {
+			const from = seen[final]!.names[id];
+			if (from && Math.hypot(from.x - end.names[id]!.x, from.y - end.names[id]!.y) >= 1)
+				console.log('JUMP', flips, id.slice(0, 8), 'last', final, from.x, end.names[id]!.x);
+		}
+		console.log('PHASE', flips, 'last', final, 'names', Object.keys(end.names).length);
+	}
 	const rest = seen.at(-1)!;
 	const last = seen.findLastIndex((frame) => farthest(frame.dots, rest.dots) > 0.01);
 	expect(last).toBeGreaterThan(5);
