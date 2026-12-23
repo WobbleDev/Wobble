@@ -767,6 +767,33 @@ fn a_name_edit_does_not_reach_a_worker_of_another_worksite() {
 }
 
 #[test]
+fn a_contact_edit_does_not_reach_a_worker_of_another_worksite() {
+    let named = Named::new();
+    let other = create_worksite(named.db.conn(), &named.ids).unwrap();
+    let before = get_workers(named.db.conn(), Some(&named.worksite)).unwrap();
+
+    for (field, value) in [("email", "ada@example.test"), ("phone", "(555) 010-0199")] {
+        let patch = json!({ "field": field, "value": value });
+        let outcome = patch_worker_from_payload(
+            named.db.conn(),
+            Some(&other),
+            &named.worker.id,
+            &patch,
+            &named.ids,
+        )
+        .unwrap();
+        assert!(matches!(
+            outcome,
+            PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+        ));
+    }
+    assert_eq!(
+        get_workers(named.db.conn(), Some(&named.worksite)).unwrap(),
+        before
+    );
+}
+
+#[test]
 fn merges_one_attribute_value_and_revalidates_the_whole_object() {
     let (db, ids, worksite) = seeded();
     db.conn()
