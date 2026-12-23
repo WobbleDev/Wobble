@@ -39,6 +39,7 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 		built ??= build();
 		const dir = temporary();
 		cpSync(built, dir, { recursive: true });
+		write(dir, 'denylist', 'nothing here\n');
 		return join(dir, 'work');
 	}
 
@@ -330,5 +331,13 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 		denylist(root, `${listed}\r\nsomeone else\r\n`);
 
 		expectRefused(push(root, 'work'), 'denylist hit in notes.txt');
+	});
+
+	it('refuses when the denylist this computer should have is missing', () => {
+		const root = clone();
+		commit(root, 'notes.txt', 'x\n');
+		rmSync(join(root, '../denylist'));
+
+		expectRefused(push(root, 'work'), 'the denylist is missing');
 	});
 });

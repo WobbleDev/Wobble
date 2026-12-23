@@ -19,9 +19,13 @@ else
 fi
 
 deny="${WOBBLE_DENYLIST:-$HOME/wobble-archive/move-denylist/denylist.txt}"
-if [ ! -f "$deny" ]; then
-	echo "pre-push: WARNING denylist not found, skipping real-string check. Set WOBBLE_DENYLIST to enable." >&2
-else
+if [ -f "$deny" ]; then
 	node scripts/check-pushed-denylist.mjs "$deny" "$@" || rc=1
+elif [ -n "$WOBBLE_DENYLIST" ] || [ -e "$HOME/wobble-archive" ]; then
+	# This computer should have one, so its absence is a fault.
+	echo "pre-push: the denylist is missing or cannot be reached. Restore it, or correct WOBBLE_DENYLIST." >&2
+	rc=1
+else
+	echo "pre-push: WARNING denylist not found, skipping real-string check. Set WOBBLE_DENYLIST to enable." >&2
 fi
 exit $rc

@@ -92,6 +92,7 @@ if (existsSync('bad-' + name) || process.env.FAIL === name) process.exit(3);
 		for (const file of hookFiles) chmodSync(join(root, file), 0o755);
 		write(root, 'node_modules/.package-lock.json', 'installed');
 		write(root, 'ignored/ran', '');
+		write(root, 'ignored/denylist', 'nothing here\n');
 		git(dir, 'init', '--quiet', '--bare', 'origin.git');
 		// Relative, so that a copy pushes to its own.
 		git(root, 'remote', 'add', 'origin', '../origin.git');
