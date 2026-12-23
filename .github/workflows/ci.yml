@@ -22,6 +22,7 @@ jobs:
       rust: ${{ steps.f.outputs.rust }}
       guards: ${{ steps.f.outputs.guards }}
       e2e_full: ${{ steps.f.outputs.e2e_full }}
+      e2e_parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -67,6 +68,19 @@ jobs:
           else
             echo "e2e_full=false" >> "$GITHUB_OUTPUT"
           fi
+      # Which of the three browser jobs have something to run (scripts/verify-routing.ts), so
+      # none of the scarce macOS runners is taken for nothing. `[]` means no browser tests.
+      - if: steps.f.outputs.code == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - id: parts
+        if: steps.f.outputs.code == 'true'
+        env:
+          FULL: ${{ steps.f.outputs.e2e_full == 'true' && '--full' || '' }}
+        run: |
+          parts=$(node scripts/verify.mjs --parts "$FULL" --base HEAD^1)
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
   # This repository is public: every author and committer email in a PR must be a GitHub noreply
   # address. Runs on every PR, docs-only ones included. The log names commit ids only.
   identity:
@@ -80,10 +94,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-  # Blocking: lint, types, unit, Rust. The checks run as parallel jobs so the slowest one sets
+  # Blocking: lint, types, unit, Rust, browser tests. The checks run as parallel jobs so the slowest one sets
   # the wall time; the `verify` job at the end is the single required check (branch protection
   # points at it) and passes when every job it needs passed or was skipped (docs-only PRs, and
-  # the Node or Rust jobs a PR's paths do not touch).
+  # the Node or Rust jobs a PR's paths do not touch). `browser` may not be skipped.
   lint:
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.frontend == 'true'
@@ -153,27 +167,35 @@ jobs:
       - run: rm -rf src/lib/client/generated && npm run gen:types
       - run: git add -N src/lib/client/generated && git diff --exit-code HEAD -- src/lib/client/generated
   verify:
-    needs: [changes, identity, lint, types-and-unit, guards, rust]
+    needs: [changes, identity, lint, types-and-unit, guards, rust, browser]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "changes=${{ needs.changes.result }} identity=${{ needs.identity.result }} lint=${{ needs.lint.result }} types-and-unit=${{ needs.types-and-unit.result }} guards=${{ needs.guards.result }} rust=${{ needs.rust.result }}"
+          echo "changes=${{ needs.changes.result }} identity=${{ needs.identity.result }} lint=${{ needs.lint.result }} types-and-unit=${{ needs.types-and-unit.result }} guards=${{ needs.guards.result }} rust=${{ needs.rust.result }} browser=${{ needs.browser.result }}"
+          # `browser` runs on every PR, so anything but success (a skip included) fails.
+          [ "${{ needs.browser.result }}" = success ] || exit 1
           case "${{ needs.changes.result }}${{ needs.identity.result }}${{ needs.lint.result }}${{ needs.types-and-unit.result }}${{ needs.guards.result }}${{ needs.rust.result }}" in
             *failure*|*cancelled*) exit 1 ;;
           esac
-  # Non-blocking on PRs; the full run is nightly (nightly-e2e.yml).
+  # The browser tests, split over up to three macOS jobs so that none takes much over ten
+  # minutes. The `browser` job below reports them as one check; the full run is nightly
+  # (nightly-e2e.yml). GitHub runs five macOS jobs at once, so when two PRs run together the
+  # sixth job waits for a runner.
   e2e:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    continue-on-error: true
-    # Dependabot opens several PRs at once; share one group so only one of their macOS e2e
-    # runs at a time and the rest wait instead of flooding the runner queue. Other PRs keep
-    # the workflow's per-ref group (the job group is per ref and never cancels, so it
-    # cannot cut a run short).
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.e2e_parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.e2e_parts || '[1]') }}
+    # Dependabot opens several PRs at once; share one group per part so only one of their
+    # runs of it goes at a time. Other PRs keep the workflow's per-ref group (the job group is
+    # per ref and never cancels, so it cannot cut a run short).
     concurrency:
-      group: e2e-${{ github.actor == 'dependabot[bot]' && 'dependabot' || github.ref }}
+      group: e2e-${{ github.actor == 'dependabot[bot]' && 'dependabot' || github.ref }}-${{ matrix.part }}
       cancel-in-progress: false
+    timeout-minutes: 45
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -188,16 +210,10 @@ jobs:
       - run: npx playwright install chromium
       - name: Run e2e
         env:
-          # Write every suite's results under one directory so the JSON reports can be collected;
-          # e2e-all.sh otherwise uses a temp dir. Traces and screenshots stay on the runner.
-          WOBBLE_E2E_RUN_DIR: test-results/run
-        run: |
-          if [ "${{ needs.changes.outputs.e2e_full }}" = "true" ]; then
-            npm run test:e2e:merge
-          else
-            # The areas the changed paths belong to (and nothing else); the nightly run is the full set.
-            node scripts/verify.mjs --e2e-only --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
-          fi
+          # The full merge set, or only the areas the changed paths belong to.
+          FULL: ${{ needs.changes.outputs.e2e_full == 'true' && '--full' || '' }}
+          PART: ${{ matrix.part }}
+        run: node scripts/verify.mjs --e2e-only "$FULL" --part "$PART" --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
       # A PR's artifacts are public. Traces and screenshots can show the app's screen, network
       # bodies and DOM, which the email scan cannot vet, so only each suite's text report leaves
       # the runner: the JSON report with its attachment lists removed.
@@ -215,7 +231,25 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure() && steps.scan.outcome == 'success'
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.part }}
           path: e2e-reports
           retention-days: 3
           if-no-files-found: ignore
+  # The one check for all the browser jobs, under a name that does not change with the matrix.
+  # It passes only when every job that had something to run succeeded, or there was nothing to
+  # run (a docs-only PR, or paths that select no browser tests).
+  browser:
+    needs: [changes, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          PARTS: ${{ needs.changes.outputs.e2e_parts }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "changes=$CHANGES code=$CODE parts=$PARTS e2e=$E2E"
+          [ "$CHANGES" = success ] || exit 1
+          if [ "$CODE" = false ] || [ "$PARTS" = '[]' ]; then exit 0; fi
+          [ "$E2E" = success ]

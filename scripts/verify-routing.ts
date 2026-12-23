@@ -306,6 +306,96 @@ export function routeChanges(paths: string[], config: RouteInput): Selection {
 	};
 }
 
+/**
+ * The parallel CI jobs a pull request's browser run is split into: (1) the first half of
+ * `regular`, (2) the rest of `regular` plus the state-owning suites, (3) `ui`.
+ */
+export const browserParts = [1, 2, 3] as const;
+export type BrowserPart = (typeof browserParts)[number];
+
+/**
+ * The full merge set (every `regular`, `mapping` and `ui` spec), with the `isolated` specs
+ * only where the change selects them; the nightly run covers the rest.
+ */
+export function fullSelection(selection: Selection, config: RouteInput): Selection {
+	const all = (suite: string) =>
+		suiteSpecFiles(suite, [], config.specFiles, config)
+			.filter((file) => suiteOfSpec(file, config) === suite)
+			.sort();
+	const isolated = selection.files.isolated;
+	const files: SuiteFiles = {
+		regular: all('regular'),
+		...(isolated ? { isolated } : {}),
+		mapping: all('mapping'),
+		ui: all('ui')
+	};
+	return {
+		...selection,
+		areas: [],
+		isolatedSuites: defaultIsolatedSuites.filter((suite) => suite in files),
+		ui: true,
+		smoke: false,
+		files,
+		smokeFiles: {},
+		reasons: [...selection.reasons, 'full browser set']
+	};
+}
+
+/** Cut sorted spec files into two runs of neighbours with about the same number of tests. */
+function halves(specs: string[], testCount: (file: string) => number): [string[], string[]] {
+	const total = specs.reduce((sum, file) => sum + testCount(file), 0);
+	let before = 0;
+	let cut = 0;
+	while (cut < specs.length && before + testCount(specs[cut]) / 2 < total / 2) {
+		before += testCount(specs[cut]);
+		cut++;
+	}
+	return [specs.slice(0, cut), specs.slice(cut)];
+}
+
+/** The share of `files` that one CI job runs. The parts together run each spec once. */
+function filesOfPart(
+	files: SuiteFiles,
+	part: BrowserPart,
+	config: RouteInput,
+	testCount: (file: string) => number
+): SuiteFiles {
+	const picked: SuiteFiles = {};
+	for (const [suite, specs] of Object.entries(files)) {
+		let mine: string[];
+		if (suite === 'ui') {
+			mine = part === 3 ? specs : [];
+		} else if (suite === 'regular') {
+			// An area's `regular` selection also names specs that other suites own.
+			const own = specs.filter((file) => suiteOfSpec(file, config) === 'regular').sort();
+			mine = part === 3 ? [] : halves(own, testCount)[part - 1];
+		} else {
+			mine = part === 2 ? specs : [];
+		}
+		if (mine.length > 0) picked[suite] = mine;
+	}
+	return picked;
+}
+
+/** A selection narrowed to one CI job's share of the browser runs. */
+export function selectionPart(
+	selection: Selection,
+	part: BrowserPart,
+	config: RouteInput,
+	testCount: (file: string) => number
+): Selection {
+	const files = filesOfPart(selection.files, part, config, testCount);
+	const smokeFiles = filesOfPart(selection.smokeFiles, part, config, testCount);
+	return {
+		...selection,
+		isolatedSuites: defaultIsolatedSuites.filter((suite) => suite in files),
+		ui: 'ui' in files,
+		smoke: Object.keys(smokeFiles).length > 0,
+		files,
+		smokeFiles
+	};
+}
+
 export interface CheckPlan {
 	name: string;
 	command: string;

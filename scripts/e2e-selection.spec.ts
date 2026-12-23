@@ -9,9 +9,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uiSpecs } from '../e2e/ui-specs.ts';
 import {
 	areasOfSpec,
+	browserParts,
 	compareAreaListings,
+	fullSelection,
+	selectionPart,
 	globToRegExp,
-	type ListedTest
+	type ListedTest,
+	type RouteInput,
+	type SuiteFiles
 } from './verify-routing.ts';
 
 const readJson = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
@@ -51,6 +56,29 @@ async function list(env: Record<string, string>): Promise<ListedTest[]> {
 	return (readJson(report).suites as ReportSuite[]).flatMap((file) => testsOf(file, []));
 }
 
+const config: RouteInput = { areas, suites, uiSpecs, specFiles, smokeSpecs: [] };
+const nothing = {
+	rust: false,
+	areas: [],
+	isolatedSuites: [],
+	ui: false,
+	smoke: false,
+	files: {},
+	smokeFiles: {},
+	reasons: []
+};
+// The widest CI run: the full merge set of a change that also selects every isolated spec.
+const merge = fullSelection(
+	{ ...nothing, files: { isolated: specFiles.filter((file) => globs('isolated', file)) } },
+	config
+);
+function globs(suite: string, file: string) {
+	return suites[suite].some((glob) => globToRegExp(glob).test(file));
+}
+const parts = browserParts.map(
+	(part) => selectionPart(merge, part, config, () => 1).files as SuiteFiles
+);
+
 const variants = {
 	ui: { WOBBLE_E2E_SUITE: 'ui' },
 	regular: { WOBBLE_E2E_SUITE: 'regular' },
@@ -58,6 +86,7 @@ const variants = {
 };
 const full: Record<string, ListedTest[]> = {};
 const byArea: Record<string, Record<string, ListedTest[]>> = {};
+const inParts: Record<string, ListedTest[]> = {};
 const whole: Record<string, { plain: ListedTest[]; narrowed: ListedTest[] }> = {};
 
 beforeAll(async () => {
@@ -79,6 +108,15 @@ beforeAll(async () => {
 				narrowed: await list({ ...env, WOBBLE_E2E_AREA: 'persistence' })
 			};
 		});
+	}
+	for (const files of parts) {
+		for (const suite of Object.keys(files)) {
+			jobs.push(async () => {
+				const env = { WOBBLE_E2E_SUITE: suite, WOBBLE_E2E_FILES: JSON.stringify(files) };
+				const listed = await list(env);
+				(inParts[suite] ??= []).push(...listed);
+			});
+		}
 	}
 	// Two at a time: the rest of the unit run shares the machine.
 	const worker = async () => {
@@ -111,6 +149,21 @@ describe('e2e selection', () => {
 		expect(whole[suite].plain.length).toBeGreaterThan(0);
 		expect(whole[suite].narrowed).toEqual(whole[suite].plain);
 	});
+
+	it('leaves no spec file out of the CI jobs, and names none twice', () => {
+		const run = parts.flatMap((files) => Object.values(files).flat()).sort();
+		// The benchmark is measured by hand or nightly, never on a pull request.
+		expect(run).toEqual(specFiles.filter((file) => !globs('benchmark', file)).sort());
+	});
+
+	it.each(['regular', 'ui', 'isolated', 'mapping'])(
+		'runs each %s test in exactly one CI job',
+		(suite) => {
+			const keys = (tests: ListedTest[]) =>
+				tests.map(({ project, file, title }) => `[${project}] ${file} › ${title}`).sort();
+			expect(keys(inParts[suite])).toEqual(keys(full[suite] ?? whole[suite].plain));
+		}
+	);
 
 	it('lists a changed mapping ui spec in the run its area selects', () => {
 		expect(byArea.ui.mapping.map((test) => test.file)).toContain('mapping-grouping.spec.ts');

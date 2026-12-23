@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { uiSpecs } from '../e2e/ui-specs.ts';
 import {
 	areasOfSpec,
+	browserParts,
+	selectionPart,
+	type BrowserPart,
 	compareAreaListings,
+	globToRegExp,
 	hasSmokeTag,
 	planChecks,
 	routeChanges,
@@ -483,6 +487,44 @@ describe('routeChanges, row by row', () => {
 					]);
 				}
 			}
+		}
+	});
+});
+
+describe('selectionPart', () => {
+	const count = () => 1;
+	const share = (paths: string[], part: BrowserPart) =>
+		selectionPart(route(...paths), part, config, count);
+
+	it('shares a scoped run between the jobs, each selected spec once', () => {
+		// One area plus the smoke run that shared code adds.
+		const paths = [
+			'src/lib/features/settings/settings-page.svelte',
+			'src/lib/components/button.svelte'
+		];
+		const whole = route(...paths);
+		for (const kind of ['files', 'smokeFiles'] as const) {
+			const run = browserParts.flatMap((part) => Object.values(share(paths, part)[kind]).flat());
+			// An area's `regular` list also names specs another suite owns and runs.
+			const owned = [...config.uiSpecs, ...Object.values(config.suites).flat()];
+			const expected = Object.entries(whole[kind]).flatMap(([suite, files]) =>
+				suite === 'regular'
+					? files.filter((file) => !owned.some((glob) => globToRegExp(glob).test(file)))
+					: files
+			);
+			expect(run.sort()).toEqual(expected.sort());
+			expect(new Set(run).size).toBe(run.length);
+		}
+	});
+
+	it('leaves a job with nothing to run without a browser check', () => {
+		const paths = ['docs/MAINTAINING.md'];
+		for (const part of browserParts) {
+			expect(planChecks(share(paths, part), '0').map((check) => check.name)).toEqual([
+				'lint',
+				'check',
+				'test'
+			]);
 		}
 	});
 });
