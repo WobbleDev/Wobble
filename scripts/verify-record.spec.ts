@@ -517,7 +517,8 @@ describe('a run', { timeout: 60_000 }, () => {
 		expect(code).toBe(0);
 		expect(record.results.map(({ check }) => check)).toEqual(['lint', 'check', 'test']);
 		expect(record.selection.leftToCi).toEqual(['e2e:workers']);
-		expect(lines).toContain("Not run here, the pull request's checks run it: e2e:workers");
+		expect(lines[0]).toBe('Verify: passed, PARTIAL: some checks are left to CI');
+		expect(lines).toContain("NOT RUN here (the pull request's checks must pass them): e2e:workers");
 	});
 
 	it.each(['--e2e-only', '--parts'])('runs nothing when --leave-to-ci meets %s', async (other) => {

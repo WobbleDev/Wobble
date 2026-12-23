@@ -289,6 +289,19 @@ describe('planChecks', () => {
 		).toEqual([]);
 	});
 
+	// CI runs no browser or Rust job for a change that is all documentation.
+	it('asks for no Rust or browser check here where CI counts a file as documentation', () => {
+		const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+		const pattern = /if grep -vE '([^']+)' <<<"\$files" \| grep -q \.; then\n\s+code=true/.exec(
+			workflow
+		)?.[1];
+		expect(pattern).toBeDefined();
+		const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
+		const docs = files.filter((file) => file && new RegExp(pattern!).test(file));
+		expect(docs.length).toBeGreaterThan(0);
+		expect(docs.filter((file) => planChecks(route(file), '1').some(ciRunsIt))).toEqual([]);
+	});
+
 	it('runs the @smoke subset of the regular suite for shared code', () => {
 		const plan = planChecks(route('src/lib/shared/text/text.ts'), '1234');
 		expect(plan[plan.length - 1]).toMatchObject({

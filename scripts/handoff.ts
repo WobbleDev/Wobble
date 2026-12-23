@@ -90,7 +90,7 @@ function resultLines(record: VerifyRecord | undefined): string[] {
 		: `started ${time(record.startedAt)}`;
 	const checks = record.results.map(({ check, status }) => `${check} ${status}`);
 	const lines = [
-		`Last result: ${headline}, ${when}`,
+		`Last result: ${headline}${record.selection.leftToCi?.length ? ' (PARTIAL)' : ''}, ${when}`,
 		`  Checks: ${checks.join(', ') || 'none selected'}`,
 		...leftToCiLines(record).map((line) => `  ${line}`)
 	];

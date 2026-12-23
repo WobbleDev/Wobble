@@ -314,7 +314,7 @@ const oneLine = (text: string) => text.replace(/[\u0000-\u001f]+/g, ' ');
  */
 export const leftToCiLines = ({ selection }: VerifyRecord) =>
 	selection.leftToCi?.length
-		? [`Not run here, the pull request's checks run it: ${selection.leftToCi.join(', ')}`]
+		? [`NOT RUN here (the pull request's checks must pass them): ${selection.leftToCi.join(', ')}`]
 		: [];
 
 export function summaryLines(
@@ -328,7 +328,9 @@ export function summaryLines(
 		state === 'out of date'
 			? ` (the checks ${record.firstFailure ? 'failed' : 'passed'}, but the files changed)`
 			: '';
-	const lines = [`Verify: ${state}${why}`];
+	// In the headline, so that a run with checks left out cannot read as a whole one.
+	const part = record.selection.leftToCi?.length ? ', PARTIAL: some checks are left to CI' : '';
+	const lines = [`Verify: ${state}${why}${part}`];
 	if (!start || (record.verdict !== 'unfinished' && !end)) {
 		lines.push('Tree: could not be read, so this result cannot count as current');
 	} else {
