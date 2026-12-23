@@ -9,8 +9,7 @@
 	import ZoomOutIcon from '@lucide/svelte/icons/zoom-out';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize';
 	import CheckIcon from '@lucide/svelte/icons/check';
-	import { onDestroy, tick } from 'svelte';
-	import { parseZoomPercent } from '../zoom-input.ts';
+	import { onDestroy } from 'svelte';
 	import HighlighterIcon from '@lucide/svelte/icons/highlighter';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -46,6 +45,8 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import { createToolbarSearch } from './toolbar-search.svelte.ts';
+	import { createToolbarZoom } from './toolbar-zoom.svelte.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
 	import type { MapViewState } from '../map-view-state.svelte.ts';
 	import type { SearchResult } from '../map-search-results.ts';
@@ -147,108 +148,28 @@
 	}: Props = $props();
 
 	const noneValue = '__none__';
-	let zoomOpen = $state(false);
-	const zoomPercent = $derived(Math.round((panZoom.zoom / panZoom.framedZoom) * 100));
-	let zoomDraft = $state('');
-	let zoomError = $state(false);
 	let zoomInputElement = $state<HTMLInputElement | null>(null);
 	const zoomErrorId = 'map-zoom-percent-error';
-
-	function openZoomPopover(nextOpen: boolean) {
-		zoomOpen = nextOpen;
-		if (nextOpen) {
-			zoomDraft = String(zoomPercent);
-			zoomError = false;
-			void tick().then(() => {
-				zoomInputElement?.focus();
-				zoomInputElement?.select();
-			});
-		} else {
-			zoomError = false;
-		}
-	}
-
-	function applyZoomDraft() {
-		const parsed = parseZoomPercent(zoomDraft);
-		if (parsed === undefined) {
-			zoomError = true;
-			zoomInputElement?.focus();
-			return;
-		}
-		zoomError = false;
-		panZoom.zoomToPercent(parsed);
-		zoomOpen = false;
-	}
-
-	let fitConfirmed = $state(false);
-	let fitPendingRevision = $state<number | undefined>(undefined);
-	let fitConfirmTimer: ReturnType<typeof setTimeout> | undefined;
-	let fitSnapshot: { zoom: number; panX: number; panY: number } | undefined;
-
-	function cancelFitConfirmation() {
-		if (fitConfirmTimer !== undefined) {
-			clearTimeout(fitConfirmTimer);
-			fitConfirmTimer = undefined;
-		}
-		fitConfirmed = false;
-		fitPendingRevision = undefined;
-		fitSnapshot = undefined;
-	}
-
-	function confirmFit() {
-		cancelFitConfirmation();
-		fitConfirmed = true;
-		fitSnapshot = { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY };
-		fitConfirmTimer = setTimeout(() => {
-			fitConfirmed = false;
-			fitConfirmTimer = undefined;
-			fitSnapshot = undefined;
-		}, 1200);
-	}
-
-	function triggerFit() {
-		if (!hasScene) return;
-		cancelFitConfirmation();
-		onResetFrame();
-		if (panZoom.animating) {
-			fitPendingRevision = panZoom.revision;
-		} else {
-			confirmFit();
-		}
-	}
-
-	$effect(() => {
-		const animating = panZoom.animating;
-		const revision = panZoom.revision;
-		const zoom = panZoom.zoom;
-		const panX = panZoom.panX;
-		const panY = panZoom.panY;
-		if (fitPendingRevision !== undefined) {
-			if (revision !== fitPendingRevision) {
-				cancelFitConfirmation();
-			} else if (!animating) {
-				confirmFit();
-			}
-		} else if (
-			fitConfirmed &&
-			fitSnapshot &&
-			(zoom !== fitSnapshot.zoom || panX !== fitSnapshot.panX || panY !== fitSnapshot.panY)
-		) {
-			cancelFitConfirmation();
-		}
+	const zoom = createToolbarZoom({
+		panZoom: () => panZoom,
+		hasScene: () => hasScene,
+		onResetFrame: () => onResetFrame(),
+		input: () => zoomInputElement,
+		setTimer: (callback, delay) => window.setTimeout(callback, delay),
+		clearTimer: (timer) => window.clearTimeout(timer)
 	});
 
+	$effect(() => zoom.followFit());
+
 	$effect(() => {
-		if (!hasScene) cancelFitConfirmation();
+		if (!hasScene) zoom.cancelFitConfirmation();
 	});
 
-	onDestroy(cancelFitConfirmation);
+	onDestroy(zoom.cancelFitConfirmation);
 
 	/** The undo offer confirms a clear or reset: it fades in, and fades out when it lapses. */
 	const offerMotion = $derived(transitionParams(MOTION_MS.base, motionIsReduced()));
 
-	/** The result list shows while the search has text and the organizer has not chosen or dismissed it. */
-	let resultsOpen = $state(true);
 	let resultsElement = $state<HTMLElement>();
 	let searchElement = $state<HTMLInputElement | null>(null);
 
@@ -256,37 +177,14 @@
 		return [...(resultsElement?.querySelectorAll<HTMLElement>('[data-search-result]') ?? [])];
 	}
 
-	function searchKey(event: KeyboardEvent) {
-		if (event.key === 'ArrowDown' && resultsOpen && results.length > 0) {
-			event.preventDefault();
-			resultButtons()[0]?.focus();
-		} else if (event.key === 'Escape' && query && resultsOpen) {
-			event.preventDefault();
-			resultsOpen = false;
-		}
-	}
-
-	function resultKey(event: KeyboardEvent) {
-		const items = resultButtons();
-		const at = items.indexOf(event.target as HTMLElement);
-		if (event.key === 'ArrowDown') {
-			event.preventDefault();
-			items[Math.min(at + 1, items.length - 1)]?.focus();
-		} else if (event.key === 'ArrowUp') {
-			event.preventDefault();
-			if (at <= 0) searchElement?.focus();
-			else items[at - 1]?.focus();
-		} else if (event.key === 'Escape') {
-			event.preventDefault();
-			searchElement?.focus();
-		}
-	}
-
-	function choose(result: SearchResult) {
-		resultsOpen = false;
-		if (result.hidden) onOpenResultInWorkers(result.id);
-		else onChooseResult(result.id);
-	}
+	const search = createToolbarSearch({
+		query: () => query,
+		results: () => results,
+		resultButtons,
+		focusSearch: () => searchElement?.focus(),
+		onChooseResult: (id) => onChooseResult(id),
+		onOpenResultInWorkers: (id) => onOpenResultInWorkers(id)
+	});
 
 	/**
 	 * The chip's visible remove control stays 28px; on a coarse pointer the 44px touch
@@ -464,8 +362,8 @@
 		<Input
 			bind:value={query}
 			bind:ref={searchElement}
-			oninput={() => (resultsOpen = true)}
-			onkeydown={searchKey}
+			oninput={search.openResults}
+			onkeydown={search.searchKey}
 			type="search"
 			data-map-worker-search
 			placeholder={m.mapping_find_worker()}
@@ -484,7 +382,7 @@
 							? m.mapping_match_one({ count: matchCount })
 							: m.mapping_match_other({ count: matchCount })}
 				</p>
-				{#if resultsOpen && results.length > 0}
+				{#if search.resultsOpen && results.length > 0}
 					<ul
 						bind:this={resultsElement}
 						data-testid="map-search-results"
@@ -511,8 +409,8 @@
 													.filter(Boolean)
 													.join(', ')
 											})}
-									onkeydown={resultKey}
-									onclick={() => choose(result)}
+									onkeydown={search.resultKey}
+									onclick={() => search.choose(result)}
 									class="flex min-h-tap w-full flex-col items-start rounded-item px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover md:min-h-9"
 								>
 									<span class="text-sm break-words text-ink">{result.name}</span>
@@ -900,7 +798,7 @@
 				</Button>
 			{/snippet}
 		</IconTip>
-		<Popover.Root open={zoomOpen} onOpenChange={openZoomPopover}>
+		<Popover.Root open={zoom.open} onOpenChange={zoom.openZoomPopover}>
 			<Popover.Trigger>
 				{#snippet child({ props })}
 					<Button
@@ -908,9 +806,9 @@
 						variant="ghost"
 						size="sm"
 						class="num h-full w-12 px-1 text-xs"
-						aria-label={m.mapping_zoom_level({ percent: zoomPercent })}
+						aria-label={m.mapping_zoom_level({ percent: zoom.percent })}
 					>
-						{zoomPercent}%
+						{zoom.percent}%
 					</Button>
 				{/snippet}
 			</Popover.Trigger>
@@ -922,7 +820,7 @@
 					class="flex flex-col gap-1"
 					onsubmit={(event) => {
 						event.preventDefault();
-						applyZoomDraft();
+						zoom.applyZoomDraft();
 					}}
 				>
 					<div class="relative flex items-center">
@@ -931,17 +829,15 @@
 							type="text"
 							inputmode="numeric"
 							aria-label={m.mapping_zoom_percentage()}
-							aria-invalid={zoomError ? 'true' : undefined}
-							aria-describedby={zoomError ? zoomErrorId : undefined}
+							aria-invalid={zoom.error ? 'true' : undefined}
+							aria-describedby={zoom.error ? zoomErrorId : undefined}
 							class="num h-8 pr-6 text-right text-xs"
-							bind:value={zoomDraft}
-							oninput={() => {
-								if (zoomError) zoomError = false;
-							}}
+							bind:value={zoom.draft}
+							oninput={zoom.clearError}
 							onkeydown={(event) => {
 								if (event.key === 'Escape') {
 									event.stopPropagation();
-									zoomOpen = false;
+									zoom.close();
 								}
 							}}
 						/>
@@ -952,7 +848,7 @@
 							%
 						</span>
 					</div>
-					{#if zoomError}
+					{#if zoom.error}
 						<p id={zoomErrorId} role="alert" class="text-danger px-0.5 text-[0.6875rem]">
 							{m.mapping_zoom_range_error()}
 						</p>
@@ -964,10 +860,10 @@
 								variant="ghost"
 								size="sm"
 								class="num justify-end aria-pressed:bg-chip"
-								aria-pressed={zoomPercent === percent}
+								aria-pressed={zoom.percent === percent}
 								onclick={() => {
 									panZoom.zoomToPercent(percent);
-									zoomOpen = false;
+									zoom.close();
 								}}>{percent}%</Button
 							>
 						{/each}
@@ -1002,10 +898,10 @@
 					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
 					aria-label={m.mapping_reset_zoom()}
 					disabled={!hasScene}
-					data-fit-confirmed={fitConfirmed ? 'true' : undefined}
-					onclick={triggerFit}
+					data-fit-confirmed={zoom.fitConfirmed ? 'true' : undefined}
+					onclick={zoom.triggerFit}
 				>
-					{#if fitConfirmed}
+					{#if zoom.fitConfirmed}
 						<CheckIcon class="size-4" />
 					{:else}
 						<MaximizeIcon />
@@ -1016,7 +912,7 @@
 	</div>
 	<!-- Button and keyboard zoom state their level; wheel and drag zoom stay silent. -->
 	<p class="sr-only" aria-live="polite">
-		{fitConfirmed
+		{zoom.fitConfirmed
 			? m.mapping_map_fitted()
 			: panZoom.announcedZoom === undefined
 				? ''
