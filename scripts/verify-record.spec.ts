@@ -598,4 +598,25 @@ describe('what a run compares with', { timeout: 30_000 }, () => {
 		expect(named.code).toBe(0);
 		expect(named.output).toContain('test:rust');
 	});
+
+	it.each([
+		['a base that names no commit', ['--base', 'orign/main']],
+		['a base that only names a folder', ['--base', 'crates']]
+	])('runs nothing with %s', async (_, args) => {
+		const { code, output, errors } = await plan(committed(), args);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain('No checks ran');
+	});
+
+	it('runs nothing when Git cannot list the changed files', async () => {
+		const root = committed();
+		write(root, '.git/index', 'not an index\n');
+		const { code, output, errors } = await plan(root, ['--base', 'HEAD']);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain('No checks ran');
+	});
 });

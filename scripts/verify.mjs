@@ -125,12 +125,20 @@ if (!dryRun) {
 	start = snapshot('.');
 }
 
-const git = (...gitArgs) =>
-	spawnSync('git', gitArgs, { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+// A failed command must not read as "nothing changed": that would pass without the checks.
+const git = (...gitArgs) => {
+	const run = spawnSync('git', gitArgs, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	if (run.status !== 0) {
+		console.error(`git ${gitArgs.join(' ')} failed. No checks ran.\n${run.stderr ?? run.error}`);
+		process.exit(1);
+	}
+	return run.stdout.split('\n').filter(Boolean);
+};
 // Everything that differs from the base in the working tree, staged or not, plus new files.
 const changed = [
 	...new Set([
-		...git('diff', '--name-only', base),
+		// `--`: a mistyped base that happens to name a file or folder is an error, not a filter.
+		...git('diff', '--name-only', base, '--'),
 		...git('ls-files', '--others', '--exclude-standard')
 	])
 ].sort();
