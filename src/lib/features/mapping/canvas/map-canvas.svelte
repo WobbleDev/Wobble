@@ -1051,6 +1051,8 @@
 
 	// Runs before the drawing updates, so the dots Isolate removes are still in it when it does.
 	$effect.pre(() => motion.followScene());
+	// After the drawing, so the next change of view finds what this one showed.
+	$effect(() => motion.noteDrawing(labelPlacements.keys()));
 	$effect(() => motion.followGlide());
 	$effect(() => motion.land());
 
