@@ -403,6 +403,9 @@ export interface CheckPlan {
 	env: Record<string, string>;
 }
 
+/** What CI's required `rust` and `browser` jobs run again on a pull request, by the same rules. */
+export const ciRunsIt = ({ name }: CheckPlan) => name === 'test:rust' || name.startsWith('e2e:');
+
 /** Lint, check and test always; then Rust and Playwright as selected. Sequential. */
 export function planChecks(selection: Selection, port: string): CheckPlan[] {
 	const plan: CheckPlan[] = ['lint', 'check', 'test'].map((script) => ({

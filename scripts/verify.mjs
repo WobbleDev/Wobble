@@ -11,10 +11,12 @@
 // `--full` (with `--e2e-only`) takes the full merge set instead of the affected areas, and
 // `--part 1|2|3` keeps one CI job's share of the browser runs (verify-routing.ts).
 // `--parts` only prints, as JSON, which shares have anything to run.
+// `--leave-to-ci` runs lint, check and test only, for a change that goes into a pull request: the
+// Rust and browser tests it would have run are named, and CI's required jobs run them there.
 // `--quiet` sends check output only to the logs; `--summary <file>` also appends the closing
 // summary to that file (CI's job page).
 // Usage: npm run verify [-- --base <ref>] [--dry-run] [--e2e-only [--full] [--part <n>]] [--parts]
-//        [--quiet] [--out <file>]
+//        [--leave-to-ci] [--quiet] [--out <file>]
 import { spawnSync } from 'node:child_process';
 import {
 	appendFileSync,
@@ -42,6 +44,7 @@ import {
 } from './verify-record.ts';
 import {
 	browserParts,
+	ciRunsIt,
 	fullSelection,
 	hasSmokeTag,
 	planChecks,
@@ -74,6 +77,7 @@ const listParts = args.includes('--parts');
 const dryRun = listParts || args.includes('--dry-run');
 const e2eOnly = listParts || args.includes('--e2e-only');
 const full = args.includes('--full');
+const leaveToCi = args.includes('--leave-to-ci');
 const part = browserParts.find((n) => String(n) === partOption);
 if (partOption !== undefined && !part) {
 	console.error(`--part takes one of ${browserParts.join(', ')}. No checks ran.`);
@@ -82,6 +86,11 @@ if (partOption !== undefined && !part) {
 // Either one would drop checks from a run that reads as a whole verification.
 if ((full || part) && !e2eOnly) {
 	console.error('--full and --part need --e2e-only. No checks ran.');
+	process.exit(1);
+}
+// CI passes `--e2e-only`: leaving the browser tests to CI there would run nothing at all.
+if (leaveToCi && e2eOnly) {
+	console.error('--leave-to-ci does not go with --e2e-only or --parts. No checks ran.');
 	process.exit(1);
 }
 const quiet = args.includes('--quiet');
@@ -223,13 +232,17 @@ const freePort = () =>
 
 const revision = git('rev-parse', 'HEAD')[0];
 const fullPlan = planChecks(selection, await freePort());
-const plan = e2eOnly ? fullPlan.filter((check) => check.name.startsWith('e2e:')) : fullPlan;
+const plan = e2eOnly
+	? fullPlan.filter((check) => check.name.startsWith('e2e:'))
+	: fullPlan.filter((check) => !(leaveToCi && ciRunsIt(check)));
+const leftToCi = leaveToCi ? fullPlan.filter(ciRunsIt).map((check) => check.name) : [];
 const out = outOption ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
 
 if (dryRun || !quiet) {
 	console.log(`Base ${base}; ${changed.length} changed path(s).`);
 	for (const reason of selection.reasons) console.log(`  broadens: ${reason}`);
 	console.log(`Checks: ${plan.map((check) => check.name).join(' -> ')}`);
+	if (leftToCi.length > 0) console.log(`Left to CI: ${leftToCi.join(', ')}`);
 }
 if (dryRun) process.exit(0);
 
@@ -238,7 +251,12 @@ const record = {
 	revision,
 	dirty: git('status', '--porcelain').length > 0,
 	base,
-	selection: { ...selection, changedPaths: changed, checks: plan.map((check) => check.name) },
+	selection: {
+		...selection,
+		changedPaths: changed,
+		checks: plan.map((check) => check.name),
+		leftToCi
+	},
 	startedAt: startedAt.toISOString(),
 	finishedAt: null,
 	durationMs: null,
