@@ -79,7 +79,7 @@ jobs:
         env:
           FULL: ${{ steps.f.outputs.e2e_full == 'true' && '--full' || '' }}
         run: |
-          parts=$(node scripts/verify.mjs --parts $FULL --base HEAD^1)
+          parts=$(node scripts/verify.mjs --parts "$FULL" --base HEAD^1)
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
   # This repository is public: every author and committer email in a PR must be a GitHub noreply
   # address. Runs on every PR, docs-only ones included. The log names commit ids only.
@@ -211,7 +211,7 @@ jobs:
           # The full merge set, or only the areas the changed paths belong to.
           FULL: ${{ needs.changes.outputs.e2e_full == 'true' && '--full' || '' }}
           PART: ${{ matrix.part }}
-        run: node scripts/verify.mjs --e2e-only $FULL --part "$PART" --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
+        run: node scripts/verify.mjs --e2e-only "$FULL" --part "$PART" --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
       # A PR's artifacts are public. Traces and screenshots can show the app's screen, network
       # bodies and DOM, which the email scan cannot vet, so only each suite's text report leaves
       # the runner: the JSON report with its attachment lists removed.
