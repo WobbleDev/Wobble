@@ -173,7 +173,11 @@ test('the open card overlays the toolbar without moving its controls', async ({
 		const card = inspector(page, 'Ada Lovelace');
 		await expect(card).toBeVisible();
 		expect(await boxes()).toEqual(before);
+		// The card stands outside the page while it flies in and out, which lets the page scroll
+		// sideways. A click on it then scrolls there, and the next width reads shifted controls.
+		await cardLanded(page);
 		await card.getByRole('button', { name: 'Close', exact: true }).click();
+		await expect(card).toHaveCount(0);
 	}
 });
 

@@ -383,6 +383,16 @@ async function timeStylesheetEdit(page: Page, probe: string): Promise<number> {
 	return took;
 }
 
+/** What the page complains about, so that a check which fails only now and then says why. */
+function pageTroubles(page: Page): string[] {
+	const seen: string[] = [];
+	page.on('console', (m) => m.type() === 'error' && seen.push(`console: ${m.text()}`));
+	page.on('pageerror', (error) => seen.push(`page error: ${error.message}`));
+	page.on('requestfailed', (r) => seen.push(`failed: ${r.url()} ${r.failure()?.errorText}`));
+	page.on('response', (r) => r.status() >= 400 && seen.push(`${r.status()}: ${r.url()}`));
+	return seen;
+}
+
 /** The `--check` run: 0 when the screen shows, resets and takes a stylesheet edit, else 1. */
 export async function runCheck(
 	scenario: Scenario,
@@ -390,8 +400,10 @@ export async function runCheck(
 	options: ScreenOptions = {}
 ): Promise<0 | 1> {
 	let preview: Awaited<ReturnType<typeof openScenario>> | undefined;
+	let troubles: string[] = [];
 	try {
 		preview = await openScenario(scenario, { ...options, headless: true });
+		troubles = pageTroubles(preview.page);
 		await preview.open(timeout);
 		await preview.reset();
 		const took = await timeStylesheetEdit(preview.page, preview.probe);
@@ -401,6 +413,11 @@ export async function runCheck(
 		return 0;
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
+		if (preview) {
+			const text = await preview.page.innerText('body', { timeout: 1000 }).catch(() => '');
+			console.error(`Page ${preview.page.url()} reads: ${text.slice(0, 300) || '(nothing)'}`);
+			console.error(troubles.slice(-20).join('\n') || 'The page reported no errors.');
+		}
 		return 1;
 	} finally {
 		await preview?.close();

@@ -77,7 +77,18 @@ async function typeEmail(page: Page, email: string) {
 	await select(page, 'Draft Keeper');
 	const keeper = panel(page, 'Draft Keeper');
 	await keeper.getByRole('button', { name: 'Edit email' }).click();
-	await inlineField(page).getByLabel('Email', { exact: true }).fill(email);
+	// A test that passes on retry leaves no trace behind, so say what the panel showed (#422).
+	await inlineField(page)
+		.getByLabel('Email', { exact: true })
+		.fill(email, { timeout: 20_000 })
+		.catch(async (error: unknown) => {
+			const shown = await page
+				.getByTestId('record-panel')
+				.ariaSnapshot({ timeout: 2000 })
+				.catch(() => '(no record panel)');
+			console.log(`typeEmail found no Email field. The panel showed:\n${shown}`);
+			throw error;
+		});
 }
 
 /** The autosave writes about a second after the last keystroke; wait for the write itself. */
