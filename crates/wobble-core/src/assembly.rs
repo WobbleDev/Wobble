@@ -8,7 +8,7 @@ use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::attribute_persistence::get_worker_attributes;
 use crate::error::{Error, Result};
 use crate::schema::Worksite;
-use crate::serialization::{is_assessment_option, is_worker_attribute_values, is_worker_notes};
+use crate::serialization::{is_assessment_option, is_worker_notes, AttributeValueRules};
 use crate::utils::parse_stored_json;
 
 /// A Worker as the handlers and pages surface it. Every field name is one word, so no
@@ -151,25 +151,26 @@ fn decode_id_list(value: &str, worker_id: &str) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// `decodeAttributes`: the JSON object parses and fits the Worksite's whole attribute
-/// configuration — every attribute id present, each value inside its kind's vocabulary.
-/// Parse and shape share one message.
-fn decode_attributes(
-    value: &str,
-    worker_id: &str,
-    attributes: &[WorkerAttributeDefinition],
-) -> Result<Value> {
-    let parsed = parse_stored_json(
-        value,
-        &format!("Invalid attribute values stored for worker {worker_id}."),
-    )?;
-
+/// The Worksite's attribute configuration as value rules, built once for a whole read.
+fn attribute_rules(attributes: &[WorkerAttributeDefinition]) -> Result<AttributeValueRules> {
     let definition_values: Vec<Value> = attributes
         .iter()
         .map(serde_json::to_value)
         .collect::<serde_json::Result<Vec<Value>>>()?;
 
-    if !is_worker_attribute_values(&parsed, &definition_values) {
+    Ok(AttributeValueRules::new(&definition_values))
+}
+
+/// `decodeAttributes`: the JSON object parses and fits the Worksite's whole attribute
+/// configuration — every attribute id present, each value inside its kind's vocabulary.
+/// Parse and shape share one message.
+fn decode_attributes(value: &str, worker_id: &str, rules: &AttributeValueRules) -> Result<Value> {
+    let parsed = parse_stored_json(
+        value,
+        &format!("Invalid attribute values stored for worker {worker_id}."),
+    )?;
+
+    if !rules.accepts(&parsed) {
         return Err(Error::Message(format!(
             "Invalid attribute values stored for worker {worker_id}."
         )));
@@ -180,7 +181,7 @@ fn decode_attributes(
 
 /// `toWorker`: the 11 projected columns decoded into a Worker. Index 1 is
 /// `workers.worksite_id`, selected by `workers.*` and deliberately unused.
-fn to_worker(row: &Row, attributes: &[WorkerAttributeDefinition]) -> Result<Worker> {
+fn to_worker(row: &Row, rules: &AttributeValueRules) -> Result<Worker> {
     let id: String = row.get(0)?;
     let name: String = row.get(2)?;
     let email: String = row.get(3)?;
@@ -194,7 +195,7 @@ fn to_worker(row: &Row, attributes: &[WorkerAttributeDefinition]) -> Result<Work
 
     Ok(Worker {
         assessment: decode_assessment(&assessment, &id)?,
-        attributes: decode_attributes(&stored_attributes, &id, attributes)?,
+        attributes: decode_attributes(&stored_attributes, &id, rules)?,
         agitations: decode_id_list(&agitations, &id)?,
         languages: decode_id_list(&languages, &id)?,
         relationships: decode_id_list(&relationships, &id)?,
@@ -226,9 +227,9 @@ pub fn read_worker(
         return Ok(None);
     };
 
-    let attributes = get_worker_attributes(conn, &Some(worksite.clone()))?;
+    let rules = attribute_rules(&get_worker_attributes(conn, &Some(worksite.clone()))?)?;
 
-    Ok(Some(to_worker(row, &attributes)?))
+    Ok(Some(to_worker(row, &rules)?))
 }
 
 /// `readWorkers`: every worker of the Worksite in rowid order, decoded against one
@@ -238,7 +239,7 @@ pub fn read_workers(conn: &Connection, worksite: &Option<Worksite>) -> Result<Ve
         return Ok(Vec::new());
     };
 
-    let attributes = get_worker_attributes(conn, &Some(worksite.clone()))?;
+    let rules = attribute_rules(&get_worker_attributes(conn, &Some(worksite.clone()))?)?;
     let mut statement = conn.prepare(&format!(
         "SELECT {WORKER_PROJECTION} FROM workers WHERE workers.worksite_id = ?1 ORDER BY workers.rowid"
     ))?;
@@ -246,7 +247,7 @@ pub fn read_workers(conn: &Connection, worksite: &Option<Worksite>) -> Result<Ve
 
     let mut workers = Vec::new();
     while let Some(row) = rows.next()? {
-        workers.push(to_worker(row, &attributes)?);
+        workers.push(to_worker(row, &rules)?);
     }
 
     Ok(workers)

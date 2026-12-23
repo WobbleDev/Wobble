@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
+use crate::attribute_migration::StoredAnswer;
 use crate::domain::assessment::AssessmentOption;
 use crate::domain::worker_text::{is_worker_name, WorkerTextField};
 use crate::utils::has_unique_values;
@@ -517,61 +518,49 @@ fn attribute_options(attribute: &Value) -> &[Value] {
     }
 }
 
-/// Whether the attribute holds an answer with this id.
-fn has_answer(attribute: &Value, answer_id: &str) -> bool {
-    attribute_options(attribute)
-        .iter()
-        .any(|answer| answer.get("id").and_then(Value::as_str) == Some(answer_id))
+/// One Attribute's value rules, read out of its definition.
+struct AttributeRule {
+    id: Option<String>,
+    kind: String,
+    answers: Vec<StoredAnswer>,
+    answer_ids: HashSet<String>,
 }
 
-/// `isWorkerAttributeValues`: the keys are exactly the attribute ids, and each
-/// value fits its attribute's kind — a category option or a unique tag subset.
-pub fn is_worker_attribute_values(value: &Value, attributes: &[Value]) -> bool {
-    let Some(assigned_values) = value.as_object() else {
-        return false;
-    };
-
-    let attribute_ids: Vec<&str> = attributes
-        .iter()
-        .filter_map(|attribute| attribute.get("id").and_then(Value::as_str))
-        .collect();
-    if assigned_values
-        .keys()
-        .any(|id| !attribute_ids.contains(&id.as_str()))
-    {
-        return false;
+impl AttributeRule {
+    fn new(attribute: &Value) -> Self {
+        let text =
+            |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        Self {
+            id: text(attribute, "id"),
+            kind: text(attribute, "kind").unwrap_or_default(),
+            answers: crate::attribute_migration::answers_from_json(
+                attribute.get("options").unwrap_or(&Value::Null),
+            )
+            .unwrap_or_default(),
+            answer_ids: attribute_options(attribute)
+                .iter()
+                .filter_map(|answer| text(answer, "id"))
+                .collect(),
+        }
     }
 
-    attributes.iter().all(|attribute| {
-        let Some(id) = attribute.get("id").and_then(Value::as_str) else {
-            return false;
-        };
-        let Some(assigned) = assigned_values.get(id) else {
-            return false;
-        };
-
-        let kind = attribute
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let answers = crate::attribute_migration::answers_from_json(
-            attribute.get("options").unwrap_or(&Value::Null),
-        )
-        .unwrap_or_default();
+    /// Whether this Attribute can store `assigned`.
+    fn accepts(&self, assigned: &Value) -> bool {
+        let kind = self.kind.as_str();
 
         // A Single-Select Attribute stores one id as a string. While one of its values is
         // Multi-Select it may also store a list of distinct ids, which is how it holds several
         // sub-values of that group (ADR 0043); either way every Single-Select group must stay within one branch.
         if kind == "category" {
             if let Some(answer_id) = assigned.as_str() {
-                return answer_id.is_empty() || has_answer(attribute, answer_id);
+                return answer_id.is_empty() || self.answer_ids.contains(answer_id);
             }
         }
 
         let Some(tags) = assigned.as_array() else {
             return false;
         };
-        if !crate::select_mode::stores_a_list(kind, &answers) {
+        if !crate::select_mode::stores_a_list(kind, &self.answers) {
             return false;
         }
         let held: Vec<String> = tags
@@ -582,9 +571,48 @@ pub fn is_worker_attribute_values(value: &Value, attributes: &[Value]) -> bool {
             && held.len() == tags.len()
             && held
                 .iter()
-                .all(|answer_id| has_answer(attribute, answer_id))
-            && crate::select_mode::respects_modes(kind, &answers, &held)
-    })
+                .all(|answer_id| self.answer_ids.contains(answer_id))
+            && crate::select_mode::respects_modes(kind, &self.answers, &held)
+    }
+}
+
+/// The value rules of a whole Attribute configuration. Reading them out of the definitions
+/// costs far more than checking a value, so a caller with many values builds this once.
+pub struct AttributeValueRules(Vec<AttributeRule>);
+
+impl AttributeValueRules {
+    pub fn new(attributes: &[Value]) -> Self {
+        Self(attributes.iter().map(AttributeRule::new).collect())
+    }
+
+    /// Whether the keys of `value` are exactly the attribute ids, and each value fits its
+    /// attribute's kind — a category option or a unique tag subset.
+    pub fn accepts(&self, value: &Value) -> bool {
+        let Some(assigned_values) = value.as_object() else {
+            return false;
+        };
+
+        if assigned_values.keys().any(|key| {
+            !self
+                .0
+                .iter()
+                .any(|rule| rule.id.as_deref() == Some(key.as_str()))
+        }) {
+            return false;
+        }
+
+        self.0.iter().all(|rule| {
+            rule.id
+                .as_ref()
+                .and_then(|id| assigned_values.get(id))
+                .is_some_and(|assigned| rule.accepts(assigned))
+        })
+    }
+}
+
+/// `isWorkerAttributeValues`: [`AttributeValueRules::accepts`] for a single value.
+pub fn is_worker_attribute_values(value: &Value, attributes: &[Value]) -> bool {
+    AttributeValueRules::new(attributes).accepts(value)
 }
 
 /// `isWorkerAttributeValue`: one attribute's value, wrapped as a single-key record.
