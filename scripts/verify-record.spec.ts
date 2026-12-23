@@ -1,78 +1,37 @@
 // The verification record: the tree id that dates it, the states it can be read in, and whole
 // runs of verify.mjs against a throwaway repository with stand-in checks.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
-	utimesSync,
-	writeFileSync
+	utimesSync
 } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { recordState, snapshot, summaryLines, type VerifyRecord } from './verify-record.ts';
+import { join, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	pushProof,
+	recordState,
+	snapshot,
+	summaryLines,
+	type VerifyRecord
+} from './verify-record.ts';
+import {
+	alive,
+	git,
+	held,
+	repository,
+	running,
+	start,
+	temporary,
+	useThrowawayRepositories,
+	write
+} from './verify-test-repo.ts';
 
-const verify = resolve('scripts/verify.mjs');
-const temps: string[] = [];
-const running: ChildProcess[] = [];
-
-// A git hook exports GIT_DIR and friends, which would aim every command at this repository.
-beforeAll(() => {
-	for (const name of Object.keys(process.env)) {
-		if (name.startsWith('GIT_')) vi.stubEnv(name, undefined);
-	}
-});
-afterEach(() => {
-	for (const child of running.splice(0)) {
-		try {
-			// The group: a check still holding must not outlive its test.
-			process.kill(-child.pid!, 'SIGKILL');
-		} catch {
-			// Already gone.
-		}
-	}
-});
-afterAll(() => {
-	// A test that failed early may have left a held check behind.
-	for (const pid of temps.flatMap(held).filter(alive)) process.kill(pid, 'SIGKILL');
-	vi.unstubAllEnvs();
-	for (const temp of temps) rmSync(temp, { recursive: true, force: true });
-});
-
-const temporary = () => {
-	const dir = mkdtempSync(join(tmpdir(), 'wobble-verify-spec-'));
-	temps.push(dir);
-	return dir;
-};
-
-const git = (root: string, ...args: string[]) => {
-	const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.test'];
-	const run = spawnSync('git', [...identity, ...args], { cwd: root, encoding: 'utf8' });
-	expect(run.status, run.stderr).toBe(0);
-	return run.stdout;
-};
-
-const write = (root: string, file: string, content: string) => {
-	mkdirSync(dirname(join(root, file)), { recursive: true });
-	writeFileSync(join(root, file), content);
-};
-
-/** A committed repository holding `files`. */
-function repository(files: Record<string, string> = {}) {
-	const root = temporary();
-	git(root, 'init', '--quiet');
-	const all = { '.gitignore': 'ignored/\ntest-results/\n', 'tracked.txt': 'one\n', ...files };
-	for (const [file, content] of Object.entries(all)) write(root, file, content);
-	git(root, 'add', '-A');
-	git(root, 'commit', '--quiet', '-m', 'start');
-	git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-	return root;
-}
+useThrowawayRepositories();
 
 const tree = (root: string) => snapshot(root)?.tree;
 const pause = () => new Promise((done) => setTimeout(done, 50));
@@ -243,6 +202,49 @@ describe('how a record reads', () => {
 	});
 });
 
+describe('what proves a push', () => {
+	const passed = () =>
+		record({
+			versions: { node: 'v22', modules: 'installed' },
+			results: ['lint', 'check', 'test'].map((check) => ({
+				check,
+				status: 'passed' as const,
+				durationMs: 1,
+				log: `${check}.log`
+			}))
+		});
+
+	it('is a passing run, until a newer one that may be of the same files', () => {
+		const proof = (...records: VerifyRecord[]) =>
+			pushProof(records, 'tree', 'v22', 'installed') !== undefined;
+		expect(proof(passed())).toBe(true);
+		for (const fingerprint of [
+			// Its files could not be read, or changed into these while it ran.
+			{ start: null, end: null },
+			{ start: 'other', end: 'tree' }
+		]) {
+			const newer = record({ startedAt: '2026-01-02T00:00:00.000Z', fingerprint });
+			expect(proof(passed(), newer)).toBe(false);
+		}
+		// Passed, but on files that were not these when it began.
+		const changed = { ...passed(), fingerprint: { start: 'other', end: 'tree' } };
+		expect(proof(changed)).toBe(false);
+		const elsewhere = record({
+			startedAt: '2026-01-02T00:00:00.000Z',
+			fingerprint: { start: 'other', end: 'other' }
+		});
+		expect(proof(passed(), elsewhere)).toBe(true);
+	});
+
+	it('is never a record without the packages it ran with', () => {
+		const older = passed();
+		older.versions = { node: 'v22' };
+		expect(pushProof([older], 'tree', 'v22', 'installed')).toBeUndefined();
+		older.versions.modules = null;
+		expect(pushProof([older], 'tree', 'v22', null)).toBeUndefined();
+	});
+});
+
 // Each stand-in check prints a line, then does what the environment asks of it by name.
 const checkScript = `
 import { spawn } from 'node:child_process';
@@ -300,40 +302,6 @@ function project() {
 	});
 	chmodSync(join(root, 'scripts/e2e-all.sh'), 0o755);
 	return root;
-}
-
-// A process nothing has reaped yet (state Z) has stopped.
-const alive = (pid: number) =>
-	/^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout);
-
-/** The held check and its child, which are in a group of their own. */
-const held = (root: string) =>
-	existsSync(join(root, 'ignored/pids'))
-		? readFileSync(join(root, 'ignored/pids'), 'utf8').split(' ').map(Number)
-		: [];
-
-/** Start verify in `root`, with a lock of its own and none of the caller's settings. */
-function start(root: string, args: string[] = [], env: Record<string, string> = {}, lock?: string) {
-	const inherited = Object.entries(process.env).filter(
-		([name]) => !/^(GIT_|WOBBLE_|npm_|CI$|GITHUB_)/.test(name)
-	);
-	const child = spawn(process.execPath, [verify, ...args], {
-		cwd: root,
-		env: {
-			...Object.fromEntries(inherited),
-			TMPDIR: lock ?? temporary(),
-			WOBBLE_HEAVY_POLL: '0.05',
-			...env
-		} as NodeJS.ProcessEnv,
-		detached: true
-	});
-	running.push(child);
-	let stdout = '';
-	child.stdout.on('data', (data) => (stdout += data));
-	let stderr = '';
-	child.stderr.on('data', (data) => (stderr += data));
-	const done = new Promise<number | null>((settle) => child.once('close', settle));
-	return { child, done, output: () => stdout, errors: () => stderr };
 }
 
 async function run(root: string, args: string[] = [], env: Record<string, string> = {}) {
@@ -608,6 +576,49 @@ describe('what a run compares with', { timeout: 30_000 }, () => {
 		expect(code).toBe(1);
 		expect(output).toBe('');
 		expect(errors).toContain('No checks ran');
+	});
+
+	it('counts a moved file under its old path and its new one', async () => {
+		const root = committed();
+		git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+		mkdirSync(join(root, 'docs'));
+		git(root, 'mv', 'crates/x.rs', 'docs/x.rs');
+
+		const { output } = await plan(root);
+		expect(output).toContain('2 changed path(s)');
+		expect(output).toContain('test:rust');
+	});
+
+	it('advises a fetch that creates origin/main in a single-branch clone', async () => {
+		const origin = committed();
+		git(origin, 'branch', '--force', 'main', 'HEAD~1');
+		const root = join(temporary(), 'clone');
+		git(origin, 'clone', '--quiet', '--depth=1', '--branch=work', `file://${origin}`, root);
+		const { errors } = await plan(root);
+
+		const advised = errors.match(/`git (fetch [^`]+)`/)![1].split(' ');
+		git(root, ...advised, '--unshallow');
+		expect((await plan(root)).output).toContain('test:rust');
+	});
+
+	it('takes the base as one word with an equals sign too', async () => {
+		const { output } = await plan(committed(), ['--base=HEAD']);
+
+		expect(output).toContain('0 changed path(s)');
+	});
+
+	it.each([
+		['--base', ['--base']],
+		['--base', ['--base=']],
+		['--base', ['--base', '--quiet']],
+		['--out', ['--out']],
+		['--summary', ['--summary']]
+	])('runs nothing when %s names nothing in %j', async (name, args) => {
+		const { code, output, errors } = await plan(committed(), args);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain(`${name} needs a value`);
 	});
 
 	it('runs nothing when Git cannot list the changed files', async () => {

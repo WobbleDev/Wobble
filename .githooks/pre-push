@@ -1,7 +1,9 @@
 #!/bin/sh
 # Pre-push guardrail: never push straight to main; author and committer emails, then leak checks on the pushed
 # commits (gitleaks + local denylist); then the whole-repo lint, the type-check and the full
-# unit run (these used to run on every commit; once per push is enough).
+# unit run (these used to run on every commit; once per push is enough), unless `npm run verify`
+# already passed all three on exactly these files. The checks above and the guards always run.
+pushed=
 zero=0000000000000000000000000000000000000000
 while read -r local_ref local_sha remote_ref remote_sha; do
 	if [ "$remote_ref" = "refs/heads/main" ]; then
@@ -9,6 +11,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		exit 1
 	fi
 	[ "$local_sha" = "$zero" ] && continue
+	pushed="$pushed $local_sha"
 	if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
 		scripts/check-commit-identity.sh "$remote_sha..$local_sha" || exit 1
 	else
@@ -21,6 +24,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		scripts/check-pushed-leaks.sh "$remote_sha..$local_sha" || exit 1
 	fi
 done
+# These read tracked files only, so a `verify` run before `git add` did not see a new file.
+for guard in check-e2e-settings-writes check-fixture-pii check-old-names; do
+	node "scripts/$guard.mjs" || exit 1
+done
+# Any failure here, a crash included, means the three checks run.
+# shellcheck disable=SC2086
+node scripts/verified-push.ts $pushed 2>/dev/null && exit 0
 npm run lint || exit 1
 npm run check || exit 1
 npm test || exit 1

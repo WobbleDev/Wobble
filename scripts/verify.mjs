@@ -27,6 +27,7 @@ import { join, relative, resolve } from 'node:path';
 import { mainBase, mainRef } from './main-base.ts';
 import {
 	browserResult,
+	installedModules,
 	recordState,
 	rerunCommand,
 	runCheck,
@@ -38,10 +39,21 @@ import {
 import { hasSmokeTag, planChecks, routeChanges } from './verify-routing.ts';
 
 const args = process.argv.slice(2);
+// `--name value` or `--name=value`; `undefined` when it is not given at all.
 const option = (name) => {
-	const index = args.indexOf(name);
-	return index === -1 ? undefined : args[index + 1];
+	const index = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+	if (index === -1) return undefined;
+	const value = args[index] === name ? args[index + 1] : args[index].slice(name.length + 1);
+	// Falling back to the default would compare with something else than was asked for, and the
+	// next option taken as a value could name no changes at all.
+	if (!value || value.startsWith('--')) {
+		console.error(`${name} needs a value. No checks ran.`);
+		process.exit(1);
+	}
+	return value;
 };
+// Read before anything runs, so a missing value stops the run at once.
+const [baseOption, outOption, summaryFile] = ['--base', '--out', '--summary'].map(option);
 const dryRun = args.includes('--dry-run');
 const quiet = args.includes('--quiet');
 // Machine-wide heavy lock (same protocol as scripts/heavy-lock.sh); nested e2e-all.sh skips it.
@@ -102,11 +114,13 @@ for (const signal of signals) {
 	});
 }
 
-const base = option('--base') ?? mainBase();
+const base = baseOption ?? mainBase();
 if (!base) {
 	console.error(
 		`No common commit with ${mainRef}, so committed work cannot be told apart. No checks ran.\n` +
-			'Fetch it (`git fetch origin main`, adding `--unshallow` in a shallow clone), ' +
+			// The full refspec: a single-branch clone would not create origin/main from `main`.
+			'Fetch it (`git fetch origin main:refs/remotes/origin/main`, adding `--unshallow` ' +
+			'in a shallow clone), ' +
 			'or name the commit to compare with: `npm run verify -- --base <ref>`.'
 	);
 	process.exit(1);
@@ -138,7 +152,8 @@ const git = (...gitArgs) => {
 const changed = [
 	...new Set([
 		// `--`: a mistyped base that happens to name a file or folder is an error, not a filter.
-		...git('diff', '--name-only', base, '--'),
+		// `--no-renames`: a moved file counts under its old path too, so the area it left is checked.
+		...git('diff', '--name-only', '--no-renames', base, '--'),
 		...git('ls-files', '--others', '--exclude-standard')
 	])
 ].sort();
@@ -167,7 +182,7 @@ const fullPlan = planChecks(selection, await freePort());
 const plan = args.includes('--e2e-only')
 	? fullPlan.filter((check) => check.name.startsWith('e2e:'))
 	: fullPlan;
-const out = option('--out') ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
+const out = outOption ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
 
 if (dryRun || !quiet) {
 	console.log(`Base ${base}; ${changed.length} changed path(s).`);
@@ -185,7 +200,7 @@ const record = {
 	startedAt: startedAt.toISOString(),
 	finishedAt: null,
 	durationMs: null,
-	versions: { node: process.version },
+	versions: { node: process.version, modules: installedModules('.') },
 	// Playwright workers per suite (playwright.config.ts), unless WOBBLE_E2E_WORKERS overrides.
 	workers: process.env.WOBBLE_E2E_WORKERS ?? { regular: 2, ui: 3, isolated: 1 },
 	fingerprint: { start: start?.tree ?? null, end: null },
@@ -260,6 +275,7 @@ if (!interrupted) {
 	record.finishedAt = finishedAt.toISOString();
 	record.durationMs = finishedAt - startedAt;
 	record.fingerprint.end = present;
+	if (installedModules('.') !== record.versions.modules) record.versions.modules = null;
 	record.writtenDuringRun = writtenSince(
 		'.',
 		[...(start?.files ?? []), ...(end?.files ?? [])],
@@ -272,7 +288,6 @@ save();
 
 const summary = summaryLines(record, present, local(out)).join('\n');
 console.log(summary);
-const summaryFile = option('--summary');
 if (summaryFile) appendFileSync(summaryFile, `### Verify\n\n\`\`\`text\n${summary}\n\`\`\`\n`);
 // Not `process.exit`: output still on its way to a pipe would be cut off.
 process.exitCode = interrupted ? 130 : record.verdict === 'passed' ? 0 : 1;
