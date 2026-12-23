@@ -410,15 +410,12 @@ async fn owner_revocation_is_ordered_and_offline_peer_recovers_after_wipe() {
         s.state().fail_rotation = false;
         let cb = b.coordinator(&s);
         cb.start_after_unlock().await.unwrap();
+        // The server logs an upload before it replies. Stopping in that gap makes
+        // shutdown send the rotation again, so wait until it counts as delivered.
         until(|| {
-            let state = s.state();
-            state
-                .calls
-                .iter()
-                .rev()
-                .take_while(|c| !c.starts_with("sharing/remove_folder_member"))
-                .any(|c| c == "rotation:1")
-                && state.owner_denied
+            b.with_db(|db| list_pending_outbox(db.conn(), &ws, 1))
+                .unwrap()
+                .is_empty()
         })
         .await;
         cb.shutdown().await.unwrap();
