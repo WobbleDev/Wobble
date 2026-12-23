@@ -1,5 +1,5 @@
 /**
- * The map's movement, one 16 ms frame at a time: the first reveal, a change of Workers, and
+ * The map's movement, one 16 ms frame at a time: the first reveal, a change of Relationships, and
  * Isolate in and out. The page's clock is stepped, so a slow machine sees the same frames.
  */
 import type { Page } from '@playwright/test';
@@ -73,12 +73,17 @@ async function open(page: Page, motion: 'reduce' | 'no-preference') {
 	await waitForSceneReady(page);
 	await page.clock.pauseAt(new Date(Date.now() + 60_000));
 	return {
-		/** A sync brings a map without its last Workers. */
-		async lose(count: number) {
+		/**
+		 * A sync cuts every tie of the first `count` Workers, so the map is arranged again. The same
+		 * Workers stay on it: a change of who is shown does not glide to the end (#489).
+		 */
+		async untie(count: number) {
 			served = structuredClone(dataset);
-			const gone = new Set(served.workers.splice(-count).map(({ id }) => id));
+			const cut = new Set(served.workers.slice(0, count).map(({ id }) => id));
 			for (const worker of served.workers)
-				worker.relationships = worker.relationships.filter((id) => !gone.has(id));
+				worker.relationships = cut.has(worker.id)
+					? []
+					: worker.relationships.filter((id) => !cut.has(id));
 			const before = await surface(page).getAttribute('data-scene-revision');
 			await page.evaluate(
 				(worksiteId) =>
@@ -92,7 +97,6 @@ async function open(page: Page, motion: 'reduce' | 'no-preference') {
 				await page.clock.runFor(16);
 				expect(await surface(page).getAttribute('data-scene-revision')).not.toBe(before);
 			}).toPass({ intervals: [20], timeout: 15_000 });
-			return gone;
 		}
 	};
 }
@@ -102,6 +106,23 @@ async function select(page: Page) {
 	await expect(isolate(page)).toBeVisible();
 	await page.clock.runFor(1500);
 }
+
+test('the first reveal does not play when motion is reduced', async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.route('**/api/dataset', (route) => route.fulfill({ json: dataset }));
+	await page.clock.install();
+	await page.goto('/mapping', { waitUntil: 'commit' });
+	await page.clock.pauseAt(new Date(Date.now() + 1000));
+	await expect(async () => {
+		await page.clock.runFor(16);
+		expect(await surface(page).getAttribute('data-map-settled', { timeout: 100 })).toBe('true');
+	}).toPass({ intervals: [10], timeout: 30_000 });
+	// The reveal would begin a frame or two after the map is ready, so every frame is read.
+	for (let count = 0; count < 30; count += 1) {
+		expect((await read(page)).reveal).toBe(1);
+		await page.clock.runFor(16);
+	}
+});
 
 for (const touched of [false, true]) {
 	test(`the first reveal brings ties and regions up ${touched ? 'until the map is pressed' : 'in 360 ms'}`, async ({
@@ -137,9 +158,10 @@ for (const touched of [false, true]) {
 
 test('dots glide to a new arrangement and names land with them', async ({ page }) => {
 	const map = await open(page, 'no-preference');
-	const seen = await record(page, () => map.lose(6));
+	const before = await read(page);
+	const seen = await record(page, () => map.untie(20));
 	const rest = seen.at(-1)!;
-	const travel = farthest(seen[0]!.dots, rest.dots);
+	const travel = farthest(before.dots, rest.dots);
 	expect(travel).toBeGreaterThan(20);
 	// 320 ms: still on the way at 144, there by 352.
 	expect(farthest(seen[8]!.dots, rest.dots)).toBeGreaterThan(travel * 0.2);
@@ -209,7 +231,7 @@ test('nothing travels or fades when motion is reduced', async ({ page }) => {
 			.locator('circle[data-hit-for]')
 			.evaluateAll((dots) => dots.map((dot) => [dot.getAttribute('cx'), dot.getAttribute('cy')]));
 	const before = await places();
-	await map.lose(6);
+	await map.untie(20);
 	const first = await places();
 	expect(first).not.toEqual(before);
 	await page.clock.runFor(1000);
