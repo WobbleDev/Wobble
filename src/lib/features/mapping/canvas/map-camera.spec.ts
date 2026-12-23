@@ -100,7 +100,15 @@ function setup(start: { grouped?: boolean; reduced?: boolean; isolated?: boolean
 	const read: string[] = [];
 	const events: string[] = [];
 	const facts: MapCameraHost = {
-		panZoom: () => panZoom,
+		// Each value of the pan and zoom restarts whoever reads it, so it is recorded by name.
+		panZoom: () =>
+			new Proxy(panZoom, {
+				get: (view, name) => {
+					read.push(`panZoom.${String(name)}`);
+					return Reflect.get(view, name, view);
+				},
+				set: (view, name, value) => Reflect.set(view, name, value, view)
+			}),
 		reducedMotion: () => map.reduced,
 		size: () => ({ width: map.width, height: map.height }),
 		freeCanvas: () => ({
@@ -218,21 +226,30 @@ describe('framing', () => {
 	});
 
 	it('follow reads only what should restart a framing', () => {
-		const { camera, read } = setup();
-		camera.follow();
-		expect([...new Set(read)].sort()).toEqual(
-			[
-				'fitKey',
-				'measured',
-				'panZoom',
-				'layoutCanvas',
-				'layoutKey',
-				'isolated',
-				'grouped',
-				'frame',
-				'reducedMotion'
-			].sort()
-		);
+		const always = ['fitKey', 'measured', 'panZoom', 'panZoom.layer', 'layoutCanvas', 'layoutKey'];
+		const whole = [...always, 'isolated', 'grouped', 'frame', 'reducedMotion'];
+		const left = ['size', 'returnKey', 'panZoom.zoom', 'panZoom.panX', 'panZoom.panY'];
+		const { camera, map, read, update } = setup();
+		const reads = () => {
+			read.length = 0;
+			camera.follow();
+			const found = [...new Set(read)].filter((name) => !name.startsWith('on')).sort();
+			rest();
+			return found;
+		};
+		expect(reads()).toEqual([...whole].sort());
+		map.scene = 's2';
+		expect(reads()).toEqual([...whole].sort());
+		// Entering Isolate also reads the view to come back to.
+		map.isolated = true;
+		expect(reads()).toEqual([...always, 'isolated', ...left, 'panZoom.framedZoom'].sort());
+		map.isolated = false;
+		expect(reads()).toEqual([...whole].sort());
+		map.grouped = true;
+		map.scene = 's3';
+		expect(reads()).toEqual([...whole, 'composedCap'].sort());
+		update();
+		expect(reads()).toEqual([...always].sort());
 	});
 });
 
