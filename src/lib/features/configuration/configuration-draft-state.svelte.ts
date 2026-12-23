@@ -65,6 +65,7 @@ export type ConfigurationDraftContext = {
  * unsaved-changes flag shared through context.
  */
 export class ConfigurationDraftState {
+	worksiteDeleted = $state(false);
 	worksiteName = $state('');
 	savedWorksiteName = $state('');
 	editingName = $state(false);
@@ -199,7 +200,8 @@ export class ConfigurationDraftState {
 
 		$effect(() => {
 			const unsaved = computeHasUnsavedDraft(this.draftInput);
-			configurationDraft.hasUnsavedChanges = unsaved;
+			// This editor can still receive input while the next Worksite loads after deletion.
+			configurationDraft.hasUnsavedChanges = !this.worksiteDeleted && unsaved;
 			// A save confirmation describes the draft it saved; a new edit clears it so the
 			// next save can announce itself again.
 			if (unsaved) this.saveAnnouncement = '';

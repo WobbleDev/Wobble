@@ -21,18 +21,21 @@
 	import { deleteWorksite } from '#lib/client/configuration-api.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
-	import {
-		configurationDraftContextKey,
-		type ConfigurationDraftContext
-	} from './configuration-draft-state.svelte.ts';
 
 	let {
 		worksite,
 		worksiteCount,
-		workerCount
-	}: { worksite: Worksite; worksiteCount: number; workerCount: number } = $props();
+		workerCount,
+		hasUnsavedDraft,
+		onDeleted
+	}: {
+		worksite: Worksite;
+		worksiteCount: number;
+		workerCount: number;
+		hasUnsavedDraft: boolean;
+		onDeleted: () => void;
+	} = $props();
 
-	const configurationDraft = getContext<ConfigurationDraftContext>(configurationDraftContextKey);
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const syncActive = $derived(
 		sync.status !== undefined &&
@@ -47,7 +50,6 @@
 	let typedConfirmation = $state('');
 
 	const deleteButtonLabel = $derived(m.configuration_delete_worksite());
-	const hasUnsavedDraft = $derived(configurationDraft.hasUnsavedChanges);
 	const isOnlyWorksite = $derived(worksiteCount === 1);
 	const cascadeSummary = $derived(m.configuration_delete_cascade({ count: workerCount }));
 	const sectionDescription = $derived(
@@ -96,8 +98,7 @@
 
 		pending = false;
 		confirmOpen = false;
-		// The dialog said the draft goes with the Worksite, so nothing is left to ask about.
-		configurationDraft.hasUnsavedChanges = false;
+		onDeleted();
 		// Navigate only after a successful delete and outside the delete error path, so a failed
 		// navigation can never be reported as a failed deletion.
 		try {
