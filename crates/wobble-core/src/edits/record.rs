@@ -1,0 +1,223 @@
+//! What one edit changed: each row before and after. Temporary triggers write every change to a
+//! Worker table into a temporary table, only while an edit is open.
+//!
+//! The record holds names and notes, and the database file is encrypted, so the temporary table
+//! is kept in memory.
+
+use std::collections::HashMap;
+
+use rusqlite::Connection;
+use serde_json::Value;
+
+use crate::error::{Error, Result};
+
+struct Table {
+    name: &'static str,
+    /// How many of the leading columns are the primary key.
+    keys: usize,
+    columns: &'static [&'static str],
+}
+
+/// The recorded tables, with every column each one has.
+const TABLES: [Table; 5] = [
+    Table {
+        name: "workers",
+        keys: 1,
+        columns: &[
+            "id",
+            "worksite_id",
+            "name",
+            "email",
+            "phone",
+            "assessment",
+            "notes",
+        ],
+    },
+    Table {
+        name: "worker_attribute_values",
+        keys: 2,
+        columns: &["worker_id", "attribute_id", "value"],
+    },
+    Table {
+        name: "worker_agitations",
+        keys: 2,
+        columns: &["worker_id", "agitation_id"],
+    },
+    Table {
+        name: "worker_languages",
+        keys: 2,
+        columns: &["worker_id", "language_id"],
+    },
+    Table {
+        name: "worker_relationships",
+        keys: 2,
+        columns: &["worker_a_id", "worker_b_id"],
+    },
+];
+
+/// One row's net change. `old` is `None` for a new row, `new` for a deleted one.
+pub(super) struct Row {
+    table: &'static Table,
+    pub(super) old: Option<Vec<Value>>,
+    pub(super) new: Option<Vec<Value>>,
+}
+
+impl Row {
+    pub(super) fn table(&self) -> &'static str {
+        self.table.name
+    }
+
+    /// A text column of the row as it is now, or as it was if it is gone. Meant for the key
+    /// columns and `worksite_id`, which are never null.
+    pub(super) fn id(&self, column: usize) -> &str {
+        self.new
+            .as_ref()
+            .or(self.old.as_ref())
+            .and_then(|values| values[column].as_str())
+            .unwrap_or_default()
+    }
+
+    /// The columns of an updated row that differ, each with its name, old and new value.
+    pub(super) fn changed(&self) -> impl Iterator<Item = (&'static str, &Value, &Value)> {
+        let both = self.old.iter().zip(&self.new);
+        both.flat_map(|(old, new)| self.table.columns.iter().zip(old.iter().zip(new)))
+            .filter(|(_, (old, new))| old != new)
+            .map(|(column, (old, new))| (*column, old, new))
+    }
+
+    fn key(&self) -> (&'static str, Vec<String>) {
+        let key = (0..self.table.keys).map(|column| self.id(column).to_owned());
+        (self.table.name, key.collect())
+    }
+}
+
+/// Adds the recording triggers to a connection that has the current schema. They write only
+/// between [`start`] and [`finish`].
+pub(crate) fn install(conn: &Connection) -> Result<()> {
+    // Set before the temporary tables exist: changing it later would drop them.
+    let mut sql = String::from(
+        "PRAGMA temp_store = MEMORY;
+         CREATE TEMP TABLE edit_open (yes INTEGER);
+         CREATE TEMP TABLE edit_rows (n INTEGER PRIMARY KEY, t INTEGER NOT NULL, old TEXT, new TEXT);
+        ",
+    );
+    for (t, table) in TABLES.iter().enumerate() {
+        let name = table.name;
+        let row = |of: &str| {
+            let columns = table.columns.iter().map(|column| format!("{of}.{column}"));
+            format!("json_array({})", columns.collect::<Vec<_>>().join(", "))
+        };
+        let differs = table
+            .columns
+            .iter()
+            .map(|column| format!("OLD.{column} IS NOT NEW.{column}"))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let open = "EXISTS (SELECT 1 FROM temp.edit_open)";
+        let null = || "NULL".to_owned();
+        for (event, when, old, new) in [
+            ("INSERT", open.to_owned(), null(), row("NEW")),
+            ("DELETE", open.to_owned(), row("OLD"), null()),
+            (
+                "UPDATE",
+                format!("{open} AND ({differs})"),
+                row("OLD"),
+                row("NEW"),
+            ),
+        ] {
+            sql.push_str(&format!(
+                "CREATE TEMP TRIGGER edit_{name}_{event} AFTER {event} ON main.{name} \
+                 WHEN {when} BEGIN \
+                 INSERT INTO edit_rows (t, old, new) VALUES ({t}, {old}, {new}); END;\n"
+            ));
+        }
+    }
+    conn.execute_batch(&sql)?;
+    Ok(())
+}
+
+/// Starts recording. The caller holds the edit's transaction, so rolling it back also empties
+/// the record.
+pub(super) fn start(conn: &Connection) -> Result<()> {
+    conn.prepare_cached("INSERT INTO temp.edit_open VALUES (1)")?
+        .execute([])?;
+    Ok(())
+}
+
+/// Stops recording and answers one net change per row, in the order the rows were first
+/// touched. A row that ends as it began is left out.
+pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
+    let mut net = Net::default();
+    {
+        let mut statement =
+            conn.prepare_cached("SELECT t, old, new FROM temp.edit_rows ORDER BY n")?;
+        let mut found = statement.query([])?;
+        while let Some(row) = found.next()? {
+            let t: u32 = row.get(0)?;
+            let table = TABLES
+                .get(t as usize)
+                .ok_or_else(|| Error::Message(format!("Unknown recorded table {t}.")))?;
+            let values = |column: usize| -> Result<Option<Vec<Value>>> {
+                let json: Option<String> = row.get(column)?;
+                Ok(json.map(|json| serde_json::from_str(&json)).transpose()?)
+            };
+            net.add(Row {
+                table,
+                old: values(1)?,
+                new: values(2)?,
+            });
+        }
+    }
+    conn.prepare_cached("DELETE FROM temp.edit_rows")?
+        .execute([])?;
+    conn.prepare_cached("DELETE FROM temp.edit_open")?
+        .execute([])?;
+    Ok(net.rows())
+}
+
+/// Reduces the changes to one per row: what it was at first and what it is at last.
+#[derive(Default)]
+struct Net {
+    at: HashMap<(&'static str, Vec<String>), usize>,
+    rows: Vec<Row>,
+}
+
+impl Net {
+    fn add(&mut self, row: Row) {
+        // An update that changes the key is one row gone and another there.
+        if let (Some(old), Some(new)) = (&row.old, &row.new) {
+            if old[..row.table.keys] != new[..row.table.keys] {
+                let table = row.table;
+                self.add(Row {
+                    table,
+                    old: row.old,
+                    new: None,
+                });
+                self.add(Row {
+                    table,
+                    old: None,
+                    new: row.new,
+                });
+                return;
+            }
+        }
+        match self.at.get(&row.key()) {
+            Some(&index) => self.rows[index].new = row.new,
+            None => {
+                self.at.insert(row.key(), self.rows.len());
+                self.rows.push(row);
+            }
+        }
+    }
+
+    fn rows(self) -> Vec<Row> {
+        self.rows
+            .into_iter()
+            .filter(|row| row.old != row.new)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "record_tests.rs"]
+mod tests;

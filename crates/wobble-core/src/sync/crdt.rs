@@ -1183,6 +1183,39 @@ impl WorksiteCrdt {
         Ok(())
     }
 
+    /// Writes one text field of a Worker record: its name, email, phone or assessment.
+    pub(crate) fn set_worker_field(&self, worker_id: &str, key: &str, value: &str) -> Result<()> {
+        let w = get_or_create_submap(&self.doc.get_map(ROOT_WORKERS), worker_id)?;
+        w.insert(key, value).map_err(map_err)?;
+        Ok(())
+    }
+
+    /// Links or unlinks one Agitation or Language (`part`) of one Worker.
+    pub(crate) fn set_worker_member(
+        &self,
+        worker_id: &str,
+        part: &str,
+        id: &str,
+        held: bool,
+    ) -> Result<()> {
+        let w = get_or_create_submap(&self.doc.get_map(ROOT_WORKERS), worker_id)?;
+        get_or_create_submap(&w, part)?
+            .insert(id, held)
+            .map_err(map_err)?;
+        Ok(())
+    }
+
+    /// Emits what differs between two Note lists of one Worker.
+    pub(crate) fn set_worker_notes(
+        &self,
+        worker_id: &str,
+        before: &Value,
+        after: &Value,
+    ) -> Result<()> {
+        let w = get_or_create_submap(&self.doc.get_map(ROOT_WORKERS), worker_id)?;
+        self.apply_note_changes(&w, before, after)
+    }
+
     pub fn set_worksite_name(&self, name: &str) -> Result<()> {
         self.doc
             .get_map(ROOT_META)
@@ -1276,27 +1309,6 @@ impl WorksiteCrdt {
         let rels = self.doc.get_map(ROOT_RELATIONSHIPS);
         rels.insert(&canonical_edge_key(worker_a, worker_b), present)
             .map_err(map_err)?;
-        Ok(())
-    }
-
-    pub fn replace_worker_relationships(
-        &self,
-        worker_id: &str,
-        previous_peers: &[String],
-        next_peers: &[String],
-    ) -> Result<()> {
-        let next_set: BTreeSet<&str> = next_peers.iter().map(String::as_str).collect();
-        for old in previous_peers {
-            if !next_set.contains(old.as_str()) {
-                self.set_relationship(worker_id, old, false)?;
-            }
-        }
-        for peer in next_peers
-            .iter()
-            .filter(|peer| !previous_peers.contains(peer))
-        {
-            self.set_relationship(worker_id, peer, true)?;
-        }
         Ok(())
     }
 

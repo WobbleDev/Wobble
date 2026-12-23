@@ -1,0 +1,98 @@
+use super::*;
+use crate::db::{open_seeded_keyed, Db};
+use crate::id::CounterId;
+use crate::key::Secret;
+
+/// `PRAGMA temp_store`: 2 is memory.
+fn temp_store(db: &Db) -> i64 {
+    db.conn()
+        .query_row("PRAGMA temp_store", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// The record holds names, and the file it would otherwise be written beside is encrypted.
+#[test]
+fn the_record_of_an_encrypted_database_stays_in_memory() {
+    let dir = std::env::temp_dir().join(format!("wobble-edit-record-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("worksite.db");
+    let path = path.to_str().unwrap();
+    let secret = Secret::from_passphrase("example passphrase").unwrap();
+
+    for reopened in [false, true] {
+        let db = if reopened {
+            Db::reopen_verified(path, &secret).unwrap()
+        } else {
+            open_seeded_keyed(path, Some(&secret), &CounterId::new()).unwrap()
+        };
+        assert_eq!(temp_store(&db), 2, "reopened={reopened}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A column added to a recorded table has to be added to the record too, or a change to it
+/// would be neither saved for Sync nor noticed.
+#[test]
+fn every_column_of_a_recorded_table_is_recorded() {
+    let db = Db::open(":memory:").unwrap();
+    for table in &TABLES {
+        let mut statement = db
+            .conn()
+            .prepare("SELECT name, pk FROM pragma_table_info(?1) ORDER BY cid")
+            .unwrap();
+        let columns: Vec<(String, u32)> = statement
+            .query_map([table.name], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let names: Vec<&str> = columns.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, table.columns, "{}", table.name);
+        let keys = columns.iter().filter(|(_, key)| *key > 0).count();
+        assert_eq!(keys, table.keys, "{}", table.name);
+    }
+}
+
+/// One row as it was and as it is.
+type Change = (Option<Vec<Value>>, Option<Vec<Value>>);
+
+fn record(db: &Db, sql: &str) -> Vec<Change> {
+    let tx = db.conn().unchecked_transaction().unwrap();
+    start(&tx).unwrap();
+    tx.execute_batch(sql).unwrap();
+    let rows = finish(&tx).unwrap();
+    tx.commit().unwrap();
+    rows.into_iter().map(|row| (row.old, row.new)).collect()
+}
+
+fn worker(name: &str) -> Option<Vec<Value>> {
+    let values = serde_json::json!(["w", "ws", name, "", "", "Unassessed", "[]"]);
+    values.as_array().cloned()
+}
+
+#[test]
+fn a_row_changed_twice_is_one_net_change_and_one_put_back_is_none() {
+    let db = Db::open(":memory:").unwrap();
+    let insert =
+        "INSERT INTO workers VALUES ('w', 'ws', 'Ada Example', '', '', 'Unassessed', '[]');";
+    let rename = |name: &str| format!("UPDATE workers SET name = '{name}' WHERE id = 'w';");
+    db.conn()
+        .execute_batch("INSERT INTO worksites (id, name) VALUES ('ws', 'Example Works')")
+        .unwrap();
+
+    let gone_again = format!("{insert} DELETE FROM workers WHERE id = 'w';");
+    assert_eq!(record(&db, &gone_again), []);
+    assert_eq!(record(&db, insert), [(None, worker("Ada Example"))]);
+    assert_eq!(
+        record(
+            &db,
+            &[rename("Bea Example"), rename("Cam Example")].concat()
+        ),
+        [(worker("Ada Example"), worker("Cam Example"))]
+    );
+    let replaced = "DELETE FROM workers WHERE id = 'w'; \
+                    INSERT INTO workers VALUES ('w', 'ws', 'Cam Example', '', '', 'Unassessed', '[]');";
+    assert_eq!(record(&db, replaced), []);
+    // Outside an edit nothing is recorded.
+    db.conn().execute_batch(&rename("Dee Example")).unwrap();
+    assert_eq!(record(&db, ""), []);
+}

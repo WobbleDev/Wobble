@@ -184,24 +184,6 @@ pub(crate) fn workers_before(
     crate::assembly::read_workers(conn, &Some(worksite.clone()))
 }
 
-/// Emits the fields one edit changed on one Worker, inside the caller's transaction.
-pub(crate) fn capture_worker_change(
-    tx: &Connection,
-    worksite_id: &str,
-    before: &crate::assembly::Worker,
-    after: &crate::assembly::Worker,
-) -> Result<()> {
-    capture_worksite_mutation(tx, worksite_id, |crdt| {
-        crdt.apply_worker_changes(
-            &after.id,
-            &worker_to_update(before),
-            &worker_to_update(after),
-        )?;
-        crdt.replace_worker_relationships(&after.id, &before.relationships, &after.relationships)
-    })?;
-    Ok(())
-}
-
 /// The changes a bulk save made to Workers. Call inside [`capture_worksite_mutation`].
 fn apply_worker_diffs(
     crdt: &WorksiteCrdt,
