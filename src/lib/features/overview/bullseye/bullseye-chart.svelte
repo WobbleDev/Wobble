@@ -15,6 +15,7 @@
 		DRAWN_ASSESSMENTS
 	} from './bullseye-shared.ts';
 	import { bullseyeLayout } from './bullseye-lanes.ts';
+	import { createBullseyeNavigation } from './bullseye-navigation.svelte.ts';
 	import { nearestTarget } from './dot-hit.ts';
 
 	import { zoomAfterKey } from './pan-mappings.ts';
@@ -348,43 +349,13 @@
 			: m.overview_bullseye_ties_many_many(inputs);
 	});
 
-	/** Roving tab index: exactly one dot is in the page's tab order at a time. */
-	let activeDotIndex = $state(0);
 	const dotElements: (SVGCircleElement | undefined)[] = $state([]);
-
-	function focusDot(index: number) {
-		const clamped = Math.min(Math.max(index, 0), allDots.length - 1);
-		activeDotIndex = clamped;
-		dotElements[clamped]?.focus();
-	}
-
-	function handleDotKeydown(event: KeyboardEvent, index: number, worker: Worker) {
-		if (event.key === 'Escape') {
-			onhide?.();
-			return;
-		}
-		/* The click only pins the name the dot already shows on focus, so Enter and
-		   Space give that same toggle without a pointer. */
-		if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			const element = dotElements[index];
-			if (element) ontoggle?.(worker, element);
-			return;
-		}
-		const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-		if (step === undefined) {
-			if (event.key === 'Home') {
-				event.preventDefault();
-				focusDot(0);
-			} else if (event.key === 'End') {
-				event.preventDefault();
-				focusDot(allDots.length - 1);
-			}
-			return;
-		}
-		event.preventDefault();
-		focusDot(index + step);
-	}
+	const navigation = createBullseyeNavigation({
+		dotCount: () => allDots.length,
+		dotElements,
+		onhide: () => onhide?.(),
+		ontoggle: (worker, element) => ontoggle?.(worker, element)
+	});
 
 	/** The scale as the reader's status reads it: 1.25×, 2×, 0.5×. */
 	const formatScale = (value: number) => String(Number(value.toFixed(2)));
@@ -572,17 +543,17 @@
 			data-entrance-animation-bucket={dotRevealBuckets.get(dot.worker.id) ?? 0}
 			data-entrance-animation-flicker={entranceAnimationFlickerFor(dot.worker.id)}
 			style={entranceAnimationStyleFor(dot.worker.id)}
-			tabindex={index === activeDotIndex ? 0 : -1}
+			tabindex={index === navigation.activeDotIndex ? 0 : -1}
 			bind:this={dotElements[index]}
 			onmouseenter={(event) => onshow?.(dot.worker, event.currentTarget)}
 			onmouseleave={() => onhide?.()}
 			onfocus={(event) => {
-				activeDotIndex = index;
+				navigation.activeDotIndex = index;
 				onfocus?.(dot.worker, event.currentTarget);
 			}}
 			onblur={() => onblur?.()}
 			onclick={(event) => ontoggle?.(dot.worker, event.currentTarget)}
-			onkeydown={(event) => handleDotKeydown(event, index, dot.worker)}
+			onkeydown={(event) => navigation.handleDotKeydown(event, index, dot.worker)}
 		/>
 	{/each}
 	<!-- The ring names, set on the arc of each ring's centreline and drawn after the
