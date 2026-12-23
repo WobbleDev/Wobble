@@ -69,8 +69,10 @@ const layerTransform = async (page: Page) => {
 };
 
 /** Selects the hub even where hundreds of spokes cover its dot. */
-async function selectHub(page: Page) {
-	const hub = page.getByRole('button', { name: /Map Worker 1.*499 relationships/ });
+async function selectHub(page: Page, total = 500) {
+	const hub = page.getByRole('button', {
+		name: new RegExp(`Map Worker 1.*${total - 1} relationships`)
+	});
 	await expect(hub).toBeAttached();
 	await hub.click();
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toBeVisible();
@@ -114,7 +116,10 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 	page,
 	request
 }) => {
-	await seedHub(request);
+	// A small hub on purpose: the keys act the same on any size of map, and drawing 500
+	// Workers took most of this test's 30s on WebKit. The test above keeps the large one.
+	const total = 20;
+	await seedHub(request, total);
 	await openMap(page);
 
 	const surface = page.getByRole('application', { name: /Relationship map/ });
@@ -149,7 +154,7 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 
 	await step('-', async () => (await layerTransform(page)).scale / zoomed.scale, 1 / 1.3);
 	// Escape clears a selection made on the canvas.
-	await selectHub(page);
+	await selectHub(page, total);
 	await surface.focus();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toBeHidden();
@@ -157,11 +162,11 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 	// Keys typed into the search field never reach the map: the value stands
 	// and no selection appears from nowhere.
 	const search = page.getByRole('searchbox', { name: 'Find a worker' });
-	await search.fill('Map Worker 499');
+	await search.fill(`Map Worker ${total - 1}`);
 	await expect(page.getByRole('status')).toContainText('1 match');
 	// Arrow keys move the caret in the field; they never pan the map behind it.
 	await search.press('ArrowLeft');
-	await expect(search).toHaveValue('Map Worker 499');
+	await expect(search).toHaveValue(`Map Worker ${total - 1}`);
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toHaveCount(0);
 });
 
