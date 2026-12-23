@@ -92,6 +92,58 @@ test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear o
 		return undefined;
 	});
 	expect(point, 'some of the dot is reachable by pointer').toBeDefined();
+	// PROBE (temporary)
+	const reach = await page.locator(`circle[data-hit-for="${id}"]`).evaluate((dot) => {
+		const box = dot.getBoundingClientRect();
+		const what = (x: number, y: number) => {
+			const e = document.elementFromPoint(x, y);
+			return e === dot
+				? 'DOT'
+				: `${e?.tagName} hit=${e?.getAttribute('data-hit-for')?.slice(0, 8) ?? '-'}`;
+		};
+		const rows: string[] = [];
+		for (let y = box.top + 1; y < box.bottom; y += 2) {
+			const xs: number[] = [];
+			for (let x = box.left + 1; x < box.right; x += 2)
+				if (what(x, y) === 'DOT') xs.push(+x.toFixed(2));
+			if (xs.length) rows.push(`y=${y.toFixed(2)} x=${xs[0]}..${xs.at(-1)}`);
+		}
+		return { box: [box.left, box.top, box.width, box.height], rows };
+	});
+	console.log('PROBE reach', JSON.stringify(reach), 'point', JSON.stringify(point));
+	await page.evaluate(() => {
+		for (const type of ['pointerover', 'pointermove'])
+			addEventListener(
+				type,
+				(event) => {
+					const e = event as PointerEvent;
+					const t = e.target as Element;
+					console.log(
+						'PROBE',
+						type,
+						e.clientX,
+						e.clientY,
+						t.tagName,
+						t.getAttribute('data-hit-for')
+					);
+				},
+				true
+			);
+	});
+	page.on('console', (m) => m.text().startsWith('PROBE') && console.log(m.text()));
+	const tries = [
+		['found', point!.x, point!.y],
+		['down2', point!.x, point!.y + 2],
+		['down4', point!.x, point!.y + 4],
+		['rounded', Math.ceil(point!.x) + 1, Math.ceil(point!.y) + 1]
+	] as const;
+	for (const [label, x, y] of tries) {
+		await page.mouse.move(x, y);
+		await page.waitForTimeout(400);
+		console.log('PROBE try', label, x, y, 'names', await name.count());
+		await page.mouse.move(0, 0);
+		await page.waitForTimeout(400);
+	}
 	await page.mouse.move(point!.x, point!.y);
 	await expect(name).toHaveCount(1);
 	await page.mouse.move(0, 0);
