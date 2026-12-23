@@ -195,7 +195,7 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   pushed, and so already public.
 - CI: lint, types plus unit, and Rust run as parallel jobs behind one required `verify` check.
   The browser tests run in up to three macOS jobs (half of `regular`; the other half with
-  `mapping` and `isolated`; `ui`), reported by one `browser` check. They run only the affected
+  `mapping` and `isolated`; `ui`), reported by one `browser` job that `verify` needs. They run only the affected
   areas unless the change touches dependencies, build or test config, the Rust core or shared
   test helpers. To run one job's share here:
   `node scripts/verify.mjs --e2e-only --part 1` (add `--full` for the whole merge set). GitHub
