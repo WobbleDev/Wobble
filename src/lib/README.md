@@ -12,4 +12,4 @@ app's own components are not under `components/`. `utils.ts` and `hooks/` sit he
 `components.json` pins them; do not move them.
 
 `domain-vocabulary.ts` stays at this root on purpose. It is the shared Worker vocabulary,
-and after the migration it is the shape the Rust side has to match.
+and the Rust core must agree with it, which `contract/vocabulary.json` checks for the Assessment values.

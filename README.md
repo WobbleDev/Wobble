@@ -39,6 +39,9 @@ npm run test:mapping # focused Mapping unit + browser contract; build once, fres
 npm run test:e2e  # Playwright; builds the SPA and drives it through the dev shim
 npm run build     # build the static SPA into build/
 npx tauri build   # build the desktop app
+npm run verify    # the final check: lint, check, test, plus Rust and browser tests as the changes call for
+npm run preview:scenario -- <name> # open a prepared screen from e2e/scenarios/ in a browser
+npm run check:app -- <check> # run a check from scripts/app-checks/ in the real app window
 ```
 
 Run `npm ci` after cloning. It invokes `prepare`, which runs the Paraglide i18n
@@ -50,7 +53,8 @@ The backend is the Rust core in `crates/wobble-core`, behind one request boundar
 alone has no backend, so use `npx tauri dev` for day-to-day work. To use the UI in a browser
 against the real core, build the SPA and start the dev shim:
 `npm run build && WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`, then open
-http://127.0.0.1:4173.
+http://127.0.0.1:4173. To open just one prepared screen, use `npm run preview:scenario -- <name>`;
+some scenarios start the Rust server themselves.
 
 For unattended macOS packaging on this machine, use:
 

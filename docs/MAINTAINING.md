@@ -167,7 +167,7 @@ its code. Add it to the sidebar's list in `src/lib/shell/navigation-rail.svelte`
   runs against the stateful in-memory `e2e/mock-api.ts` (no JSON recordings, no Rust shim); the
   other three build the SPA and start the dev shim themselves.
 
-Always run `lint`, `check` and `test` before calling a change done.
+Always run `npm run verify` before calling a change done. It includes `lint`, `check` and `test`.
 
 The fast loop while you work (timings from a 4-core machine; a warm laptop is similar):
 
@@ -213,7 +213,7 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
 
 ### 6. Back up or restore the database
 
-See **Data storage** and **Backups and rollback** in [README.md](../README.md). That file is the
+See **Data storage** and **Encrypted exports, restore and recovery** in [README.md](../README.md). That file is the
 source; do not copy it here, because two copies drift.
 
 ### 7. Delete a Worksite
