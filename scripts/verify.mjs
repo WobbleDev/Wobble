@@ -27,6 +27,7 @@ import { join, relative, resolve } from 'node:path';
 import { mainBase, mainRef } from './main-base.ts';
 import {
 	browserResult,
+	installedModules,
 	recordState,
 	rerunCommand,
 	runCheck,
@@ -196,7 +197,7 @@ const record = {
 	startedAt: startedAt.toISOString(),
 	finishedAt: null,
 	durationMs: null,
-	versions: { node: process.version },
+	versions: { node: process.version, modules: installedModules('.') },
 	// Playwright workers per suite (playwright.config.ts), unless WOBBLE_E2E_WORKERS overrides.
 	workers: process.env.WOBBLE_E2E_WORKERS ?? { regular: 2, ui: 3, isolated: 1 },
 	fingerprint: { start: start?.tree ?? null, end: null },
@@ -271,6 +272,7 @@ if (!interrupted) {
 	record.finishedAt = finishedAt.toISOString();
 	record.durationMs = finishedAt - startedAt;
 	record.fingerprint.end = present;
+	if (installedModules('.') !== record.versions.modules) record.versions.modules = null;
 	record.writtenDuringRun = writtenSince(
 		'.',
 		[...(start?.files ?? []), ...(end?.files ?? [])],

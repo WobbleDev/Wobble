@@ -2,6 +2,7 @@
 // before the first check and again around each one, so an interrupted run reads as unfinished.
 // verify.mjs picks the checks and runs them in order.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
 	closeSync,
 	lstatSync,
@@ -73,7 +74,8 @@ export interface VerifyRecord {
 	startedAt: string;
 	finishedAt: string | null;
 	durationMs: number | null;
-	versions: { node: string };
+	/** `modules` is `installedModules`, `null` when it changed during the run. */
+	versions: { node: string; modules?: string | null };
 	workers: string | Record<string, number>;
 	fingerprint: { start: string | null; end: string | null };
 	/** Files written while the checks ran, even if their content ended up the same. */
@@ -145,6 +147,45 @@ export function recordState(record: VerifyRecord, present: string | null): Verif
 	const current =
 		start !== null && start === end && end === present && record.writtenDuringRun.length === 0;
 	return current ? record.verdict : 'out of date';
+}
+
+/** What npm last installed: Git ignores `node_modules`, so no tree id covers it. */
+export function installedModules(root: string): string | null {
+	try {
+		const lock = readFileSync(join(root, 'node_modules/.package-lock.json'));
+		return createHash('sha256').update(lock).digest('hex');
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The record showing that what the pre-push hook would run passed on exactly `tree`, with the
+ * same Node and packages. The newest run of those files decides, finished or not, so an older
+ * pass cannot hide a later failure or interruption. A later Rust or browser failure does not
+ * matter: the hook never runs those.
+ */
+export function pushProof(
+	records: VerifyRecord[],
+	tree: string,
+	node: string,
+	modules: string | null
+): VerifyRecord | undefined {
+	// By start time: file names begin with the commit, so they do not sort by age.
+	const last = records
+		.filter(({ fingerprint: { start, end } }) => start === tree || end === tree || start === null)
+		.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+		.at(-1);
+	if (!last || modules === null) return;
+	const state = recordState(last, tree);
+	const proven =
+		(state === 'passed' || state === 'failed') &&
+		last.versions.node === node &&
+		last.versions.modules === modules &&
+		['lint', 'check', 'test'].every((name) =>
+			last.results.some(({ check, status }) => check === name && status === 'passed')
+		);
+	return proven ? last : undefined;
 }
 
 /** Replace the record in one step, so a reader never meets half a file. */
