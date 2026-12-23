@@ -1,10 +1,11 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { settled, waitForMapInteraction } from './map.ts';
-import { readNames } from './mapping-name-framing.ts';
+import { settled, waitForMapInteraction, waitForSceneReady } from './map.ts';
+import { clippedNames, readNames } from './mapping-name-framing.ts';
 import { createWorker } from './api.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import density from './fixtures/mapping-density-clipping.json' with { type: 'json' };
+import underKey from './fixtures/mapping-name-under-key.json' with { type: 'json' };
 
 /**
  * The desktop floor: at 1024×640 a dense drawing can run out of clear spots for a
@@ -63,6 +64,42 @@ test(`dense ${FLOOR.width}×${FLOOR.height} names never overprint; an unnamed Wo
 	expect(dropped, 'the dense floor does not name every Worker at rest').toBeDefined();
 	await page.locator(`circle[data-hit-for="${dropped}"]`).hover();
 	await expect(page.locator(`text[data-node-label="${dropped}"]`)).toHaveCount(1);
+});
+
+test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear of the keys is left off, and hover or selection shows it (#303)`, async ({
+	page
+}) => {
+	await page.setViewportSize(FLOOR);
+	// A captured ring Worksite in which one resting name has nowhere to stand but under the
+	// bottom bar. Which one depends on the Worker ids, so a freshly made Worksite rarely does.
+	await page.route('**/api/dataset', (route) => route.fulfill({ json: underKey.dataset }));
+	await page.goto(`/mapping?group=${underKey.dataset.attributes[0].id}`);
+	await waitForMapInteraction(page);
+	await waitForSceneReady(page);
+	const reading = await settled(() => readNames(page));
+	expect(reading.names.length, 'the map draws names').toBeGreaterThan(0);
+	expect(clippedNames(reading), 'names clipped or under a key').toEqual([]);
+
+	const id = underKey.leftOffWorkerId;
+	const name = page.locator(`text[data-node-label="${id}"]`);
+	await expect(name).toHaveCount(0);
+	// The legend covers much of this dot, so point at a part of it that shows.
+	const point = await page.locator(`circle[data-hit-for="${id}"]`).evaluate((dot) => {
+		const box = dot.getBoundingClientRect();
+		for (let y = box.top + 1; y < box.bottom; y += 2)
+			for (let x = box.left + 1; x < box.right; x += 2)
+				if (document.elementFromPoint(x, y) === dot) return { x, y };
+		return undefined;
+	});
+	expect(point, 'some of the dot is reachable by pointer').toBeDefined();
+	await page.mouse.move(point!.x, point!.y);
+	await expect(name).toHaveCount(1);
+	await page.mouse.move(0, 0);
+	await expect(name).toHaveCount(0);
+	// Selecting from the keyboard: focus alone prints no name, the dot's label carries it.
+	await page.locator(`g[role="button"][data-node-id="${id}"]`).focus();
+	await page.keyboard.press('Enter');
+	await expect(name).toHaveCount(1);
 });
 
 test('a Worker details panel says how many Relationships sit below the list fold', async ({

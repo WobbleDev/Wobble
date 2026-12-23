@@ -414,6 +414,12 @@ function composedPlacements(
 		};
 	};
 	const reserved: LabelBox[] = reservedNameBoxes(scene, scene.camera());
+	const keys = scene.chrome(scene.camera());
+	const underKey = (box: LabelBox) =>
+		keys.some(
+			(key) =>
+				box.left < key.right && box.right > key.left && box.top < key.bottom && box.bottom > key.top
+		);
 	let toPlace = [...resting, ...actives];
 	if (scene.atReference) {
 		toPlace = [...actives];
@@ -427,17 +433,7 @@ function composedPlacements(
 					fixed.box.right > viewport.right ||
 					fixed.box.top < viewport.top ||
 					fixed.box.bottom > viewport.bottom);
-			const covered =
-				fixed &&
-				scene
-					.chrome(scene.camera())
-					.some(
-						(box) =>
-							fixed.box.left < box.right &&
-							fixed.box.right > box.left &&
-							fixed.box.top < box.bottom &&
-							fixed.box.bottom > box.top
-					);
+			const covered = fixed && underKey(fixed.box);
 			// A packet composed over earlier positions can leave a reused name on a
 			// dot or another name: only reuse a fixed box that still clears the drawn
 			// geometry, otherwise let the fresh search below place it.
@@ -512,6 +508,15 @@ function composedPlacements(
 			box,
 			leader: nameLeader(asked, box, scene.screenFixed(12, zoom))
 		});
+	}
+	// The floating keys are drawn over the map. A resting name with no spot clear of them is
+	// left off, as one with no spot clear of another name is; hover and selection still show it.
+	if (scene.atReference) {
+		for (const id of resting) {
+			if (id === viewModel.selectedId || id === viewModel.hoveredId) continue;
+			const box = placed.get(id)?.box;
+			if (box && underKey(box)) placed.delete(id);
+		}
 	}
 	return placed;
 }
