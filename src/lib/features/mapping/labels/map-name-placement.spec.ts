@@ -27,6 +27,7 @@ import {
 	type NameScene
 } from './map-name-placement.ts';
 import type { MapViewModel } from '../map-view-model.ts';
+import type { CompositionPacket } from '../composition/graph-composition.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
 import { screenFixed, showsLabel } from '../map-style.ts';
 
@@ -278,6 +279,43 @@ describe('crowded canvases', () => {
 			restingIds: ids.filter((id) => id !== 'n9')
 		});
 		expect(legacyPlacements(scene, undefined).has('n9')).toBe(true);
+	});
+});
+
+describe('composed names and the floating keys', () => {
+	const packet = { names: new Map() } as unknown as CompositionPacket;
+	/** A key from a height down, around Cy's side of the map, in map units. */
+	const keyFrom = (top: number) => () => [{ left: 150, right: 450, top, bottom: 1000 }];
+	/** Cy's dot stands deep under the key, so no spot near it is clear. */
+	const underKey = (overrides: Partial<NameScene> = {}, view: Partial<MapViewModel> = {}) =>
+		placeAllNames(
+			freeScene(
+				{ grouped: true, composed: true, atReference: true, chrome: keyFrom(50), ...overrides },
+				view
+			),
+			packet,
+			undefined
+		);
+
+	it('leaves off a resting name with no spot clear of a key, and moves no other', () => {
+		const open = underKey({ chrome: () => [] });
+		const placed = underKey();
+		expect([...placed.keys()].sort()).toEqual(['a', 'b']);
+		for (const [id, name] of placed) expect(name).toEqual(open.get(id));
+	});
+
+	it('keeps a resting name that has a spot clear of the key', () => {
+		// The key starts just under Cy's dot: the name goes beside or above it.
+		const placed = underKey({ chrome: keyFrom(210) });
+		expect(placed.get('c')!.box.bottom).toBeLessThanOrEqual(210);
+	});
+
+	it.each(['hoveredId', 'selectedId'] as const)('still names that Worker when %s', (active) => {
+		expect(underKey({}, { [active]: 'c' }).has('c')).toBe(true);
+	});
+
+	it('leaves the names alone away from the resting framing', () => {
+		expect(underKey({ atReference: false }).has('c')).toBe(true);
 	});
 });
 

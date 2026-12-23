@@ -77,7 +77,8 @@ discards a candidate, never returns half of one.
 Initial Free framing uses measured resting names and reserves the floating keys. Initial
 placement prefers names within 32 screen pixels of the dot surface; a name displaced farther
 by crowded geometry draws its dotted leader. Initial placement and name fitting are bounded.
-Composed Grouped drawings use their packet's reference fit; fallback drawings can validate
+Composed Grouped drawings use their packet's reference fit, where a resting name with no spot
+clear of the floating keys is left off; fallback drawings can validate
 rendered names during initial framing. These searches run only while preparing a new scene.
 
 After preparation, worker names retain their chosen side, visible size and screen gap.
