@@ -74,6 +74,7 @@ impl Db {
             let conn = Connection::open(path)?;
             conn.execute_batch(RUNTIME_PRAGMAS)?;
             schema::apply_migrations(&conn)?;
+            crate::edits::install(&conn)?;
             return Ok(Db {
                 conn,
                 path: None,
@@ -116,6 +117,7 @@ impl Db {
         }
         conn.execute_batch(RUNTIME_PRAGMAS)?;
         schema::apply_migrations(&conn)?;
+        crate::edits::install(&conn)?;
         crate::safety_copies::prune(live);
         if fresh && secret.is_some() {
             crate::key::probe_keyed_handle(&conn).map_err(|failure| match failure {
@@ -143,6 +145,7 @@ impl Db {
         let conn = crate::key::open_keyed(Path::new(path), Some(secret))?;
         crate::store_validation::validate(&conn)?;
         conn.execute_batch(RUNTIME_PRAGMAS_NO_WAL)?;
+        crate::edits::install(&conn)?;
         Ok(Db {
             conn,
             path: Some(std::fs::canonicalize(path).map_err(|e| Error::Message(e.to_string()))?),

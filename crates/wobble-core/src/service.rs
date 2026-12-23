@@ -228,8 +228,9 @@ pub fn create_worker(
     })
 }
 
-/// `updateWorker`: one deferred transaction; the worker must exist, then relationships
-/// and assignments are checked before the row and its children are rewritten.
+/// `updateWorker`: the worker must exist, then relationships and assignments are checked
+/// before the row and its children are rewritten. Like every change to a stored Worker here,
+/// it runs inside the transaction of [`crate::edits::save`].
 pub fn update_worker(
     conn: &Connection,
     worksite: Option<&Worksite>,
@@ -241,24 +242,20 @@ pub fn update_worker(
         return Ok(WorkerUpdateResult::NotFound);
     };
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    if !worker_exists(&tx, worker_id, &worksite.id)? {
+    if !worker_exists(conn, worker_id, &worksite.id)? {
         return Ok(WorkerUpdateResult::NotFound);
     }
-    if has_invalid_relationship(&tx, worksite, worker_id, &values.relationships)? {
+    if has_invalid_relationship(conn, worksite, worker_id, &values.relationships)? {
         return Ok(WorkerUpdateResult::InvalidRelationships);
     }
-    if let Some(message) = unknown_agitations(&tx, worksite, &values.agitations)? {
+    if let Some(message) = unknown_agitations(conn, worksite, &values.agitations)? {
         return Ok(WorkerUpdateResult::InvalidAgitations { message });
     }
-    if let Some(message) = unknown_languages(&tx, worksite, &values.languages)? {
+    if let Some(message) = unknown_languages(conn, worksite, &values.languages)? {
         return Ok(WorkerUpdateResult::InvalidLanguages { message });
     }
 
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-
-    tx.execute(
+    conn.execute(
         "UPDATE workers SET name = ?1, email = ?2, phone = ?3, assessment = ?4, notes = ?5 \
          WHERE id = ?6 AND worksite_id = ?7",
         params![
@@ -272,19 +269,14 @@ pub fn update_worker(
         ],
     )?;
 
-    save_worker_attribute_values(&tx, worksite, worker_id, &values.attributes, attributes)?;
-    save_worker_agitations(&tx, worksite, worker_id, &values.agitations)?;
-    save_worker_languages(&tx, worksite, worker_id, &values.languages)?;
-    replace_relationships(&tx, worksite, worker_id, &values.relationships)?;
+    save_worker_attribute_values(conn, worksite, worker_id, &values.attributes, attributes)?;
+    save_worker_agitations(conn, worksite, worker_id, &values.agitations)?;
+    save_worker_languages(conn, worksite, worker_id, &values.languages)?;
+    replace_relationships(conn, worksite, worker_id, &values.relationships)?;
 
-    let Some(worker) = read_worker(&tx, &Some(worksite.clone()), worker_id)? else {
+    let Some(worker) = read_worker(conn, &Some(worksite.clone()), worker_id)? else {
         return Ok(WorkerUpdateResult::NotFound);
     };
-    if let Some(before) = &before {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, &worker)?;
-    }
-
-    tx.commit()?;
 
     Ok(WorkerUpdateResult::Updated {
         worker: Box::new(worker),
@@ -480,17 +472,10 @@ fn save_worker_notes(
     worker_id: &str,
     notes: &Value,
 ) -> Result<()> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    tx.execute(
+    conn.execute(
         "UPDATE workers SET notes = ?1 WHERE id = ?2 AND worksite_id = ?3",
         params![notes.to_string(), worker_id, worksite.id],
     )?;
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
-    tx.commit()?;
 
     Ok(())
 }
@@ -514,15 +499,9 @@ pub fn update_worker_agitations(
         return Ok(WorkerAgitationResult::InvalidAgitations { message });
     }
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    save_worker_agitations(&tx, worksite, worker_id, ids)?;
+    save_worker_agitations(conn, worksite, worker_id, ids)?;
 
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
-    tx.commit()?;
+    let worker = read_worker(conn, &Some(worksite.clone()), worker_id)?;
     match worker {
         Some(worker) => Ok(WorkerAgitationResult::Updated {
             worker: Box::new(worker),
@@ -551,19 +530,13 @@ fn change_worker_agitation(
         return Ok(WorkerAgitationResult::InvalidAgitations { message });
     }
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
     if assign {
-        assign_agitation(&tx, worker_id, agitation_id)?;
+        assign_agitation(conn, worker_id, agitation_id)?;
     } else {
-        unassign_agitation(&tx, worker_id, agitation_id)?;
+        unassign_agitation(conn, worker_id, agitation_id)?;
     }
 
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
-    tx.commit()?;
+    let worker = read_worker(conn, &Some(worksite.clone()), worker_id)?;
     match worker {
         Some(worker) => Ok(WorkerAgitationResult::Updated {
             worker: Box::new(worker),
@@ -611,15 +584,9 @@ pub fn update_worker_languages(
         return Ok(WorkerLanguageResult::InvalidLanguages { message });
     }
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let before = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    save_worker_languages(&tx, worksite, worker_id, ids)?;
+    save_worker_languages(conn, worksite, worker_id, ids)?;
 
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    if let (Some(before), Some(after)) = (&before, &worker) {
-        crate::sync::capture::capture_worker_change(&tx, &worksite.id, before, after)?;
-    }
-    tx.commit()?;
+    let worker = read_worker(conn, &Some(worksite.clone()), worker_id)?;
     match worker {
         Some(worker) => Ok(WorkerLanguageResult::Updated {
             worker: Box::new(worker),
@@ -650,13 +617,8 @@ pub fn add_worker_relationship(
         return Ok(WorkerRelationshipResult::AlreadyRelated);
     }
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    add_relationship_pair(&tx, worker_id, other_worker_id)?;
-    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-        crdt.set_relationship(worker_id, other_worker_id, true)
-    })?;
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    tx.commit()?;
+    add_relationship_pair(conn, worker_id, other_worker_id)?;
+    let worker = read_worker(conn, &Some(worksite.clone()), worker_id)?;
 
     match worker {
         Some(worker) => Ok(WorkerRelationshipResult::Updated {
@@ -684,15 +646,10 @@ pub fn remove_worker_relationship(
     if other_worker_id == worker_id || !worker_exists(conn, other_worker_id, &worksite.id)? {
         return Ok(WorkerRelationshipResult::InvalidOtherWorker);
     }
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    if !remove_relationship_pair(&tx, worker_id, other_worker_id)? {
+    if !remove_relationship_pair(conn, worker_id, other_worker_id)? {
         return Ok(WorkerRelationshipResult::NotRelated);
     }
-    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-        crdt.set_relationship(worker_id, other_worker_id, false)
-    })?;
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    tx.commit()?;
+    let worker = read_worker(conn, &Some(worksite.clone()), worker_id)?;
 
     match worker {
         Some(worker) => Ok(WorkerRelationshipResult::Updated {
@@ -748,8 +705,7 @@ pub fn update_worker_attribute(
     }
 
     // `values[attributeId]` after that spread is just `value`.
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    tx.execute(
+    conn.execute(
         "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) \
          SELECT ?1, ?2, ?3 \
          WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?4 AND worksite_id = ?5) \
@@ -765,11 +721,7 @@ pub fn update_worker_attribute(
             worksite.id,
         ],
     )?;
-    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-        crdt.set_worker_attribute_value(worker_id, attribute_id, value)
-    })?;
-    let worker = read_worker(&tx, &Some(worksite.clone()), worker_id)?;
-    tx.commit()?;
+    let worker = read_worker(conn, &Some(worksite.clone()), worker_id)?;
 
     Ok(worker)
 }

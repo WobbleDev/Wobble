@@ -11,7 +11,8 @@ use crate::handlers::{
 };
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
-use crate::Error;
+use crate::request_worksite::request_locale;
+use crate::{edits, Error};
 
 /// Dispatches one request against an open database. Every (method, path) outside the
 /// ported route table answers 501, and a database failure answers 500 with the error's
@@ -106,8 +107,12 @@ pub(crate) fn dispatch_keyed(
                     .filter(|worker_id| !worker_id.is_empty())
                 {
                     Some(worker_id) => match method {
-                        "PUT" => workers::put_worker(db, request, worker_id),
-                        "PATCH" => workers::patch_worker(db, request, worker_id, id_source),
+                        "PUT" => edits::save(db, request_locale(request), || {
+                            workers::put_worker(db, request, worker_id)
+                        }),
+                        "PATCH" => edits::save(db, request_locale(request), || {
+                            workers::patch_worker(db, request, worker_id, id_source)
+                        }),
                         "DELETE" => workers::delete_worker_route(db, request, worker_id),
                         _ => return json_response(501, json!({ "message": "Not implemented." })),
                     },
