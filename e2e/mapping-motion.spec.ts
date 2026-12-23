@@ -254,3 +254,54 @@ test('nothing travels or fades when motion is reduced', async ({ page }) => {
 	await page.clock.runFor(1000);
 	expect(await places()).toEqual(first);
 });
+
+// Temporary: prints every name opacity per frame. Removed before review.
+test('name fade probe', async ({ page, browserName }) => {
+	const shots = process.env.PROBE_SHOTS;
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.setViewportSize({ width: 1280, height: 860 });
+	await page.route('**/api/dataset', (route) => route.fulfill({ json: dataset }));
+	await page.clock.install();
+	await page.goto('/mapping');
+	await waitForMapInteraction(page);
+	await waitForSceneReady(page);
+	await page.clock.pauseAt(new Date(Date.now() + 60_000));
+	await page.locator(`g[data-node-id="${dataset.workers[8]!.id}"]`).dispatchEvent('click', {
+		detail: 1
+	});
+	const button = page
+		.getByTestId('relationship-map-canvas')
+		.getByRole('button', { name: 'Isolate', exact: true });
+	await expect(button).toBeVisible();
+	await page.clock.runFor(1500);
+	const surface = page.getByTestId('relationship-map-surface');
+	const read = () =>
+		surface.evaluate((root) =>
+			Object.fromEntries(
+				[...root.querySelectorAll('text[data-node-label]')].map((name) => [
+					name.querySelector('title')!.textContent!.replace('Synthetic Worker ', 'W'),
+					Number(Number(getComputedStyle(name).opacity).toFixed(2))
+				])
+			)
+		);
+	for (const way of ['in', 'out']) {
+		const frames = [await read()];
+		if (shots) await surface.screenshot({ path: `${shots}/${way}-00.png` });
+		await button.dispatchEvent('click', { detail: 1 });
+		for (let frame = 1; frame <= 30; frame += 1) {
+			await page.clock.runFor(16);
+			frames.push(await read());
+			if (shots)
+				await surface.screenshot({ path: `${shots}/${way}-${String(frame).padStart(2, '0')}.png` });
+		}
+		const names = [...new Set(frames.flatMap(Object.keys))].sort();
+		console.log(`PROBE ${browserName} Isolate ${way}; "-" means not drawn`);
+		console.log(`PROBE frame ms | ${names.join(' | ')}`);
+		frames.forEach((frame, at) =>
+			console.log(
+				`PROBE ${at} ${at * 16} | ${names.map((n) => (n in frame ? frame[n]!.toFixed(2) : '-')).join(' | ')}`
+			)
+		);
+		await page.clock.runFor(1000);
+	}
+});
