@@ -1,6 +1,6 @@
 import { expect } from '../fixtures.ts';
 import { appReady } from '../page-ready.ts';
-import { addAgitations, addAttributes, addWorkers } from '../worksite-builder.ts';
+import { addAgitations, addAttributes, addWorkers, worksiteScopedId } from '../worksite-builder.ts';
 import type { Scenario } from './workers-filtered.ts';
 
 /**
@@ -13,7 +13,12 @@ export const scenario: Scenario = {
 	async build(request) {
 		const teams = Array.from({ length: 12 }, (_, i) => `Team ${String(i + 1).padStart(2, '0')}`);
 		const [department] = await addAttributes(request, [
-			{ id: 'scenario-department', name: 'Department', kind: 'category', options: teams }
+			{
+				id: await worksiteScopedId(request, 'scenario-department'),
+				name: 'Department',
+				kind: 'category',
+				options: teams
+			}
 		]);
 		const causes = await addAgitations(
 			request,

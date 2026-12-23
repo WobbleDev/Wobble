@@ -6,6 +6,7 @@ import {
 	addAttributes,
 	addLanguages,
 	addWorkers,
+	worksiteScopedId,
 	type AttributeSeed
 } from '../worksite-builder.ts';
 
@@ -35,9 +36,15 @@ const [department, role, shifts] = attributeDefs;
 
 /** The Workers table filtered to Servers: Ada and Katherine show, Grace (a Cook) does not. */
 export const scenario: Scenario = {
-	path: `/workers?f=${role.id}:${encodeURIComponent(answerId(role.id, 'Server'))}`,
+	get path() {
+		return `/workers?f=${role.id}:${encodeURIComponent(answerId(role.id, 'Server'))}`;
+	},
 
 	async build(request) {
+		for (const definition of attributeDefs) {
+			const name = `scenario-${definition.name.toLowerCase()}`;
+			definition.id = await worksiteScopedId(request, name);
+		}
 		await addAttributes(request, attributeDefs);
 		const languages = await addLanguages(request, ['Polish', 'Spanish']);
 		const names = ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson'];
