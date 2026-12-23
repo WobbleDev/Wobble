@@ -172,3 +172,7 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 		0
 	);
 });
+
+test('throwaway synthetic failure for #422', () => {
+	expect(1).toBe(2);
+});
