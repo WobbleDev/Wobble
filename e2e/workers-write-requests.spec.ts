@@ -1,5 +1,7 @@
 import { expect, test } from './fixtures.ts';
+import { ownedShim } from './owned-shim.ts';
 import { appReady } from './page-ready.ts';
+import { seedWorkers } from './workers-table-grid.ts';
 import { openWorkersTable } from './workers-table-page.ts';
 
 test('editing an Assessment reloads the dataset once', async ({ page, request }) => {
@@ -87,29 +89,36 @@ test('an inline Attribute edit and a bulk Attribute edit each reload the dataset
 
 test('an edit still saves when the remembered Worksite id is gone from the database', async ({
 	page,
-	request
+	playwright
 }) => {
-	await openWorkersTable(page, request, { rows: 8 });
-	// A database swapped under the app, or a Worksite deleted elsewhere, leaves this id behind.
-	// Reads fall back to the first Worksite, so the page looks healthy while writes were refused.
-	// The fixture names the real Worksite on every request; drop that so the page's own memory is what is sent.
-	await page.context().setExtraHTTPHeaders({});
-	// The fixture's init script re-stores the real id on every load; this one runs after it.
-	await page.addInitScript(() =>
-		localStorage.setItem('wobble.active-worksite-id', 'worksite-gone')
-	);
-	await page.reload();
-	await appReady(page);
-	// The fallback is the installation's first Worksite, which is whichever Worksite the run made first,
-	// so nothing here may depend on what it holds: edit its first Worker whatever that is.
-	const rows = page.locator('tbody tr[data-worker-id]');
-	await expect(rows.first()).toBeVisible();
+	// Reads with a gone id fall back to the installation's first Worksite. On the suite's server
+	// that is whichever one the run made first, maybe with no Workers, so this test runs its own.
+	const app = await ownedShim(playwright.request);
+	try {
+		await app.start();
+		await app.createWorksite();
+		await seedWorkers(app.request);
+		// A database swapped under the app, or a Worksite deleted elsewhere, leaves this id behind.
+		// Reads fall back to the first Worksite, so the page looks healthy while writes were refused.
+		// The fixture names a real Worksite on every request; drop that so the page's own memory is
+		// what is sent.
+		await page.context().setExtraHTTPHeaders({});
+		// The fixture's init script re-stores its own id on every load; this one runs after it.
+		await page.addInitScript(() =>
+			localStorage.setItem('wobble.active-worksite-id', 'worksite-gone')
+		);
+		await page.goto(`${app.url}/workers`);
+		await appReady(page);
 
-	const assessment = rows.first().locator('td').nth(2);
-	await assessment.click();
-	const other = page.getByRole('menuitemradio', { checked: false }).first();
-	const name = (await other.textContent())?.trim() ?? '';
-	await other.click();
-	await expect(assessment).toHaveText(name);
-	await expect(page.getByText(/Could not save/)).toHaveCount(0);
+		const ada = page.locator('tbody tr[data-worker-id]').filter({ hasText: 'Ada Lovelace' });
+		const assessment = ada.locator('td').nth(2);
+		await assessment.click();
+		const other = page.getByRole('menuitemradio', { checked: false }).first();
+		const name = (await other.textContent())?.trim() ?? '';
+		await other.click();
+		await expect(assessment).toHaveText(name);
+		await expect(page.getByText(/Could not save/)).toHaveCount(0);
+	} finally {
+		await app.dispose();
+	}
 });

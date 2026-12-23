@@ -18,7 +18,11 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	await page
 		.getByLabel('Confirm passphrase', { exact: true })
 		.fill('onboarding fixture passphrase');
+	// Creating storage derives the database key several times over: about 2.5 s of CPU on a
+	// 4-core Linux machine, and well past 5 s on a busy one. Wait for the reply itself.
+	const created = page.waitForResponse('**/api/boot-create');
 	await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
+	expect((await created).status()).toBe(200);
 	await expect(page.getByRole('button', { name: 'New Worksite' })).toBeVisible();
 
 	// The empty shell is also reachable at the route that draws the bullseye
