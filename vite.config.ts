@@ -20,6 +20,9 @@ const heavySpecs = [
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
+		// `i18n:compile` writes into the same folder, so its `--output-structure` must match
+		// the one used here (`locale-modules`, the plugin's default). Otherwise each deletes
+		// the other's files and the next start compiles everything again.
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
