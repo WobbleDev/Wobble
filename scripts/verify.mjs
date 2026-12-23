@@ -38,9 +38,17 @@ import {
 import { hasSmokeTag, planChecks, routeChanges } from './verify-routing.ts';
 
 const args = process.argv.slice(2);
+// `--name value` or `--name=value`; `undefined` when it is not given at all.
 const option = (name) => {
-	const index = args.indexOf(name);
-	return index === -1 ? undefined : args[index + 1];
+	const index = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+	if (index === -1) return undefined;
+	const value = args[index] === name ? args[index + 1] : args[index].slice(name.length + 1);
+	// Falling back to the default would compare with something else than was asked for.
+	if (!value) {
+		console.error(`${name} needs a value. No checks ran.`);
+		process.exit(1);
+	}
+	return value;
 };
 const dryRun = args.includes('--dry-run');
 const quiet = args.includes('--quiet');
@@ -106,7 +114,9 @@ const base = option('--base') ?? mainBase();
 if (!base) {
 	console.error(
 		`No common commit with ${mainRef}, so committed work cannot be told apart. No checks ran.\n` +
-			'Fetch it (`git fetch origin main`, adding `--unshallow` in a shallow clone), ' +
+			// The full refspec: a single-branch clone would not create origin/main from `main`.
+			'Fetch it (`git fetch origin main:refs/remotes/origin/main`, adding `--unshallow` ' +
+			'in a shallow clone), ' +
 			'or name the commit to compare with: `npm run verify -- --base <ref>`.'
 	);
 	process.exit(1);
@@ -138,7 +148,8 @@ const git = (...gitArgs) => {
 const changed = [
 	...new Set([
 		// `--`: a mistyped base that happens to name a file or folder is an error, not a filter.
-		...git('diff', '--name-only', base, '--'),
+		// `--no-renames`: a moved file counts under its old path too, so the area it left is checked.
+		...git('diff', '--name-only', '--no-renames', base, '--'),
 		...git('ls-files', '--others', '--exclude-standard')
 	])
 ].sort();

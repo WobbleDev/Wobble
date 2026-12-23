@@ -610,6 +610,43 @@ describe('what a run compares with', { timeout: 30_000 }, () => {
 		expect(errors).toContain('No checks ran');
 	});
 
+	it('counts a moved file under its old path and its new one', async () => {
+		const root = committed();
+		git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+		mkdirSync(join(root, 'docs'));
+		git(root, 'mv', 'crates/x.rs', 'docs/x.rs');
+
+		const { output } = await plan(root);
+		expect(output).toContain('2 changed path(s)');
+		expect(output).toContain('test:rust');
+	});
+
+	it('advises a fetch that creates origin/main in a single-branch clone', async () => {
+		const origin = committed();
+		git(origin, 'branch', '--force', 'main', 'HEAD~1');
+		const root = join(temporary(), 'clone');
+		git(origin, 'clone', '--quiet', '--depth=1', '--branch=work', `file://${origin}`, root);
+		const { errors } = await plan(root);
+
+		const advised = errors.match(/`git (fetch [^`]+)`/)![1].split(' ');
+		git(root, ...advised, '--unshallow');
+		expect((await plan(root)).output).toContain('test:rust');
+	});
+
+	it('takes the base as one word with an equals sign too', async () => {
+		const { output } = await plan(committed(), ['--base=HEAD']);
+
+		expect(output).toContain('0 changed path(s)');
+	});
+
+	it.each([['--base'], ['--base=']])('runs nothing when %s names nothing', async (arg) => {
+		const { code, output, errors } = await plan(committed(), [arg]);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain('--base needs a value');
+	});
+
 	it('runs nothing when Git cannot list the changed files', async () => {
 		const root = committed();
 		write(root, '.git/index', 'not an index\n');
