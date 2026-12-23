@@ -42,6 +42,31 @@ fn run(case: Case) {
     assert_eq!((case.check)(&b, &ids), case.after, "B after the edit");
 }
 
+/// Every text a Worker record holds reaches the other device when it changes. The fields come
+/// from the record itself, so a new one is covered without being named here.
+#[test]
+fn every_text_field_of_a_worker_reaches_the_other_device() {
+    let (a, b) = pair();
+    let id = a.add_worker("Ada Example");
+    exchange(&a, &b);
+
+    let mut edited = record(&a, &id);
+    for (field, value) in edited.as_object_mut().unwrap() {
+        if value.is_string() && field != "assessment" {
+            *value = match field.as_str() {
+                "email" => json!("ada@example.test"),
+                "phone" => json!("(555) 010-0101"),
+                _ => json!(format!("New {field}")),
+            };
+        }
+    }
+    a.call("PUT", &format!("/api/workers/{id}"), Some(edited.clone()));
+    exchange(&a, &b);
+
+    assert_eq!(record(&a, &id), edited, "A after the edit");
+    assert_eq!(record(&b, &id), edited, "B after the edit");
+}
+
 /// One test per row, named for the function in `service.rs` whose edit it protects. The
 /// Assessment and Name rows are named for their field, as `operations/workers/edit.rs` makes
 /// those edits.
