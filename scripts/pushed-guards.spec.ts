@@ -14,6 +14,7 @@ const phone = ['212', '867', '0000'].join('-');
 const email = ['worker07', 'sample-corp.io'].join('@');
 const oldName = ['committee', 'target'].join('_');
 const setting = ['api', 'settings'].join('/');
+const listed = ['Zyxa', 'Placeholder'].join(' ');
 
 const hookFiles = [
 	'.githooks/pre-push',
@@ -92,7 +93,7 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 			env: {
 				...process.env,
 				PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
-				WOBBLE_DENYLIST: join(root, 'no-denylist')
+				WOBBLE_DENYLIST: join(root, '../denylist')
 			}
 		});
 		return { code: run.status, output: run.stdout + run.stderr };
@@ -187,5 +188,50 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 		branch(root, 'other', file, `${content}\n`);
 
 		expectRefused(push(root, 'other'), file);
+	});
+
+	/** Give the hook a made-up denylist, and expect a push of `work` to be stopped by it. */
+	function expectListed(root: string, file: string, ref = 'work') {
+		write(root, '../denylist', `${listed}\n`);
+		const { code, output } = push(root, ref);
+		expect(code, output).not.toBe(0);
+		expect(output).toContain(`denylist hit in ${file}`);
+		expect(output).not.toContain(listed);
+	}
+
+	it('checks the denylist against what a merge commit adds by itself', () => {
+		const root = clone();
+		branch(root, 'side', 'src/side.ts', 'side\n');
+		commit(root, 'src/main.ts', 'main\n');
+		own(root, 'merge', '--quiet', '--no-ff', '--no-commit', 'side');
+		commit(root, 'src/people.ts', `${listed}\n`);
+		commit(root, 'src/people.ts', 'nobody\n');
+
+		expectListed(root, 'src/people.ts');
+	});
+
+	it.each(['notes/two words.txt', 'notes/acc\u00e9nt.txt'])(
+		'checks the denylist against %s',
+		(file) => {
+			const root = clone();
+			commit(root, file, `${listed}\n`);
+
+			expectListed(root, file);
+		}
+	);
+
+	it('checks the denylist against the first commit of an unrelated history', () => {
+		const root = clone();
+		own(root, 'switch', '--quiet', '--orphan', 'fresh');
+		write(root, 'notes.txt', `${listed}\n`);
+		// The hook and its scripts, which the empty branch no longer tracks.
+		own(root, 'checkout', 'work', '--', '.githooks', 'scripts', 'package.json');
+		own(root, 'add', '-A');
+		own(root, 'commit', '--quiet', '-m', 'x');
+		own(root, 'branch', '--quiet', '-f', 'work', 'fresh');
+		own(root, 'switch', '--quiet', 'work');
+
+		// A new name on the remote: an unrelated history cannot update the old one.
+		expectListed(root, 'notes.txt', 'work:fresh');
 	});
 });
