@@ -341,7 +341,7 @@ test.describe('Worksite deletion', () => {
 		});
 	}
 
-	test('a draft typed while the read after a delete is slow never reaches the next Worksite', async ({
+	test('a draft typed while the read after a delete is slow raises no prompt and is dropped', async ({
 		page,
 		context
 	}) => {
@@ -363,6 +363,11 @@ test.describe('Worksite deletion', () => {
 		await typeWorksiteName(page, 'Typed after the delete');
 		release();
 
+		const discard = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+		const overview = page.getByRole('heading', { name: 'Overview', level: 1 });
+		await expect(overview.or(discard)).toBeVisible();
+		expect(await discard.isVisible()).toBe(false);
+		await expect(page).toHaveURL(/\/overview$/);
 		await expect(
 			page.getByRole('button', { name: `Active Worksite: ${survivor.name}` })
 		).toBeVisible();
