@@ -43,7 +43,9 @@ pub(crate) fn dispatch_keyed(
         ("GET", "/api/worksite") => worksite::get_worksite(db, request),
         ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
         ("DELETE", "/api/worksite") => worksite::delete_worksite_route(db, request),
-        ("PUT", "/api/worksite") => worksite::put_worksite(db, request),
+        ("PUT", "/api/worksite") => edits::save(db, request_locale(request), || {
+            worksite::put_worksite(db, request)
+        }),
         ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
         ("PUT", "/api/attributes") => attributes::put_attributes(db, request, id_source),
         ("POST", "/api/configuration/preview") => {
@@ -65,7 +67,9 @@ pub(crate) fn dispatch_keyed(
         ("POST", "/api/workers") => workers::post_worker(db, request, id_source),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/views") => views::get_views(db, request),
-        ("POST", "/api/views") => views::post_view(db, request, id_source),
+        ("POST", "/api/views") => edits::save(db, request_locale(request), || {
+            views::post_view(db, request, id_source)
+        }),
         ("GET", "/api/runtime") => runtime::get_runtime(db),
         ("GET", "/api/settings") => settings::get_settings(db),
         ("PUT", "/api/settings") => settings::put_settings(db, request),
@@ -97,8 +101,12 @@ pub(crate) fn dispatch_keyed(
                 .filter(|view_id| !view_id.is_empty())
             {
                 match method {
-                    "PUT" => views::put_view(db, request, view_id),
-                    "DELETE" => views::delete_view_route(db, request, view_id),
+                    "PUT" => edits::save(db, request_locale(request), || {
+                        views::put_view(db, request, view_id)
+                    }),
+                    "DELETE" => edits::save(db, request_locale(request), || {
+                        views::delete_view_route(db, request, view_id)
+                    }),
                     _ => return json_response(501, json!({ "message": "Not implemented." })),
                 }
             } else {

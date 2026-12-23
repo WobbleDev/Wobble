@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::record::Row;
 use crate::assembly::read_worker;
 use crate::error::{Error, Result};
+use crate::saved_view_persistence::get_view;
 use crate::sync::capture::{capture_worksite_mutation, worker_to_update};
 use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
@@ -17,7 +18,8 @@ pub(super) fn tell_sync(conn: &Connection, rows: &[Row]) -> Result<()> {
     let mut by_worksite: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
     for row in rows {
         let worksite = match row.table() {
-            "workers" => row.id(1).to_owned(),
+            "worksites" => row.id(0).to_owned(),
+            "workers" | "saved_views" => row.id(1).to_owned(),
             // A link belongs to the Worksite of its Worker.
             _ => worksite_of(conn, row.id(0))?,
         };
@@ -34,7 +36,12 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
     // leave a partial Worker there.
     let edited: BTreeSet<&str> = rows
         .iter()
-        .filter(|row| row.table() != "worker_relationships")
+        .filter(|row| {
+            matches!(
+                row.table(),
+                "workers" | "worker_attribute_values" | "worker_agitations" | "worker_languages"
+            )
+        })
         .map(|row| row.id(0))
         .collect();
     let mut sent_whole = BTreeSet::new();
@@ -50,6 +57,8 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
     for row in rows {
         let present = row.new.is_some();
         match row.table() {
+            "worksites" => tell_worksite(crdt, row)?,
+            "saved_views" => tell_saved_view(conn, crdt, worksite, row)?,
             "worker_relationships" => crdt.set_relationship(row.id(0), row.id(1), present)?,
             _ if sent_whole.contains(row.id(0)) => {}
             "workers" => tell_worker(crdt, row)?,
@@ -62,6 +71,51 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             }
             table => return Err(not_sent(table)),
         }
+    }
+    Ok(())
+}
+
+/// Creating and deleting a Worksite are not edits of one, so they do not come through `save`.
+fn tell_worksite(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
+    if row.old.is_none() || row.new.is_none() {
+        return Err(not_sent(row.table()));
+    }
+    for (column, _, new) in row.changed() {
+        match column {
+            "name" => crdt.set_worksite_name(text(new))?,
+            "committee_goal" => {
+                let goal = new.as_i64().ok_or_else(|| not_sent(row.table()))?;
+                crdt.set_committee_goal(goal)?
+            }
+            _ => return Err(not_sent(row.table())),
+        }
+    }
+    Ok(())
+}
+
+/// A new view is sent whole. Of a changed one only what differs is sent, so that another
+/// device's change to the rest of it survives.
+fn tell_saved_view(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    row: &Row,
+) -> Result<()> {
+    let id = row.id(0);
+    if row.new.is_none() {
+        return crdt.delete_saved_view(id);
+    }
+    if row.old.is_none() {
+        let view = get_view(conn, worksite, id)?.ok_or_else(|| not_sent(row.table()))?;
+        return crdt.upsert_saved_view(&view);
+    }
+    for (column, _, new) in row.changed() {
+        let key = match column {
+            "name" | "updated_at" => column,
+            "snapshot" => "snapshot_json",
+            _ => return Err(not_sent(row.table())),
+        };
+        crdt.set_saved_view_field(id, key, text(new))?;
     }
     Ok(())
 }
