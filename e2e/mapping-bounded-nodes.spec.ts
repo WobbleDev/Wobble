@@ -114,8 +114,17 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 	page,
 	request
 }) => {
+	let last = Date.now();
+	const lap = (label: string) => {
+		const now = Date.now();
+		console.log(`[lap] ${label} ${now - last}`);
+		last = now;
+	};
+	lap('start');
 	await seedHub(request);
+	lap('seed');
 	await openMap(page);
+	lap('openMap');
 
 	const surface = page.getByRole('application', { name: /Relationship map/ });
 	// Focused rather than clicked: a press on the canvas belongs to the pan
@@ -123,6 +132,7 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 	// keyboard reader arrives here, and `focus()` is that same arrival.
 	await surface.focus();
 	const before = await layerTransform(page);
+	lap('focus');
 
 	// Polled, not read once: the transform follows the key through the app's own
 	// reactive pass, so a single read can outrun it under load. The step itself
@@ -134,6 +144,7 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 
 	await step('ArrowRight', async () => (await layerTransform(page)).x - before.x, mapPanStep);
 	const panned = await layerTransform(page);
+	lap('ArrowRight');
 	expect(panned.scale).toBe(before.scale);
 
 	await step(
@@ -142,27 +153,34 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 		mapShiftPanStep
 	);
 	const shifted = await layerTransform(page);
+	lap('ShiftArrowDown');
 
 	// Zoom factor 1.3 has no exported constant (see notes.md Questions); kept hardcoded.
 	await step('+', async () => (await layerTransform(page)).scale / shifted.scale, 1.3);
 	const zoomed = await layerTransform(page);
+	lap('plus');
 
 	await step('-', async () => (await layerTransform(page)).scale / zoomed.scale, 1 / 1.3);
+	lap('minus');
 	// Escape clears a selection made on the canvas.
 	await selectHub(page);
+	lap('selectHub');
 	await surface.focus();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toBeHidden();
+	lap('escape');
 
 	// Keys typed into the search field never reach the map: the value stands
 	// and no selection appears from nowhere.
 	const search = page.getByRole('searchbox', { name: 'Find a worker' });
 	await search.fill('Map Worker 499');
 	await expect(page.getByRole('status')).toContainText('1 match');
+	lap('search');
 	// Arrow keys move the caret in the field; they never pan the map behind it.
 	await search.press('ArrowLeft');
 	await expect(search).toHaveValue('Map Worker 499');
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toHaveCount(0);
+	lap('end');
 });
 
 test('mobile widths reserve toolbar space instead of overlapping the drawing', async ({
