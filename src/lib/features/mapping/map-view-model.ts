@@ -130,8 +130,8 @@ export function isIsolateInEffect(isolated: boolean, selectedId: string): boolea
 	return isolated && selectedId !== '';
 }
 
-/** How far Isolate's fit keeps the drawn set from the free canvas's edges, in map units. */
-const isolateFitPadding = 56;
+/** How far Isolate's fit keeps the drawn set from the free canvas's edges. */
+export const isolateFitPadding = 56;
 /** The most Isolate spreads a neighbourhood: three times the whole map's spacing. */
 const isolateFitMaxScale = 3;
 /** The smallest dot Isolate draws: a lone Worker's radius, so no dot shrinks below a normal one. */
