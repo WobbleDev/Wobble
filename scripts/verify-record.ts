@@ -70,7 +70,8 @@ export interface VerifyRecord {
 	revision: string;
 	dirty: boolean;
 	base: string;
-	selection: Selection & { changedPaths: string[]; checks: string[] };
+	/** `leftToCi`: checks this run would have made, and did not (`--leave-to-ci`). */
+	selection: Selection & { changedPaths: string[]; checks: string[]; leftToCi?: string[] };
 	startedAt: string;
 	finishedAt: string | null;
 	durationMs: number | null;
@@ -311,6 +312,11 @@ const oneLine = (text: string) => text.replace(/[\u0000-\u001f]+/g, ' ');
  * At most 15 lines: names, paths and commands only, never a check's output, because CI job
  * pages are public.
  */
+export const leftToCiLines = ({ selection }: VerifyRecord) =>
+	selection.leftToCi?.length
+		? [`Not run here, the pull request's checks run it: ${selection.leftToCi.join(', ')}`]
+		: [];
+
 export function summaryLines(
 	record: VerifyRecord,
 	present: string | null,
@@ -343,6 +349,7 @@ export function summaryLines(
 			: `${check} ${status}`
 	);
 	lines.push(`Checks: ${checks.join(', ') || 'none selected'}`);
+	lines.push(...leftToCiLines(record));
 	const browser = record.results.flatMap(({ check, e2e }) =>
 		e2e
 			? [

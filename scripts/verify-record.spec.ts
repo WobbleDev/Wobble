@@ -508,6 +508,24 @@ describe('a run', { timeout: 60_000 }, () => {
 		expect(report).toContain('breaks');
 		expect(report).not.toContain('trace.zip');
 	});
+
+	it('names what it leaves to CI, runs none of it, and records that', async () => {
+		const root = project();
+		write(root, 'src/lib/features/workers/new.svelte', '');
+		const { code, lines, record } = await run(root, ['--leave-to-ci', '--quiet']);
+
+		expect(code).toBe(0);
+		expect(record.results.map(({ check }) => check)).toEqual(['lint', 'check', 'test']);
+		expect(record.selection.leftToCi).toEqual(['e2e:workers']);
+		expect(lines).toContain("Not run here, the pull request's checks run it: e2e:workers");
+	});
+
+	it.each(['--e2e-only', '--parts'])('runs nothing when --leave-to-ci meets %s', async (other) => {
+		const { done, errors } = start(project(), ['--leave-to-ci', other]);
+
+		expect(await done).toBe(1);
+		expect(errors()).toContain('No checks ran');
+	});
 });
 
 describe('what a run compares with', { timeout: 30_000 }, () => {

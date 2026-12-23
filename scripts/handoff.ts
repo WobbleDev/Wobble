@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { mainBase, mainRef } from './main-base.ts';
-import { recordState, snapshot, type VerifyRecord } from './verify-record.ts';
+import { leftToCiLines, recordState, snapshot, type VerifyRecord } from './verify-record.ts';
 
 const recordDir = join('test-results', 'verify');
 
@@ -91,7 +91,8 @@ function resultLines(record: VerifyRecord | undefined): string[] {
 	const checks = record.results.map(({ check, status }) => `${check} ${status}`);
 	const lines = [
 		`Last result: ${headline}, ${when}`,
-		`  Checks: ${checks.join(', ') || 'none selected'}`
+		`  Checks: ${checks.join(', ') || 'none selected'}`,
+		...leftToCiLines(record).map((line) => `  ${line}`)
 	];
 	if (state === 'out of date' || state === 'unfinished') {
 		const files = changedSince(record, present);

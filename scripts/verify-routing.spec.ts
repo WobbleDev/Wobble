@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { uiSpecs } from '../e2e/ui-specs.ts';
 import {
 	areasOfSpec,
 	browserParts,
+	ciRunsIt,
 	selectionPart,
 	type BrowserPart,
 	compareAreaListings,
@@ -266,6 +268,25 @@ describe('planChecks', () => {
 			WOBBLE_E2E_PORT: '1234',
 			WOBBLE_E2E_FILES: JSON.stringify(route('src/lib/features/mapping/x.ts').files)
 		});
+	});
+
+	it('leaves to CI only the Rust and browser checks', () => {
+		const plan = planChecks(route('a.rs', 'src/lib/features/mapping/x.ts'), '1234');
+		expect(plan.filter(ciRunsIt).map((check) => check.name)).toEqual(['test:rust', 'e2e:mapping']);
+	});
+
+	// `verify --leave-to-ci` leaves `test:rust` to this job, so its paths must take in every file
+	// that makes the local run add it. A lockfile change runs everything in CI.
+	it('has a CI Rust job for every tracked file that asks for test:rust here', () => {
+		const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+		const pattern = /if grep -qE '([^']+)' <<<"\$files"; then\n\s+rust=true/.exec(workflow)?.[1];
+		expect(pattern).toBeDefined();
+		const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
+		const local = files.filter((file) => file && route(file).rust);
+		expect(local.length).toBeGreaterThan(0);
+		expect(
+			local.filter((file) => !new RegExp(pattern!).test(file) && !file.endsWith('Cargo.lock'))
+		).toEqual([]);
 	});
 
 	it('runs the @smoke subset of the regular suite for shared code', () => {
