@@ -180,6 +180,11 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   (`src/routes/layout.css` and `src/routes/styles/`); and all of `ui` when its mock, fixtures or the
   client change, or for a `src/` file no area owns. Changes are counted from where the branch leaves
   `origin/main`, committed or not; without a common commit it stops and says how to fetch one.
+- `npm run verify -- --leave-to-ci` — for a change that goes into a pull request, above all from a
+  cloud machine: `lint`, `check` and the unit run here, and the Rust and browser tests it names are
+  left to CI's required `rust` and `browser` jobs, which pick them by the same rules. The change is
+  not done until the pull request's `verify` check is green. Without a pull request, or for Mac
+  proof, leave the option out.
 - `npm run test:e2e:smoke` — the `@smoke` subset of the browser tests.
 - Git hooks: `pre-commit` formats and lints the staged files and runs the unit specs that import
   them (seconds); `pre-push` runs the leak checks, the whole-repo lint, `check` and the full unit
@@ -201,6 +206,12 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   `node scripts/verify.mjs --e2e-only --part 1` (add `--full` for the whole merge set). GitHub
   runs five macOS jobs at once, so a second PR's jobs may wait for a runner. The nightly run
   covers everything, including WebKit.
+- Fresh Linux machine: `scripts/linux-setup.sh` installs the system packages, `npm ci`, gitleaks
+  and the Rust packages, and builds ahead for as long as its time budget allows. CI's Rust job
+  takes the package list from it (`linux-setup.sh packages`). A cloud machine image runs the whole
+  script once, from the folder above the clone, with
+  `if [ -f Wobble/scripts/linux-setup.sh ]; then bash Wobble/scripts/linux-setup.sh || true; fi`.
+  It turns debug information off for builds on that machine (`~/.cargo/config.toml`).
 - Release smoke test: `.github/workflows/release-smoke.yml` builds the release app on macOS
   (`npx tauri build --bundles app`) and runs `scripts/smoke-release-app.sh`, which launches it and
   checks it stays up before quitting it. It is not a required check. Publishing, tagging, signing
