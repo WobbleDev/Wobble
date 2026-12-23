@@ -3218,7 +3218,7 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	await selectWorker(page, 'Grace Hopper');
 	// The newer save waits for the held reply, then goes.
 	const kept = page.waitForResponse(
-		(r) => r.request().method() === 'PUT' && !!r.request().postData()?.includes('55501')
+		(r) => r.request().method() === 'PUT' && !!r.request().postData()?.includes('(555) 01')
 	);
 	release();
 	await kept;
