@@ -44,13 +44,16 @@ const option = (name) => {
 	const index = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
 	if (index === -1) return undefined;
 	const value = args[index] === name ? args[index + 1] : args[index].slice(name.length + 1);
-	// Falling back to the default would compare with something else than was asked for.
-	if (!value) {
+	// Falling back to the default would compare with something else than was asked for, and the
+	// next option taken as a value could name no changes at all.
+	if (!value || value.startsWith('--')) {
 		console.error(`${name} needs a value. No checks ran.`);
 		process.exit(1);
 	}
 	return value;
 };
+// Read before anything runs, so a missing value stops the run at once.
+const [baseOption, outOption, summaryFile] = ['--base', '--out', '--summary'].map(option);
 const dryRun = args.includes('--dry-run');
 const quiet = args.includes('--quiet');
 // Machine-wide heavy lock (same protocol as scripts/heavy-lock.sh); nested e2e-all.sh skips it.
@@ -111,7 +114,7 @@ for (const signal of signals) {
 	});
 }
 
-const base = option('--base') ?? mainBase();
+const base = baseOption ?? mainBase();
 if (!base) {
 	console.error(
 		`No common commit with ${mainRef}, so committed work cannot be told apart. No checks ran.\n` +
@@ -179,7 +182,7 @@ const fullPlan = planChecks(selection, await freePort());
 const plan = args.includes('--e2e-only')
 	? fullPlan.filter((check) => check.name.startsWith('e2e:'))
 	: fullPlan;
-const out = option('--out') ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
+const out = outOption ?? join(evidenceDir, `verify-${revision.slice(0, 8)}-${stamp}.json`);
 
 if (dryRun || !quiet) {
 	console.log(`Base ${base}; ${changed.length} changed path(s).`);
@@ -285,7 +288,6 @@ save();
 
 const summary = summaryLines(record, present, local(out)).join('\n');
 console.log(summary);
-const summaryFile = option('--summary');
 if (summaryFile) appendFileSync(summaryFile, `### Verify\n\n\`\`\`text\n${summary}\n\`\`\`\n`);
 // Not `process.exit`: output still on its way to a pipe would be cut off.
 process.exitCode = interrupted ? 130 : record.verdict === 'passed' ? 0 : 1;

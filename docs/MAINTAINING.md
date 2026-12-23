@@ -185,7 +185,8 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   them (seconds); `pre-push` runs the leak checks, the whole-repo lint, `check` and the full unit
   run. It leaves the last three out when the newest `npm run verify` of exactly the pushed files
   passed them, with the same Node and installed packages; the leak checks, the commit email check
-  and the guard scripts always run. To run everything, delete `test-results/verify/`. Run `npm run test:e2e` (or leave it to the nightly run) for the full browser set.
+  and the guard scripts always run. The hook does not see a run that wrote its record elsewhere with
+  `--out`. To run everything, delete `test-results/verify/`. Run `npm run test:e2e` (or leave it to the nightly run) for the full browser set.
 - A fresh clone runs **no hooks** until `npm ci` or `npm install` has pointed git at `.githooks`.
 - Commit identity: this repository is public, so author and committer emails must be GitHub noreply
   addresses. Set it in the clone (`git config user.email`, with the address from
