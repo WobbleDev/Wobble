@@ -178,7 +178,9 @@ function expectNoJumpAtTheEnd(seen: Frame[], flips = 0) {
 	const rest = seen.at(-1)!;
 	const last = seen.findLastIndex((frame) => farthest(frame.dots, rest.dots) > 0.01);
 	expect(last).toBeGreaterThan(5);
-	expect(Object.keys(seen[last]!.names).sort()).toEqual(Object.keys(rest.names).sort());
+	// A name that has all but faded out is still on the map until the move ends.
+	const solid = ({ names }: Frame) => Object.keys(names).filter((id) => names[id]!.opacity > 0.01);
+	expect(solid(seen[last]!).sort()).toEqual(solid(rest).sort());
 	const moved = Object.keys(rest.names).filter(
 		(id) => farthest({ [id]: seen[last]!.names[id]! }, { [id]: rest.names[id]! }) >= 1
 	);
@@ -235,12 +237,56 @@ test('Isolate fades the rest of the map out and in with the camera', async ({
 	expect(farthest(leaving.at(-1)!.dots, whole.dots)).toBeLessThan(0.1);
 });
 
+test('Isolate fades the names that come and go, and leaves the ones that stay', async ({
+	page
+}) => {
+	await open(page, 'no-preference');
+	await select(page);
+	const toggle = () => isolate(page).dispatchEvent('click', { detail: 1 });
+	const whole = await read(page);
+	const entering = await record(page, toggle);
+	const part = entering.at(-1)!;
+	const leaving = await record(page, toggle);
+
+	for (const [seen, from, to] of [
+		[entering, whole, part],
+		[leaving, part, leaving.at(-1)!]
+	] as const) {
+		const ids = Object.keys({ ...from.names, ...to.names });
+		const stays = ids.filter((id) => from.names[id] && to.names[id]);
+		const arrives = ids.filter((id) => !from.names[id]);
+		// Names on dots that stay on the map, and on dots that go with them.
+		const goes = ids.filter((id) => !to.names[id]);
+		expect(stays.length).toBeGreaterThan(0);
+		expect(
+			(seen === entering ? arrives : goes).filter((id) => from.dots[id] && to.dots[id])
+		).not.toEqual([]);
+
+		for (const frame of seen)
+			for (const id of stays) expect(frame.names[id]!.opacity).toBe(from.names[id]!.opacity);
+		for (const [moving, full, early] of [
+			[arrives, to, 0],
+			[goes, from, 1]
+		] as const)
+			for (const id of moving) {
+				const solid = full.names[id]!.opacity;
+				expect(seen[0]!.names[id]!.opacity).toBeCloseTo(early * solid, 1);
+				const middle = seen[13]!.names[id]!.opacity;
+				expect(middle).toBeGreaterThan(0.05);
+				expect(middle).toBeLessThan(solid - 0.05);
+				expect(seen.at(-1)!.names[id]?.opacity ?? 0).toBe((1 - early) * solid);
+			}
+	}
+});
+
 test('nothing travels or fades when motion is reduced', async ({ page }) => {
 	const map = await open(page, 'reduce');
 	await select(page);
 	for (let time = 0; time < 2; time += 1) {
+		const was = await read(page);
 		const seen = await record(page, () => isolate(page).dispatchEvent('click', { detail: 1 }), 45);
 		expect(seen[0]).toEqual(seen.at(-1));
+		expect(Object.keys(seen[0]!.names)).not.toEqual(Object.keys(was.names));
 	}
 	// On the map itself, because the camera frames the new arrangement a frame or two later.
 	const places = () =>

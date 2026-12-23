@@ -4,8 +4,8 @@
  * the fades that go in and out of Isolate with the camera. It says where every dot is drawn
  * and how solid each mark is; the canvas draws them.
  *
- * The canvas runs `followScene`, `followGlide` and `land` in effects of its own. What each reads
- * through the host inside that call is what re-runs it. `land` restarts the glide, so a host
+ * The canvas runs `followScene`, `followGlide`, `land` and `noteDrawing` in effects of its own. What
+ * each reads through the host inside that call is what re-runs it. `land` restarts the glide, so a host
  * member stays a getter for one fact: reading more there would cut a glide short.
  */
 import { untrack } from 'svelte';
@@ -56,8 +56,9 @@ export type MapMotionHost = {
 const nobody: ReadonlySet<string> = new Set();
 const noOpacities: ReadonlyMap<string, number> = new Map();
 
+const setOf = (ids: Iterable<string>): ReadonlySet<string> => new Set(ids);
 const idsOf = (items: readonly { id: string }[]): ReadonlySet<string> =>
-	new Set(items.map((item) => item.id));
+	setOf(items.map((item) => item.id));
 const opacitiesOf = <T extends { id: string }>(
 	items: readonly T[],
 	opacity: (item: T) => number
@@ -205,7 +206,14 @@ export function createMapMotion(host: MapMotionHost) {
 	let leavingLinks = $state.raw<readonly MapLink[]>([]);
 	let arrivingNodeIds = $state.raw(nobody);
 	let arrivingLinkIds = $state.raw(nobody);
-	/** What was drawn as the move began, by the emphasis it has now. */
+	/**
+	 * How solid each mark is on the map now, and which names are drawn. The view model only ever
+	 * answers for now, so what a change of view fades from has to be noted before it.
+	 */
+	let shownNodeOpacities = noOpacities;
+	let shownLinkOpacities = noOpacities;
+	let shownNames = nobody;
+	/** The same, as it was when the move began. */
 	let nodeOpacities = noOpacities;
 	let linkOpacities = noOpacities;
 	let namedIds = nobody;
@@ -263,9 +271,9 @@ export function createMapMotion(host: MapMotionHost) {
 		leavingLinks = was.links.filter((link) => !nowLinkIds.has(link.id));
 		arrivingNodeIds = idsOf(now.visibleNodes.filter((node) => !wasIds.has(node.id)));
 		arrivingLinkIds = idsOf(now.visibleLinks.filter((link) => !wasLinkIds.has(link.id)));
-		nodeOpacities = opacitiesOf(was.nodes, (node) => nodeOpacity(node, now));
-		linkOpacities = opacitiesOf(leavingLinks, (link) => linkOpacity(link, now));
-		namedIds = idsOf(was.nodes.filter((node) => wantsName(node.id, now)));
+		nodeOpacities = shownNodeOpacities;
+		linkOpacities = shownLinkOpacities;
+		namedIds = shownNames;
 		regionsBefore = host.regionKeys(now.visibleNodes, wasIds);
 		namesBefore = host.names();
 		isolating = true;
@@ -302,6 +310,21 @@ export function createMapMotion(host: MapMotionHost) {
 			if (departures.length && (isolate || nodes.length > was.nodes.length)) departures = [];
 			if (!still && was.nodes.length > 0 && isolate !== was.isolate) startIsolateMove(was);
 		});
+	}
+
+	/**
+	 * Notes what is on the map, with the names drawn. Run it after each drawing: a hover or a
+	 * selection changes how solid the marks are without changing who is on the map.
+	 */
+	function noteDrawing(named: Iterable<string>) {
+		const viewModel = host.viewModel();
+		shownNames = setOf(named);
+		shownNodeOpacities = opacitiesOf(viewModel.visibleNodes, (node) =>
+			nodeOpacity(node, viewModel)
+		);
+		shownLinkOpacities = opacitiesOf(viewModel.visibleLinks, (link) =>
+			linkOpacity(link, viewModel)
+		);
 	}
 
 	/** Ends an Isolate move with the glide that carries it. */
@@ -394,6 +417,7 @@ export function createMapMotion(host: MapMotionHost) {
 		},
 
 		followScene,
+		noteDrawing,
 		followGlide,
 		land,
 		framed,

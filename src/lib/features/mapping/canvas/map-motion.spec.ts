@@ -45,6 +45,10 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 		ids: ['a', 'b', 'c', 'd'],
 		isolated: '',
 		selected: '',
+		/** Who Isolate keeps, and who has a name in each view. */
+		kept: 'bc',
+		named: { whole: 'ab', isolate: 'bc' },
+		spotlight: new Set<string>(),
 		/** Where the dots rest: `x` for a, and 100 more for each after it. */
 		x: 0,
 		revision: 1,
@@ -54,7 +58,8 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 			['b', name('right')]
 		])
 	};
-	const visible = () => (map.isolated ? map.ids.filter((id) => 'bc'.includes(id)) : map.ids);
+	const visible = () => (map.isolated ? map.ids.filter((id) => map.kept.includes(id)) : map.ids);
+	const named = () => new Set(map.isolated ? map.named.isolate : map.named.whole);
 	// One object of getters, as the page hands the canvas: what is kept of it changes with the map.
 	const viewModel = {
 		get isolated() {
@@ -71,12 +76,14 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 			const ids = visible();
 			return ids.slice(1).map((id, at) => link(ids[at]!, id));
 		},
-		// Isolate names c as well, and takes a off the map.
+		// As it starts, Isolate names c as well, and takes a off the map.
 		get labelIds() {
-			return new Set(map.isolated ? ['b', 'c'] : ['a', 'b']);
+			return named();
 		},
 		ghostedIds: new Set(),
-		spotlightIds: new Set(),
+		get spotlightIds() {
+			return map.spotlight;
+		},
 		highlightIds: undefined,
 		linkRegions: new Map()
 	} as unknown as MapViewModel;
@@ -115,7 +122,10 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 		motion.followGlide();
 		stop?.();
 		stop = motion.land();
+		draw();
 	};
+	/** The canvas notes each drawing: here, every name that is wanted has found a place. */
+	const draw = () => motion.noteDrawing(visible().filter((id) => named().has(id)));
 	/** One frame at a time, with the effect that watches the camera. */
 	const play = (ms: number) => {
 		for (let at = 0; at < ms; at += 16) {
@@ -141,7 +151,7 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 	const x = (id = 'a') => motion.drawn.get(id)?.x;
 	update();
 	if (start.enter !== false) motion.framed();
-	return { events, isolate, map, motion, panZoom, play, read, relayout, update, x };
+	return { draw, events, isolate, map, motion, panZoom, play, read, relayout, update, x };
 }
 
 describe('the first reveal', () => {
@@ -338,6 +348,7 @@ describe('Isolate', () => {
 		play(448);
 		isolate('');
 		expect(motion.nodeOpacity(node('a'))).toBe(0);
+		expect(motion.linkOpacity(link('a', 'b'))).toBe(0);
 		expect(motion.regionOpacity('group a')).toBe(0);
 		expect(motion.regionOpacity('group b')).toBe(1);
 		play(208);
@@ -348,6 +359,57 @@ describe('Isolate', () => {
 		play(240);
 		expect(motion.nodeOpacity(node('a'))).toBe(1);
 		expect(motion.regionOpacity('group a')).toBe(1);
+	});
+
+	it('fades a leaving name from where it stood and an arriving one in, on dots that stay', () => {
+		const { isolate, map, motion, panZoom, play } = setup();
+		// All three stay on the map: b keeps its name, c loses it and d gains one.
+		map.kept = 'bcd';
+		map.named = { whole: 'bc', isolate: 'bd' };
+		map.names = new Map([
+			['b', name('right')],
+			['c', name('above')]
+		]);
+		const next = new Map([
+			['b', name('left')],
+			['d', name('below')]
+		]);
+		motion.followScene();
+		motion.noteDrawing('bc');
+		isolate('b');
+		expect(motion.nameDuringMove('c', next)).toEqual(name('above'));
+		expect(motion.nameOpacity(node('b'))).toBe(1);
+		expect(motion.nameOpacity(node('c'))).toBe(1);
+		expect(motion.nameOpacity(node('d'))).toBe(0);
+		play(208);
+		const seen = panZoom.glideProgress;
+		expect(motion.nameOpacity(node('b'))).toBe(1);
+		expect(motion.nameOpacity(node('c'))).toBeCloseTo(1 - seen, 10);
+		expect(motion.nameOpacity(node('d'))).toBeCloseTo(seen, 10);
+		expect(motion.nodeOpacity(node('c'))).toBe(1);
+	});
+
+	it('starts a fade from how solid the mark was as last drawn', () => {
+		const { draw, isolate, map, motion } = setup();
+		// A selection fades everyone else, without changing who is on the map.
+		map.spotlight = new Set('bc');
+		draw();
+		map.spotlight = new Set();
+		isolate('b');
+		expect(motion.nodeOpacity(node('a'))).toBe(0.28);
+		expect(motion.nameOpacity(node('a'))).toBe(0.28);
+		expect(motion.linkOpacity(link('a', 'b'))).toBe(0.12);
+	});
+
+	it('does not bring in a name to fade it out if it was not drawn', () => {
+		const { isolate, map, motion } = setup();
+		map.kept = 'bcd';
+		map.named = { whole: 'bc', isolate: 'b' };
+		motion.followScene();
+		// No spot was clear for c’s name.
+		motion.noteDrawing('b');
+		isolate('b');
+		expect(motion.nameDuringMove('c', new Map())).toBeUndefined();
 	});
 
 	it('keeps a standing name where it was, and gives a new one its final place', () => {
@@ -402,5 +464,6 @@ describe('Isolate', () => {
 		expect(motion.isolating).toBe(false);
 		expect(ids(motion.nodes)).toEqual(['b', 'c']);
 		expect(motion.nodeOpacity(node('b'))).toBe(1);
+		expect(motion.nameOpacity(node('c'))).toBe(1);
 	});
 });
