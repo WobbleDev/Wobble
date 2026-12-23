@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compareNames, formatDate, formatList, formatRelativeTime, formatTime } from './format.ts';
 
 /** A local wall-clock instant, so the expected text never depends on the machine's zone. */
@@ -82,6 +82,20 @@ describe('the explicit time formats', () => {
 });
 
 describe('name ordering', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('follows a change of preferred languages after it has already been used', () => {
+		// Swedish sorts Ö after Z; German sorts it with O.
+		vi.stubGlobal('navigator', { languages: ['de-DE'] });
+		expect(['Zoe', 'Östen'].sort(compareNames)).toEqual(['Östen', 'Zoe']);
+		vi.stubGlobal('navigator', { languages: ['sv-SE'] });
+		expect(['Zoe', 'Östen'].sort(compareNames)).toEqual(['Zoe', 'Östen']);
+		vi.stubGlobal('navigator', { languages: ['de-DE'] });
+		expect(['Zoe', 'Östen'].sort(compareNames)).toEqual(['Östen', 'Zoe']);
+	});
+
 	it('sorts accented names case-blind and numbers by value', () => {
 		const names = ['Beatriz', 'Ángela', 'Worker 10', 'Worker 2'];
 		expect([...names].sort(compareNames)).toEqual(['Ángela', 'Beatriz', 'Worker 2', 'Worker 10']);
