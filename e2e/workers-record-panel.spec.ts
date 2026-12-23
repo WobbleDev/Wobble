@@ -549,6 +549,31 @@ test('Escape puts the Phone back and returns focus to its value button', async (
 	expect(stored.workers.find((worker) => worker.name === 'Ada Lovelace')?.phone).toBe('555-0100');
 });
 
+test('each Name edit offers an Undo that puts back the name it replaced', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await selectWorker(page, 'Ada Lovelace');
+	const status = page.getByTestId('status-line');
+	const rename = async (from: string, to: string) => {
+		await inspector(page, from).getByRole('button', { name: 'Edit name' }).click();
+		const input = editor(page).getByLabel('Name');
+		await input.fill(to);
+		await input.press('Enter');
+		await expect(inspector(page, to)).toBeVisible();
+		await expect(status).toContainText(`Saved ${from}'s Name`);
+	};
+
+	await rename('Ada Lovelace', 'Ada King');
+	await expect(workerRow(page, 'Ada King')).toBeVisible();
+	await rename('Ada King', 'Ada Byron');
+
+	await status.getByRole('button', { name: 'Undo' }).click();
+	await expect(inspector(page, 'Ada King')).toBeVisible();
+	await expect(workerRow(page, 'Ada King')).toBeVisible();
+});
+
 test('clearing the Name is refused with a message and the old name stays', async ({
 	page,
 	request
