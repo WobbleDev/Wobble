@@ -360,13 +360,13 @@ describe('PanelDraftState', () => {
 
 	/** A draft save the test answers by hand, after the panel has moved on. */
 	async function heldSave() {
-		let release: () => void = () => {};
+		const replies: (() => void)[] = [];
 		const { calls } = scriptFetch({
 			'GET /api/worker-drafts/w1': () => draftReply(null),
 			'GET /api/worker-drafts/w2': () => draftReply(null),
 			'PUT /api/worker-drafts/w1': () =>
 				new Promise<ScriptedReply>((resolve) => {
-					release = () => resolve({});
+					replies.push(() => resolve({}));
 				}),
 			'DELETE /api/worker-drafts/w1': () => ({})
 		});
@@ -375,7 +375,7 @@ describe('PanelDraftState', () => {
 		state.markUnsaved();
 		const saving = state.save('w1', storedDraft());
 		const deletes = () => calls.filter((call) => call.method === 'DELETE').length;
-		return { state, saving, deletes, release: () => release() };
+		return { state, saving, deletes, release: (save = 0) => replies[save]() };
 	}
 
 	it('deletes a draft whose save lands after its editors closed and the panel moved on', async () => {
@@ -411,6 +411,57 @@ describe('PanelDraftState', () => {
 		await saving;
 
 		expect(deletes()).toBe(0);
+	});
+
+	it.each(['the same panel', 'a new panel'])(
+		'keeps a newer draft from %s when an obsolete save answers last',
+		async (where) => {
+			const { state, saving, deletes, release } = await heldSave();
+			state.markClean();
+			await state.load(worker({ id: 'w2' }), []);
+
+			const next = where === 'a new panel' ? new PanelDraftState() : state;
+			if (next !== state) state.leave();
+			await next.load(worker(), []);
+			next.markUnsaved();
+			const newer = next.save('w1', storedDraft());
+			release(0);
+			await saving;
+			release(1);
+			await newer;
+
+			expect(deletes()).toBe(0);
+		}
+	);
+
+	it('deletes a draft whose save lands after Discard them', async () => {
+		const { state, saving, deletes, release } = await heldSave();
+
+		await state.discard();
+		await state.load(worker({ id: 'w2' }), []);
+		release();
+		await saving;
+
+		// One from Discard itself, one for the save that landed after it.
+		expect(deletes()).toBe(2);
+	});
+
+	it('reopens only the Attributes and Note edits that differ from the record', async () => {
+		const update = {
+			...base!,
+			attributes: { saved: 'Yes', changed: 'Yes' },
+			notes: base!.notes.map((note) => ({ ...note, text: 'Saved' }))
+		};
+		scriptFetch({ 'GET /api/worker-drafts/w1': () => draftReply(storedDraft({ update })) });
+		const state = new PanelDraftState();
+		const notes = [
+			{ id: 'n1', text: 'Saved', timestamp: '2024-01-01T09:00:00.000Z' },
+			{ id: 'n2', text: 'Old', timestamp: '2024-01-02T09:00:00.000Z' }
+		];
+
+		await state.load(worker({ attributes: { saved: 'Yes', changed: 'No' }, notes }), []);
+
+		expect(state.restored).toEqual({ noteEdits: {}, attributes: { changed: 'Yes' } });
 	});
 
 	it('does not reopen an editor that would hold what the record already holds', async () => {

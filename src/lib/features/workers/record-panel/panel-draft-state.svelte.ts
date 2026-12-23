@@ -32,6 +32,9 @@ const KEY = Symbol('panel-draft');
 /** A draft save that is obsolete must not leave its draft behind, however late it lands. */
 type DraftWrite = { obsolete: boolean };
 
+/** The newest draft save sent for each Worker, by any panel: closing the card makes a new one. */
+const newestWrites: Record<string, DraftWrite> = {};
+
 /**
  * How long a newly selected Worker must stay selected before its stored draft is read.
  * Holding an arrow key selects a Worker per press; reading each one's draft would be an
@@ -61,8 +64,6 @@ export class PanelDraftState {
 	// A Worker can be selected again while a request from the first visit is still in flight.
 	private visit = 0;
 	private writeRevision = 0;
-	/** The newest draft save sent for each Worker. */
-	private readonly newestWrites: Record<string, DraftWrite> = {};
 	/** The draft save this visit sent last, which closing every editor makes obsolete. */
 	private write: DraftWrite | null = null;
 
@@ -141,7 +142,7 @@ export class PanelDraftState {
 		const revision = ++this.writeRevision;
 		const write: DraftWrite = { obsolete: false };
 		this.write = write;
-		this.newestWrites[id] = write;
+		newestWrites[id] = write;
 		try {
 			await saveWorkerDraft(id, payload);
 		} catch {
@@ -150,7 +151,7 @@ export class PanelDraftState {
 		}
 		if (this.visit !== visit) {
 			// The panel has moved on. Delete only an obsolete draft that no newer save replaced.
-			if (write.obsolete && this.newestWrites[id] === write) {
+			if (write.obsolete && newestWrites[id] === write) {
 				void deleteWorkerDraft(id).catch(() => {});
 			}
 			return;

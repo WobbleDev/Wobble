@@ -3185,3 +3185,45 @@ test('a late draft save does not reopen a saved Email', async ({ page, request }
 	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveCount(0);
 	await expect(inspector(page, 'Ada Lovelace')).toContainText('ada.flush@example.test');
 });
+
+test('a late draft save keeps newer typing from a reopened record card', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let saves = 0;
+	await page.route('**/api/worker-drafts/*', async (route) => {
+		if (route.request().method() !== 'PUT' || saves++ > 0) return route.continue();
+		// The core has this save at once; only its reply is late.
+		const response = await route.fetch();
+		await held;
+		await route.fulfill({ response });
+	});
+	const panel = page.getByTestId('record-panel');
+	await selectWorker(page, 'Ada Lovelace');
+	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit email' }).click();
+	const sent = page.waitForRequest((r) => r.method() === 'PUT');
+	await inlineField(page).getByLabel('Email', { exact: true }).fill('ada.flush@example.test');
+	await sent;
+	await selectWorker(page, 'Grace Hopper');
+	await expect(page.getByTestId('status-line')).toContainText("Saved Ada Lovelace's Email");
+	// Closing the card and opening a record again makes a new panel.
+	await inspector(page, 'Grace Hopper').getByRole('button', { name: 'Close' }).click();
+	await expect(panel.getByRole('button', { name: 'Edit email' })).toHaveCount(0);
+	await selectWorker(page, 'Ada Lovelace');
+	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit phone' }).click();
+	const kept = page.waitForResponse((r) => r.request().method() === 'PUT');
+	await inlineField(page).getByRole('textbox', { name: 'Phone' }).fill('55501');
+	await selectWorker(page, 'Grace Hopper');
+	await kept;
+	const replied = page.waitForResponse((r) => r.request().method() === 'PUT');
+	release();
+	await replied;
+
+	await page.reload();
+	await appReady(page);
+	await selectWorker(page, 'Ada Lovelace');
+	await expect(inlineField(page).getByRole('textbox', { name: 'Phone' })).toHaveValue('(555) 01');
+});
