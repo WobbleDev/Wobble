@@ -3214,13 +3214,14 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	await expect(panel.getByRole('button', { name: 'Edit email' })).toHaveCount(0);
 	await selectWorker(page, 'Ada Lovelace');
 	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit phone' }).click();
-	const kept = page.waitForResponse((r) => r.request().method() === 'PUT');
 	await inlineField(page).getByRole('textbox', { name: 'Phone' }).fill('55501');
 	await selectWorker(page, 'Grace Hopper');
-	await kept;
-	const replied = page.waitForResponse((r) => r.request().method() === 'PUT');
+	// The newer save waits for the held reply, then goes.
+	const kept = page.waitForResponse(
+		(r) => r.request().method() === 'PUT' && !!r.request().postData()?.includes('(555) 01')
+	);
 	release();
-	await replied;
+	await kept;
 
 	await page.reload();
 	await appReady(page);
