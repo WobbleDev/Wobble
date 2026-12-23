@@ -40,7 +40,7 @@ const write = (root: string, file: string, content: string) => {
 	writeFileSync(join(root, file), content);
 };
 
-/** A branch `work`, one commit past `main`. */
+/** A branch `work`, one commit past `origin/main`. */
 function repository() {
 	const root = mkdtempSync(join(tmpdir(), 'wobble-handoff-spec-'));
 	temps.push(root);
@@ -49,6 +49,7 @@ function repository() {
 	write(root, 'tracked.txt', 'one\n');
 	git(root, 'add', '-A');
 	git(root, 'commit', '--quiet', '-m', 'start');
+	git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
 	git(root, 'switch', '--quiet', '-c', 'work');
 	write(root, 'committed.txt', 'done\n');
 	git(root, 'add', '-A');
@@ -127,7 +128,7 @@ describe('handoff', { timeout: 30_000 }, () => {
 		expect(printed).toEqual([
 			'Branch: work',
 			expect.stringMatching(/^Commit: [0-9a-f]+ first step$/),
-			`Base: ${git(root, 'rev-parse', 'main').slice(0, 12)}, where this leaves main`,
+			`Base: ${git(root, 'rev-parse', 'main').slice(0, 12)}, where this leaves origin/main`,
 			'Changed and new files (3):',
 			'  committed.txt',
 			'  new.txt',
@@ -137,6 +138,13 @@ describe('handoff', { timeout: 30_000 }, () => {
 			'Unresolved decision: none given, check the issue'
 		]);
 		expect(printed.join('\n')).not.toContain('passed');
+	});
+
+	it('says so, and does not fall back to the local main, without origin/main', () => {
+		const root = repository();
+		git(root, 'update-ref', '-d', 'refs/remotes/origin/main');
+
+		expect(lines(root)).toContain('Base: HEAD, no common commit with origin/main');
 	});
 
 	it('calls a result current while the files are the ones it checked', () => {

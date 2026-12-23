@@ -4,8 +4,8 @@
 // areas are added from the changed paths (rules: scripts/verify-routing.ts). Keeps a record of
 // the run and each check's log under test-results/verify/ (scripts/verify-record.ts).
 // Needs a Node that strips TypeScript types (22.18+ or 24).
-// The base is `git merge-base HEAD main` (HEAD if that fails), so committed work counts;
-// `--base <ref>` overrides it.
+// The base is where HEAD leaves `origin/main` (scripts/main-base.ts), so committed work counts.
+// Without a common commit it stops before any check; `--base <ref>` overrides it.
 // `--e2e-only` drops lint, check, test and test:rust from the plan (CI runs those in their own
 // jobs) and keeps only the selected Playwright runs.
 // `--quiet` sends check output only to the logs; `--summary <file>` also appends the closing
@@ -24,6 +24,7 @@ import {
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, relative, resolve } from 'node:path';
+import { mainBase, mainRef } from './main-base.ts';
 import {
 	browserResult,
 	recordState,
@@ -101,6 +102,16 @@ for (const signal of signals) {
 	});
 }
 
+const base = option('--base') ?? mainBase();
+if (!base) {
+	console.error(
+		`No common commit with ${mainRef}, so committed work cannot be told apart. No checks ran.\n` +
+			'Fetch it (`git fetch origin main`, adding `--unshallow` in a shallow clone), ' +
+			'or name the commit to compare with: `npm run verify -- --base <ref>`.'
+	);
+	process.exit(1);
+}
+
 const startedAt = new Date();
 const stamp = startedAt.toISOString().replace(/[:.]/g, '-');
 const evidenceDir = resolve('test-results', 'verify');
@@ -114,14 +125,20 @@ if (!dryRun) {
 	start = snapshot('.');
 }
 
-const git = (...gitArgs) =>
-	spawnSync('git', gitArgs, { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
-const base = option('--base') ?? git('merge-base', 'HEAD', 'main')[0] ?? 'HEAD';
-
+// A failed command must not read as "nothing changed": that would pass without the checks.
+const git = (...gitArgs) => {
+	const run = spawnSync('git', gitArgs, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+	if (run.status !== 0) {
+		console.error(`git ${gitArgs.join(' ')} failed. No checks ran.\n${run.stderr ?? run.error}`);
+		process.exit(1);
+	}
+	return run.stdout.split('\n').filter(Boolean);
+};
 // Everything that differs from the base in the working tree, staged or not, plus new files.
 const changed = [
 	...new Set([
-		...git('diff', '--name-only', base),
+		// `--`: a mistyped base that happens to name a file or folder is an error, not a filter.
+		...git('diff', '--name-only', base, '--'),
 		...git('ls-files', '--others', '--exclude-standard')
 	])
 ].sort();

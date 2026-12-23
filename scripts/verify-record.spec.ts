@@ -70,6 +70,7 @@ function repository(files: Record<string, string> = {}) {
 	for (const [file, content] of Object.entries(all)) write(root, file, content);
 	git(root, 'add', '-A');
 	git(root, 'commit', '--quiet', '-m', 'start');
+	git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
 	return root;
 }
 
@@ -316,7 +317,7 @@ function start(root: string, args: string[] = [], env: Record<string, string> = 
 	const inherited = Object.entries(process.env).filter(
 		([name]) => !/^(GIT_|WOBBLE_|npm_|CI$|GITHUB_)/.test(name)
 	);
-	const child = spawn(process.execPath, [verify, '--base', 'HEAD', ...args], {
+	const child = spawn(process.execPath, [verify, ...args], {
 		cwd: root,
 		env: {
 			...Object.fromEntries(inherited),
@@ -329,8 +330,10 @@ function start(root: string, args: string[] = [], env: Record<string, string> = 
 	running.push(child);
 	let stdout = '';
 	child.stdout.on('data', (data) => (stdout += data));
+	let stderr = '';
+	child.stderr.on('data', (data) => (stderr += data));
 	const done = new Promise<number | null>((settle) => child.once('close', settle));
-	return { child, done, output: () => stdout };
+	return { child, done, output: () => stdout, errors: () => stderr };
 }
 
 async function run(root: string, args: string[] = [], env: Record<string, string> = {}) {
@@ -536,5 +539,84 @@ describe('a run', { timeout: 60_000 }, () => {
 		const report = readFileSync(join(root, 'e2e-reports/e2e-workers-regular.json'), 'utf8');
 		expect(report).toContain('breaks');
 		expect(report).not.toContain('trace.zip');
+	});
+});
+
+describe('what a run compares with', { timeout: 30_000 }, () => {
+	const commit = (root: string, file: string) => {
+		write(root, file, 'change\n');
+		git(root, 'add', '-A');
+		git(root, 'commit', '--quiet', '-m', file);
+	};
+	const plan = async (root: string, args: string[] = []) => {
+		const started = start(root, ['--dry-run', ...args]);
+		const code = await started.done;
+		return { code, output: started.output(), errors: started.errors() };
+	};
+
+	/** A project on a branch `work`, with a Rust change committed past `origin/main`. */
+	function committed() {
+		const root = project();
+		git(root, 'switch', '--quiet', '-c', 'work');
+		commit(root, 'crates/x.rs');
+		return root;
+	}
+
+	it('counts committed work, though the local main has no commit in common', async () => {
+		const root = committed();
+		// What a shallow clone with an old `main` looks like to Git.
+		const orphan = git(root, 'commit-tree', 'HEAD^{tree}', '-m', 'unrelated').trim();
+		git(root, 'branch', '--force', 'main', orphan);
+		const { code, output } = await plan(root);
+
+		expect(code).toBe(0);
+		expect(output).toContain('test:rust');
+	});
+
+	it('counts committed work, though the local main already holds it', async () => {
+		const root = committed();
+		git(root, 'branch', '--force', 'main', 'HEAD');
+
+		expect((await plan(root)).output).toContain('test:rust');
+	});
+
+	it.each([
+		['there is no origin/main', ['update-ref', '-d', 'refs/remotes/origin/main']],
+		['origin/main has no commit in common', ['update-ref', 'refs/remotes/origin/main', 'orphan']]
+	])('runs nothing when %s', async (_, change) => {
+		const root = committed();
+		git(root, 'branch', '--force', 'main', 'origin/main');
+		git(root, 'branch', 'orphan', git(root, 'commit-tree', 'HEAD^{tree}', '-m', 'x').trim());
+		git(root, ...change);
+		const { code, output, errors } = await plan(root);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain('No common commit with origin/main');
+
+		const named = await plan(root, ['--base', 'main']);
+		expect(named.code).toBe(0);
+		expect(named.output).toContain('test:rust');
+	});
+
+	it.each([
+		['a base that names no commit', ['--base', 'orign/main']],
+		['a base that only names a folder', ['--base', 'crates']]
+	])('runs nothing with %s', async (_, args) => {
+		const { code, output, errors } = await plan(committed(), args);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain('No checks ran');
+	});
+
+	it('runs nothing when Git cannot list the changed files', async () => {
+		const root = committed();
+		write(root, '.git/index', 'not an index\n');
+		const { code, output, errors } = await plan(root, ['--base', 'HEAD']);
+
+		expect(code).toBe(1);
+		expect(output).toBe('');
+		expect(errors).toContain('No checks ran');
 	});
 });

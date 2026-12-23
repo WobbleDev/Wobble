@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { mainBase, mainRef } from './main-base.ts';
 import { recordState, snapshot, type VerifyRecord } from './verify-record.ts';
 
 const recordDir = join('test-results', 'verify');
@@ -118,8 +119,8 @@ function resultLines(record: VerifyRecord | undefined): string[] {
 // Paths in the record, and in what Git lists, are relative to the repository root.
 process.chdir(git('rev-parse', '--show-toplevel').trim());
 
-const main = ['origin/main', 'main'].find((ref) => attempt(() => git('merge-base', 'HEAD', ref)));
-const base = main ? git('merge-base', 'HEAD', main).trim() : 'HEAD';
+const shared = mainBase();
+const base = shared ?? 'HEAD';
 const changed = [
 	...new Set([
 		...paths('diff', '--name-only', '--no-renames', base),
@@ -131,7 +132,7 @@ console.log(
 	[
 		`Branch: ${git('branch', '--show-current').trim() || 'none (detached HEAD)'}`,
 		`Commit: ${git('log', '-1', '--format=%h %s').trim()}`,
-		`Base: ${main ? `${base.slice(0, 12)}, where this leaves ${main}` : 'HEAD, there is no main'}`,
+		`Base: ${shared ? `${shared.slice(0, 12)}, where this leaves ${mainRef}` : `HEAD, no common commit with ${mainRef}`}`,
 		`Changed and new files (${changed.length}):`,
 		...listed(changed, 20, '  '),
 		...resultLines(newestRecord()),
