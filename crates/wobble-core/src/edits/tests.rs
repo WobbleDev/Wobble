@@ -77,7 +77,7 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
         .execute_batch("INSERT INTO worker_relationships VALUES ('added', 'other')")
         .unwrap();
 
-    assert_eq!(undo(&db, added).unwrap(), Undone::Kept);
+    assert_eq!(undo(&db, "en", added).unwrap(), Undone::Kept);
     assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 2);
     assert_eq!(rows(&db, "SELECT count(*) FROM worker_relationships"), 1);
 }
@@ -95,7 +95,7 @@ fn erase_and_restore_forget_the_edits() {
             &CounterId::new(),
         );
 
-        assert_eq!(undo(&db, added).unwrap(), Undone::Expired, "{path}");
+        assert_eq!(undo(&db, "en", added).unwrap(), Undone::Expired, "{path}");
     }
 }
 

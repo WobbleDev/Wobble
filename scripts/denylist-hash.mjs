@@ -4,11 +4,16 @@
 // sequence is compared with the same hash of every run of up to MAX_TOKENS tokens in the scanned
 // text. Both the spaced form ("ada lovelace") and the joined form ("adalovelace") are hashed, and
 // the text is also tokenized with camelCase boundaries split ("AdaLovelace"), so the usual ways of
-// writing a name in code are covered. Matching is on whole tokens, not substrings.
+// writing a name in code are covered. A joined form is also looked for in any run of tokens, one
+// included, so "adalovelace" matches too. Matching is on whole tokens, not substrings.
 import { createHash } from 'node:crypto';
 
 export const MAX_TOKENS = 8;
 const HASH_LENGTH = 20;
+/** A shorter name is only matched as a whole word: glued, it would turn up inside ordinary words. */
+const GLUED_MIN = 6;
+/** Nor is a longer one: without a limit, one long unbroken string (base64, say) would stall the scan. */
+export const GLUED_MAX = 64;
 const SALT = 'wobble-denylist-v1\0';
 
 const TOKEN = /[\p{L}\p{N}]+/gu;
@@ -38,39 +43,83 @@ export function entriesForPattern(line) {
 	return [...forms].map((form) => `${n}:${digest(form)}`);
 }
 
-/** Parses the secret's value (one "n:hash" per line) into a matcher. */
+/**
+ * Parses the secret's value (one "n:hash" per line) into a matcher. `invalid` counts the non-empty
+ * lines that are not entries, which mean the value was cut short or is something else.
+ */
 export function buildMatcher(secretText) {
 	const byLength = new Map();
+	const all = new Set();
+	let invalid = 0;
 	for (const raw of secretText.split(/\r?\n/)) {
-		const m = /^([1-9]):([0-9a-f]{20})$/.exec(raw.trim());
-		if (!m) continue;
+		const line = raw.trim();
+		if (!line) continue;
+		const m = /^([1-9]):([0-9a-f]{20})$/.exec(line);
+		if (!m) {
+			invalid++;
+			continue;
+		}
 		const n = Number(m[1]);
 		if (!byLength.has(n)) byLength.set(n, new Set());
 		byLength.get(n).add(m[2]);
+		all.add(m[2]);
 	}
-	const lengths = [...byLength.keys()].sort((a, b) => a - b);
+	const longest = Math.max(0, ...byLength.keys());
+	// Files repeat their words, so most runs are hashed once.
+	const seen = new Map();
+	const hashed = (s) => {
+		let found = seen.get(s);
+		// A Map holds at most 2^24 entries.
+		if (seen.size > 4e6) seen.clear();
+		if (found === undefined) seen.set(s, (found = digest(s)));
+		return found;
+	};
 
-	function tokensMatch(tokens) {
-		for (const n of lengths) {
-			const wanted = byLength.get(n);
-			for (let i = 0; i + n <= tokens.length; i++) {
-				const run = tokens.slice(i, i + n);
-				if (wanted.has(digest(run.join(' '))) || (n > 1 && wanted.has(digest(run.join(''))))) {
-					return true;
+	/** Whether a listed name starts at token `i` or inside it, and ends inside a later part of the run. */
+	function gluedMatch(tokens, i) {
+		const first = tokens[i];
+		for (let from = 0; from < first.length; from++) {
+			let joined = '';
+			for (let n = 1; n <= longest && i + n <= tokens.length; n++) {
+				const token = n === 1 ? first.slice(from) : tokens[i + n - 1];
+				const most = Math.min(token.length, GLUED_MAX - joined.length);
+				for (let to = Math.max(1, GLUED_MIN - joined.length); to <= most; to++) {
+					if (all.has(hashed(joined + token.slice(0, to)))) return true;
 				}
+				joined += token;
+				if (joined.length >= GLUED_MAX) break;
 			}
 		}
 		return false;
 	}
 
-	/** Whether one line of text (or a path, or a commit field) holds a denylisted run of tokens. */
-	function lineMatches(line) {
-		if (lengths.length === 0) return false;
-		const plain = tokenize(line);
-		if (tokensMatch(plain)) return true;
-		const camel = tokenize(line, { splitCamel: true });
-		return camel.length !== plain.length && tokensMatch(camel);
+	function tokensMatch(tokens, glued) {
+		for (let i = 0; i < tokens.length; i++) {
+			if (glued && gluedMatch(tokens, i)) return true;
+			let joined = '';
+			for (let n = 1; n <= longest && i + n <= tokens.length; n++) {
+				joined += tokens[i + n - 1];
+				// A joined hash has no spaces, so it can only be the joined form of some entry.
+				if (all.has(hashed(joined))) return true;
+				if (n > 1 && byLength.get(n)?.has(hashed(tokens.slice(i, i + n).join(' ')))) return true;
+			}
+		}
+		return false;
 	}
 
-	return { size: lengths.reduce((sum, n) => sum + byLength.get(n).size, 0), lineMatches };
+	/**
+	 * Whether one line of text (or a path, or a commit field) holds a denylisted run of tokens. With
+	 * `glued`, also one stuck to other letters or digits. That is slower, so it is for what a change
+	 * adds, not for the whole tree.
+	 */
+	function lineMatches(line, { glued = false } = {}) {
+		if (all.size === 0) return false;
+		const plain = tokenize(line);
+		if (tokensMatch(plain, glued)) return true;
+		const camel = tokenize(line, { splitCamel: true });
+		return camel.length !== plain.length && tokensMatch(camel, false);
+	}
+
+	const size = [...byLength.values()].reduce((sum, set) => sum + set.size, 0);
+	return { size, invalid, lineMatches };
 }

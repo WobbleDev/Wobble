@@ -5,6 +5,7 @@
 //! survivor by id inside each holder's value; a merge offers no other replacement.
 
 use crate::common::http::{request, NoIds};
+use crate::common::stored_rows;
 use serde_json::{json, Value};
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Response;
@@ -334,11 +335,7 @@ fn an_incomplete_merge_plan_is_refused_without_writing() {
     let Seeded { fixture, alex, .. } = seeded();
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
-    let before = fixture
-        .db
-        .conn()
-        .query_row("SELECT total_changes()", [], |row| row.get::<_, i64>(0))
-        .unwrap();
+    let before = stored_rows(fixture.db.conn());
     let refused = fixture.send(
         "PUT",
         "/api/attributes",
@@ -346,14 +343,7 @@ fn an_incomplete_merge_plan_is_refused_without_writing() {
     );
     assert_eq!(refused.status, 409, "{:?}", refused.body);
     assert_eq!(refused.body["code"], "configuration_resolution_required");
-    assert_eq!(
-        fixture
-            .db
-            .conn()
-            .query_row("SELECT total_changes()", [], |row| row.get::<_, i64>(0))
-            .unwrap(),
-        before
-    );
+    assert_eq!(stored_rows(fixture.db.conn()), before);
 }
 
 #[test]

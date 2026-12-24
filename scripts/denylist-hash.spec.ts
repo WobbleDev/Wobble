@@ -24,6 +24,18 @@ describe('hashed denylist matching', () => {
 		expect(matcher.lineMatches('quillfeathers')).toBe(false);
 	});
 
+	it('matches a name written as one word', () => {
+		expect(matcher.lineMatches('zorvinqplumbwicktest')).toBe(true);
+		expect(matcher.lineMatches('mail ZORVINQPLUMBWICKTEST@example.test')).toBe(true);
+		expect(matcher.lineMatches('zorvinq_plumbwicktest.json')).toBe(true);
+		expect(matcher.lineMatches('zorvinqplumbwicktests')).toBe(false);
+	});
+
+	it('counts the lines of a secret that are not entries', () => {
+		expect(buildMatcher(`${secretFor('Quillfeather')}\n\n`).invalid).toBe(0);
+		expect(buildMatcher('1:abc\nnot a hash').invalid).toBe(2);
+	});
+
 	it('does not match partial or reordered text', () => {
 		expect(matcher.lineMatches('zorvin plumbwick')).toBe(false);
 		expect(matcher.lineMatches('plumbwick zorvin q test')).toBe(false);

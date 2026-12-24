@@ -2,9 +2,17 @@
 // checked-out files. Replace refs are ignored: a push sends the real objects.
 import { execFileSync } from 'node:child_process';
 
+let quiet = false;
+/** Keep Git's own error text, which can quote a file name, out of this process's output. */
+export const quietGit = () => {
+	quiet = true;
+};
+
 export const git = (args, input) =>
 	execFileSync('git', args, {
 		input,
+		// With `stdio` named, Node no longer passes Git's stderr on.
+		...(quiet && { stdio: 'pipe' }),
 		maxBuffer: 1024 * 1024 * 1024,
 		env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' }
 	});
