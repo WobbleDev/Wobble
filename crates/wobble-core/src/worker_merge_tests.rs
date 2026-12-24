@@ -405,6 +405,7 @@ fn a_change_to_the_kept_worker_stops_undo_and_leaves_the_data() {
         "a note",
         "an answer",
         "an agitation",
+        "a language",
         "a relationship",
         "a deleted neighbour",
         "a draft",
@@ -420,6 +421,7 @@ fn a_change_to_the_kept_worker_stops_undo_and_leaves_the_data() {
             "an agitation" => patch(
                 json!({"field":"agitations","action":"unassign","value":{"id": f.agitations[1]}}),
             ),
+            "a language" => patch(json!({"field":"languages","value":[f.languages[0]]})),
             "a relationship" => {
                 patch(json!({"field":"relationships","action":"remove","value":{"id": c}}))
             }

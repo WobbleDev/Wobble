@@ -11,6 +11,7 @@ use loro::{
     TreeID, TreeParentId, VersionVector, ID,
 };
 use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::attribute_migration::{PositionedWorkerAttributeDefinition, StoredAnswer};
@@ -98,6 +99,14 @@ pub struct ImportedDelta {
 
 fn map_err(e: impl std::fmt::Display) -> Error {
     Error::Message(format!("CRDT error: {e}"))
+}
+
+/// The key, before the writer's peer id, under which a Worker holds a copy of itself for a merge.
+const MERGE_COPY: &str = "merged_as:";
+
+fn merge_copies(worker: &LoroMap) -> Vec<String> {
+    let keys = worker.keys().filter(|key| key.starts_with(MERGE_COPY));
+    keys.filter_map(|key| get_str(worker, &key)).collect()
 }
 
 fn get_str(map: &LoroMap, key: &str) -> Option<String> {
@@ -198,7 +207,8 @@ pub struct RawLanguage {
     pub deleted: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RawWorkerNote {
     pub id: String,
     pub text: String,
@@ -207,7 +217,8 @@ pub struct RawWorkerNote {
     pub deleted: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RawWorker {
     pub id: String,
     pub name: String,
@@ -217,10 +228,23 @@ pub struct RawWorker {
     pub deleted: bool,
     /// Clearable merge pointer: the Undo of a merge clears it.
     pub merged_into: Option<String>,
+    /// The Worker as each device that merged it knew it then, one JSON `RawWorker` each. None
+    /// for a merge made by an older build.
+    #[serde(skip)]
+    pub merged_as: Vec<String>,
     pub attributes: BTreeMap<String, String>,
     pub agitations: BTreeSet<String>,
     pub languages: BTreeSet<String>,
     pub notes: Vec<RawWorkerNote>,
+}
+
+impl RawWorker {
+    /// Whom the copies stored by merges say this Worker was merged into before.
+    pub(crate) fn merges_before(&self) -> Vec<String> {
+        let copies = self.merged_as.iter();
+        let copies = copies.filter_map(|copy| serde_json::from_str::<RawWorker>(copy).ok());
+        copies.filter_map(|copy| copy.merged_into).collect()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -516,6 +540,24 @@ impl WorksiteCrdt {
     pub fn answer_merges(&self) -> BTreeMap<String, String> {
         self.merge_targets(ROOT_ANSWER_MERGES)
     }
+    /// Stores a copy of a Worker about to be merged away, as this device knows it. Each device
+    /// writes its own key, so that two concurrent merges keep both copies, and takes out the
+    /// copies it has seen.
+    pub(crate) fn record_merge_copy(&self, worker_id: &str) -> Result<()> {
+        let Some(held) = self.extract_raw_worker(worker_id) else {
+            return Ok(());
+        };
+        let workers = self.doc.get_map(ROOT_WORKERS);
+        let w = get_or_create_submap(&workers, worker_id)?;
+        for key in w.keys().filter(|key| key.starts_with(MERGE_COPY)) {
+            w.delete(&key).map_err(map_err)?;
+        }
+        let key = format!("{MERGE_COPY}{}", self.peer_id());
+        w.insert(&key, serde_json::to_string(&held)?)
+            .map_err(map_err)?;
+        Ok(())
+    }
+
     pub(crate) fn record_fold(&self, root: &str, id: &str, target: &str) -> Result<()> {
         self.doc.get_map(root).insert(id, target).map_err(map_err)?;
         Ok(())
@@ -599,6 +641,7 @@ impl WorksiteCrdt {
             assessment: get_str(&w, "assessment").unwrap_or_else(|| "Unassessed".to_owned()),
             deleted: get_bool(&w, "deleted").unwrap_or(false),
             merged_into: get_str(&w, "merged_into").filter(|s| !s.is_empty()),
+            merged_as: merge_copies(&w),
             attributes: w_attrs,
             agitations: w_ags,
             languages: w_langs,
@@ -1425,6 +1468,7 @@ impl WorksiteCrdt {
                             .unwrap_or_else(|| "Unassessed".to_owned()),
                         deleted: get_bool(&w, "deleted").unwrap_or(false),
                         merged_into: get_str(&w, "merged_into").filter(|s| !s.is_empty()),
+                        merged_as: merge_copies(&w),
                         attributes: w_attrs,
                         agitations: w_ags,
                         languages: w_langs,
@@ -1523,6 +1567,36 @@ mod hardening {
     }
 
     #[test]
+    fn a_merge_gives_way_only_to_a_worker_that_no_copy_of_it_matches() {
+        let worker = |id: &str| RawWorker {
+            id: id.into(),
+            name: id.into(),
+            ..Default::default()
+        };
+        let mut raw = RawCrdtState {
+            workers: vec![worker("kept"), worker("dup")],
+            ..Default::default()
+        };
+        raw.workers[1].merged_into = Some("kept".into());
+        let edited = RawWorker {
+            phone: "123".into(),
+            ..worker("dup")
+        };
+        let copy = |w: &RawWorker| serde_json::to_string(w).unwrap();
+        for (copies, shown) in [
+            // A merge made by an older build stores none.
+            (vec![], 1),
+            (vec!["not a copy".to_owned()], 1),
+            (vec![copy(&worker("dup"))], 1),
+            (vec![copy(&edited)], 2),
+            (vec![copy(&edited), copy(&worker("dup"))], 1),
+        ] {
+            raw.workers[1].merged_as = copies;
+            assert_eq!(canonicalize(&raw).workers.len(), shown, "{raw:?}");
+        }
+    }
+
+    #[test]
     fn worker_cycles_fold_and_deleted_targets_stay_deleted() {
         for size in [2, 3] {
             let mut raw = RawCrdtState::default();
@@ -1546,6 +1620,7 @@ mod hardening {
                     assessment: "Unassessed".into(),
                     deleted: false,
                     merged_into: Some(((n + 1) % size).to_string()),
+                    merged_as: Vec::new(),
                     attributes: Default::default(),
                     agitations: [id.clone()].into(),
                     languages: [id.clone()].into(),

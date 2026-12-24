@@ -497,6 +497,10 @@ fn plan(
         .collect();
     let mut note_collisions = 0;
     for mut note in parse_notes(&absorbed.notes) {
+        // A duplicate that came back still holds what the first merge copied.
+        if notes.contains(&note) {
+            continue;
+        }
         let id = note
             .get("id")
             .and_then(Value::as_str)
