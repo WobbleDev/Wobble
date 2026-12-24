@@ -35,11 +35,7 @@
 	import { bulkCopy } from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-	import {
-		deleteWorker as deleteWorkerRequest,
-		updateWorkerAttribute,
-		updateWorkerLanguages
-	} from '#lib/client/worker-writes-api.ts';
+	import { saveWorkerBatch } from '#lib/client/worker-writes-api.ts';
 	import MergeDialog from '../../merge/merge-dialog.svelte';
 	import DeleteConfirmDialog from './delete-confirm-dialog.svelte';
 	import MenuSearch from '../filters/menu-search.svelte';
@@ -96,9 +92,7 @@
 
 	const actions = createBulkActions(
 		{
-			updateLanguages: updateWorkerLanguages,
-			updateAttribute: updateWorkerAttribute,
-			deleteWorker: deleteWorkerRequest,
+			saveBatch: saveWorkerBatch,
 			refresh: () => activeWorksite.refresh()
 		},
 		copy

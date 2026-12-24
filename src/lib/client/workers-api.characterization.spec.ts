@@ -26,6 +26,7 @@ import {
 	deleteWorker,
 	editWorkerNote,
 	undoEdit,
+	saveWorkerBatch,
 	updateWorkerAssessment,
 	updateWorkerAttribute,
 	updateWorkerLanguages
@@ -73,12 +74,12 @@ const cases: Case[] = [
 		refused: 'Could not save assessment (HTTP 500).'
 	},
 	{
-		name: 'updateWorkerAssessment with the value an Undo expects',
-		call: () => updateWorkerAssessment('w1', 'Unassessed', 'Leader'),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'assessment', value: 'Unassessed', expected: 'Leader' },
-		refused: 'Could not save assessment (HTTP 500).'
+		name: 'saveWorkerBatch',
+		call: () => saveWorkerBatch([{ id: 'w1', delete: true }]),
+		method: 'POST',
+		path: '/api/workers/batch',
+		body: { patches: [{ id: 'w1', delete: true }] },
+		refused: 'Could not save the change (HTTP 500).'
 	},
 	{
 		name: 'updateWorkerLanguages',

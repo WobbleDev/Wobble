@@ -773,7 +773,7 @@ fn an_unchanged_assessment_is_answered_and_queues_nothing() {
 #[test]
 fn an_invalid_assessment_is_refused_and_nothing_is_written() {
     let invalid = "Invalid assessment value.";
-    let shape = "Assessment patch must contain only the field, value and expected.";
+    let shape = "Assessment patch must contain only the field and value.";
     let assessed = Assessed::new(true);
     let before = assessed.stored();
 

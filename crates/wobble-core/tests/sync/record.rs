@@ -256,12 +256,6 @@ fn a_refused_change_saves_and_sends_nothing() {
             json!({ "field": "name", "value": "New" }),
         ),
         (
-            409,
-            "PATCH",
-            &f.worker,
-            json!({ "field": "assessment", "value": "Leader", "expected": "Hostile" }),
-        ),
-        (
             400,
             "PATCH",
             &f.worker,

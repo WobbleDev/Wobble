@@ -12,6 +12,7 @@
 		deleteWorkerNote,
 		editWorkerNote,
 		removeWorkerRelationship,
+		saveWorkerBatch,
 		unassignWorkerAgitation,
 		updateWorkerAssessment,
 		updateWorkerAttribute,
@@ -36,6 +37,7 @@
 		createWorkerEdits({
 			writeAssessment: updateWorkerAssessment,
 			writeText: updateWorkerField,
+			writeBatch: saveWorkerBatch,
 			refresh: () => activeWorksite.refresh()
 		})
 	);

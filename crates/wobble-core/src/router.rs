@@ -63,6 +63,9 @@ pub(crate) fn dispatch_keyed(
         ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
             workers::post_worker(db, request, id_source)
         }),
+        ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
+            workers::post_batch(db, request, id_source)
+        }),
         ("POST", "/api/undo") => undo::post_undo(db, request),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/views") => views::get_views(db, request),

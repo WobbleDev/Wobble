@@ -478,7 +478,6 @@
     },
     "status": 200,
     "body": {
-      "previousAssessment": "Unassessed",
       "worker": {
         "agitations": [],
         "assessment": "Supporter",
@@ -508,6 +507,21 @@
       "kept": 0,
       "restored": 1
     }
+  },
+  {
+    "method": "POST",
+    "path": "/api/workers/batch",
+    "requestBody": {
+      "patches": [
+        {
+          "field": "assessment",
+          "id": "00000000-0000-4000-8000-000000000009",
+          "value": "Leader"
+        }
+      ]
+    },
+    "status": 200,
+    "body": {}
   },
   {
     "method": "POST",
@@ -544,20 +558,6 @@
     "body": {
       "code": "undo_expired",
       "message": "This edit can no longer be undone."
-    }
-  },
-  {
-    "method": "PATCH",
-    "path": "/api/workers/00000000-0000-4000-8000-000000000005",
-    "requestBody": {
-      "expected": "Leader",
-      "field": "assessment",
-      "value": "Supporter"
-    },
-    "status": 409,
-    "body": {
-      "code": "assessment_changed",
-      "message": "The assessment is not the expected one."
     }
   },
   {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import type { Worker } from '#lib/domain-vocabulary.ts';
 	import DeleteConfirmDialog from '../data-table/bulk-actions/delete-confirm-dialog.svelte';
 	import { createDataTableActionState } from '../data-table/bulk-actions/action-state.svelte.ts';
@@ -9,10 +10,10 @@
 
 	type Props = {
 		worker: Worker;
-		onDelete: (workerId: string) => Promise<void>;
+		onDelete: (workerId: string) => Promise<EditNumber>;
 		/** Reloads the Workers table; kept apart from `onDelete` so a reload failure is not a delete failure. */
 		refresh: () => Promise<void>;
-		/** Told when the deletion landed but the Workers table could not be reloaded. */
+		/** Told once the deletion landed, with its Undo. */
 		onReport: (report: DataTableEditReport) => void;
 		/** Called before the write, while the row is still in the table, so focus can follow it. */
 		onBeforeDelete?: (workerId: string) => void;
@@ -32,8 +33,9 @@
 		onBeforeDelete?.(worker.id);
 		const outcome: { report?: DataTableEditReport } = {};
 		await deletion.run(async () => {
-			// A delete answers no edit number: it has no Undo, only a reload that can be retried.
 			outcome.report = await runSingleEdit({
+				workerId: worker.id,
+				removes: true,
 				workerName: worker.name,
 				apply: () => onDelete(worker.id),
 				refresh,
@@ -49,7 +51,7 @@
 			return;
 		}
 		alertOpen = false;
-		if (report.refreshError) onReport(report);
+		onReport(report);
 		// The dialog's own trigger unmounts with the record: hand focus back to the table.
 		onAfterDelete?.();
 	}

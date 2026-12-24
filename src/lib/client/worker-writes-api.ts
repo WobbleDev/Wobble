@@ -1,4 +1,3 @@
-import type { AssessmentReply } from '#lib/client/generated/AssessmentReply.ts';
 import type { WorkerReply } from '#lib/client/generated/WorkerReply.ts';
 import type {
 	AssessmentOption,
@@ -11,13 +10,7 @@ import type {
 	WorkerTextField
 } from '#lib/domain-vocabulary.ts';
 import { decodeImportResult, type ImportResult } from './api-decode.ts';
-import {
-	jsonInit,
-	requestEdit,
-	requestJson,
-	requestVoid,
-	type EditNumber
-} from './request-json.ts';
+import { jsonInit, requestEdit, requestJson, type EditNumber } from './request-json.ts';
 
 /** Sends one Worker patch and answers the edit's number; no caller reads the reply body. */
 async function patchWorker(
@@ -55,21 +48,33 @@ export function updateWorkerAttribute(
 	);
 }
 
-/**
- * Saves an Assessment, and answers the value it replaced. With `expected`, which is what a
- * bulk Undo sends, the core refuses with `assessment_changed` when something else is stored.
- */
-export async function updateWorkerAssessment(
+export function updateWorkerAssessment(
 	workerId: string,
-	assessment: AssessmentOption,
-	expected?: AssessmentOption
-): Promise<AssessmentReply & { edit: EditNumber }> {
-	const { body, edit } = await requestEdit(
-		`/api/workers/${encodeURIComponent(workerId)}`,
-		jsonInit('PATCH', { field: 'assessment', value: assessment, expected }),
+	assessment: AssessmentOption
+): Promise<EditNumber> {
+	return patchWorker(
+		workerId,
+		{ field: 'assessment', value: assessment },
 		(status) => `Could not save assessment (HTTP ${status}).`
 	);
-	return { ...(body as AssessmentReply), edit };
+}
+
+/** One Worker's part of a bulk change: the Worker's id with a patch, or with `delete`. */
+export type WorkerBatchEntry = { id: string } & (
+	| { delete: true }
+	| { field: 'assessment'; value: AssessmentOption }
+	| { field: 'languages'; value: string[] }
+	| { attributeId: string; value: WorkerAttributeValue }
+);
+
+/** Changes several Workers in one edit, all of them or none, and answers its number. */
+export async function saveWorkerBatch(patches: WorkerBatchEntry[]): Promise<EditNumber> {
+	const { edit } = await requestEdit(
+		'/api/workers/batch',
+		jsonInit('POST', { patches }),
+		(status) => `Could not save the change (HTTP ${status}).`
+	);
+	return edit;
 }
 
 /** Writes one of the Worker's free-text fields. The core validates the value. */
@@ -166,12 +171,13 @@ export function unassignWorkerAgitation(
 	);
 }
 
-export async function deleteWorker(workerId: string): Promise<void> {
-	await requestVoid(
+export async function deleteWorker(workerId: string): Promise<EditNumber> {
+	const { edit } = await requestEdit(
 		`/api/workers/${encodeURIComponent(workerId)}`,
 		{ method: 'DELETE' },
 		(status) => `Could not delete worker (HTTP ${status}).`
 	);
+	return edit;
 }
 
 /**

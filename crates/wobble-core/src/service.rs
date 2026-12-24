@@ -15,7 +15,7 @@ use crate::attribute_persistence::{
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 use crate::language_persistence::{find_unknown_language_ids, save_worker_languages};
-use crate::operations::workers::edit::{edit_worker, WorkerEdit, WorkerEditResult};
+use crate::operations::workers::edit::{edit_worker, WorkerEdit};
 use crate::phone::clean_import_phone;
 use crate::relationship_persistence::{
     add_relationship_pair, has_invalid_relationship, relationship_exists, remove_relationship_pair,
@@ -1004,12 +1004,6 @@ pub enum WorkerPatchOutcome {
     Updated {
         worker: Box<Worker>,
     },
-    AssessmentSaved {
-        worker: Box<Worker>,
-        previous: String,
-    },
-    /// The stored Assessment is not the one the request expected. Nothing was written.
-    AssessmentChanged,
     NotFound,
     /// An Agitation or Language id the Worksite does not have.
     InvalidVocabulary {
@@ -1029,27 +1023,6 @@ impl From<Option<Worker>> for WorkerPatchOutcome {
             },
             None => Self::NotFound,
         }
-    }
-}
-
-impl From<WorkerEditResult> for WorkerPatchOutcome {
-    fn from(result: WorkerEditResult) -> Self {
-        match result {
-            WorkerEditResult::Saved { before, after } => Self::AssessmentSaved {
-                worker: after,
-                previous: before.assessment,
-            },
-            WorkerEditResult::NotFound => Self::NotFound,
-            WorkerEditResult::Changed => Self::AssessmentChanged,
-        }
-    }
-}
-
-/// A text edit answers with the Worker alone.
-fn text_outcome(result: WorkerEditResult) -> WorkerPatchOutcome {
-    match result {
-        WorkerEditResult::Saved { after, .. } => WorkerPatchOutcome::Updated { worker: after },
-        other => other.into(),
     }
 }
 
@@ -1109,9 +1082,9 @@ pub fn patch_worker_from_payload(
     };
 
     let outcome: WorkerPatchOutcome = match patch {
-        WorkerPatch::Assessment { value, expected } => match worksite {
+        WorkerPatch::Assessment { value } => match worksite {
             Some(worksite) => {
-                let edit = WorkerEdit::Assessment { value, expected };
+                let edit = WorkerEdit::Assessment(value);
                 edit_worker(conn, worksite, worker_id, &edit)?.into()
             }
             None => WorkerPatchOutcome::NotFound,
@@ -1134,7 +1107,7 @@ pub fn patch_worker_from_payload(
         WorkerPatch::Text { field, value } => match worksite {
             Some(worksite) => {
                 let edit = WorkerEdit::Text { field, value };
-                text_outcome(edit_worker(conn, worksite, worker_id, &edit)?)
+                edit_worker(conn, worksite, worker_id, &edit)?.into()
             }
             None => WorkerPatchOutcome::NotFound,
         },
