@@ -44,3 +44,35 @@ fn an_edit_that_answers_an_error_or_fails_after_writing_leaves_nothing() {
     assert_eq!(saved.unwrap().status, 200);
     assert_eq!(rows(&db, written), 1);
 }
+
+/// Sync has no operation for a deleted Worker yet. Saving it anyway would leave the devices apart.
+#[test]
+fn a_change_sync_cannot_send_is_refused() {
+    use crate::sync::capture::{enable_worksite_sync, save_device_identity};
+    use crate::sync::{crypto::DeviceIdentity, SyncMode};
+
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let conn = db.conn();
+    conn.execute_batch(
+        "DELETE FROM worker_attributes; \
+         INSERT INTO workers SELECT 'w', id, 'Ada Example', '', '', 'Unassessed', '[]' \
+         FROM worksites",
+    )
+    .unwrap();
+    let worksite: String = conn
+        .query_row("SELECT id FROM worksites", [], |row| row.get(0))
+        .unwrap();
+    let device = DeviceIdentity::generate("dev-a".to_owned()).unwrap();
+    save_device_identity(conn, &device).unwrap();
+    enable_worksite_sync(conn, &worksite, SyncMode::AlwaysAvailableDropbox, None).unwrap();
+    let queued = rows(&db, "SELECT count(*) FROM sync_outbox");
+
+    let refused = save(&db, "en", || {
+        conn.execute("DELETE FROM workers WHERE id = 'w'", [])?;
+        Ok(json_response(200, json!({})))
+    });
+
+    assert!(refused.is_err());
+    assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1);
+    assert_eq!(rows(&db, "SELECT count(*) FROM sync_outbox"), queued);
+}

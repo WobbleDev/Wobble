@@ -114,3 +114,23 @@ fn a_change_of_case_is_recorded() {
         [(text("pay"), text("Pay"))]
     );
 }
+
+/// Merging one Agitation into another moves its assignments this way.
+#[test]
+fn a_row_whose_key_changes_is_one_row_gone_and_another_there() {
+    let db = Db::open(":memory:").unwrap();
+    db.conn()
+        .execute_batch(
+            "INSERT INTO worksites (id, name) VALUES ('ws', 'Example Works');
+             INSERT INTO workers VALUES ('w', 'ws', 'Ada Example', '', '', 'Unassessed', '[]');
+             INSERT INTO agitations (id, worksite_id, text) VALUES ('a', 'ws', 'Pay'), ('b', 'ws', 'Hours');
+             INSERT INTO worker_agitations VALUES ('w', 'a')",
+        )
+        .unwrap();
+    let link = |id: &str| serde_json::json!(["w", id]).as_array().cloned();
+
+    assert_eq!(
+        record(&db, "UPDATE worker_agitations SET agitation_id = 'b'"),
+        [(link("a"), None), (None, link("b"))]
+    );
+}

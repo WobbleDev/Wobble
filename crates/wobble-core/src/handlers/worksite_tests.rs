@@ -304,7 +304,7 @@ fn put_worksite_refuses_the_retired_target_name_without_writing() {
 
 #[test]
 fn put_worksite_keeps_the_name_when_the_goal_write_fails() {
-    let (db, _ids) = seeded();
+    let (db, ids) = seeded();
     let id = first_worksite(&db);
     // Stands in for an I/O error on the second write.
     db.conn()
@@ -314,7 +314,7 @@ fn put_worksite_keeps_the_name_when_the_goal_write_fails() {
         )
         .unwrap();
 
-    let result = put_worksite(
+    let response = dispatch(
         &db,
         &request_for(
             "PUT",
@@ -322,9 +322,10 @@ fn put_worksite_keeps_the_name_when_the_goal_write_fails() {
             &id,
             Some(json!({ "name": "Renamed", "committeeGoal": 12 })),
         ),
+        &ids,
     );
 
-    assert!(result.is_err());
+    assert_eq!(response.status, 500);
     assert_eq!(
         find_worksite(db.conn(), &id).unwrap().unwrap().name,
         "My Worksite"

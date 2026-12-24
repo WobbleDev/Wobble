@@ -20,7 +20,25 @@ struct Table {
 }
 
 /// The recorded tables, with every column each one has. Parents come before their children.
-const TABLES: [Table; 7] = [
+const TABLES: [Table; 9] = [
+    Table {
+        name: "worksites",
+        keys: 1,
+        columns: &["id", "name", "committee_goal"],
+    },
+    Table {
+        name: "saved_views",
+        keys: 1,
+        columns: &[
+            "id",
+            "worksite_id",
+            "name",
+            "kind",
+            "snapshot",
+            "created_at",
+            "updated_at",
+        ],
+    },
     Table {
         name: "agitations",
         keys: 1,
