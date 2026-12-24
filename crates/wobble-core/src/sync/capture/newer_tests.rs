@@ -104,6 +104,16 @@ impl Device {
 
     /// The same data, as a Wobble that writes `version` would send it.
     fn reseal(&self, bytes: &[u8], version: u32) -> Vec<u8> {
+        self.reseal_content(bytes, version, |content| content)
+    }
+
+    /// [`Self::reseal`], with the content as `change` leaves it.
+    fn reseal_content(
+        &self,
+        bytes: &[u8],
+        version: u32,
+        change: impl FnOnce(Vec<u8>) -> Vec<u8>,
+    ) -> Vec<u8> {
         let conn = self.db.conn();
         let (epoch, id, key, registry) = load_current_epoch_material(conn, &self.ws).unwrap();
         let (header, body, _) =
@@ -117,7 +127,7 @@ impl Device {
             &load_device_identity(conn).unwrap().unwrap(),
             &self.ws,
             body.parents,
-            body.crdt_bytes,
+            change(body.crdt_bytes),
         )
         .unwrap()
         .1
@@ -222,6 +232,30 @@ fn a_newer_change_is_held_through_a_restart_and_applies_after_the_update() {
 }
 
 #[test]
+fn a_device_holding_a_newer_change_keeps_the_history_it_builds_on() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    a.add_worker("Test Early");
+    b.receive(&a.drain()[0]).unwrap();
+    // Both devices edit at once: A on the newer Wobble, B on this one.
+    a.add_worker("Test Nia");
+    b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+    b.add_worker("Test Bo");
+    a.receive(&b.drain()[0]).unwrap();
+    let ack = a.reseal(&seal_peer_ack(a.db.conn(), &a.ws).unwrap(), NEWER);
+    apply_peer_ack(b.db.conn(), &b.ws, &ack).unwrap();
+
+    let ids = gc_candidates(b.db.conn(), &b.ws).unwrap();
+    assert_eq!(ids.len(), 1);
+    let compact = || compact_for_gc(b.db.conn(), &b.ws, &ids).unwrap();
+    assert!(
+        compact().is_none(),
+        "A's change still builds on that history"
+    );
+    as_build(NEWER, || assert!(b.retry()));
+    assert!(b.has_worker("Test Nia"));
+}
+
+#[test]
 fn a_newer_snapshot_held_across_a_key_rotation_applies_after_the_update() {
     let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
     let c = join(&a, "dev-c", SyncMode::AlwaysAvailableDropbox);
@@ -244,6 +278,40 @@ fn a_newer_snapshot_held_across_a_key_rotation_applies_after_the_update() {
 
     as_build(NEWER, || assert!(b.retry()));
     assert!(b.has_worker("Test Nia"));
+    assert_eq!(b.count("sync_pending_envelopes"), 0);
+}
+
+#[test]
+fn a_removed_devices_newer_change_is_judged_only_once_it_can_be_read() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    let c = join(&a, "dev-c", SyncMode::AlwaysAvailableDropbox);
+    for bytes in a.drain() {
+        apply_remote_key_rotation_on_db(&b.db, &b.ws, &bytes).unwrap();
+    }
+    c.drain();
+    // One change reaches A before C is removed, so it is inside the cutoff. One does not.
+    c.add_worker("Test Seen");
+    let seen = c.reseal(&c.drain()[0], NEWER);
+    as_build(NEWER, || a.receive(&seen)).unwrap();
+    c.add_worker("Test Unseen");
+    let written = c.drain().remove(0);
+    let unseen = c.reseal(&written, NEWER);
+    // Content laid out as only the newer Wobble knows it.
+    let unreadable = c.reseal_content(&written, NEWER, |_| vec![0; 8]);
+    let rotation = revoke_peer_and_rotate_on_db(&a.db, &a.ws, &c.id, None).unwrap();
+
+    let held = |bytes: &[u8]| matches!(b.receive(bytes), Ok(ApplyDataOutcome::Deferred { .. }));
+    // One arrives before the removal and is retried by it, the others after.
+    assert!(held(&seen));
+    apply_remote_key_rotation_on_db(&b.db, &b.ws, &rotation).unwrap();
+    assert!(held(&unseen), "this build cannot judge it yet");
+    assert!(held(&unreadable), "nor what it cannot even parse");
+    assert!(!b.retry());
+    assert_eq!(b.count("sync_pending_envelopes"), 3);
+
+    as_build(NEWER, || assert!(b.retry()));
+    assert!(b.has_worker("Test Seen"));
+    assert!(!b.has_worker("Test Unseen"), "past the cutoff");
     assert_eq!(b.count("sync_pending_envelopes"), 0);
 }
 

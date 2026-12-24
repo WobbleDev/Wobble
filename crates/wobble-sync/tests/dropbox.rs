@@ -1137,6 +1137,21 @@ impl Peer {
         self.with_db(|db| Ok(dispatch(db, &request, &RandomId).body))
             .unwrap()
     }
+    /// As many held envelopes as there is room for, from an epoch so far ahead that nothing
+    /// here ever tries to read them.
+    fn fill_the_hold(&self) {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| {
+            db.conn().execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1024)
+                 INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                 SELECT ?1, randomblob(32), 999, x'00' FROM n",
+                [&ws],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
     fn held(&self) -> i64 {
         self.with_db(|db| {
             Ok(db
@@ -1157,14 +1172,13 @@ async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
         a.api(&s).enable(&a.ws()).await.unwrap();
         a.add(&s, &b, "b").await;
         a.deliver(&s).await;
-        let cb = b.coordinator(&s);
-        cb.start_after_unlock().await.unwrap();
-        until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
-        let cursor = b.site().dropbox_cursor;
         a.edit("Newer");
         a.deliver_as_newer(&s).await;
-        // The cursor moves past the file, so what it held has to be stored here.
-        until(|| b.site().dropbox_cursor != cursor).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        // A saved cursor is past every file in the folder, the newer change included, so
+        // what was in it has to be stored here by now.
+        until(|| b.site().dropbox_cursor.is_some()).await;
         assert_eq!(b.held(), 1, "the newer change was skipped for good");
         assert_ne!(b.name(), "Newer");
         assert_eq!(b.status()["needsUpdate"], true);
@@ -1217,25 +1231,14 @@ async fn a_full_hold_leaves_the_page_unread_and_still_sends_this_devices_changes
         let cb = b.coordinator(&s);
         cb.start_after_unlock().await.unwrap();
         until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
-        {
-            let _paused = cb.quiesce().await;
-            let ws = b.site().worksite_id;
-            // From an epoch far ahead, so nothing here ever tries to read them.
-            b.with_db(|db| {
-                db.conn().execute(
-                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1024)
-                     INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
-                     SELECT ?1, randomblob(32), 999, x'00' FROM n",
-                    [&ws],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-        }
-        let cursor = b.site().dropbox_cursor;
+        // Set up while B's worker is stopped, so its next pass finds all of it.
+        let paused = cb.quiesce().await;
+        b.fill_the_hold();
         a.edit("Newer");
         a.deliver_as_newer(&s).await;
         b.set_goal(23);
+        let cursor = b.site().dropbox_cursor;
+        paused.resume().unwrap();
         until(|| {
             b.with_db(|db| list_pending_outbox(db.conn(), &b.site_id(db)?, 1))
                 .unwrap()
@@ -1243,6 +1246,72 @@ async fn a_full_hold_leaves_the_page_unread_and_still_sends_this_devices_changes
         })
         .await;
         assert_eq!(b.site().dropbox_cursor, cursor);
+        assert_eq!(b.held(), 1024);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_full_hold_sends_even_when_the_same_page_calls_for_a_snapshot() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
+        {
+            let _paused = cb.quiesce().await;
+            b.fill_the_hold();
+            b.set_goal(23);
+            // A change from a key branch B does not hold, which B answers by asking for a
+            // snapshot, and then a snapshot from a newer Wobble, which it has no room for.
+            let (fork, newer) = a
+                .with_db(|db| {
+                    let (epoch, id, key, registry) = load_current_epoch_material(db.conn(), &ws)?;
+                    let me = load_device_identity(db.conn())?.unwrap();
+                    let mut other = id;
+                    other[0] ^= 1;
+                    let fork = DataEnvelope::seal(
+                        DataEnvelopeKind::Delta,
+                        epoch,
+                        other,
+                        &key,
+                        &me,
+                        &ws,
+                        vec![],
+                        vec![],
+                    )?
+                    .1;
+                    let snapshot = seal_snapshot(db.conn(), &ws)?;
+                    let (header, body, _) =
+                        DataEnvelope::open(&snapshot, &ws, epoch, &id, &key, &registry)?;
+                    let newer = DataEnvelope::seal_as_version(
+                        SYNC_SCHEMA_VERSION + 1,
+                        header.kind,
+                        epoch,
+                        id,
+                        &key,
+                        &me,
+                        &ws,
+                        body.parents,
+                        body.crdt_bytes,
+                    )?
+                    .1;
+                    Ok((fork, newer))
+                })
+                .unwrap();
+            let mut state = s.state();
+            let folder = state.folders.get_mut("1").unwrap();
+            folder.inject(fork);
+            folder.inject(newer);
+        }
+        until(|| b.pending().is_empty()).await;
         assert_eq!(b.held(), 1024);
         cb.shutdown().await.unwrap();
     })

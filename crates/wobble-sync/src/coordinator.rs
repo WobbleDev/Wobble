@@ -499,7 +499,8 @@ impl<H: Host> Worker<H> {
             progress.discover = true;
             return Ok(());
         }
-        if recover {
+        // Full, a snapshot has nowhere to go either; the unread page asks for it again.
+        if recover && !full {
             self.recover_snapshot(&current).await?;
             progress.acknowledged = None;
         }

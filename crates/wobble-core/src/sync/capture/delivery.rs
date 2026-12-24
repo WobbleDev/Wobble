@@ -814,6 +814,15 @@ pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<O
         if has_outbox(conn, ws)? {
             return Ok(None);
         }
+        // What is held may build on history that compaction would drop.
+        let holds: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
+            [ws],
+            |r| r.get(0),
+        )?;
+        if holds {
+            return Ok(None);
+        }
         let Some(f) = compute_f_ack(conn, ws)? else {
             return Ok(None);
         };
