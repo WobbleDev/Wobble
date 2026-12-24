@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/client/api-error.ts';
 import type { AssessmentOption } from '#lib/domain-vocabulary.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { worker } from '#lib/testing/builders.ts';
 import { createWorkerEdits } from './worker-edits.ts';
 
@@ -77,11 +78,23 @@ describe('one Assessment edit', () => {
 		expect(undoEdit).toHaveBeenCalledTimes(1);
 	});
 
-	it('reports an Undo the core refused as a failed Undo, which can be tried again', async () => {
+	it('says an edit the core has forgotten cannot be undone, and offers no second try', async () => {
 		const { edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
 		undoEdit.mockRejectedValueOnce(new ApiError(409, 'gone', 'undo_expired'));
-		expect(await report.undo!()).toMatchObject({ restored: 0, remaining: 1, error: 'gone' });
+		expect(await report.undo!()).toMatchObject({
+			restored: 0,
+			remaining: 0,
+			error: null,
+			keptMessage: m.workers_change_undo_expired()
+		});
+	});
+
+	it('reports any other failed Undo as one to try again', async () => {
+		const { edits } = setup();
+		const report = await edits.setAssessment(ada, 'Leader');
+		undoEdit.mockRejectedValueOnce(new Error('offline'));
+		expect(await report.undo!()).toMatchObject({ restored: 0, remaining: 1, error: 'offline' });
 	});
 
 	it('reads again, and never writes again, when only the refresh failed', async () => {

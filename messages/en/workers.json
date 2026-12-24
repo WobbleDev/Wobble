@@ -380,5 +380,6 @@
 	"workers_show_edited_worker": "Show edited worker",
 	"workers_undo_assessments_kept_all": "Every Assessment was changed again since, so nothing was undone.",
 	"workers_undo_assessments_kept_some": "Undone for {restored} of {total} workers. The rest had a newer Assessment, which was left as it is.",
+	"workers_change_undo_expired": "This change can no longer be undone.",
 	"workers_undo_kept": "{worker} was changed again since, so that was left as it is."
 }

@@ -233,18 +233,27 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 
 	const refreshError = await reload(edit.refresh, edit.fallback);
 	const { refresh, workerId, workerName, onUndone } = edit;
+	// The core no longer remembers the edit, so trying again could not work.
+	let expired = false;
 	const undo =
 		typeof number === 'number'
 			? resumableUndo(
 					[number],
 					async (saved) => {
-						if ((await undoEdit(saved)).kept > 0) return 'kept';
+						try {
+							if ((await undoEdit(saved)).kept > 0) return 'kept';
+						} catch (error) {
+							if (errorCodeOf(error) !== 'undo_expired') throw error;
+							expired = true;
+							return 'kept';
+						}
 						onUndone?.();
 					},
 					refresh,
 					edit.fallback,
 					workerId ? () => workerId : undefined,
-					() => m.workers_undo_kept({ worker: workerName })
+					() =>
+						expired ? m.workers_change_undo_expired() : m.workers_undo_kept({ worker: workerName })
 				)
 			: undefined;
 

@@ -115,7 +115,9 @@ Getting it to other devices:
 
 11. **Sync document:** `crates/wobble-core/src/sync/crdt.rs`. Add it to `RawWorker`, to the two
     places that read it back, to `seed_into`, to `upsert_worker` and to the list in
-    `apply_worker_changes`. Without that last one, an edit never leaves this device.
+    `apply_worker_changes`, which bulk changes and merges use. A change to one Worker uses
+    `TABLES` in `crates/wobble-core/src/edits/record.rs` and `tell_worker` in
+    `crates/wobble-core/src/edits/feed.rs`: add it to both.
 12. **Capture:** `crates/wobble-core/src/sync/capture/hooks.rs`, in `worker_to_update`.
 13. **Projection:** `crates/wobble-core/src/sync/canonicalize.rs`, which writes synced Workers back
     to the database. Add it to `CanonicalWorker`, `canonicalize`, `project_to_sqlite` and

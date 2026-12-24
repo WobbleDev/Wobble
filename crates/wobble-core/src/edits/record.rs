@@ -170,10 +170,14 @@ impl Row {
     }
 }
 
-/// A recorded column as SQLite takes it back. Every recorded column is text or null.
-fn sql(value: &Value) -> Sql {
+/// A recorded column as SQLite takes it back. Every recorded column is text, a number or null.
+pub(super) fn sql(value: &Value) -> Sql {
     match value {
         Value::String(text) => Sql::Text(text.clone()),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => Sql::Integer(whole),
+            None => number.as_f64().map_or(Sql::Null, Sql::Real),
+        },
         _ => Sql::Null,
     }
 }
