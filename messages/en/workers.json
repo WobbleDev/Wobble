@@ -331,7 +331,6 @@
 	"workers_merge_stale": "The workers changed. Review again.",
 	"workers_merge_failed": "Could not merge the workers.",
 	"workers_merge_done": "Merged {absorbed} into {survivor}",
-	"workers_merge_undo_expired": "This merge can no longer be undone.",
 	"workers_merge_undo_failed": "Could not undo the merge.",
 	"workers_import_table_attributes": "Attributes",
 	"workers_import_attribute_empty_entry": "{attribute}: no answer in entry {position}",

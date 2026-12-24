@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { activeWorksiteHeaderName } from './api.ts';
+import { activeWorksiteHeaderName, shimDatabaseHeaderName } from './api.ts';
 import { TEST_PASSPHRASE } from './fixtures.ts';
 import type { Scenario } from './scenarios/workers-filtered.ts';
 
@@ -16,14 +16,20 @@ export type CoreScenario = Scenario & {
 	shimEnv: Record<string, string>;
 };
 
-/** Own the PID, database and port; a lifecycle test never stops the suite's server. */
+/**
+ * Own the PID, database and port; a lifecycle test never stops the suite's server. With
+ * `WOBBLE_DB_PATH: ':memory:'` in `env` there is no file to unlock, and `headers` must go
+ * with every request.
+ */
 export async function ownedShim(
 	requests: APIRequest,
 	legacyFixture?: string,
 	env: Record<string, string> = {}
 ) {
 	const directory = await mkdtemp(join(tmpdir(), 'wobble-boot-'));
-	const database = join(directory, 'owned.sqlite');
+	const inMemory = env.WOBBLE_DB_PATH === ':memory:';
+	const database = inMemory ? ':memory:' : join(directory, 'owned.sqlite');
+	const headers: Record<string, string> = inMemory ? { [shimDatabaseHeaderName]: 'owned' } : {};
 	if (legacyFixture) {
 		// A plaintext database from before encryption, built from its SQL dump.
 		// Imported here: Node 22 warns on every load of `node:sqlite`.
@@ -41,6 +47,13 @@ export async function ownedShim(
 	let port = 0;
 	let url = '';
 	let request = await requests.newContext();
+	const connect = async (extra: Record<string, string> = {}) => {
+		await request.dispose();
+		request = await requests.newContext({
+			baseURL: url,
+			extraHTTPHeaders: { ...headers, ...extra }
+		});
+	};
 	async function reserve() {
 		const reservation = createServer();
 		await new Promise<void>((done, reject) => {
@@ -55,8 +68,7 @@ export async function ownedShim(
 			reservation.close((error) => (error ? reject(error) : done()))
 		);
 		url = 'http://127.0.0.1:' + port;
-		await request.dispose();
-		request = await requests.newContext({ baseURL: url });
+		await connect();
 	}
 	await reserve();
 	const binary =
@@ -108,18 +120,16 @@ export async function ownedShim(
 	}
 	/** Creates the passphrase and first Worksite; later requests name that Worksite. */
 	async function createWorksite() {
-		const booted = await request.post('/api/boot-create', {
-			data: { passphrase: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }
-		});
-		expect(booted.status(), await booted.text()).toBe(200);
+		if (!inMemory) {
+			const booted = await request.post('/api/boot-create', {
+				data: { passphrase: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }
+			});
+			expect(booted.status(), await booted.text()).toBe(200);
+		}
 		const created = await request.post('/api/worksite');
 		expect(created.status(), await created.text()).toBe(201);
 		const { worksite } = (await created.json()) as { worksite: { id: string } };
-		await request.dispose();
-		request = await requests.newContext({
-			baseURL: url,
-			extraHTTPHeaders: { [activeWorksiteHeaderName]: worksite.id }
-		});
+		await connect({ [activeWorksiteHeaderName]: worksite.id });
 		return worksite;
 	}
 	return {
@@ -128,6 +138,7 @@ export async function ownedShim(
 		},
 		directory,
 		database,
+		headers,
 		/** The running shim's process id. */
 		get pid() {
 			return child?.pid;

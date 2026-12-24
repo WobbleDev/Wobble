@@ -114,9 +114,8 @@ Showing and editing it, in TypeScript:
 Getting it to other devices:
 
 11. **Sync document:** `crates/wobble-core/src/sync/crdt.rs`. Add it to `RawWorker`, to the two
-    places that read it back, to `seed_into`, to `upsert_worker` and to the list in
-    `apply_worker_changes`, which bulk changes and merges use. A change to one Worker uses
-    `TABLES` in `crates/wobble-core/src/edits/record.rs` and `tell_worker` in
+    places that read it back, to `seed_into` and to `upsert_worker`. An edit of an existing
+    Worker uses `TABLES` in `crates/wobble-core/src/edits/record.rs` and `tell_worker` in
     `crates/wobble-core/src/edits/feed.rs`: add it to both.
 12. **Capture:** `crates/wobble-core/src/sync/capture/hooks.rs`, in `worker_to_update`.
 13. **Projection:** `crates/wobble-core/src/sync/canonicalize.rs`, which writes synced Workers back
@@ -132,8 +131,8 @@ A whole-record save must contain every text field, so many existing Rust tests a
 their Worker bodies include the new one.
 
 Then run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
-to rewrite `contract/fixtures/responses.json`, make `e2e/mock-api.ts` reply the same way, and run
-`npm run verify`. `contract/vocabulary.json` changes only for a field with a fixed set of choices.
+to rewrite `contract/fixtures/responses.json`, and run `npm run verify`.
+`contract/vocabulary.json` changes only for a field with a fixed set of choices.
 A new route is needed only if the existing Worker routes cannot carry the field. CSV import does not
 pick the field up by itself; see `src/lib/features/workers/contact-import/`.
 
@@ -165,9 +164,9 @@ its code. Add it to the sidebar's list in `src/lib/shell/navigation-rail.svelte`
 - `npm run test:rust` — format, clippy, and the Rust tests (including `contract_responses.rs` across the `core`, `sync`, and `storage` binaries).
 - `npm run check` — the type check.
 - `npm run lint` — formatting and style.
-- `npm run test:e2e` — the four Playwright suites (`ui`, `regular`, `mapping`, `isolated`). `ui`
-  runs against the stateful in-memory `e2e/mock-api.ts` (no JSON recordings, no Rust shim); the
-  other three build the SPA and start the dev shim themselves.
+- `npm run test:e2e` — the four Playwright suites (`ui`, `regular`, `mapping`, `isolated`). All
+  four build the SPA and drive the Rust core through the dev shim. `ui` gives each test its own
+  in-memory database; the other three share a database file.
 
 Always run `npm run verify` before calling a change done. It includes `lint`, `check` and `test`.
 
@@ -179,8 +178,8 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
 - `npm run verify` — lint, check and the full unit run, plus Rust and the browser tests the
   changed paths call for (`npm run verify -- --dry-run` prints the plan first): the Playwright areas
   they belong to; `@smoke` for shared code; `@smoke` and the layout specs for the stylesheets
-  (`src/routes/layout.css` and `src/routes/styles/`); and all of `ui` when its mock, fixtures or the
-  client change, or for a `src/` file no area owns. Changes are counted from where the branch leaves
+  (`src/routes/layout.css` and `src/routes/styles/`); and all of `ui` when its fixtures, scenarios, the dev
+  shim or the client change, or for a `src/` file no area owns. Changes are counted from where the branch leaves
   `origin/main`, committed or not; without a common commit it stops and says how to fetch one.
 - `npm run verify -- --leave-to-ci` — for a change that goes into a pull request, above all from a
   cloud machine: `lint`, `check` and the unit run here, and the Rust and browser tests it names are

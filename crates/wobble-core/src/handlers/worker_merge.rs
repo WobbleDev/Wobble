@@ -1,4 +1,4 @@
-//! The Worker merge routes: preview, commit, Undo and dismissal of the one recent merge.
+//! The Worker merge routes: preview and commit. Undo is the shared `POST /api/undo`.
 
 use serde_json::{json, Value};
 
@@ -8,7 +8,7 @@ use crate::handle::{Request, Response};
 use crate::id::IdSource;
 use crate::request_worksite::{no_active_worksite_response, resolve_request_worksite};
 use crate::router::{coded_message_response, json_response, read_payload};
-use crate::worker_merge::{commit_merge, preview_merge, undo_merge, MergeDecisions, MergeOutcome};
+use crate::worker_merge::{commit_merge, preview_merge, MergeDecisions, MergeOutcome};
 
 fn text<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
     payload
@@ -45,11 +45,6 @@ fn refusal<T>(outcome: MergeOutcome<T>) -> std::result::Result<T, Response> {
             400,
             "merge_decisions_required",
             "Every conflict needs one decision.",
-        ),
-        MergeOutcome::UndoExpired => coded_message_response(
-            409,
-            "merge_undo_expired",
-            "This merge can no longer be undone.",
         ),
     })
 }
@@ -99,7 +94,7 @@ pub(crate) fn post_merge(
             "survivorId, absorbedId, readSet and decisions are required.",
         ));
     };
-    let (outcome, snapshot) = commit_merge(
+    let outcome = commit_merge(
         db.conn(),
         &active,
         survivor,
@@ -109,54 +104,7 @@ pub(crate) fn post_merge(
         id_source,
     )?;
     Ok(match refusal(outcome) {
-        Ok(committed) => {
-            // The next merge replaces this one; nothing is written to disk.
-            db.set_merge_snapshot(snapshot);
-            json_response(200, serde_json::to_value(committed)?)
-        }
+        Ok(committed) => json_response(200, serde_json::to_value(committed)?),
         Err(response) => response,
     })
-}
-
-/// `POST /api/worker-merge/undo` with `{token}`. The remembered merge ends with this call
-/// whatever it answers.
-pub(crate) fn post_undo(db: &Db, request: &Request) -> Result<Response> {
-    let active = resolve_request_worksite(db.conn(), request)?;
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    let Some(token) = text(&payload, "token") else {
-        return Ok(invalid("token is required."));
-    };
-    let snapshot = db.merge_snapshot();
-    let outcome = undo_merge(db.conn(), active.as_ref(), snapshot.as_ref(), token)?;
-    if snapshot
-        .as_ref()
-        .is_some_and(|snapshot| snapshot.token() == token)
-    {
-        db.set_merge_snapshot(None);
-    }
-    Ok(match refusal(outcome) {
-        Ok(undone) => json_response(200, serde_json::to_value(undone)?),
-        Err(response) => response,
-    })
-}
-
-/// `POST /api/worker-merge/dismiss` with `{token}`: forgets the merge, idempotently.
-pub(crate) fn post_dismiss(db: &Db, request: &Request) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    let Some(token) = text(&payload, "token") else {
-        return Ok(invalid("token is required."));
-    };
-    if db
-        .merge_snapshot()
-        .is_some_and(|snapshot| snapshot.token() == token)
-    {
-        db.set_merge_snapshot(None);
-    }
-    Ok(json_response(200, json!({})))
 }
