@@ -1,5 +1,5 @@
 //! Canonical response fixtures for the frontend contract: each route's 2xx reply, then a few
-//! error replies, whose status and code the browser mock must match.
+//! error replies.
 //!
 //! Run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
 //! after intentional response-shape changes to rewrite `contract/fixtures/responses.json`.
@@ -195,7 +195,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         Some(json!({ "field": "assessment", "value": "Supporter" })),
     );
     // The edit to undo is setup, not an example. Its number depends on what else the process
-    // has saved, so the fixture names it 1, as a mock's first edit is.
+    // has saved, so the fixture names it 1, as a database's first edit is.
     let renamed = dispatch(
         &db,
         &request(

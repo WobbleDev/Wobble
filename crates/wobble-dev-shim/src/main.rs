@@ -6,9 +6,14 @@
 //! response types, and `RandomId`. `WOBBLE_DB_PATH`, `WOBBLE_SHIM_PORT` and
 //! `WOBBLE_STATIC_DIR` mirror `database.ts`'s default path, the dev server's port, and
 //! `adapter-static`'s output directory.
+//!
+//! `WOBBLE_DB_PATH=:memory:` serves the `ui` browser tests: one unencrypted in-memory core for
+//! each value of the `x-wobble-shim-database` header, so that tests running at once never see
+//! each other's data. `DELETE /api/shim/database` drops the one its header names.
 
 mod http;
 
+use std::collections::HashMap;
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -17,6 +22,24 @@ use std::process::ExitCode;
 use http::{Request, Response};
 use wobble_core::handle::{App, Request as ForwardedRequest, Response as ForwardedResponse};
 use wobble_core::id::{CounterId, IdSource, RandomId};
+use wobble_core::key::BOOT_STATUS_PATH;
+
+/// The `WOBBLE_DB_PATH` that keeps every database in memory.
+const MEMORY_DB_PATH: &str = ":memory:";
+
+/// With `:memory:`, the request header that picks which core answers.
+const DATABASE_HEADER_NAME: &str = "x-wobble-shim-database";
+
+/// With `:memory:`, `DELETE` here drops the core the header names.
+const DATABASE_PATH: &str = "/api/shim/database";
+
+/// What the shim answers `/api/` from.
+enum Cores {
+    /// The database at `WOBBLE_DB_PATH`, locked until the boot API opens it, as the app's is.
+    File(Box<App>),
+    /// One core for each database name, made at its first request.
+    Memory(HashMap<String, App>),
+}
 
 /// The default database path, the same one `database.ts:6-7` falls back to.
 const DEFAULT_DB_PATH: &str = ".data/workers.sqlite";
@@ -66,13 +89,18 @@ fn main() -> ExitCode {
         }
     };
 
-    // Match native startup: key establishment is explicit through the boot API.
-    let mut app = App::locked(&path);
-    // The diagnostics log sits beside the database unless `WOBBLE_LOG_DIR` names a folder.
-    app.set_event_log(
-        std::env::var_os("WOBBLE_LOG_DIR")
-            .map_or_else(|| PathBuf::from(format!("{path}-logs")), PathBuf::from),
-    );
+    let mut cores = if path == MEMORY_DB_PATH {
+        Cores::Memory(HashMap::new())
+    } else {
+        // Match native startup: key establishment is explicit through the boot API.
+        let mut app = App::locked(&path);
+        // The diagnostics log sits beside the database unless `WOBBLE_LOG_DIR` names a folder.
+        app.set_event_log(
+            std::env::var_os("WOBBLE_LOG_DIR")
+                .map_or_else(|| PathBuf::from(format!("{path}-logs")), PathBuf::from),
+        );
+        Cores::File(Box::new(app))
+    };
     eprintln!(
         "wobble-dev-shim: listening on http://{address} (WOBBLE_DB_PATH={path}, \
          WOBBLE_STATIC_DIR={})",
@@ -82,7 +110,7 @@ fn main() -> ExitCode {
     // Connections are read on their own threads; the core is still answered one request at
     // a time, here.
     for (request, reply) in http::listen(listener) {
-        let _ = reply.send(serve(&app, &static_dir, &ids, request));
+        let _ = reply.send(serve(&mut cores, &static_dir, &ids, request));
     }
 
     ExitCode::SUCCESS
@@ -195,9 +223,41 @@ fn serve_static(static_dir: &Path, path: &str) -> Response {
     }
 }
 
-/// Answers one request: `/api/*` through the app, everything else from the static build.
+/// Answers from the in-memory core the request names, or drops it.
+fn serve_memory(
+    cores: &mut HashMap<String, App>,
+    request: &ForwardedRequest,
+    ids: &ShimIds,
+) -> Response {
+    let Some((_, name)) = request
+        .headers
+        .iter()
+        .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
+    else {
+        // A shared fallback would let tests see each other's data without failing.
+        return json_response(
+            400,
+            r#"{"message":"Name a database in the x-wobble-shim-database header."}"#,
+        );
+    };
+    if request.method == "DELETE" && request.path == DATABASE_PATH {
+        cores.remove(name);
+        return json_response(200, "{}");
+    }
+    let app = cores
+        .entry(name.clone())
+        .or_insert_with(|| App::open(MEMORY_DB_PATH));
+    let mut response = app.handle(request, ids);
+    // The core calls an in-memory database unencrypted, which the start-up screen refuses.
+    if request.path == BOOT_STATUS_PATH {
+        response.body["encrypted"] = true.into();
+    }
+    to_http_response(response)
+}
+
+/// Answers one request: `/api/*` through a core, everything else from the static build.
 /// Nothing in here can panic — an unreadable body or missing file is a response.
-fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Response {
+fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) -> Response {
     let (path, query) = split_url(&request.url);
     let path = path.to_owned();
     let query = query.to_owned();
@@ -235,6 +295,11 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
         // `{}` is a body; nothing at all is `None`, which `handle()` reads as the empty
         // string its JSON parse rejects — exactly what the Node handlers saw.
         body: if body.is_empty() { None } else { Some(body) },
+    };
+
+    let app = match cores {
+        Cores::File(app) => app,
+        Cores::Memory(cores) => return serve_memory(cores, &forwarded, ids),
     };
 
     // Only the disposable Playwright store can simulate an external lifecycle transition.
@@ -279,10 +344,14 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
 
 #[cfg(test)]
 mod tests {
-    use super::http::{listen, Response};
-    use super::{not_found_response, IdSource, ShimIds};
+    use super::http::{listen, Request, Response};
+    use super::{
+        not_found_response, serve, Cores, IdSource, ShimIds, DATABASE_HEADER_NAME, DATABASE_PATH,
+    };
+    use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::path::Path;
     use std::sync::{Arc, Barrier};
     use std::time::Duration;
     use wobble_core::id::CounterId;
@@ -341,6 +410,64 @@ mod tests {
     fn not_found_is_a_json_404() {
         let response = not_found_response();
         assert_eq!(response.status, 404);
+    }
+
+    /// One `/api/` request to the in-memory cores, as `(status, body)`.
+    fn ask(
+        cores: &mut Cores,
+        database: Option<&str>,
+        method: &str,
+        path: &str,
+        body: &str,
+    ) -> (u16, String) {
+        let request = Request {
+            method: method.to_owned(),
+            url: path.to_owned(),
+            headers: database
+                .map(|name| (DATABASE_HEADER_NAME.to_owned(), name.to_owned()))
+                .into_iter()
+                .collect(),
+            body: body.as_bytes().to_vec(),
+        };
+        let response = serve(cores, Path::new("unused"), &ShimIds::Random, request);
+        (response.status, String::from_utf8(response.body).unwrap())
+    }
+
+    #[test]
+    fn two_tests_at_once_never_see_each_others_workers() {
+        let cores = &mut Cores::Memory(HashMap::new());
+        for name in ["first", "second"] {
+            let (status, _) = ask(cores, Some(name), "POST", "/api/worksite", "");
+            assert_eq!(status, 201);
+        }
+        for (name, worker) in [("first", "Ada Lovelace"), ("second", "Grace Hopper")] {
+            let body = format!(r#"{{"name":"{worker}"}}"#);
+            let (status, reply) = ask(cores, Some(name), "POST", "/api/workers", &body);
+            assert_eq!(status, 201, "{reply}");
+        }
+
+        let (_, first) = ask(cores, Some("first"), "GET", "/api/dataset", "");
+        assert!(first.contains("Ada Lovelace") && !first.contains("Grace Hopper"));
+        let (_, second) = ask(cores, Some("second"), "GET", "/api/dataset", "");
+        assert!(second.contains("Grace Hopper") && !second.contains("Ada Lovelace"));
+
+        // A dropped database starts again empty, and the other keeps its data.
+        let (status, _) = ask(cores, Some("first"), "DELETE", DATABASE_PATH, "");
+        assert_eq!(status, 200);
+        let (_, first) = ask(cores, Some("first"), "GET", "/api/dataset", "");
+        assert!(!first.contains("Ada Lovelace"));
+        let (_, second) = ask(cores, Some("second"), "GET", "/api/dataset", "");
+        assert!(second.contains("Grace Hopper"));
+    }
+
+    #[test]
+    fn a_memory_database_boots_open_and_must_be_named() {
+        let cores = &mut Cores::Memory(HashMap::new());
+        let (status, boot) = ask(cores, Some("only"), "GET", "/api/boot-status", "");
+        assert_eq!(status, 200);
+        assert!(boot.contains(r#""state":"open""#) && boot.contains(r#""encrypted":true"#));
+        let (status, _) = ask(cores, None, "GET", "/api/dataset", "");
+        assert_eq!(status, 400);
     }
 
     #[test]
