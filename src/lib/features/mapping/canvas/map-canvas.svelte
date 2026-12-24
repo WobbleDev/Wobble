@@ -5,7 +5,7 @@
 	 * draws the grouping regions behind them, and renders each Worker as a dot
 	 * you can read, focus and drag.
 	 */
-	import { Chart as LayerChart, Layer, Circle } from 'layerchart';
+	import { Chart as LayerChart, Layer } from 'layerchart';
 	import * as Chart from '#lib/components/ui/chart/index.ts';
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { getContext, onDestroy, untrack, type Snippet } from 'svelte';
@@ -13,7 +13,6 @@
 	import { createLayoutGate, expectedRootFontPx } from '../map-layout-gate.ts';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	import {
@@ -22,7 +21,6 @@
 		freeCanvasInsets as readFreeCanvasInsets
 	} from '../layout/graph-free-canvas.ts';
 	import { noAnswerWords } from '../map-view-model.ts';
-	import { smallNetworkLimit } from '../engine/types.ts';
 	import { createSceneEngine, sceneFrame, sceneText, type SceneInput } from '../engine/scene.ts';
 	import {
 		applyManual,
@@ -31,8 +29,6 @@
 		translateGroupRegions,
 		type ManualGeometry
 	} from '../layout/graph-manual.ts';
-	import { mapLabelText } from '../labels/graph-label-placement.ts';
-	import { nameFontPx } from '../engine/text.ts';
 	import { regionCounts } from '../map-reading.ts';
 	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 	import { createMapCamera, type DossierBoxes } from './map-camera.svelte.ts';
@@ -45,26 +41,16 @@
 	import type { MapViewModel } from '../map-view-model.ts';
 	import type { PanZoom } from './map-pan-zoom.svelte.ts';
 	import { interpretMapKey } from '../map-keyboard.ts';
-	import {
-		drawnNodeRadius,
-		hitRadius,
-		isEgoLink,
-		isHighlightFaded,
-		nodeStroke,
-		screenFixed
-	} from '../map-style.ts';
-	import {
-		haloClipPathOf,
-		labelViewRegions,
-		layoutReservedRects,
-		regionKeysOf
-	} from './map-drawing.ts';
+	import { drawnNodeRadius } from '../map-style.ts';
+	import { labelViewRegions, layoutReservedRects, regionKeysOf } from './map-drawing.ts';
 	import { createMapDrag } from './map-drag.svelte.ts';
 	import { createHoverIntent } from './map-hover-intent.svelte.ts';
 	import { createMapMotion } from './map-motion.svelte.ts';
 	import { createMapNames } from './map-names.svelte.ts';
 	import { createPublishedReport } from './map-canvas-published-report.svelte.ts';
 	import MapRegionsLayer from './map-regions-layer.svelte';
+	import MapTiesLayer from './map-ties-layer.svelte';
+	import MapDotsLayer from './map-dots-layer.svelte';
 	import MapNodeTooltip from './map-node-tooltip.svelte';
 	import MapEmptyState from './map-empty-state.svelte';
 	import type { MapEmptyKind } from '../map-scope.ts';
@@ -832,26 +818,6 @@
 	/** Whether the focus now sitting on the map sits on a Worker's node. */
 	let focusOnNode = false;
 
-	const haloClipId = $props.id();
-	// Clip every halo around every painted dot, including its own. SVG clipping
-	// affects hit testing, so a real pointer always reaches the painted dot's button.
-	const haloClipPath = $derived(
-		haloClipPathOf(
-			viewModel.visibleNodes.map((node) => ({
-				...(motion.drawn.get(node.id) ?? { x: 0, y: 0 }),
-				radius: radiusFor(node),
-				hit: hitRadius(radiusFor(node), panZoom.zoom)
-			}))
-		)
-	);
-
-	/** Selecting a Worker by pointer: a drag that moved the dot is not a selection. */
-	function selectNode(event: MouseEvent, node: WorkerGraphNode) {
-		event.stopPropagation();
-		if (drag.suppressesNodeClick()) return;
-		onSelect(node.id);
-	}
-
 	/** The map's own keys while a Worker has focus: Enter or Space reads it, Escape clears. */
 	function keyNode(event: KeyboardEvent, node: WorkerGraphNode) {
 		if (event.key === 'Enter' || event.key === ' ') {
@@ -1049,202 +1015,33 @@
 								{/key}
 							{/if}
 
-							{#each motion.links as link (link.id)}
-								{@const sourceId = link.source}
-								{@const targetId = link.target}
-								{@const dragging =
-									drag.draggedWorker?.id === sourceId || drag.draggedWorker?.id === targetId}
-								{@const previewing =
-									previewId &&
-									(sourceId === previewId || targetId === previewId) &&
-									isEgoLink(link, viewModel)}
-								{@const sourcePoint = motion.drawn.get(sourceId) ?? { x: 0, y: 0 }}
-								{@const targetPoint = motion.drawn.get(targetId) ?? { x: 0, y: 0 }}
-								{@const isCross = !viewModel.isolated && settled.crossLinkIds.has(link.id)}
-								{@const isCued = activeCueKeys.has(canonicalPairKey(sourceId, targetId))}
-								{@const path =
-									routes?.get(link.id)?.d ??
-									`M ${sourcePoint.x} ${sourcePoint.y} L ${targetPoint.x} ${targetPoint.y}`}
-								<!-- A tie that crosses between groups is drawn heavier, so the
-								     bridges between groups stand out from the ties inside them. -->
-								<path
-									d={path}
-									class={dragging || isEgoLink(link, viewModel) || isCued
-										? 'stroke-ink'
-										: 'stroke-ink-3'}
-									fill="none"
-									stroke-width={(previewing || dragging
-										? 2.5
-										: isCross
-											? 2
-											: !groupingAttribute && viewModel.layoutNodes.length <= smallNetworkLimit
-												? 1.5
-												: 1) + (isCued ? 1.5 : 0)}
-									style:stroke-opacity={isCued
-										? 1
-										: (dragging ? 0.9 : motion.linkOpacity(link)) * motion.revealOpacity}
-									style:transition={reducedMotion || motion.isolating
-										? 'none'
-										: isCued
-											? 'stroke-opacity var(--motion-travel) var(--ease-out), stroke-width var(--motion-travel) var(--ease-out)'
-											: 'stroke-opacity var(--motion-base) var(--ease-out), stroke-width var(--motion-fast) var(--ease-out), opacity var(--motion-slow) var(--ease-out)'}
-									vector-effect="non-scaling-stroke"
-									data-tie={isCross ? 'cross' : 'within'}
-									data-tie-id={link.id}
-									data-tie-source={sourceId}
-									data-tie-target={targetId}
-									data-tie-cued={isCued ? 'true' : undefined}
-									pointer-events="none"
-								/>
-							{/each}
+							<MapTiesLayer
+								{motion}
+								{viewModel}
+								{routes}
+								crossLinkIds={settled.crossLinkIds}
+								grouped={groupingAttribute !== undefined}
+								draggedId={drag.draggedWorker?.id}
+								{previewId}
+								{activeCueKeys}
+								{reducedMotion}
+							/>
 
-							<!-- One button owns the halo and dot. The shared clip leaves every
-                                 painted dot reachable above overlapping halos. -->
-							<defs>
-								<clipPath id={haloClipId} clipPathUnits="userSpaceOnUse">
-									<path d={haloClipPath} clip-rule="evenodd" />
-								</clipPath>
-							</defs>
-
-							{#each motion.nodes as node (node.id)}
-								{@const point = motion.drawn.get(node.id) ?? { x: 0, y: 0 }}
-								{@const radius = radiusFor(node)}
-								{@const labelPlacement = names.placements.get(node.id)}
-								{@const isActive =
-									viewModel.selectedId === node.id ||
-									viewModel.hoveredId === node.id ||
-									drag.draggedWorker?.id === node.id ||
-									previewId === node.id}
-								<g>
-									<g
-										class={[
-											'outline-none focus-visible:[&>circle[data-focus-ring]]:stroke-ring',
-											!motion.isolating &&
-												'transition-opacity duration-(--motion-fast) ease-(--ease-out)'
-										]}
-										style:opacity={motion.nodeOpacity(node)}
-										pointer-events={motion.isLeaving(node.id) ? 'none' : undefined}
-										aria-hidden={motion.isLeaving(node.id) ? 'true' : undefined}
-										role="button"
-										tabindex={motion.isLeaving(node.id) ? -1 : 0}
-										data-node-id={node.id}
-										data-faded={isHighlightFaded(node.id, viewModel) ? 'true' : undefined}
-										aria-pressed={viewModel.selectedId === node.id}
-										aria-label={node.relationshipCount === 1
-											? m.mapping_node_one({
-													name: node.name,
-													assessment: assessmentLabel(node.assessment),
-													count: node.relationshipCount
-												})
-											: m.mapping_node_other({
-													name: node.name,
-													assessment: assessmentLabel(node.assessment),
-													count: node.relationshipCount
-												})}
-										onclick={(event) => selectNode(event, node)}
-										onkeydown={(event) => keyNode(event, node)}
-										onpointerenter={() => hover.enter(node)}
-										onpointerleave={() => hover.leave(context.tooltip)}
-										onpointermove={(event) => hover.move(event, node, context.tooltip)}
-										onpointerup={(event) => hover.up(event, node, context.tooltip)}
-										onpointerdown={(event) => {
-											// Pressing a Worker puts the card away and arms the drag.
-											hover.press(context.tooltip);
-											drag.startWorker(event, node.id);
-										}}
-									>
-										<circle
-											cx={point.x}
-											cy={point.y}
-											r={hitRadius(radius, panZoom.zoom)}
-											fill="transparent"
-											pointer-events={motion.isLeaving(node.id) ? 'none' : 'all'}
-											data-hit-for={node.id}
-											clip-path={`url(#${haloClipId})`}
-										/>
-										<!-- The focus ring leaves a gap between the mark and the boundary,
-										     so a low-degree dot still shows where focus is. -->
-										<circle
-											cx={point.x}
-											cy={point.y}
-											r={radius + screenFixed(6, panZoom.zoom)}
-											class="fill-none stroke-transparent transition-colors duration-(--motion-fast) ease-(--ease-out)"
-											class:stroke-ring={isActive}
-											data-focus-ring
-											pointer-events="none"
-											stroke-width={drag.draggedWorker?.id === node.id ? 3.5 : 2.5}
-											vector-effect="non-scaling-stroke"
-										/>
-										<Circle
-											cx={point.x}
-											cy={point.y}
-											r={radius}
-											fill={colorFor(node)}
-											class="stroke-2 transition-colors duration-(--motion-fast) ease-(--ease-out)"
-											stroke={nodeStroke(node, colorFor)}
-										/>
-										{#if viewModel.selectedId === node.id}
-											<circle
-												cx={point.x}
-												cy={point.y}
-												r={radius + screenFixed(3, panZoom.zoom)}
-												fill="none"
-												class="stroke-ink"
-												stroke-width="2"
-												vector-effect="non-scaling-stroke"
-												pointer-events="none"
-												data-selected-ring={node.id}
-											/>
-										{/if}
-									</g>
-									{#if labelPlacement?.leader}
-										<!-- A short leader tells a displaced name its dot; it is thinner, dotted and
-										     round-capped, so it never reads as a Relationship. -->
-										<line
-											x1={labelPlacement.leader.x1}
-											y1={labelPlacement.leader.y1}
-											x2={labelPlacement.leader.x2}
-											y2={labelPlacement.leader.y2}
-											class="stroke-ink-3"
-											stroke-width="1"
-											stroke-dasharray="1 2.5"
-											stroke-linecap="round"
-											vector-effect="non-scaling-stroke"
-											style:opacity={motion.nameOpacity(node)}
-											pointer-events="none"
-											aria-hidden="true"
-											data-name-leader={node.id}
-										/>
-									{/if}
-									{#if labelPlacement}
-										<!-- Keep the glyphs in screen pixels. Scaling the text around its anchor
-										     avoids reshaping it (and stale browser metrics) on every zoom. -->
-										<text
-											transform={`translate(${labelPlacement.x} ${labelPlacement.y}) scale(${1 / panZoom.zoom})`}
-											text-anchor={labelPlacement.textAnchor}
-											dominant-baseline="central"
-											aria-hidden="true"
-											data-node-label={node.id}
-											data-name-metrics={names.text?.names.has(node.id)
-												? `${names.text.names.get(node.id)?.width}x${names.text.names.get(node.id)?.height}`
-												: undefined}
-											class={[
-												'pointer-events-none fill-ink font-medium',
-												!motion.isolating &&
-													'transition-opacity duration-(--motion-fast) ease-(--ease-out)'
-											]}
-											style:opacity={motion.nameOpacity(node)}
-											font-size={nameFontPx}
-											paint-order="stroke"
-											stroke="var(--panel)"
-											stroke-width="3"
-										>
-											<title>{node.name}</title>
-											{mapLabelText(node.name)}
-										</text>
-									{/if}
-								</g>
-							{/each}
+							<MapDotsLayer
+								{motion}
+								{viewModel}
+								{drag}
+								{hover}
+								tooltip={context.tooltip}
+								placements={names.placements}
+								textSnapshot={names.text}
+								zoom={panZoom.zoom}
+								{radiusFor}
+								{colorFor}
+								{previewId}
+								{onSelect}
+								onKey={keyNode}
+							/>
 						</g>
 					</Layer>
 
@@ -1279,11 +1076,6 @@
 	}
 	@keyframes withdraw {
 		to {
-			opacity: 0;
-		}
-	}
-	@starting-style {
-		path[data-tie-id] {
 			opacity: 0;
 		}
 	}
