@@ -12,8 +12,7 @@ import { addAttributes, addWorkers, type AttributeSeed } from './worksite-builde
  * a value never paints into the neighbouring one (the "No Safety Certifi5+ years"
  * overlap). Only Multi-Select chips stay on one line and truncate.
  *
- * This spec is not in `e2e/ui-specs.ts`: it seeds its own Worksite, so it runs
- * against the Rust dev shim in the regular suite rather than from recordings.
+ * This spec is not in `e2e/ui-specs.ts`, so it runs in the regular suite.
  */
 
 const longAttributes: AttributeSeed[] = [

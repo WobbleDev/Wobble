@@ -1,4 +1,4 @@
-/** Read-only specs the `ui` suite runs on recorded API responses (no Rust core, no shim). */
+/** Read-only specs the `ui` suite runs side by side, each test on its own in-memory database. */
 export const uiSpecs = [
 	'**/design-polish.spec.ts',
 	'**/i18n-overview-mapping.spec.ts',

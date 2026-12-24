@@ -548,9 +548,9 @@ const listen = (server: Server, port: number) =>
 		});
 	});
 
-/** The scenarios the browser mock answers. This suite has no Rust core to run the others on. */
-const mockScenarios = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
-/** Every scenario; configuration-preview-scenarios.spec.ts runs the two on a real core. */
+/** The scenarios this spec checks; configuration-preview-scenarios.spec.ts checks the others. */
+const checkedScenarios = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
+/** Every scenario. */
 const scenarioNames = [
 	'configuration-hierarchy',
 	'mapping-grouped',
@@ -569,37 +569,32 @@ test.describe('npm run preview:scenario', () => {
 	// Each test starts its own Vite server, so they take turns.
 	test.describe.configure({ mode: 'serial', timeout: 150_000 });
 
-	test('a request the mock does not know returns 599 and never reaches port 4173', async () => {
+	test('the preview asks its own core and never port 4173', async () => {
 		const reached: string[] = [];
-		const shim = createServer((request, response) => {
+		const other = createServer((request, response) => {
 			reached.push(request.url ?? '');
 			response.end();
 		});
 		// 4173 is where vite.config.ts proxies `/api`. If a running dev shim holds it, the
-		// stand-in takes another port, which the preview's proxy then targets.
-		const port = await listen(shim, 4173).catch(() => listen(shim, 0));
-		const shimPort = process.env.WOBBLE_SHIM_PORT;
-		process.env.WOBBLE_SHIM_PORT = String(port);
+		// stand-in takes another port.
+		const port = await listen(other, 4173).catch(() => listen(other, 0));
 		const opened = await openScenario(scenario, { headless: true });
 		try {
 			await opened.open();
 			const status = await opened.page.evaluate(
 				async () => (await fetch('/api/not-a-route')).status
 			);
-			expect(status).toBe(599);
-			expect([...opened.misses]).toEqual(['GET /api/not-a-route']);
-			// Outside the window nothing intercepts, as in another browser on the printed link.
+			expect(status).toBe(501);
+			// Outside the window nothing names the database, as in another browser on the printed link.
 			const outside = await fetch(`${opened.url}/api/workers/any`, { method: 'DELETE' });
-			expect(outside.status).toBe(404);
+			expect(outside.status).toBe(400);
 			expect(reached).toEqual([]);
 			// The stand-in does record what reaches it.
 			await fetch(`http://127.0.0.1:${port}/api/control`);
 			expect(reached).toEqual(['/api/control']);
 		} finally {
 			await opened.close();
-			shim.close();
-			if (shimPort === undefined) delete process.env.WOBBLE_SHIM_PORT;
-			else process.env.WOBBLE_SHIM_PORT = shimPort;
+			other.close();
 		}
 	});
 
@@ -607,17 +602,16 @@ test.describe('npm run preview:scenario', () => {
 		const opened = await openScenario(scenario, { headless: true });
 		try {
 			await opened.open();
-			const start = opened.dataset();
+			const start = await opened.dataset();
 			const deleted = await opened.page.evaluate(async () => {
 				const { workers } = await (await fetch('/api/dataset')).json();
 				return (await fetch(`/api/workers/${workers[0].id}`, { method: 'DELETE' })).status;
 			});
 			expect(deleted).toBe(200);
-			expect(opened.dataset()).not.toEqual(start);
+			expect(await opened.dataset()).not.toEqual(start);
 
 			await opened.reset();
-			expect(opened.dataset()).toEqual(start);
-			expect([...opened.misses]).toEqual([]);
+			expect(await opened.dataset()).toEqual(start);
 		} finally {
 			await opened.close();
 		}
@@ -637,7 +631,7 @@ test.describe('npm run preview:scenario', () => {
 		expect(run.stderr).toContain(`Available scenarios: ${scenarioNames.join(', ')}`);
 	});
 
-	for (const name of mockScenarios) {
+	for (const name of checkedScenarios) {
 		test(`${name} passes --check with every screen option`, () => {
 			const run = preview(
 				name,
@@ -674,7 +668,6 @@ test.describe('npm run preview:scenario', () => {
 			await applied();
 			await opened.reset();
 			await applied();
-			expect([...opened.misses]).toEqual([]);
 		} finally {
 			await opened.close();
 		}
