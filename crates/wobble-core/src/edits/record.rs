@@ -1,5 +1,6 @@
-//! What one edit changed: each row before and after. Temporary triggers write every change to a
-//! recorded table into a temporary table, only while an edit is open.
+//! What one edit changed: each row before and after, and what was merged into what. Temporary
+//! triggers write every change to a recorded table into a temporary table, only while an edit is
+//! open.
 //!
 //! The record holds names and notes, and the database file is encrypted, so the temporary table
 //! is kept in memory.
@@ -18,8 +19,36 @@ struct Table {
     columns: &'static [&'static str],
 }
 
-/// The recorded tables, with every column each one has.
-const TABLES: [Table; 7] = [
+/// The recorded tables, with every column each one has. Parents come before their children.
+const TABLES: [Table; 9] = [
+    Table {
+        name: "worksites",
+        keys: 1,
+        columns: &["id", "name", "committee_goal"],
+    },
+    Table {
+        name: "saved_views",
+        keys: 1,
+        columns: &[
+            "id",
+            "worksite_id",
+            "name",
+            "kind",
+            "snapshot",
+            "created_at",
+            "updated_at",
+        ],
+    },
+    Table {
+        name: "agitations",
+        keys: 1,
+        columns: &["id", "worksite_id", "text"],
+    },
+    Table {
+        name: "languages",
+        keys: 1,
+        columns: &["id", "worksite_id", "name"],
+    },
     Table {
         name: "workers",
         keys: 1,
@@ -53,25 +82,15 @@ const TABLES: [Table; 7] = [
         keys: 2,
         columns: &["worker_a_id", "worker_b_id"],
     },
-    Table {
-        name: "worksites",
-        keys: 1,
-        columns: &["id", "name", "committee_goal"],
-    },
-    Table {
-        name: "saved_views",
-        keys: 1,
-        columns: &[
-            "id",
-            "worksite_id",
-            "name",
-            "kind",
-            "snapshot",
-            "created_at",
-            "updated_at",
-        ],
-    },
 ];
+
+/// An entry merged into another. The rows alone cannot tell this from a delete.
+pub(super) struct Fold {
+    /// What the entry is: `"agitation"` or `"language"`.
+    pub(super) kind: String,
+    pub(super) folded: String,
+    pub(super) kept: String,
+}
 
 /// One row's net change. `old` is `None` for a new row, `new` for a deleted one.
 pub(super) struct Row {
@@ -117,6 +136,7 @@ pub(crate) fn install(conn: &Connection) -> Result<()> {
         "PRAGMA temp_store = MEMORY;
          CREATE TEMP TABLE edit_open (yes INTEGER);
          CREATE TEMP TABLE edit_rows (n INTEGER PRIMARY KEY, t INTEGER NOT NULL, old TEXT, new TEXT);
+         CREATE TEMP TABLE edit_folds (kind TEXT NOT NULL, folded TEXT NOT NULL, kept TEXT NOT NULL);
         ",
     );
     for (t, table) in TABLES.iter().enumerate() {
@@ -128,7 +148,8 @@ pub(crate) fn install(conn: &Connection) -> Result<()> {
         let differs = table
             .columns
             .iter()
-            .map(|column| format!("OLD.{column} IS NOT NEW.{column}"))
+            // A name column compares without case, and a change of case is still a change.
+            .map(|column| format!("OLD.{column} IS NOT NEW.{column} COLLATE BINARY"))
             .collect::<Vec<_>>()
             .join(" OR ");
         let open = "EXISTS (SELECT 1 FROM temp.edit_open)";
@@ -160,6 +181,34 @@ pub(super) fn start(conn: &Connection) -> Result<()> {
     conn.prepare_cached("INSERT INTO temp.edit_open VALUES (1)")?
         .execute([])?;
     Ok(())
+}
+
+/// Says that the edit being saved merges `folded` into `kept`. Outside an edit it does nothing,
+/// as the triggers do.
+pub(crate) fn fold(conn: &Connection, kind: &str, folded: &str, kept: &str) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO temp.edit_folds SELECT ?1, ?2, ?3 \
+         WHERE EXISTS (SELECT 1 FROM temp.edit_open)",
+    )?
+    .execute([kind, folded, kept])?;
+    Ok(())
+}
+
+/// The merges the edit named, in the order it named them. Read once, after [`finish`].
+pub(super) fn take_folds(conn: &Connection) -> Result<Vec<Fold>> {
+    let folds = conn
+        .prepare_cached("SELECT kind, folded, kept FROM temp.edit_folds ORDER BY rowid")?
+        .query_map([], |row| {
+            Ok(Fold {
+                kind: row.get(0)?,
+                folded: row.get(1)?,
+                kept: row.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    conn.prepare_cached("DELETE FROM temp.edit_folds")?
+        .execute([])?;
+    Ok(folds)
 }
 
 /// Stops recording and answers one net change per row, in the order the rows were first

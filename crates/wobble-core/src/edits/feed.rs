@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::Connection;
 use serde_json::Value;
 
-use super::record::Row;
+use super::record::{Fold, Row};
 use crate::assembly::read_worker;
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
@@ -13,20 +13,36 @@ use crate::sync::capture::{capture_worksite_mutation, worker_to_update};
 use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
 
-/// Tells Sync what `rows` changed, in the caller's transaction: one capture per Worksite.
-pub(super) fn tell_sync(conn: &Connection, rows: &[Row]) -> Result<()> {
+/// Tells Sync what `rows` changed and `folds` merged, in the caller's transaction: one capture
+/// per Worksite. An edit belongs to one Worksite, so its merges do too.
+pub(super) fn tell_sync(conn: &Connection, rows: &[Row], folds: &[Fold]) -> Result<()> {
     let mut by_worksite: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
     for row in rows {
         let worksite = match row.table() {
             "worksites" => row.id(0).to_owned(),
-            "workers" | "saved_views" => row.id(1).to_owned(),
+            "workers" | "agitations" | "languages" | "saved_views" => row.id(1).to_owned(),
             // A link belongs to the Worksite of its Worker.
             _ => worksite_of(conn, row.id(0))?,
         };
         by_worksite.entry(worksite).or_default().push(row);
     }
     for (worksite, rows) in by_worksite {
-        capture_worksite_mutation(conn, &worksite, |crdt| tell(conn, crdt, &worksite, &rows))?;
+        capture_worksite_mutation(conn, &worksite, |crdt| {
+            tell_folds(crdt, folds)?;
+            tell(conn, crdt, &worksite, &rows)
+        })?;
+    }
+    Ok(())
+}
+
+fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
+    for fold in folds {
+        let merges = match fold.kind.as_str() {
+            "agitation" => "agitation_merges",
+            "language" => "language_merges",
+            kind => return Err(not_sent(kind)),
+        };
+        crdt.record_fold(merges, &fold.folded, &fold.kept)?;
     }
     Ok(())
 }
@@ -34,16 +50,12 @@ pub(super) fn tell_sync(conn: &Connection, rows: &[Row]) -> Result<()> {
 fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -> Result<()> {
     // A Worker the document has never held is sent whole: its changed fields alone would
     // leave a partial Worker there.
-    let edited: BTreeSet<&str> = rows
-        .iter()
-        .filter(|row| {
-            matches!(
-                row.table(),
-                "workers" | "worker_attribute_values" | "worker_agitations" | "worker_languages"
-            )
-        })
-        .map(|row| row.id(0))
-        .collect();
+    let mut edited = BTreeSet::new();
+    for row in rows {
+        if belongs_to_worker(row.table())? {
+            edited.insert(row.id(0));
+        }
+    }
     let mut sent_whole = BTreeSet::new();
     for id in edited {
         if crdt.extract_raw_worker(id).is_none() {
@@ -57,6 +69,14 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
     for row in rows {
         let present = row.new.is_some();
         match row.table() {
+            "agitations" => match &row.new {
+                Some(new) => crdt.upsert_agitation(row.id(0), text(&new[2]))?,
+                None => crdt.delete_agitation(row.id(0))?,
+            },
+            "languages" => match &row.new {
+                Some(new) => crdt.upsert_language(row.id(0), text(&new[2]))?,
+                None => crdt.delete_language(row.id(0))?,
+            },
             "worksites" => tell_worksite(crdt, row)?,
             "saved_views" => tell_saved_view(conn, crdt, worksite, row)?,
             "worker_relationships" => crdt.set_relationship(row.id(0), row.id(1), present)?,
@@ -73,6 +93,20 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
         }
     }
     Ok(())
+}
+
+/// Whether a table holds part of a Worker. A table this does not name is refused, so a new one
+/// has to be placed here before any change to it can be saved with Sync on.
+fn belongs_to_worker(table: &str) -> Result<bool> {
+    match table {
+        "workers" | "worker_attribute_values" | "worker_agitations" | "worker_languages" => {
+            Ok(true)
+        }
+        "worker_relationships" | "worksites" | "saved_views" | "agitations" | "languages" => {
+            Ok(false)
+        }
+        _ => Err(not_sent(table)),
+    }
 }
 
 /// Creating and deleting a Worksite are not edits of one, so they do not come through `save`.

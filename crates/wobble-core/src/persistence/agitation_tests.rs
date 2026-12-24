@@ -1,8 +1,12 @@
 use super::*;
+use serde_json::json;
+
 use crate::worker_persistence::insert_bare_worker;
 
 use crate::db::{open_seeded, Db};
 use crate::id::{counter_id, CounterId};
+use crate::router::dispatch;
+use crate::test_support::request;
 use crate::worksite_persistence::resolve_active_worksite;
 
 const WORKER: &str = "w01";
@@ -58,9 +62,17 @@ fn a_failed_insert_keeps_the_workers_existing_agitations() {
         )
         .unwrap();
 
-    let result = save_worker_agitations(db.conn(), &worksite, WORKER, &[hours.id]);
+    let response = dispatch(
+        &db,
+        &request(
+            "PATCH",
+            &format!("/api/workers/{WORKER}"),
+            Some(json!({ "field": "agitations", "value": [hours.id] })),
+        ),
+        &ids,
+    );
 
-    assert!(result.is_err());
+    assert_eq!(response.status, 500);
     assert_eq!(assigned_agitation_ids(db.conn()), vec![pay.id]);
 }
 

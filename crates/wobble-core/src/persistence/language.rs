@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -96,30 +96,14 @@ pub fn find_unknown_language_ids(
 }
 
 /// `saveWorkerLanguages`: the worker's assignments go, then each id is inserted through
-/// the same-Worksite `EXISTS` guards. Atomic: it joins the caller's transaction or opens its own.
+/// the same-Worksite `EXISTS` guards. The caller holds the transaction.
 pub fn save_worker_languages(
     conn: &Connection,
     worksite: &Worksite,
     worker_id: &str,
     ids: &[String],
 ) -> Result<()> {
-    // The DELETE and the INSERTs must land together: in autocommit mode the DELETE would commit
-    // alone and a later INSERT failure would leave the Worker with only some of its rows. A caller
-    // that already holds a transaction supplies it; otherwise open one here.
-    let transaction = if conn.is_autocommit() {
-        Some(Transaction::new_unchecked(
-            conn,
-            TransactionBehavior::Deferred,
-        )?)
-    } else {
-        None
-    };
-    let write_conn: &Connection = match &transaction {
-        Some(transaction) => transaction,
-        None => conn,
-    };
-
-    write_conn.execute(
+    conn.execute(
         "DELETE FROM worker_languages \
          WHERE worker_id = ?1 \
            AND worker_id IN (SELECT id FROM workers WHERE worksite_id = ?2) \
@@ -127,7 +111,7 @@ pub fn save_worker_languages(
         params![worker_id, worksite.id, worksite.id],
     )?;
 
-    let mut insert = write_conn.prepare(
+    let mut insert = conn.prepare(
         "INSERT INTO worker_languages (worker_id, language_id) \
          SELECT ?1, ?2 \
          WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?3 AND worksite_id = ?4) \
@@ -144,25 +128,18 @@ pub fn save_worker_languages(
         ])?;
     }
 
-    drop(insert);
-    if let Some(transaction) = transaction {
-        transaction.commit()?;
-    }
     Ok(())
 }
 
 /// `createLanguage`: an already-listed name wins and keeps its stored spelling,
-/// otherwise a new row is minted. One deferred transaction; no trim here — the route
-/// trims.
+/// otherwise a new row is minted. No trim here — the route trims.
 pub fn create_language(
     conn: &Connection,
     worksite: &Worksite,
     name: &str,
     id_source: &impl IdSource,
 ) -> Result<LanguageCreateResult> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    let result = match find_language_by_name(&tx, worksite, name)? {
+    let result = match find_language_by_name(conn, worksite, name)? {
         Some(language) => LanguageCreateResult {
             created: false,
             language,
@@ -172,13 +149,10 @@ pub fn create_language(
                 id: id_source.next_id(),
                 name: name.to_owned(),
             };
-            tx.execute(
+            conn.execute(
                 "INSERT INTO languages (id, worksite_id, name) VALUES (?1, ?2, ?3)",
                 params![language.id, worksite.id, language.name],
             )?;
-            crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-                crdt.upsert_language(&language.id, &language.name)
-            })?;
 
             LanguageCreateResult {
                 created: true,
@@ -186,8 +160,6 @@ pub fn create_language(
             }
         }
     };
-
-    tx.commit()?;
 
     Ok(result)
 }
@@ -258,7 +230,7 @@ pub fn validate_language_merges(
 }
 
 /// `replaceLanguages`: ids left out are deleted, kept rows are parked on throwaway
-/// names and then rewritten, unknown ids are inserted — all in one deferred
+/// names and then rewritten, unknown ids are inserted — all in the caller's
 /// transaction, so a name swap never trips `UNIQUE (worksite_id, name)`.
 pub fn replace_languages(
     conn: &Connection,
@@ -272,7 +244,7 @@ pub fn replace_languages(
 /// `replaceLanguages` with merges: as above, plus each merge remaps the folded
 /// Language's assignments to its survivor (a Worker holding both holds the survivor
 /// once), then deletes the folded row. Survivors keep their id and position; every
-/// check runs before the first write, and the one transaction rolls back on any error.
+/// check runs before the first write, and the caller's transaction rolls back on any error.
 pub fn replace_languages_with_merges(
     conn: &Connection,
     worksite: &Worksite,
@@ -280,16 +252,10 @@ pub fn replace_languages_with_merges(
     merges: &[LanguageMerge],
     id_source: &impl IdSource,
 ) -> Result<Vec<Language>> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    reject_foreign_language_ids(conn, worksite, languages)?;
 
-    // Unlike the attribute replace, this check lives *inside* the transaction, as the
-    // TS `db.transaction` callback does. The read-only preview calls the same helper.
-    reject_foreign_language_ids(&tx, worksite, languages)?;
-
-    let previous = get_languages(&tx, &Some(worksite.clone()))?;
-    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
     let stored_ids = {
-        let mut statement = tx.prepare("SELECT id FROM languages WHERE worksite_id = ?1")?;
+        let mut statement = conn.prepare("SELECT id FROM languages WHERE worksite_id = ?1")?;
         let ids = statement
             .query_map([&worksite.id], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<String>>>()?;
@@ -302,14 +268,15 @@ pub fn replace_languages_with_merges(
     validate_language_merges(&stored_ids, &kept_ids, merges)?;
 
     {
-        let mut remap_shared = tx.prepare(
+        let mut remap_shared = conn.prepare(
             "DELETE FROM worker_languages WHERE language_id = ?1 \
                AND worker_id IN (SELECT worker_id FROM worker_languages WHERE language_id = ?2)",
         )?;
         let mut remap =
-            tx.prepare("UPDATE worker_languages SET language_id = ?2 WHERE language_id = ?1")?;
-        let mut fold = tx.prepare("DELETE FROM languages WHERE id = ?1 AND worksite_id = ?2")?;
+            conn.prepare("UPDATE worker_languages SET language_id = ?2 WHERE language_id = ?1")?;
+        let mut fold = conn.prepare("DELETE FROM languages WHERE id = ?1 AND worksite_id = ?2")?;
         for merge in merges {
+            crate::edits::fold(conn, "language", &merge.folded_id, &merge.survivor_id)?;
             remap_shared.execute(params![merge.folded_id, merge.survivor_id])?;
             remap.execute(params![merge.folded_id, merge.survivor_id])?;
             fold.execute(params![merge.folded_id, worksite.id])?;
@@ -317,7 +284,8 @@ pub fn replace_languages_with_merges(
     }
 
     {
-        let mut delete = tx.prepare("DELETE FROM languages WHERE id = ?1 AND worksite_id = ?2")?;
+        let mut delete =
+            conn.prepare("DELETE FROM languages WHERE id = ?1 AND worksite_id = ?2")?;
         for stored_id in &stored_ids {
             if !kept_ids.contains(stored_id.as_str()) {
                 delete.execute(params![stored_id, worksite.id])?;
@@ -327,7 +295,7 @@ pub fn replace_languages_with_merges(
 
     {
         let mut park =
-            tx.prepare("UPDATE languages SET name = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
+            conn.prepare("UPDATE languages SET name = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
         for language in languages {
             if stored_ids.contains(&language.id) {
                 // `__updating_${randomUUID()}`: the parking name is thrown away by the
@@ -344,9 +312,9 @@ pub fn replace_languages_with_merges(
 
     {
         let mut rename =
-            tx.prepare("UPDATE languages SET name = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
+            conn.prepare("UPDATE languages SET name = ?1 WHERE id = ?2 AND worksite_id = ?3")?;
         let mut insert =
-            tx.prepare("INSERT INTO languages (id, worksite_id, name) VALUES (?1, ?2, ?3)")?;
+            conn.prepare("INSERT INTO languages (id, worksite_id, name) VALUES (?1, ?2, ?3)")?;
         for language in languages {
             if stored_ids.contains(&language.id) {
                 rename.execute(params![language.name, language.id, worksite.id])?;
@@ -355,16 +323,6 @@ pub fn replace_languages_with_merges(
             }
         }
     }
-
-    crate::sync::capture::capture_languages_replace(
-        &tx,
-        worksite,
-        &previous,
-        languages,
-        merges,
-        &workers_before,
-    )?;
-    tx.commit()?;
 
     get_languages(conn, &Some(worksite.clone()))
 }
