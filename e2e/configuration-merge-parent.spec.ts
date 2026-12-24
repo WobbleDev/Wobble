@@ -5,6 +5,7 @@ import { createWorkerWithIds, observeWrites, saveDraft, readDataset } from './ap
 import { openConfiguration } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import { closeAttributeEditor, openAttributeEditor } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 13: merge parent branches after explicitly resolving their children. The fixture
@@ -52,9 +53,7 @@ function locationDefinition(id: Ids) {
 }
 
 async function configure(request: APIRequestContext, id: Ids): Promise<void> {
-	const response = await request.put('/api/attributes', {
-		data: [locationDefinition(id)]
-	});
+	const response = await call(request, 'saveAttributes', [locationDefinition(id)]);
 	expect(response.ok(), await response.text()).toBeTruthy();
 }
 
@@ -245,21 +244,19 @@ async function workerRoleFixture(request: APIRequestContext): Promise<WorkerRole
 		packing: `t13-role-packing-${suffix}`,
 		shipping: `t13-role-shipping-${suffix}`
 	};
-	const response = await request.put('/api/attributes', {
-		data: [
-			{
-				id: ids.role,
-				name: 'Role',
-				kind: 'category',
-				options: [
-					{ id: ids.central, value: 'Central' },
-					{ id: ids.north, value: 'North' },
-					{ id: ids.packing, value: 'Packing', parentId: ids.central },
-					{ id: ids.shipping, value: 'Shipping', parentId: ids.north }
-				]
-			}
-		]
-	});
+	const response = await call(request, 'saveAttributes', [
+		{
+			id: ids.role,
+			name: 'Role',
+			kind: 'category',
+			options: [
+				{ id: ids.central, value: 'Central' },
+				{ id: ids.north, value: 'North' },
+				{ id: ids.packing, value: 'Packing', parentId: ids.central },
+				{ id: ids.shipping, value: 'Shipping', parentId: ids.north }
+			]
+		}
+	]);
 	expect(response.ok(), await response.text()).toBeTruthy();
 	return ids;
 }
@@ -270,18 +267,16 @@ async function workerWithRole(
 	attributeId: string,
 	roleId: string
 ): Promise<string> {
-	const response = await request.post('/api/workers', {
-		data: {
-			name,
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: { [attributeId]: roleId },
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const response = await call(request, 'createWorker', {
+		name,
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: { [attributeId]: roleId },
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(response.status(), await response.text()).toBe(201);
 	return (await response.json()).worker.id as string;
@@ -304,13 +299,16 @@ async function saveWorkerDraft(
 		relationships: [],
 		notes: []
 	};
-	const response = await request.put(`/api/worker-drafts/${workerId}`, {
-		data: {
+	const response = await call(
+		request,
+		'saveDraft',
+		{
 			update: { ...update, attributes: { [attributeId]: roleId } },
 			pendingNote: { text: 'keep this note' },
 			base: { ...update, attributes: { [attributeId]: roleId } }
-		}
-	});
+		},
+		{ id: workerId }
+	);
 	expect(response.status(), await response.text()).toBe(200);
 }
 
@@ -325,7 +323,8 @@ test('a parent merge names and remaps the saved value and both draft surfaces', 
 	const alex = await workerWithRole(request, alexName, ids.role, ids.central);
 	const dana = await workerWithRole(request, danaName, ids.role, ids.central);
 	await saveWorkerDraft(request, dana, danaName, ids.role, ids.central);
-	const draftBefore = (await (await request.get(`/api/worker-drafts/${dana}`)).json()).draft;
+	const draftBefore = (await (await call(request, 'readDraft', undefined, { id: dana })).json())
+		.draft;
 
 	await page.goto('/configuration');
 	await appReady(page);
@@ -359,7 +358,8 @@ test('a parent merge names and remaps the saved value and both draft surfaces', 
 	expect(role!.options.map((option) => option.id)).toEqual([ids.north, ids.packing, ids.shipping]);
 	expect(after.workers.find((worker) => worker.id === alex)!.attributes[ids.role]).toBe(ids.north);
 	expect(after.workers.find((worker) => worker.id === dana)!.attributes[ids.role]).toBe(ids.north);
-	const draftAfter = (await (await request.get(`/api/worker-drafts/${dana}`)).json()).draft;
+	const draftAfter = (await (await call(request, 'readDraft', undefined, { id: dana })).json())
+		.draft;
 	expect(draftAfter.update.attributes[ids.role]).toBe(ids.north);
 	expect(draftAfter.base.attributes[ids.role]).toBe(ids.north);
 	expect(draftAfter.pendingNote.text).toBe('keep this note');

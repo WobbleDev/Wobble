@@ -12,6 +12,9 @@ const globToRegExp = (glob) =>
 			.replaceAll('*', '[^/]*')}$`
 	);
 
+const stateOwning =
+	/api\/(settings|restore|erase)|(call|callInPage|onCall|waitForCall|isCall|failNext)\([^'"`]*['"`](readSettings|saveSettings|resetSettings|restore|erase)['"`]/;
+
 let failed = false;
 /** Judges the specs directly in `e2e/`, reading files by their name there. */
 const check = (names, read, prefix) => {
@@ -22,10 +25,10 @@ const check = (names, read, prefix) => {
 		.flatMap(([, specs]) => specs.map(globToRegExp));
 	for (const file of names) {
 		if (!file.endsWith('.spec.ts') || isolated.some((pattern) => pattern.test(file))) continue;
-		// Keep settings, Restore and Erase requests in state-owning suites, including
-		// writes via fetch, an aliased request helper, or a raw route string. Regular
-		// specs emulate appearance per page.
-		if (/api\/(settings|restore|erase)/.test(read(file))) {
+		// Keep settings, Restore and Erase requests in state-owning suites, whether named as
+		// an action of `e2e/calls.ts` or written as an address. Regular specs emulate
+		// appearance per page.
+		if (stateOwning.test(read(file))) {
 			console.error(
 				`${prefix}e2e/${file}: settings, Restore and Erase requests belong in isolated suites; use page.emulateMedia for themes or holdRootAppearance from e2e/appearance.ts.`
 			);

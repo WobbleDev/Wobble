@@ -5,6 +5,7 @@ import { createWorker } from './api.ts';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { call } from './calls.ts';
 
 /**
  * My Committee: focusing the bullseye brings in a column of the Leaders beside the chart.
@@ -13,8 +14,10 @@ import { holdRootAppearance } from './appearance.ts';
 
 async function seedCommittee(request: APIRequestContext) {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -22,7 +25,7 @@ async function seedCommittee(request: APIRequestContext) {
 				options: ['Front of House', 'Back of House', 'Kitchen']
 			}
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	const crew: [string, string, string][] = [
 		['Zara', 'Leader', 'Back of House'],
@@ -139,7 +142,7 @@ test('a row pins that Leader on the chart, and a second press clears it', async 
 });
 
 test('a long list fades at its foot until it is scrolled to the end', async ({ page, request }) => {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	for (const name of [
 		'Ana',
 		'Nico',
@@ -168,7 +171,7 @@ test('a long list fades at its foot until it is scrolled to the end', async ({ p
 });
 
 test('coverage marks stay inside their card at the narrow floor', async ({ page, request }) => {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	// Sixty Workers need twelve Leaders: more marks than the narrow card's row can hold.
 	for (let index = 0; index < 60; index++) {
 		await createWorker(request, {
@@ -195,10 +198,10 @@ test('locks the Committee card and both header lines as the Committee grows', as
 	page,
 	request
 }) => {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	// One Worker per Leader, so every Leader is also needed and the last reading is the
 	// widest the card holds: 120 / 120 Leaders.
-	expect((await request.put('/api/worksite', { data: { committeeGoal: 1 } })).ok()).toBeTruthy();
+	expect((await call(request, 'changeWorksite', { committeeGoal: 1 })).ok()).toBeTruthy();
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await page.goto('/overview');
 	await appReady(page);
@@ -416,7 +419,7 @@ test('the scroll viewport does not clip the cards: no overflow clip over their b
 });
 
 test('flips colliding pinned tie name tags clear of one another', async ({ page, request }) => {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	const leaderId = await createWorker(request, { name: 'Ada', assessment: 'Leader' });
 	for (const name of ['Bea', 'Cal', 'Dot', 'Eve', 'Fay']) {
 		await createWorker(request, { name, assessment: 'Activist', relationships: [leaderId] });

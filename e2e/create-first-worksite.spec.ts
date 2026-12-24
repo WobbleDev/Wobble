@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { activateWorksite, activeWorksiteHeaderName, followActiveWorksite } from './api.ts';
+import { call, callInPage, isCall, waitForCall } from './calls.ts';
+
+type WorksiteBody = { worksite: { id: string; name: string } };
 
 // The first test owns the empty-database state (it creates the first Worksite), so this
 // file's tests run in order rather than in parallel against the one shared database.
@@ -20,7 +23,7 @@ test('new Worksites open setup, accept an optional name and import contacts only
 		.fill('onboarding fixture passphrase');
 	// Creating storage derives the database key several times over: about 2.5 s of CPU on a
 	// 4-core Linux machine, and well past 5 s on a busy one. Wait for the reply itself.
-	const created = page.waitForResponse('**/api/boot-create');
+	const created = waitForCall(page, 'createData');
 	await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
 	expect((await created).status()).toBe(200);
 	await expect(page.getByRole('button', { name: 'New Worksite' })).toBeVisible();
@@ -49,25 +52,11 @@ test('new Worksites open setup, accept an optional name and import contacts only
 
 	await page.goto('/workers');
 
-	const blockedResponses = await page.evaluate(async () => {
-		const requests = [
-			{ path: '/api/workers', method: 'POST', payload: {} },
-			{ path: '/api/attributes', method: 'PUT', payload: [] },
-			{ path: '/api/agitations', method: 'POST', payload: { text: 'Test agitation' } }
-		];
-
-		return Promise.all(
-			requests.map(async ({ path, method, payload }) => {
-				const response = await fetch(path, {
-					method,
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(payload)
-				});
-
-				return { status: response.status, body: await response.json() };
-			})
-		);
-	});
+	const blockedResponses = await Promise.all([
+		callInPage(page, 'createWorker', {}),
+		callInPage(page, 'saveAttributes', []),
+		callInPage(page, 'addAgitation', { text: 'Test agitation' })
+	]);
 	expect(blockedResponses).toEqual(
 		Array.from({ length: 3 }, () => ({
 			status: 409,
@@ -92,16 +81,10 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	await expect(setupDialog).toBeHidden();
 	await expect(page.getByRole('button', { name: 'Import contacts' })).toBeVisible();
 
-	const firstWorksite = await page.evaluate(async () => {
-		const response = await fetch('/api/worksite');
-		return (await response.json()).worksite;
-	});
+	const firstWorksite = (await callInPage<WorksiteBody>(page, 'readWorksite')).body.worksite;
 	expect(firstWorksite.name).toBe('My Worksite');
 
-	const secondWorksite = await page.evaluate(async () => {
-		const response = await fetch('/api/worksite', { method: 'POST' });
-		return (await response.json()).worksite;
-	});
+	const secondWorksite = (await callInPage<WorksiteBody>(page, 'createWorksite')).body.worksite;
 	await page.goto('/overview?setup=1');
 	const secondSetup = page.getByRole('dialog', { name: 'Set up your worksite' });
 	await expect(secondSetup.getByLabel('Worksite name')).toHaveValue('My Worksite 2');
@@ -134,10 +117,7 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	await importer.getByRole('button', { name: 'Done' }).click();
 
 	await expect(page).toHaveURL(/\/overview$/);
-	const activeWorksite = await page.evaluate(async () => {
-		const response = await fetch('/api/worksite');
-		return (await response.json()).worksite;
-	});
+	const activeWorksite = (await callInPage<WorksiteBody>(page, 'readWorksite')).body.worksite;
 	expect(activeWorksite).toEqual(
 		expect.objectContaining({ id: secondWorksite.id, name: 'Onboarding test' })
 	);
@@ -148,13 +128,7 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	await expect(page.getByRole('row', { name: /Ada Lovelace/ })).toBeVisible();
 	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toBeVisible();
 
-	await page.evaluate(async (id) => {
-		await fetch('/api/worksite/active', {
-			method: 'PUT',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ id })
-		});
-	}, firstWorksite.id);
+	await callInPage(page, 'chooseWorksite', { id: firstWorksite.id });
 	await page.goto('/workers');
 	await expect(page.getByRole('row', { name: /Ada Lovelace/ })).toHaveCount(0);
 	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(0);
@@ -181,7 +155,7 @@ for (const variant of [
 	}) => {
 		// Independent of the first-run state the spec above consumes: create a Worksite
 		// and point both the context header and the app's stored memory at it.
-		const created = await request.post('/api/worksite');
+		const created = await call(request, 'createWorksite');
 		expect(created.status()).toBe(201);
 		const { worksite } = (await created.json()) as { worksite: { id: string; name: string } };
 		await activateWorksite(context, worksite.id);
@@ -189,7 +163,7 @@ for (const variant of [
 
 		const puts: unknown[] = [];
 		page.on('request', (sent) => {
-			if (sent.url().endsWith('/api/worksite') && sent.method() === 'PUT') {
+			if (isCall(sent, 'changeWorksite')) {
 				puts.push(sent.postDataJSON());
 			}
 		});
@@ -221,7 +195,7 @@ for (const variant of [
 		await page.reload();
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		expect(new URL(page.url()).searchParams.has('setup')).toBe(false);
-		const reloaded = await request.get('/api/worksite', {
+		const reloaded = await call(request, 'readWorksite', undefined, {
 			headers: { [activeWorksiteHeaderName]: worksite.id }
 		});
 		const persisted = (await reloaded.json()) as { worksite: { name: string } };
@@ -235,7 +209,7 @@ for (const action of ['Skip setup', 'Finish setup', 'Import contacts'] as const)
 		context,
 		request
 	}) => {
-		const created = await request.post('/api/worksite');
+		const created = await call(request, 'createWorksite');
 		expect(created.status()).toBe(201);
 		const { worksite } = (await created.json()) as { worksite: { id: string } };
 		await activateWorksite(context, worksite.id);
@@ -269,16 +243,14 @@ test.describe('Spanish creation template', () => {
 		context,
 		request
 	}) => {
-		const created = await request.post('/api/worksite', {
-			data: { templateLocale: 'es-419' }
-		});
+		const created = await call(request, 'createWorksite', { templateLocale: 'es-419' });
 		expect(created.status()).toBe(201);
 		const { worksite } = (await created.json()) as {
 			worksite: { id: string; name: string };
 		};
 		expect(worksite.name).toMatch(/^Mi lugar de trabajo( \d+)?$/);
 
-		const dataset = await request.get('/api/dataset', {
+		const dataset = await call(request, 'loadDataset', undefined, {
 			headers: { [activeWorksiteHeaderName]: worksite.id }
 		});
 		expect(dataset.ok()).toBeTruthy();
@@ -314,7 +286,7 @@ test.describe('Spanish creation template', () => {
 		await expect(dialog.getByRole('button', { name: 'Terminar configuración' })).toBeVisible();
 
 		// An English Worksite created before this one keeps every label it was made with.
-		const english = await request.get('/api/dataset');
+		const english = await call(request, 'loadDataset');
 		const englishBody = (await english.json()) as { attributes: { name: string }[] };
 		expect(englishBody.attributes.map((attribute) => attribute.name)).toEqual([
 			'Department',

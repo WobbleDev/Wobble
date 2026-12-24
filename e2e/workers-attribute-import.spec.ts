@@ -1,6 +1,7 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { appReady } from './page-ready.ts';
 import { expect, test, testId } from './fixtures.ts';
+import { call } from './calls.ts';
 
 type Dataset = {
 	workers: { id: string; name: string; attributes: Record<string, string | string[]> }[];
@@ -14,21 +15,19 @@ async function configureTrade(request: APIRequestContext) {
 		spanish: `${id}~Spanish`,
 		forklift: `${id}~Forklift`
 	};
-	const response = await request.put('/api/attributes', {
-		data: [
-			{
-				id,
-				name: 'Trade',
-				kind: 'tag',
-				options: [
-					{ id: answers.kitchen, value: 'Kitchen' },
-					{ id: answers.cook, value: 'Cook', parentId: answers.kitchen },
-					{ id: answers.spanish, value: 'Spanish' },
-					{ id: answers.forklift, value: 'Forklift' }
-				]
-			}
-		]
-	});
+	const response = await call(request, 'saveAttributes', [
+		{
+			id,
+			name: 'Trade',
+			kind: 'tag',
+			options: [
+				{ id: answers.kitchen, value: 'Kitchen' },
+				{ id: answers.cook, value: 'Cook', parentId: answers.kitchen },
+				{ id: answers.spanish, value: 'Spanish' },
+				{ id: answers.forklift, value: 'Forklift' }
+			]
+		}
+	]);
 	expect(response.ok(), await response.text()).toBeTruthy();
 	return { id, answers };
 }
@@ -88,7 +87,7 @@ test('a CSV imports answers for an existing Attribute, and an unknown value wait
 		'Imported 3 contacts.'
 	);
 
-	const dataset = (await (await request.get('/api/dataset')).json()) as Dataset;
+	const dataset = (await (await call(request, 'loadDataset')).json()) as Dataset;
 	const byName = Object.fromEntries(dataset.workers.map((worker) => [worker.name, worker]));
 	expect(byName['Worker 01']?.attributes[trade.id]).toEqual([
 		trade.answers.cook,
@@ -102,7 +101,7 @@ test('a CSV imports answers for an existing Attribute, and an unknown value wait
 	expect(byName['Worker 04']).toBeUndefined();
 
 	// Still the one Attribute: nothing was added to the vocabulary.
-	const after = (await (await request.get('/api/dataset')).json()) as {
+	const after = (await (await call(request, 'loadDataset')).json()) as {
 		attributes: { id: string }[];
 	};
 	expect(after.attributes.map((attribute) => attribute.id)).toEqual([trade.id]);
@@ -112,9 +111,9 @@ test('a possible duplicate lists its reasons and waits for Skip or Create separa
 	page,
 	request
 }) => {
-	const seeded = await request.post('/api/workers', {
-		data: [{ name: 'Ada Lovelace', email: 'ada@example.test', phone: '(555) 010-0142' }]
-	});
+	const seeded = await call(request, 'importWorkers', [
+		{ name: 'Ada Lovelace', email: 'ada@example.test', phone: '(555) 010-0142' }
+	]);
 	expect(seeded.status(), await seeded.text()).toBe(200);
 	const importer = await openImporter(page);
 	await importer.getByLabel('CSV file').setInputFiles({
@@ -166,7 +165,7 @@ test('a possible duplicate lists its reasons and waits for Skip or Create separa
 	await expect(completed).toContainText('1 imported row may duplicate a Worker already there.');
 
 	// Nothing merged: the new Worker and the existing one are both there.
-	const dataset = (await (await request.get('/api/dataset')).json()) as Dataset;
+	const dataset = (await (await call(request, 'loadDataset')).json()) as Dataset;
 	expect(dataset.workers.map((worker) => worker.name).sort()).toEqual([
 		'Ada Lovelace',
 		'Worker 01',
@@ -197,25 +196,23 @@ test('an answer removed between review and commit blocks the import and creates 
 	await expect(importer.getByRole('button', { name: 'Import 1 contact' })).toBeEnabled();
 
 	// Same Attribute, one answer fewer: the set of Attributes is unchanged.
-	const changed = await request.put('/api/attributes', {
-		data: [
-			{
-				id: trade.id,
-				name: 'Trade',
-				kind: 'tag',
-				options: [
-					{ id: trade.answers.kitchen, value: 'Kitchen' },
-					{ id: trade.answers.cook, value: 'Cook', parentId: trade.answers.kitchen },
-					{ id: trade.answers.forklift, value: 'Forklift' }
-				]
-			}
-		]
-	});
+	const changed = await call(request, 'saveAttributes', [
+		{
+			id: trade.id,
+			name: 'Trade',
+			kind: 'tag',
+			options: [
+				{ id: trade.answers.kitchen, value: 'Kitchen' },
+				{ id: trade.answers.cook, value: 'Cook', parentId: trade.answers.kitchen },
+				{ id: trade.answers.forklift, value: 'Forklift' }
+			]
+		}
+	]);
 	expect(changed.ok(), await changed.text()).toBeTruthy();
 
 	await importer.getByRole('button', { name: 'Import 1 contact' }).click();
 	await expect(importer.getByRole('alert')).toContainText('Attributes changed after this review');
-	const after = (await (await request.get('/api/dataset')).json()) as Dataset;
+	const after = (await (await call(request, 'loadDataset')).json()) as Dataset;
 	expect(after.workers).toHaveLength(0);
 
 	// Read against what the Worksite holds now, the row asks again; nothing is decided for it.

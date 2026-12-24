@@ -1,6 +1,7 @@
 import { expect } from '../fixtures.ts';
 import type { CoreScenario } from '../owned-shim.ts';
 import { appReady } from '../page-ready.ts';
+import { call, type CallName, type CallOptions } from '../calls.ts';
 
 /**
  * Configuration's Sync review: two computers each removed the other, so sharing is paused
@@ -12,15 +13,15 @@ export const scenario: CoreScenario = {
 	shimEnv: { WOBBLE_SYNC_FIXTURE: '1' },
 
 	async build(request) {
-		const post = async (path: string, data?: unknown) => {
-			const reply = await request.post(path, { data });
+		const send = async (name: CallName, data?: unknown, options?: CallOptions) => {
+			const reply = await call(request, name, data, options);
 			expect(reply.ok(), await reply.text()).toBeTruthy();
 		};
-		await post('/api/workers', [{ name: 'Sample Worker One' }, { name: 'Sample Worker Two' }]);
-		await post('/api/sync', { action: 'enable', mode: 'direct_arti' });
-		await post('/api/sync/fixture?peer_conflict_halted');
+		await send('importWorkers', [{ name: 'Sample Worker One' }, { name: 'Sample Worker Two' }]);
+		await send('sync', { action: 'enable', mode: 'direct_arti' });
+		await send('syncFixture', undefined, { query: 'peer_conflict_halted' });
 		// An edit made while paused, which choosing a group has to keep.
-		await post('/api/workers', { name: 'Private edit' });
+		await send('createWorker', { name: 'Private edit' });
 	},
 
 	async shows(page, timeout = 60_000) {

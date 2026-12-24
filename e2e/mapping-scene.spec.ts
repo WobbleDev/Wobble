@@ -16,6 +16,7 @@ import subgrouped from './fixtures/mapping-reset-zoom-subgrouped.json' with { ty
 import { randomUUID } from 'node:crypto';
 import { settled, waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call, onCall } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -51,7 +52,7 @@ async function open(
 	viewport = fixture.viewport,
 	motion: 'reduce' | 'no-preference' = 'reduce'
 ) {
-	await page.route('**/api/dataset', (route) => route.fulfill({ json: fixture.dataset }));
+	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: fixture.dataset }));
 	await page.setViewportSize(viewport);
 	await page.emulateMedia({ colorScheme: 'light', reducedMotion: motion });
 	await page.goto(url);
@@ -476,7 +477,7 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 	async function createLanguages(request: APIRequestContext): Promise<Record<string, string>> {
 		const languages: Record<string, string> = {};
 		for (const name of ['English', 'Spanish']) {
-			const created = await request.post('/api/languages', { data: { name } });
+			const created = await call(request, 'addLanguage', { name });
 			expect(created.ok(), await created.text()).toBeTruthy();
 			languages[name] = ((await created.json()) as { language: { id: string } }).language.id;
 		}
@@ -490,11 +491,13 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 	async function seedFixture(request: APIRequestContext): Promise<Seeded> {
 		const languages = await createLanguages(request);
 		const departmentId = randomUUID();
-		const configured = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const configured = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{ id: departmentId, name: 'Department', kind: 'category', options: ['Packing', 'Delivery'] }
 			])
-		});
+		);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 
 		const fixtures = [
@@ -511,18 +514,16 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		const workerIds: Record<string, string> = {};
 
 		for (const worker of fixtures) {
-			const created = await request.post('/api/workers', {
-				data: {
-					name: worker.name,
-					email: '',
-					phone: '',
-					assessment: worker.assessment,
-					attributes: wireWorkerAttributes({ [departmentId]: worker.department }),
-					agitations: [],
-					languages: worker.languages.map((name) => languages[name]),
-					relationships: [],
-					notes: []
-				}
+			const created = await call(request, 'createWorker', {
+				name: worker.name,
+				email: '',
+				phone: '',
+				assessment: worker.assessment,
+				attributes: wireWorkerAttributes({ [departmentId]: worker.department }),
+				agitations: [],
+				languages: worker.languages.map((name) => languages[name]),
+				relationships: [],
+				notes: []
 			});
 			expect(created.status(), await created.text()).toBe(201);
 			workerIds[worker.name] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -535,8 +536,10 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 			['Casey', ['Blair']]
 		] as const) {
 			const fixture = fixtures.find((worker) => worker.name === name)!;
-			const updated = await request.put(`/api/workers/${workerIds[name]}`, {
-				data: {
+			const updated = await call(
+				request,
+				'saveWorker',
+				{
 					name,
 					email: '',
 					phone: '',
@@ -546,8 +549,9 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 					languages: fixture.languages.map((language) => languages[language]),
 					relationships: relationships.map((other) => workerIds[other]),
 					notes: []
-				}
-			});
+				},
+				{ id: workerIds[name] }
+			);
 			expect(updated.ok(), await updated.text()).toBeTruthy();
 		}
 
@@ -866,11 +870,13 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		const hq = new URL(page.url()).searchParams.get('hq');
 		expect(hq).toBeTruthy();
 
-		const listed = await request.get('/api/languages');
+		const listed = await call(request, 'listLanguages');
 		const current = (await listed.json()) as { languages: { id: string }[] };
-		const deleted = await request.put('/api/languages', {
-			data: current.languages.filter((language) => language.id !== seeded.languages.Spanish)
-		});
+		const deleted = await call(
+			request,
+			'saveLanguages',
+			current.languages.filter((language) => language.id !== seeded.languages.Spanish)
+		);
 		expect(deleted.ok(), await deleted.text()).toBeTruthy();
 
 		await openMapping(page, `?hq=${encodeURIComponent(hq!)}`);

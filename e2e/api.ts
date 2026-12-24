@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import type { DatasetReply } from '../src/lib/client/generated/DatasetReply.ts';
 import { wireWorkerAttributes } from './answer-wire.ts';
+import { call, nameOf, onCall } from './calls.ts';
 
 /** The request header that names the Active Worksite (mirrors `#lib/client/request-json.ts`). */
 export const activeWorksiteHeaderName = 'x-wobble-worksite';
@@ -40,7 +41,7 @@ export async function followActiveWorksite(
 	context: BrowserContext,
 	headers: Record<string, string> = {}
 ): Promise<void> {
-	await context.route('**/api/worksite/active', async (route) => {
+	await onCall(context, 'chooseWorksite', async (route) => {
 		try {
 			const body = route.request().postDataJSON() as { id?: unknown };
 			if (typeof body?.id === 'string') {
@@ -52,13 +53,7 @@ export async function followActiveWorksite(
 		await route.continue();
 	});
 
-	await context.route('**/api/worksite', async (route) => {
-		const method = route.request().method();
-		if (method !== 'POST' && method !== 'DELETE') {
-			await route.continue();
-			return;
-		}
-
+	await onCall(context, ['createWorksite', 'deleteWorksite'], async (route) => {
 		const response = await route.fetch();
 		const body = (await response.json()) as WorksiteResponse;
 		await context.setExtraHTTPHeaders(
@@ -107,18 +102,16 @@ export async function createWorker(
 	request: APIRequestContext,
 	worker: WorkerSeed = {}
 ): Promise<string> {
-	const created = await request.post('/api/workers', {
-		data: {
-			name: worker.name ?? 'A Worker',
-			email: worker.email ?? '',
-			phone: '',
-			assessment: worker.assessment ?? 'Unassessed',
-			attributes: wireWorkerAttributes(worker.attributes ?? {}),
-			agitations: worker.agitations ?? [],
-			languages: [],
-			relationships: worker.relationships ?? [],
-			notes: worker.notes ?? []
-		}
+	const created = await call(request, 'createWorker', {
+		name: worker.name ?? 'A Worker',
+		email: worker.email ?? '',
+		phone: '',
+		assessment: worker.assessment ?? 'Unassessed',
+		attributes: wireWorkerAttributes(worker.attributes ?? {}),
+		agitations: worker.agitations ?? [],
+		languages: [],
+		relationships: worker.relationships ?? [],
+		notes: worker.notes ?? []
 	});
 	expect(created.status(), await created.text()).toBe(201);
 	return ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -143,39 +136,31 @@ export async function createWorkerWithIds(
 		notes?: { id: string; text: string; timestamp: string }[];
 	}
 ): Promise<string> {
-	const response = await request.post('/api/workers', {
-		data: {
-			name: worker.name,
-			email: worker.email ?? '',
-			phone: worker.phone ?? '',
-			assessment: worker.assessment ?? 'Unassessed',
-			attributes: worker.attributes ?? {},
-			agitations: worker.agitations ?? [],
-			languages: worker.languages ?? [],
-			relationships: worker.relationships ?? [],
-			notes: worker.notes ?? []
-		}
+	const response = await call(request, 'createWorker', {
+		name: worker.name,
+		email: worker.email ?? '',
+		phone: worker.phone ?? '',
+		assessment: worker.assessment ?? 'Unassessed',
+		attributes: worker.attributes ?? {},
+		agitations: worker.agitations ?? [],
+		languages: worker.languages ?? [],
+		relationships: worker.relationships ?? [],
+		notes: worker.notes ?? []
 	});
 	expect(response.status(), await response.text()).toBe(201);
 	return ((await response.json()) as { worker: { id: string } }).worker.id;
 }
 
 /**
- * Records the writes the page sends, as `METHOD path` strings, ignoring reads and the
- * read-only Configuration preview.
+ * Records the writes the page sends, by action name, ignoring reads and the read-only
+ * Configuration preview.
  */
 export function observeWrites(page: Page): string[] {
 	const writes: string[] = [];
 	page.on('request', (request) => {
-		const method = request.method();
-		const path = new URL(request.url()).pathname;
-		if (
-			method === 'GET' ||
-			path === '/api/configuration/preview' ||
-			path === '/api/configuration/abbreviations'
-		)
-			return;
-		writes.push(`${method} ${path}`);
+		if (request.method() === 'GET') return;
+		const name = nameOf(request);
+		if (name !== 'previewConfiguration' && name !== 'suggestAbbreviations') writes.push(name);
 	});
 	return writes;
 }
@@ -186,7 +171,7 @@ export async function saveDraft(
 	id: string,
 	draft: Record<string, unknown>
 ): Promise<void> {
-	const response = await request.put('/api/worker-drafts/' + id, { data: draft });
+	const response = await call(request, 'saveDraft', draft, { id });
 	expect(response.status(), await response.text()).toBe(200);
 }
 
@@ -197,7 +182,7 @@ export async function saveDraft(
 export async function worksiteDataset<T = Omit<DatasetReply, 'worksites'>>(
 	request: APIRequestContext
 ): Promise<T> {
-	const response = await request.get('/api/dataset');
+	const response = await call(request, 'loadDataset');
 	expect(response.ok(), await response.text()).toBeTruthy();
 	const dataset = (await response.json()) as Partial<DatasetReply>;
 	delete dataset.worksites;

@@ -10,6 +10,7 @@ import {
 	MIN_VISIBLE_SHARE,
 	REST_SCALE
 } from '../src/lib/features/overview/bullseye/pan-mappings.ts';
+import { call } from './calls.ts';
 
 /**
  * The Overview's focus control (ticket 02): the Committee coverage card's toggle slides the dashboard
@@ -23,8 +24,10 @@ type DashboardSeed = { deptId: string; roleId: string };
 async function seedDashboard(request: APIRequestContext): Promise<DashboardSeed> {
 	const deptId = randomUUID();
 	const roleId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -33,16 +36,16 @@ async function seedDashboard(request: APIRequestContext): Promise<DashboardSeed>
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Cook', 'Server'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
-	const hours = await request.post('/api/agitations', { data: { text: 'Hours' } });
+	const hours = await call(request, 'addAgitation', { text: 'Hours' });
 	expect(hours.ok()).toBeTruthy();
 	const hoursId = (await hours.json()).agitation.id as string;
-	const snacks = await request.post('/api/agitations', { data: { text: 'Snacks' } });
+	const snacks = await call(request, 'addAgitation', { text: 'Snacks' });
 	expect(snacks.ok()).toBeTruthy();
 	const snacksId = (await snacks.json()).agitation.id as string;
 

@@ -5,6 +5,7 @@ import { openWorkersTable } from './workers-table-page.ts';
 import { openWorkers } from './pages.ts';
 import {} from './page-ready.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
+import { call } from './calls.ts';
 
 /**
  * The Workers table as a keyboard grid (ticket 11): one Tab stop, an
@@ -260,7 +261,7 @@ test('Enter opens an ordinary Attribute editor, which edits both kinds and clear
 	request
 }) => {
 	await openWorkersTable(page, request, { rows: 8 });
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		attributes: { id: string; name: string }[];
 	};
 	const department = dataset.attributes.find((attribute) => attribute.name === 'Department')!.id;

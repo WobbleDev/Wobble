@@ -1,31 +1,30 @@
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 test('the Languages column carries an assignment and filters the Workers table', async ({
 	page,
 	request
 }) => {
-	const created = await request.post('/api/languages', { data: { name: 'Spanish' } });
+	const created = await call(request, 'addLanguage', { name: 'Spanish' });
 	expect(created.ok()).toBeTruthy();
 	const { language }: { language: { id: string } } = await created.json();
 
 	// A worker answers every configured Attribute, so clear the seeded vocabulary first.
-	const cleared = await request.put('/api/attributes', { data: wireDefinitions([]) });
+	const cleared = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(cleared.ok()).toBeTruthy();
 
-	const worker = await request.post('/api/workers', {
-		data: {
-			name: 'Ada Lovelace',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: wireWorkerAttributes({}),
-			agitations: [],
-			languages: [language.id],
-			relationships: [],
-			notes: []
-		}
+	const worker = await call(request, 'createWorker', {
+		name: 'Ada Lovelace',
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: wireWorkerAttributes({}),
+		agitations: [],
+		languages: [language.id],
+		relationships: [],
+		notes: []
 	});
 	expect(worker.status()).toBe(201);
 

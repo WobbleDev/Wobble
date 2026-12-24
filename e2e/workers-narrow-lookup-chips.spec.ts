@@ -2,29 +2,28 @@ import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { call } from './calls.ts';
 
 async function seed(request: import('@playwright/test').APIRequestContext) {
 	const ids: string[] = [];
 	for (const name of ['French', 'Mandarin']) {
-		const created = await request.post('/api/languages', { data: { name } });
+		const created = await call(request, 'addLanguage', { name });
 		expect(created.ok()).toBeTruthy();
 		ids.push((await created.json()).language.id as string);
 	}
-	const cleared = await request.put('/api/attributes', { data: wireDefinitions([]) });
+	const cleared = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(cleared.ok()).toBeTruthy();
 	for (let index = 0; index < 3; index++) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: `Worker ${String(index).padStart(2, '0')}`,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({}),
-				agitations: [],
-				languages: ids,
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: `Worker ${String(index).padStart(2, '0')}`,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({}),
+			agitations: [],
+			languages: ids,
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

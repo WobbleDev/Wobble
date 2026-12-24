@@ -1,6 +1,9 @@
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { addAttribute } from './configuration-outline.ts';
+import { callInPage, isCall } from './calls.ts';
+
+type WorksiteBody = { worksite: { id: string; name: string } };
 
 test('configuration drafts survive Stay and a confirmed switch, while clean switches are immediate', async ({
 	page
@@ -8,25 +11,11 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 	await page.goto('/overview');
 	await appReady(page);
 
-	const startingWorksite = await page.evaluate(async () => {
-		const response = await fetch('/api/worksite', { method: 'POST' });
-		return (await response.json()).worksite;
-	});
-	const targetWorksite = await page.evaluate(async () => {
-		const response = await fetch('/api/worksite', { method: 'POST' });
-		return (await response.json()).worksite;
-	});
-	const cleanTargetWorksite = await page.evaluate(async () => {
-		const response = await fetch('/api/worksite', { method: 'POST' });
-		return (await response.json()).worksite;
-	});
-	await page.evaluate(async (id) => {
-		await fetch('/api/worksite/active', {
-			method: 'PUT',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ id })
-		});
-	}, startingWorksite.id);
+	const startingWorksite = (await callInPage<WorksiteBody>(page, 'createWorksite')).body.worksite;
+	const targetWorksite = (await callInPage<WorksiteBody>(page, 'createWorksite')).body.worksite;
+	const cleanTargetWorksite = (await callInPage<WorksiteBody>(page, 'createWorksite')).body
+		.worksite;
+	await callInPage(page, 'chooseWorksite', { id: startingWorksite.id });
 
 	await page.goto('/configuration');
 	await appReady(page);
@@ -48,7 +37,7 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 
 	const selectionRequests: string[] = [];
 	page.on('request', (request) => {
-		if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/worksite/active') {
+		if (isCall(request, 'chooseWorksite')) {
 			selectionRequests.push(request.postData() ?? '');
 		}
 	});
@@ -78,9 +67,7 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 
 	const confirmedSelection = page.waitForRequest(
 		(request) =>
-			request.method() === 'PUT' &&
-			new URL(request.url()).pathname === '/api/worksite/active' &&
-			request.postData()?.includes(targetWorksite.id) === true
+			isCall(request, 'chooseWorksite') && request.postData()?.includes(targetWorksite.id) === true
 	);
 	await page
 		.getByRole('alertdialog')
@@ -95,8 +82,7 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 	await page.getByRole('link', { name: 'Configuration', exact: true }).click();
 	const immediateSelection = page.waitForRequest(
 		(request) =>
-			request.method() === 'PUT' &&
-			new URL(request.url()).pathname === '/api/worksite/active' &&
+			isCall(request, 'chooseWorksite') &&
 			request.postData()?.includes(cleanTargetWorksite.id) === true
 	);
 	await page.getByRole('button', { name: `Active Worksite: ${targetWorksite.name}` }).click();
@@ -115,7 +101,7 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 
 	let createRequests = 0;
 	page.on('request', (request) => {
-		if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/worksite') {
+		if (isCall(request, 'createWorksite')) {
 			createRequests += 1;
 		}
 	});
@@ -124,9 +110,7 @@ test('configuration drafts survive Stay and a confirmed switch, while clean swit
 	const createDialog = page.getByRole('alertdialog');
 	await expect(createDialog).toContainText('Creating a new worksite');
 	expect(createRequests).toBe(0);
-	const createRequest = page.waitForRequest(
-		(request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/worksite'
-	);
+	const createRequest = page.waitForRequest((request) => isCall(request, 'createWorksite'));
 	await createDialog.getByRole('button', { name: 'Discard changes and create' }).click();
 	await createRequest;
 	await expect(page).toHaveURL(/\/overview\?setup=1$/);

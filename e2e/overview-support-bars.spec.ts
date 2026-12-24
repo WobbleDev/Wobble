@@ -4,6 +4,7 @@ import { test, expect } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 async function geometry(bar: Locator) {
 	return bar.evaluate((element) => {
@@ -55,8 +56,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 		{
 			expect(
 				(
-					await request.put('/api/attributes', {
-						data: wireDefinitions([
+					await call(
+						request,
+						'saveAttributes',
+						wireDefinitions([
 							{
 								id: departmentId,
 								name: 'Department',
@@ -64,7 +67,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 								options: fixtures.map((fixture) => fixture.name)
 							}
 						])
-					})
+					)
 				).ok()
 			).toBeTruthy();
 			for (const fixture of fixtures) {

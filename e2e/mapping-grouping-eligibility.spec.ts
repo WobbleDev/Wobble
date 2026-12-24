@@ -3,6 +3,7 @@ import { expect, test, testId } from './fixtures.ts';
 import { waitForMapReady } from './map.ts';
 import { openMapping } from './pages.ts';
 import { answerId } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 07: Mapping offers a contextual Grouping only when every displayed Worker
@@ -84,48 +85,46 @@ async function seed(
 		back: answer(ids.dept, 'Back of House')
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: ids.loc,
-				name: 'Location',
-				kind: 'tag',
-				options: [
-					{ id: answers.central, value: 'Central' },
-					{ id: answers.storeA, value: 'Store A', parentId: answers.central },
-					{ id: answers.storeB, value: 'Store B', parentId: answers.central }
-				]
-			},
-			{
-				id: ids.job,
-				name: 'Job',
-				kind: 'tag',
-				options: [
-					{ id: answers.cashier, value: 'Cashier' },
-					{ id: answers.stocker, value: 'Stocker' },
-					{ id: answers.unknownJob, value: 'Unknown Job' }
-				]
-			},
-			{
-				id: ids.shift,
-				name: 'Shift',
-				kind: 'tag',
-				options: [
-					{ id: answers.days, value: 'Days' },
-					{ id: answers.nights, value: 'Nights' }
-				]
-			},
-			{
-				id: ids.dept,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: answers.front, value: 'Front of House' },
-					{ id: answers.back, value: 'Back of House' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: ids.loc,
+			name: 'Location',
+			kind: 'tag',
+			options: [
+				{ id: answers.central, value: 'Central' },
+				{ id: answers.storeA, value: 'Store A', parentId: answers.central },
+				{ id: answers.storeB, value: 'Store B', parentId: answers.central }
+			]
+		},
+		{
+			id: ids.job,
+			name: 'Job',
+			kind: 'tag',
+			options: [
+				{ id: answers.cashier, value: 'Cashier' },
+				{ id: answers.stocker, value: 'Stocker' },
+				{ id: answers.unknownJob, value: 'Unknown Job' }
+			]
+		},
+		{
+			id: ids.shift,
+			name: 'Shift',
+			kind: 'tag',
+			options: [
+				{ id: answers.days, value: 'Days' },
+				{ id: answers.nights, value: 'Nights' }
+			]
+		},
+		{
+			id: ids.dept,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: answers.front, value: 'Front of House' },
+				{ id: answers.back, value: 'Back of House' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const held = (text: string) =>
@@ -147,23 +146,21 @@ async function seed(
 
 	const workers: Record<string, string> = {};
 	for (const person of people.filter(({ key }) => keys.includes(key))) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: {
-					[ids.dept]: person.dept === 'Front' ? answers.front : answers.back,
-					[ids.loc]: person.loc.map(held),
-					[ids.job]: person.job.map(held),
-					[ids.shift]: person.shift.map(held)
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: {
+				[ids.dept]: person.dept === 'Front' ? answers.front : answers.back,
+				[ids.loc]: person.loc.map(held),
+				[ids.job]: person.job.map(held),
+				[ids.shift]: person.shift.map(held)
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workers[person.key] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -180,9 +177,12 @@ async function seed(
 }
 
 async function relate(request: APIRequestContext, first: string, second: string): Promise<void> {
-	const related = await request.patch('/api/workers/' + first, {
-		data: { field: 'relationships', action: 'add', value: { id: second } }
-	});
+	const related = await call(
+		request,
+		'editWorker',
+		{ field: 'relationships', action: 'add', value: { id: second } },
+		{ id: first }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 

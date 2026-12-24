@@ -6,17 +6,20 @@
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { activeWorksiteHeaderName, activeWorksiteStorageKey } from './api.ts';
 import { expect, test, testId } from './fixtures.ts';
+import { call, onCall } from './calls.ts';
 
 async function makeWorksite(request: APIRequestContext) {
-	const created = await request.post('/api/worksite');
+	const created = await call(request, 'createWorksite');
 	expect(created.status(), await created.text()).toBe(201);
 	const { worksite } = (await created.json()) as { worksite: { id: string } };
 	const headers = { [activeWorksiteHeaderName]: worksite.id };
-	await request.put('/api/worksite', { headers, data: { name: testId('Edits') } });
+	await call(request, 'changeWorksite', { name: testId('Edits') }, { headers });
 	const contacts = [{ name: 'Ada Example' }, { name: 'Bea Example' }];
-	const added = await request.post('/api/workers', { headers, data: contacts });
+	const added = await call(request, 'importWorkers', contacts, { headers });
 	expect(added.ok(), await added.text()).toBeTruthy();
-	const { workers } = (await (await request.get('/api/dataset', { headers })).json()) as {
+	const { workers } = (await (
+		await call(request, 'loadDataset', undefined, { headers })
+	).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const idOf = (name: string) => workers.find((worker) => worker.name === name)!.id;
@@ -57,8 +60,7 @@ test('a change that arrives while an Assessment is being saved is shown with it'
 	let release!: () => void;
 	const held = new Promise<void>((resolve) => (release = resolve));
 	let saving = false;
-	await page.route('**/api/workers/*', async (route) => {
-		if (route.request().method() !== 'PATCH') return route.continue();
+	await onCall(page, 'editWorker', async (route) => {
 		saving = true;
 		await held;
 		await route.continue();
@@ -66,10 +68,12 @@ test('a change that arrives while an Assessment is being saved is shown with it'
 	await assess(page, 'Ada Example', 'Leader');
 	await expect.poll(() => saving).toBe(true);
 
-	const incoming = await request.patch(`/api/workers/${idOf('Bea Example')}`, {
-		headers,
-		data: { field: 'assessment', value: 'Activist' }
-	});
+	const incoming = await call(
+		request,
+		'editWorker',
+		{ field: 'assessment', value: 'Activist' },
+		{ id: idOf('Bea Example'), headers }
+	);
 	expect(incoming.ok()).toBeTruthy();
 	await page.evaluate((worksiteId) => {
 		const detail = { worksiteId, lifecycleState: 'active' };

@@ -10,6 +10,7 @@ import {
 } from '../src/lib/features/workers/data-table/columns/workers-table-width.ts';
 import { assessmentOptions } from '../src/lib/domain-vocabulary.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /** The density cases the Workers table is measured at, and what each renders. */
 export const densityCases = [
@@ -44,38 +45,38 @@ const workerNames = [
 
 /** A Worksite's worth of workers: three Attributes, three Languages, eight names. */
 export async function seedWorkers(request: APIRequestContext) {
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(attributeDefs.map((attribute) => ({ ...attribute, id: randomUUID() })))
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions(attributeDefs.map((attribute) => ({ ...attribute, id: randomUUID() })))
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	const { attributes }: { attributes: { id: string }[] } = await configured.json();
 
 	const languages: string[] = [];
 	for (const name of ['Spanish', 'Polish', 'Vietnamese']) {
 		// Creating a Language is idempotent: an existing name comes back with it.
-		const created = await request.post('/api/languages', { data: { name } });
+		const created = await call(request, 'addLanguage', { name });
 		expect(created.ok(), await created.text()).toBeTruthy();
 		const { language }: { language: { id: string } } = await created.json();
 		languages.push(language.id);
 	}
 
 	for (const [index, name] of workerNames.entries()) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Supporter',
-				attributes: wireWorkerAttributes({
-					[attributes[0].id]: attributeDefs[0].options[index % 2],
-					[attributes[1].id]: attributeDefs[1].options[index % 2],
-					[attributes[2].id]: [attributeDefs[2].options[0], attributeDefs[2].options[1]]
-				}),
-				agitations: [],
-				languages: languages.slice(0, (index % 2) + 1),
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Supporter',
+			attributes: wireWorkerAttributes({
+				[attributes[0].id]: attributeDefs[0].options[index % 2],
+				[attributes[1].id]: attributeDefs[1].options[index % 2],
+				[attributes[2].id]: [attributeDefs[2].options[0], attributeDefs[2].options[1]]
+			}),
+			agitations: [],
+			languages: languages.slice(0, (index % 2) + 1),
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -85,24 +86,24 @@ export async function seedWorkers(request: APIRequestContext) {
 export async function seedManyCategories(request: APIRequestContext, count = 40) {
 	const categoryId = randomUUID();
 	const options = Array.from({ length: count }, (_, index) => `Department ${index + 1}`);
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id: categoryId, name: 'Department', kind: 'category', options }])
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([{ id: categoryId, name: 'Department', kind: 'category', options }])
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	for (const value of options) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: `Worker ${value}`,
-				email: '',
-				phone: '',
-				assessment: 'Supporter',
-				attributes: wireWorkerAttributes({ [categoryId]: value }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: `Worker ${value}`,
+			email: '',
+			phone: '',
+			assessment: 'Supporter',
+			attributes: wireWorkerAttributes({ [categoryId]: value }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -172,17 +173,17 @@ export function wideWorkerName(index: number): string {
 
 /** Fifty Workers under twelve Attributes: the floor/viewport/scrollport fixture. */
 export async function seedWideWorkers(request: APIRequestContext) {
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(
-			wideAttributeDefs.map((attribute) => ({ ...attribute, id: randomUUID() }))
-		)
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions(wideAttributeDefs.map((attribute) => ({ ...attribute, id: randomUUID() })))
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	const { attributes }: { attributes: { id: string }[] } = await configured.json();
 
 	const languages: string[] = [];
 	for (const name of wideLanguageNames) {
-		const created = await request.post('/api/languages', { data: { name } });
+		const created = await call(request, 'addLanguage', { name });
 		expect(created.ok(), await created.text()).toBeTruthy();
 		const { language }: { language: { id: string } } = await created.json();
 		languages.push(language.id);
@@ -202,18 +203,16 @@ export async function seedWideWorkers(request: APIRequestContext) {
 						: [def.options[(index + defIndex) % def.options.length]];
 			}
 		});
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Supporter',
-				attributes: wireWorkerAttributes(values),
-				agitations: [],
-				languages: languages.slice(0, (index % 2) + 1),
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Supporter',
+			attributes: wireWorkerAttributes(values),
+			agitations: [],
+			languages: languages.slice(0, (index % 2) + 1),
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

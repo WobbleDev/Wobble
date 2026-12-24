@@ -3,6 +3,7 @@ import { expect, test, testId } from './fixtures.ts';
 import { waitForMapReady } from './map.ts';
 import { openMapping } from './pages.ts';
 import { answerId } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 07: Mapping expands useful hierarchy branches, keeps the direct-parent
@@ -147,28 +148,26 @@ async function seed(
 
 	const workers: Record<string, string> = {};
 	for (const person of people.filter(({ key }) => keys.includes(key))) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: {
-					[ids.dept]:
-						person.dept === 'Front'
-							? answers.front
-							: person.dept === 'Back'
-								? answers.back
-								: answers.operations,
-					[ids.loc]: person.loc.map(heldLoc),
-					[ids.job]: person.job.map(heldJob),
-					[ids.shift]: person.shift.map(heldShift)
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: {
+				[ids.dept]:
+					person.dept === 'Front'
+						? answers.front
+						: person.dept === 'Back'
+							? answers.back
+							: answers.operations,
+				[ids.loc]: person.loc.map(heldLoc),
+				[ids.job]: person.job.map(heldJob),
+				[ids.shift]: person.shift.map(heldShift)
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workers[person.key] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -184,14 +183,17 @@ async function putAttributes(
 	request: APIRequestContext,
 	definitions: WireAttribute[]
 ): Promise<void> {
-	const configured = await request.put('/api/attributes', { data: definitions });
+	const configured = await call(request, 'saveAttributes', definitions);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 }
 
 async function relate(request: APIRequestContext, first: string, second: string): Promise<void> {
-	const related = await request.patch('/api/workers/' + first, {
-		data: { field: 'relationships', action: 'add', value: { id: second } }
-	});
+	const related = await call(
+		request,
+		'editWorker',
+		{ field: 'relationships', action: 'add', value: { id: second } },
+		{ id: first }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 

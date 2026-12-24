@@ -6,6 +6,7 @@ import { createWorker } from './api.ts';
 import { answerId } from './answer-wire.ts';
 import { openOverview as openSharedOverview } from './pages.ts';
 import { addAttributes, addWorkers } from './worksite-builder.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 03: readings open Workers. A group name, a matrix cell and an All cell
@@ -17,8 +18,10 @@ async function seedDashboard(
 ): Promise<{ deptId: string; payId: string }> {
 	const deptId = testId();
 	const roleId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -27,16 +30,16 @@ async function seedDashboard(
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Cook', 'Server'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
-	const hours = await request.post('/api/agitations', { data: { text: 'Hours' } });
+	const hours = await call(request, 'addAgitation', { text: 'Hours' });
 	expect(hours.ok()).toBeTruthy();
 	const hoursId = (await hours.json()).agitation.id as string;
-	const snacks = await request.post('/api/agitations', { data: { text: 'Snacks' } });
+	const snacks = await call(request, 'addAgitation', { text: 'Snacks' });
 	expect(snacks.ok()).toBeTruthy();
 	const snacksId = (await snacks.json()).agitation.id as string;
 
@@ -373,8 +376,10 @@ test.describe('E6 folds product-gap-07 Support links', () => {
 		await followLink(page, systemLink(page));
 		await expect(row(page, 'Casey')).toBeVisible();
 
-		const renamed = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const renamed = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: seeded.departmentId,
 					name: 'Team',
@@ -382,7 +387,7 @@ test.describe('E6 folds product-gap-07 Support links', () => {
 					options: ['Packing', 'Delivery', 'No Department']
 				}
 			])
-		});
+		);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 
 		await page.reload();

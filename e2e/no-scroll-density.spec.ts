@@ -17,6 +17,7 @@ import {
 	wideWorkerName,
 	widthOf
 } from './workers-table-grid.ts';
+import { call, onCall } from './calls.ts';
 
 // Both tests write the shared density setting to the same database, so they
 // must not run against it in parallel.
@@ -48,7 +49,7 @@ for (const density of densities) {
 		// Overview plus both Mapping schemes over three viewports no longer fit
 		// the default budget once the dashboard renders: allow a full minute.
 		test.setTimeout(60_000);
-		const saved = await request.put('/api/settings', { data: { density: density.value } });
+		const saved = await call(request, 'saveSettings', { density: density.value });
 		expect(saved.ok()).toBeTruthy();
 
 		// The 40 Category values double as the Mapping dataset; a second
@@ -136,7 +137,7 @@ test('the Workers table keeps its allocation, its row floor and its header type 
 		});
 
 	for (const density of densityCases) {
-		const saved = await request.put('/api/settings', { data: { density: density.value } });
+		const saved = await call(request, 'saveSettings', { density: density.value });
 		expect(saved.ok(), await saved.text()).toBeTruthy();
 
 		for (const width of [1024, 1280, 1440]) {
@@ -183,7 +184,7 @@ test('the Workers table keeps its allocation, its row floor and its header type 
 	}
 
 	// Hand the installation-wide setting back for the rest of the suite.
-	const restored = await request.put('/api/settings', { data: { density: 'standard' } });
+	const restored = await call(request, 'saveSettings', { density: 'standard' });
 	expect(restored.ok(), await restored.text()).toBeTruthy();
 });
 
@@ -207,7 +208,7 @@ test('the wide floor holds per density with a twelve-attribute Workers table', a
 	).toBeVisible();
 
 	for (const density of densityCases) {
-		const saved = await request.put('/api/settings', { data: { density: density.value } });
+		const saved = await call(request, 'saveSettings', { density: density.value });
 		expect(saved.ok(), await saved.text()).toBeTruthy();
 
 		for (const width of [1024, 1280, 1440]) {
@@ -229,7 +230,7 @@ test('the wide floor holds per density with a twelve-attribute Workers table', a
 	}
 
 	// Hand the installation-wide setting back for the rest of the suite.
-	const restored = await request.put('/api/settings', { data: { density: 'standard' } });
+	const restored = await call(request, 'saveSettings', { density: 'standard' });
 	expect(restored.ok(), await restored.text()).toBeTruthy();
 });
 
@@ -283,7 +284,7 @@ for (const density of densityCases) {
 		request
 	}) => {
 		const { dataset, urls } = captured;
-		await page.route('**/api/dataset', (route) =>
+		await onCall(page, 'loadDataset', (route) =>
 			route.fulfill({
 				json: { ...dataset, settings: { ...dataset.settings, density: density.value } }
 			})
@@ -296,7 +297,7 @@ for (const density of densityCases) {
 		await page.setViewportSize({ width: 1024, height: 640 });
 		await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 		try {
-			const saved = await request.put('/api/settings', { data: { density: density.value } });
+			const saved = await call(request, 'saveSettings', { density: density.value });
 			expect(saved.ok(), await saved.text()).toBeTruthy();
 			await page.goto(urls['Sub-grouping']);
 			await waitForMapInteraction(page);
@@ -327,7 +328,7 @@ for (const density of densityCases) {
 			expect(clippedNames(reset), `${density.name} reset names clipped`).toEqual([]);
 			expectInside(await overflow(page), `${density.name} reset`);
 		} finally {
-			const restored = await request.put('/api/settings', { data: { density: 'standard' } });
+			const restored = await call(request, 'saveSettings', { density: 'standard' });
 			expect(restored.ok(), await restored.text()).toBeTruthy();
 		}
 	});
@@ -364,7 +365,7 @@ test('Reset zoom returns a Free map to the framing it first settled on', async (
 	await populateWorksite(request, ringWorksite());
 	await page.addInitScript(() => localStorage.removeItem('wobble.appearance'));
 	await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
-	const saved = await request.put('/api/settings', { data: { density: 'standard' } });
+	const saved = await call(request, 'saveSettings', { density: 'standard' });
 	expect(saved.ok(), await saved.text()).toBeTruthy();
 	const canvases = [1024, 1100, 1180, 1280, 1366, 1440].flatMap((width) =>
 		[520, 600, 680, 760].map((height) => ({ width, height }))
@@ -414,7 +415,7 @@ for (const density of densityCases) {
 		const surface = page.getByTestId('relationship-map-surface');
 		const dotKey = page.getByTestId('mapping-dot-key');
 		try {
-			const saved = await request.put('/api/settings', { data: { density: density.value } });
+			const saved = await call(request, 'saveSettings', { density: density.value });
 			expect(saved.ok(), await saved.text()).toBeTruthy();
 			for (const [reading, url] of Object.entries(urls)) {
 				for (let load = 0; load < 3; load += 1) {
@@ -474,7 +475,7 @@ for (const density of densityCases) {
 				}
 			}
 		} finally {
-			const restored = await request.put('/api/settings', { data: { density: 'standard' } });
+			const restored = await call(request, 'saveSettings', { density: 'standard' });
 			expect(restored.ok(), await restored.text()).toBeTruthy();
 		}
 	});

@@ -44,6 +44,7 @@ import { connect } from 'node:net';
 import { cpus, homedir, release, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { calls } from '../e2e/calls.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const buildDir = join(root, 'build');
@@ -69,7 +70,12 @@ const log = (message) => process.stderr.write(`check:app: ${message}\n`);
 /* Everything below that starts with `runtime` runs in the web view, not here. */
 
 /** Wraps a check's `page` function with what it needs to drive the app. */
-function runtime(config, page) {
+function runtime(config, page, calls) {
+	/** The action of `e2e/calls.ts` that a request of the app's is. */
+	const nameOf = (method, path) =>
+		Object.keys(calls).find((name) =>
+			new RegExp(`^${calls[name].replace(':id', '[^/]+')}$`).test(`${method} ${path}`)
+		);
 	const nativeFetch = window.fetch.bind(window);
 	const requests = [];
 	// The app's calls to the core go through `fetch`, with the command's arguments as the body.
@@ -77,7 +83,7 @@ function runtime(config, page) {
 		const url = String(input instanceof Request ? input.url : input);
 		if (!url.startsWith('ipc://localhost/api_request')) return nativeFetch(input, init);
 		const { method, path } = JSON.parse(init.body);
-		const entry = { method, path, sent: performance.now(), replied: 0 };
+		const entry = { name: nameOf(method, path), sent: performance.now(), replied: 0 };
 		requests.push(entry);
 		const response = await nativeFetch(input, init);
 		entry.replied = performance.now();
@@ -153,8 +159,9 @@ function runtime(config, page) {
 		element.dispatchEvent(new MouseEvent('mouseup', at));
 		element.dispatchEvent(new MouseEvent('click', at));
 	}
-	/** One request through the app's own command, which must succeed. */
-	async function api(method, path, body, worksite) {
+	/** One action through the app's own command, which must succeed. */
+	async function api(name, input, worksite) {
+		const [method, path] = calls[name].split(' ');
 		const headers = [['content-type', 'application/json']];
 		if (worksite) headers.push(['x-wobble-worksite', worksite]);
 		const reply = await invoke('api_request', {
@@ -162,10 +169,10 @@ function runtime(config, page) {
 			path,
 			query: '',
 			headers,
-			body: body === undefined ? null : JSON.stringify(body)
+			body: input === undefined ? null : JSON.stringify(input)
 		});
 		if (reply.status >= 300) {
-			throw new Error(`${method} ${path} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
+			throw new Error(`${name} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
 		}
 		return reply.body;
 	}
@@ -304,7 +311,7 @@ function createApp(runDir, check, options) {
 			return reply(
 				200,
 				'text/javascript',
-				`(${runtime})(${JSON.stringify(current?.config ?? null)}, ${check.page});`
+				`(${runtime})(${JSON.stringify(current?.config ?? null)}, ${check.page}, ${JSON.stringify(calls)});`
 			);
 		}
 		if (pathname === '/__check/report' && request.method === 'POST') {

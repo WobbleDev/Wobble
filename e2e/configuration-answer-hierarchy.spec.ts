@@ -10,6 +10,7 @@ import {
 	closeAttributeEditor,
 	openAttributeEditor
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 08: an organizer builds a hierarchy of answers in Configuration, and the
@@ -55,22 +56,18 @@ function locationDefinition(settings: Ids) {
 }
 
 async function seed(request: APIRequestContext, settings: Ids): Promise<void> {
-	const configured = await request.put('/api/attributes', {
-		data: [locationDefinition(settings)]
-	});
+	const configured = await call(request, 'saveAttributes', [locationDefinition(settings)]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
-	const created = await request.post('/api/workers', {
-		data: {
-			name: 'Rachel Carson',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: { [settings.location]: '' },
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const created = await call(request, 'createWorker', {
+		name: 'Rachel Carson',
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: { [settings.location]: '' },
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(created.status(), await created.text()).toBe(201);
 }
@@ -230,7 +227,7 @@ test('Configuration builds root and child answers, rejects sibling collisions, a
 			]
 		}
 	];
-	const refused = await request.put('/api/attributes', { data: cyclic });
+	const refused = await call(request, 'saveAttributes', cyclic);
 	expect(refused.status()).toBe(400);
 	// The parent exists in the payload, but in another Attribute, so it is not this
 	// Attribute's to own (and the refused request writes nothing).
@@ -250,7 +247,7 @@ test('Configuration builds root and child answers, rejects sibling collisions, a
 		},
 		otherDefinition
 	];
-	expect((await request.put('/api/attributes', { data: crossAttribute })).status()).toBe(400);
+	expect((await call(request, 'saveAttributes', crossAttribute)).status()).toBe(400);
 	expect(await worksiteDataset(request)).toEqual(afterReload);
 });
 
@@ -347,20 +344,18 @@ test("a focused parent value shows its own row actions, not its sub-values' (#26
 }) => {
 	const attribute = `family-${randomUUID().slice(0, 8)}`;
 	const ids = [`${attribute}~parent`, `${attribute}~first`, `${attribute}~second`];
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: attribute,
-				name: 'Family',
-				kind: 'tag',
-				options: [
-					{ id: ids[0], value: 'Parent' },
-					{ id: ids[1], value: 'First Child', parentId: ids[0] },
-					{ id: ids[2], value: 'Second Child', parentId: ids[0] }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: attribute,
+			name: 'Family',
+			kind: 'tag',
+			options: [
+				{ id: ids[0], value: 'Parent' },
+				{ id: ids[1], value: 'First Child', parentId: ids[0] },
+				{ id: ids[2], value: 'Second Child', parentId: ids[0] }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	await page.goto('/configuration');
 	await appReady(page);

@@ -3,6 +3,7 @@ import { appReady } from './page-ready.ts';
 import { clippedContent, expect, scrollableOverflow, test } from './fixtures.ts';
 import { nextFrames } from './frames.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * The Assessment bullseye as the reader drives it: a real pointer that drags the
@@ -55,18 +56,20 @@ function workerPayload(name: string, assessment: string, relationships: string[]
 async function seedWorkers(request: APIRequestContext) {
 	// A new worksite ships with default attributes, and every configured one must be
 	// present on a worker. The chart reads no Category, so clear them.
-	const cleared = await request.put('/api/attributes', { data: wireDefinitions([]) });
+	const cleared = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(cleared.ok()).toBeTruthy();
 
-	const leader = await request.post('/api/workers', { data: workerPayload('Ari', 'Leader') });
+	const leader = await call(request, 'createWorker', workerPayload('Ari', 'Leader'));
 	expect(leader.status(), await leader.text()).toBe(201);
 	const leaderId = (await leader.json()).worker.id as string;
 
 	for (const [name, assessment] of WORKERS) {
 		if (name === 'Ari') continue;
-		const created = await request.post('/api/workers', {
-			data: workerPayload(name, assessment, [leaderId])
-		});
+		const created = await call(
+			request,
+			'createWorker',
+			workerPayload(name, assessment, [leaderId])
+		);
 		expect(created.status(), await created.text()).toBe(201);
 	}
 }
@@ -202,11 +205,9 @@ test.describe('a coarse pointer', () => {
 	test('taps the nearest mark, sized for a finger', async ({ page, request }) => {
 		// One Worker keeps the nearest-mark answer unambiguous: every other mark
 		// would only repeat the same Worker.
-		const cleared = await request.put('/api/attributes', { data: wireDefinitions([]) });
+		const cleared = await call(request, 'saveAttributes', wireDefinitions([]));
 		expect(cleared.ok()).toBeTruthy();
-		const created = await request.post('/api/workers', {
-			data: workerPayload('Ari', 'Leader')
-		});
+		const created = await call(request, 'createWorker', workerPayload('Ari', 'Leader'));
 		expect(created.status(), await created.text()).toBe(201);
 
 		await page.setViewportSize({ width: 390, height: 844 });
