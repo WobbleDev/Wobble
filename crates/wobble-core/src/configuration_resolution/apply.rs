@@ -1,4 +1,6 @@
+use super::mode_impacts::kept_options;
 use super::*;
+use crate::select_mode::{held_ids, resolve_ids, shape_value};
 
 /// Everything the Save writes for the resolutions, validated against the exact stored
 /// state before any row changes.
@@ -69,6 +71,19 @@ pub(super) fn kept_answer_ids(
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A resolved value as the saved Attribute holds it. The same save may also move another held
+/// answer to a different Attribute, or remove the last group that made the value a list.
+fn as_saved(definitions: &[WorkerAttributeDefinition], attribute_id: &str, value: Value) -> Value {
+    let Some(next) = definitions.iter().find(|next| next.id == attribute_id) else {
+        return value;
+    };
+    let options = kept_options(next);
+    let mut held = held_ids(&value);
+    held.retain(|id| options.iter().any(|answer| &answer.id == id));
+    let (kept, _) = resolve_ids(&next.kind, &options, &held);
+    shape_value(&next.kind, &options, &kept)
 }
 
 /// Validates the Save's resolutions against the impacts and prepares the exact writes.
@@ -226,7 +241,10 @@ pub(super) fn prepare_resolutions(
 
     prepared.worker_value_writes = worker_values
         .into_iter()
-        .map(|((worker_id, attribute_id), value)| (worker_id, attribute_id, value))
+        .map(|((worker_id, attribute_id), value)| {
+            let value = as_saved(definitions, &attribute_id, value);
+            (worker_id, attribute_id, value)
+        })
         .collect();
     prepared.worker_draft_writes = worker_draft_values
         .into_iter()
@@ -234,8 +252,8 @@ pub(super) fn prepare_resolutions(
             |((worker_id, surface, attribute_id), value)| WorkerDraftValueWrite {
                 worker_id,
                 surface,
+                value: as_saved(definitions, &attribute_id, value),
                 attribute_id,
-                value,
             },
         )
         .collect();

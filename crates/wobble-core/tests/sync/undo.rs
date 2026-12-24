@@ -374,3 +374,44 @@ fn a_merge_has_no_number() {
         assert_eq!(list(&f.b), list(&f.a), "{part}");
     }
 }
+
+/// An Attribute save gets no number, and the Undo of an earlier Worker change still holds on
+/// both devices, or keeps what the Attribute save made of the Worker.
+#[test]
+fn an_attribute_save_is_not_undoable_and_an_earlier_change_stays_safe_to_undo() {
+    for (what, retype) in [("a rename", false), ("a change of kind", true)] {
+        let f = fixture();
+        let shows = |peer: &Peer| {
+            let dataset = peer.call("GET", "/api/dataset", None);
+            json!([record(peer, &f.worker), dataset["attributes"]])
+        };
+        let body = json!({ "attributeId": "dept", "value": "d-foh" });
+        let chosen = edit(&f.a, "PATCH", &f.worker, body).expect("a number");
+
+        let mut attributes = f.a.call("GET", "/api/dataset", None)["attributes"].clone();
+        let dept = attributes
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|one| one["id"] == "dept")
+            .unwrap();
+        if retype {
+            dept["kind"] = json!("tag");
+        } else {
+            dept["name"] = json!("Area worked");
+        }
+        let number = save(&f.a, "PUT", "/api/attributes", attributes);
+        assert_eq!(number, None, "{what}");
+        exchange(&f.a, &f.b);
+        let before = shows(&f.a);
+        assert_eq!(shows(&f.b), before, "{what}: before");
+
+        // The kind change rewrote the answer, so the Undo leaves it alone.
+        assert_eq!(restored(&f.a, chosen), !retype, "{what}");
+        let sent = f.a.drain();
+        assert_eq!(sent.len(), usize::from(!retype), "{what}: envelopes");
+        f.b.receive_all(&sent);
+        assert_eq!(shows(&f.a) == before, retype, "{what}");
+        assert_eq!(shows(&f.b), shows(&f.a), "{what}: on B");
+    }
+}

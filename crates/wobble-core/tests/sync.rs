@@ -17,6 +17,8 @@ mod lifecycle;
 mod peers;
 #[path = "sync/record.rs"]
 mod record;
+#[path = "sync/record_attributes.rs"]
+mod record_attributes;
 #[path = "sync/record_lists.rs"]
 mod record_lists;
 #[path = "sync/record_workers.rs"]

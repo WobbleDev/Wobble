@@ -20,11 +20,16 @@ struct Table {
 }
 
 /// The recorded tables, with every column each one has. Parents come before their children.
-const TABLES: [Table; 9] = [
+const TABLES: [Table; 10] = [
     Table {
         name: "worksites",
         keys: 1,
         columns: &["id", "name", "committee_goal"],
+    },
+    Table {
+        name: "worker_attributes",
+        keys: 1,
+        columns: &["id", "worksite_id", "name", "kind", "options", "position"],
     },
     Table {
         name: "saved_views",
@@ -86,7 +91,7 @@ const TABLES: [Table; 9] = [
 
 /// An entry merged into another. The rows alone cannot tell this from a delete.
 pub(super) struct Fold {
-    /// What the entry is: `"agitation"` or `"language"`.
+    /// What the entry is: `"agitation"`, `"language"` or `"answer"`.
     pub(super) kind: String,
     pub(super) folded: String,
     pub(super) kept: String,

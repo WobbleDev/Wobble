@@ -915,10 +915,6 @@ impl WorksiteCrdt {
             .iter()
             .flat_map(|a| a.options.iter().map(|o| o.id.as_str()))
             .collect();
-        let previous_answers: Vec<StoredAnswer> = previous
-            .iter()
-            .flat_map(|a| a.options.iter().cloned())
-            .collect();
         let attrs = self.doc.get_map(ROOT_ATTRIBUTES);
         for attr in next {
             match previous.iter().find(|old| old.id == attr.id) {
@@ -936,11 +932,14 @@ impl WorksiteCrdt {
                     }
                 }
             }
-            let unchanged = previous
+            // Only this Attribute's own answers: one that moved in from another has to be
+            // written again, even if nothing about it but its Attribute changed.
+            let held = previous
                 .iter()
-                .any(|old| old.id == attr.id && old.options == attr.options);
-            if !unchanged {
-                self.place_answers(&attr.id, &previous_answers, &attr.options)?;
+                .find(|old| old.id == attr.id)
+                .map_or(&[][..], |old| &old.options);
+            if held != attr.options {
+                self.place_answers(&attr.id, held, &attr.options)?;
             }
         }
         for old_attr in previous {

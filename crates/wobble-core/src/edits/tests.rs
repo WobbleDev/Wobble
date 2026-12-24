@@ -77,7 +77,7 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
         .execute_batch("INSERT INTO worker_relationships VALUES ('added', 'other')")
         .unwrap();
 
-    assert_eq!(undo(&db, added).unwrap(), Undone::Kept);
+    assert_eq!(undo(&db, "en", added).unwrap(), Undone::Kept);
     assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 2);
     assert_eq!(rows(&db, "SELECT count(*) FROM worker_relationships"), 1);
 }
@@ -95,7 +95,7 @@ fn erase_and_restore_forget_the_edits() {
             &CounterId::new(),
         );
 
-        assert_eq!(undo(&db, added).unwrap(), Undone::Expired, "{path}");
+        assert_eq!(undo(&db, "en", added).unwrap(), Undone::Expired, "{path}");
     }
 }
 
@@ -180,7 +180,7 @@ fn an_undo_of_a_new_worker_leaves_one_whose_name_or_answer_has_changed() {
         // The changed answer still reads, so only the comparison stands in the way.
         db.conn().execute_batch(change).unwrap();
 
-        assert_eq!(undo(&db, added).unwrap(), Undone::Kept, "{change}");
+        assert_eq!(undo(&db, "en", added).unwrap(), Undone::Kept, "{change}");
         assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1, "{change}");
     }
 }
@@ -195,7 +195,7 @@ fn an_undo_of_a_delete_puts_the_worker_back_before_their_answers() {
     let path = format!("/api/workers/{worker}");
     let deleted = dispatch(&db, &request("DELETE", &path, None), &ids);
 
-    assert_eq!(undo(&db, number(&deleted)).unwrap(), Undone::Restored);
+    assert_eq!(undo(&db, "en", number(&deleted)).unwrap(), Undone::Restored);
     assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1);
     assert_eq!(
         rows(&db, "SELECT count(*) FROM worker_attribute_values"),

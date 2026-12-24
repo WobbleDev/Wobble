@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::record::{Fold, Row};
 use crate::assembly::{read_worker, read_workers};
+use crate::attribute_migration::{answers_from_json, PositionedWorkerAttributeDefinition};
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
 use crate::sync::capture::{capture_worksite_mutation, project_document, worker_to_update};
@@ -15,7 +16,12 @@ use crate::worksite_persistence::find_worksite;
 
 /// Tells Sync what `rows` changed and `folds` merged, in the caller's transaction: one capture
 /// per Worksite. An edit belongs to one Worksite, so its merges do too.
-pub(super) fn tell_sync(conn: &Connection, rows: &[Row], folds: &[Fold]) -> Result<()> {
+pub(super) fn tell_sync(
+    conn: &Connection,
+    locale: &str,
+    rows: &[Row],
+    folds: &[Fold],
+) -> Result<()> {
     // A deleted Worker can no longer say which Worksite its links belonged to.
     let gone: BTreeMap<&str, &str> = rows
         .iter()
@@ -26,7 +32,9 @@ pub(super) fn tell_sync(conn: &Connection, rows: &[Row], folds: &[Fold]) -> Resu
     for row in rows {
         let worksite = match row.table() {
             "worksites" => row.id(0).to_owned(),
-            "workers" | "agitations" | "languages" | "saved_views" => row.id(1).to_owned(),
+            "workers" | "worker_attributes" | "agitations" | "languages" | "saved_views" => {
+                row.id(1).to_owned()
+            }
             // A link belongs to the Worksite of its Worker.
             _ => match gone.get(row.id(0)) {
                 Some(worksite) => (*worksite).to_owned(),
@@ -38,6 +46,8 @@ pub(super) fn tell_sync(conn: &Connection, rows: &[Row], folds: &[Fold]) -> Resu
     for (worksite, rows) in by_worksite {
         let mut brought_back = false;
         capture_worksite_mutation(conn, &worksite, |crdt| {
+            // Before the folds: a merged answer is taken out of its Attribute first.
+            tell_attributes(crdt, locale, &rows)?;
             tell_folds(crdt, folds)?;
             brought_back = tell(conn, crdt, &worksite, &rows)?;
             Ok(())
@@ -51,14 +61,49 @@ pub(super) fn tell_sync(conn: &Connection, rows: &[Row], folds: &[Fold]) -> Resu
     Ok(())
 }
 
+/// The changed Attributes go as one configuration before and after. An Attribute the edit did
+/// not change is in neither.
+fn tell_attributes(crdt: &WorksiteCrdt, locale: &str, rows: &[&Row]) -> Result<()> {
+    let changed = rows.iter().filter(|row| row.table() == "worker_attributes");
+    let previous = definitions(changed.clone().filter_map(|row| row.old.as_deref()))?;
+    let next = definitions(changed.filter_map(|row| row.new.as_deref()))?;
+    if previous.is_empty() && next.is_empty() {
+        return Ok(());
+    }
+    crdt.set_locale(locale)?;
+    crdt.apply_attributes_configuration(&previous, &next)
+}
+
+/// The definitions that recorded Attribute rows hold, in column order.
+fn definitions<'a>(
+    rows: impl Iterator<Item = &'a [Value]>,
+) -> Result<Vec<PositionedWorkerAttributeDefinition>> {
+    let mut definitions = rows
+        .map(|row| {
+            Ok(PositionedWorkerAttributeDefinition {
+                id: text(&row[0]).to_owned(),
+                name: text(&row[2]).to_owned(),
+                kind: text(&row[3]).to_owned(),
+                options: answers_from_json(&parse(&row[4])?)
+                    .ok_or_else(|| not_sent("worker_attributes"))?,
+                position: row[5]
+                    .as_i64()
+                    .ok_or_else(|| not_sent("worker_attributes"))?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    definitions.sort_by_key(|definition| definition.position);
+    Ok(definitions)
+}
+
 fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     for fold in folds {
-        let merges = match fold.kind.as_str() {
-            "agitation" => "agitation_merges",
-            "language" => "language_merges",
+        match fold.kind.as_str() {
+            "agitation" => crdt.record_fold("agitation_merges", &fold.folded, &fold.kept)?,
+            "language" => crdt.record_fold("language_merges", &fold.folded, &fold.kept)?,
+            "answer" => crdt.delete_answer(&fold.folded, Some(&fold.kept))?,
             kind => return Err(not_sent(kind)),
-        };
-        crdt.record_fold(merges, &fold.folded, &fold.kept)?;
+        }
     }
     Ok(())
 }
@@ -116,6 +161,8 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
                     crdt.set_relationship(row.id(0), row.id(1), present)?
                 }
             }
+            // Sent above, all together.
+            "worker_attributes" => {}
             _ if sent_whole.contains(row.id(0)) || as_held.contains(row.id(0)) => {}
             "workers" => tell_worker(crdt, row)?,
             "worker_attribute_values" => tell_attribute_value(crdt, row)?,
@@ -166,9 +213,12 @@ fn belongs_to_worker(table: &str) -> Result<bool> {
         "workers" | "worker_attribute_values" | "worker_agitations" | "worker_languages" => {
             Ok(true)
         }
-        "worker_relationships" | "worksites" | "saved_views" | "agitations" | "languages" => {
-            Ok(false)
-        }
+        "worker_relationships"
+        | "worksites"
+        | "worker_attributes"
+        | "saved_views"
+        | "agitations"
+        | "languages" => Ok(false),
         _ => Err(not_sent(table)),
     }
 }
