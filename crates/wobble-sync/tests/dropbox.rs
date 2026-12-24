@@ -13,7 +13,7 @@ use wobble_core::{
     db::{open_seeded, Db},
     id::RandomId,
     persistence::worksite::*,
-    sync::{capture::*, crypto::DeviceIdentity},
+    sync::{capture::*, crypto::*},
 };
 use wobble_sync::{
     oauth::{validate_browser_url, PendingOAuth},
@@ -1087,4 +1087,69 @@ async fn audit_failed_enable() {
     ca.shutdown().await.unwrap();
     assert!(a.site().dropbox_shared_folder_id.is_none());
     a.api(&s).enable(&ws).await.unwrap();
+}
+
+impl Peer {
+    /// Publishes this device's waiting changes the way a newer Wobble would write them.
+    async fn deliver_as_newer(&self, s: &Server) {
+        let site = self.site();
+        for row in self.pending() {
+            let newer = self
+                .with_db(|db| {
+                    let ws = &site.worksite_id;
+                    let (epoch, id, key, registry) = load_current_epoch_material(db.conn(), ws)?;
+                    let (header, body, _) =
+                        DataEnvelope::open(&row.bytes, ws, epoch, &id, &key, &registry)?;
+                    mark_outbox_delivered(db.conn(), ws, &row.envelope_id)?;
+                    Ok(DataEnvelope::seal_as_version(
+                        SYNC_SCHEMA_VERSION + 1,
+                        header.kind,
+                        epoch,
+                        id,
+                        &key,
+                        &load_device_identity(db.conn())?.unwrap(),
+                        ws,
+                        body.parents,
+                        body.crdt_bytes,
+                    )?
+                    .1)
+                })
+                .unwrap();
+            self.api(s).publish(&site, &newer).await.unwrap();
+        }
+    }
+    fn held(&self) -> i64 {
+        self.with_db(|db| {
+            Ok(db
+                .conn()
+                .query_row("SELECT count(*) FROM sync_pending_envelopes", [], |r| {
+                    r.get(0)
+                })?)
+        })
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
+        let cursor = b.site().dropbox_cursor;
+        a.edit("Newer");
+        a.deliver_as_newer(&s).await;
+        // The cursor moves past the file, so what it held has to be stored here.
+        until(|| b.site().dropbox_cursor != cursor).await;
+        assert_eq!(b.held(), 1, "the newer change was skipped for good");
+        assert_ne!(b.name(), "Newer");
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
 }

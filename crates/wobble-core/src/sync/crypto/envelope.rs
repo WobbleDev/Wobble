@@ -223,10 +223,62 @@ impl DataEnvelope {
         parents: Vec<[u8; 32]>,
         crdt_bytes: Vec<u8>,
     ) -> Result<(Self, Vec<u8>, [u8; 32])> {
+        Self::seal_version(
+            SYNC_SCHEMA_VERSION,
+            kind,
+            epoch,
+            epoch_id,
+            epoch_key,
+            author,
+            worksite_id,
+            parents,
+            crdt_bytes,
+        )
+    }
+
+    /// What a Wobble with another sync version would send, for tests of how this one takes it.
+    #[cfg(feature = "test-fixtures")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn seal_as_version(
+        version: u32,
+        kind: DataEnvelopeKind,
+        epoch: u64,
+        epoch_id: [u8; 32],
+        epoch_key: &EpochKey,
+        author: &DeviceIdentity,
+        worksite_id: &str,
+        parents: Vec<[u8; 32]>,
+        crdt_bytes: Vec<u8>,
+    ) -> Result<(Self, Vec<u8>, [u8; 32])> {
+        Self::seal_version(
+            version,
+            kind,
+            epoch,
+            epoch_id,
+            epoch_key,
+            author,
+            worksite_id,
+            parents,
+            crdt_bytes,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn seal_version(
+        sync_schema_version: u32,
+        kind: DataEnvelopeKind,
+        epoch: u64,
+        epoch_id: [u8; 32],
+        epoch_key: &EpochKey,
+        author: &DeviceIdentity,
+        worksite_id: &str,
+        parents: Vec<[u8; 32]>,
+        crdt_bytes: Vec<u8>,
+    ) -> Result<(Self, Vec<u8>, [u8; 32])> {
         let body = InnerBody {
             worksite_id: worksite_id.to_owned(),
             author_device_id: author.device_id.clone(),
-            sync_schema_version: SYNC_SCHEMA_VERSION,
+            sync_schema_version,
             parents,
             crdt_bytes,
         };
