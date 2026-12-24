@@ -63,8 +63,6 @@ const supported = [
 	'GET /api/sync/account',
 	'POST /api/workers',
 	'GET /api/worker-drafts/new',
-	'POST /api/agitations',
-	'POST /api/languages',
 	'POST /api/configuration/abbreviations',
 	'PATCH /api/workers/{id} attributeId',
 	'PATCH /api/workers/{id} assessment',

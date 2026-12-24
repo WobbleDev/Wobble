@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '#lib/testing/http.ts';
-import {
-	createAgitation,
-	saveConfigurationAttributes,
-	saveWorksiteCommitteeGoal
-} from './configuration-api.ts';
+import { saveConfigurationAttributes, saveWorksiteCommitteeGoal } from './configuration-api.ts';
 import {
 	addWorkerNote,
 	addWorkerRelationship,
@@ -126,30 +122,6 @@ describe('creating a Worker with its Attributes', () => {
 				})
 			})
 		);
-	});
-});
-
-describe('creating an agitation', () => {
-	it('posts the text and returns the agitation', async () => {
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValue(jsonResponse({ agitation: { id: 'a1', text: 'Closed on Sundays' } }));
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(createAgitation('Closed on Sundays')).resolves.toEqual({
-			id: 'a1',
-			text: 'Closed on Sundays'
-		});
-		expect(fetchMock).toHaveBeenCalledWith(
-			'/api/agitations',
-			expect.objectContaining({ method: 'POST' })
-		);
-	});
-
-	it('surfaces the server message when the create fails', async () => {
-		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ message: 'Nope.' }, 400)));
-
-		await expect(createAgitation('Closed on Sundays')).rejects.toThrow('Nope.');
 	});
 });
 

@@ -10,9 +10,7 @@ import {
 	attributeWrites,
 	deleteWorksite,
 	previewConfiguration,
-	saveAgitations,
 	saveAttributes,
-	saveLanguages,
 	saveWorksiteName,
 	suggestAbbreviations
 } from './configuration-api.ts';
@@ -178,22 +176,6 @@ const cases: Case[] = [
 			}
 		],
 		refused: 'Could not save attributes (HTTP 500).'
-	},
-	{
-		name: 'saveAgitations',
-		call: () => saveAgitations([{ id: 'pay', text: 'Pay', mergedInto: 'wages' }]),
-		method: 'PUT',
-		path: '/api/agitations',
-		body: [{ id: 'pay', text: 'Pay', mergedInto: 'wages' }],
-		refused: 'Could not save agitations (HTTP 500).'
-	},
-	{
-		name: 'saveLanguages',
-		call: () => saveLanguages([{ id: 'greek', name: 'Greek' }]),
-		method: 'PUT',
-		path: '/api/languages',
-		body: [{ id: 'greek', name: 'Greek' }],
-		refused: 'Could not save languages (HTTP 500).'
 	},
 	{
 		name: 'deleteWorksite',

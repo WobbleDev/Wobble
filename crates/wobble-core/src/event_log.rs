@@ -180,8 +180,6 @@ const ROUTES: &[&str] = &[
     "/api/attributes",
     "/api/configuration/preview",
     "/api/configuration/abbreviations",
-    "/api/agitations",
-    "/api/languages",
     "/api/worker-merge/preview",
     "/api/worker-merge/undo",
     "/api/worker-merge/dismiss",

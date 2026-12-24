@@ -2,7 +2,7 @@
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import DataTable from '#lib/features/workers/data-table/data-table.svelte';
 	import { columnsKey, createColumns } from '#lib/features/workers/data-table/columns/columns.ts';
-	import { createAgitation as createAgitationRequest } from '#lib/client/configuration-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import {
 		addWorkerNote,
 		addWorkerRelationship,
@@ -77,7 +77,7 @@
 	}
 
 	function createAgitation(text: string): Promise<Agitation> {
-		return createAgitationRequest(text);
+		return core.addAgitation({ text });
 	}
 
 	function createWorker(name: string, attributes: WorkerAttributeValues) {

@@ -9,11 +9,12 @@
  * A caller must narrow it through a decoder before using any part of it.
  */
 export class ApiError extends Error {
-	readonly status: number;
+	/** The HTTP status, which an action's failure does not have. */
+	readonly status?: number;
 	readonly code?: string;
 	readonly details: unknown;
 
-	constructor(status: number, message: string, code?: string, details?: unknown) {
+	constructor(status: number | undefined, message: string, code?: string, details?: unknown) {
 		super(message);
 		this.name = 'ApiError';
 		this.status = status;

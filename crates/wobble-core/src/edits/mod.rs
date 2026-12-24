@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::db::Db;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::handle::Response;
 use crate::schema::Worksite;
 
@@ -68,27 +68,55 @@ pub(crate) fn save(
     locale: &str,
     edit: impl FnOnce() -> Result<Response>,
 ) -> Result<Response> {
-    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    enum Stop {
+        Refused(Response),
+        Failed(Error),
+    }
+    impl From<Error> for Stop {
+        fn from(error: Error) -> Self {
+            Stop::Failed(error)
+        }
+    }
+    let saved = save_value(db, locale, || match edit()? {
+        response if response.status >= 300 => Err(Stop::Refused(response)),
+        response => Ok(response),
+    });
+    match saved {
+        Ok((mut response, id)) => {
+            if let Some(id) = id {
+                response
+                    .headers
+                    .push((EDIT_HEADER.to_owned(), id.to_string()));
+            }
+            Ok(response)
+        }
+        Err(Stop::Refused(response)) => Ok(response),
+        Err(Stop::Failed(error)) => Err(error),
+    }
+}
+
+/// [`save`] for an edit with any answer: an `Err` saves and sends nothing. Also answers the
+/// number [`undo`] takes, or None when there is nothing to undo.
+pub(crate) fn save_value<T, E: From<Error>>(
+    db: &Db,
+    locale: &str,
+    edit: impl FnOnce() -> std::result::Result<T, E>,
+) -> std::result::Result<(T, Option<u64>), E> {
+    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)
+        .map_err(Error::from)?;
     record::start(&tx)?;
     // Returning before the commit rolls back the edit and its record.
-    let mut response = edit()?;
-    if response.status >= 300 {
-        return Ok(response);
-    }
+    let value = edit()?;
     let rows = record::finish(&tx)?;
     let folds = record::take_folds(&tx)?;
     feed::tell_sync(&tx, locale, &rows, &folds)?;
-    tx.commit()?;
+    tx.commit().map_err(Error::from)?;
     // A merge gets no number: the rows alone cannot take it back on the other devices. Nor does
     // a change to the Attributes: it also rewrites Worker drafts, which are not recorded.
     let attributes = rows.iter().any(|row| row.table() == "worker_attributes");
-    if !rows.is_empty() && folds.is_empty() && !attributes {
-        let id = db.history().borrow_mut().remember(rows);
-        response
-            .headers
-            .push((EDIT_HEADER.to_owned(), id.to_string()));
-    }
-    Ok(response)
+    let undoable = !rows.is_empty() && folds.is_empty() && !attributes;
+    let id = undoable.then(|| db.history().borrow_mut().remember(rows));
+    Ok((value, id))
 }
 
 /// What [`undo`] did with an edit.

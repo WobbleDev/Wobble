@@ -1,5 +1,5 @@
 use super::*;
-use crate::router::dispatch;
+use crate::actions::fixtures::dispatch;
 use crate::test_support::{first_worksite, request, request_for, seeded};
 use crate::worker_persistence::insert_bare_worker;
 use crate::worksite_persistence::{create_worksite, delete_worksite};

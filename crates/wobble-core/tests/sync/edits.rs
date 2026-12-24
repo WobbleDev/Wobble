@@ -6,9 +6,9 @@
 use rusqlite::params;
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::open_seeded;
 use wobble_core::id::{CounterId, RandomId};
-use wobble_core::router::dispatch;
 use wobble_core::service::WorkerUpdate;
 use wobble_core::sync::crypto::DeviceIdentity;
 

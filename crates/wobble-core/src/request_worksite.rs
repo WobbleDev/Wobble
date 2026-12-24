@@ -46,12 +46,21 @@ pub fn resolve_request_worksite(conn: &Connection, request: &Request) -> Result<
         .find(|(name, _)| name.eq_ignore_ascii_case(ACTIVE_WORKSITE_HEADER_NAME))
         .map(|(_, value)| value.as_str());
 
-    // A write that names a Worksite which is gone must not land in the fallback one:
-    // the caller sees "no Active Worksite" (409) and the client refreshes. Reads and
-    // an absent or empty header keep the fallback.
-    let names_a_worksite = preferred.is_some_and(|id| !id.is_empty());
     let is_read =
         request.method.eq_ignore_ascii_case("GET") || request.method.eq_ignore_ascii_case("HEAD");
+    resolve_named_worksite(conn, preferred, is_read)
+}
+
+/// The Active Worksite for a caller that named `preferred`, for a read or for a write.
+pub(crate) fn resolve_named_worksite(
+    conn: &Connection,
+    preferred: Option<&str>,
+    is_read: bool,
+) -> Result<Option<Worksite>> {
+    // A write that names a Worksite which is gone must not land in the fallback one:
+    // the caller is told there is no Active Worksite and refreshes. Reads and an
+    // absent or empty name keep the fallback.
+    let names_a_worksite = preferred.is_some_and(|id| !id.is_empty());
     if names_a_worksite && !is_read {
         return preferred
             .and_then(|id| find_worksite(conn, id).transpose())

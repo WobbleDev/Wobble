@@ -204,7 +204,8 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
 
     // An unknown `/api/*` path still goes to `handle()` and answers its 501, never a
     // static 404.
-    if !path.starts_with("/api/") {
+    let action = request.method == "POST" && path == "/call";
+    if !action && !path.starts_with("/api/") {
         return serve_static(static_dir, &path);
     }
 
@@ -221,6 +222,10 @@ fn serve(app: &App, static_dir: &Path, ids: &ShimIds, request: Request) -> Respo
         );
         return unreadable_request_response();
     };
+
+    if action {
+        return json_response(200, &app.call_json(&body, ids).to_string());
+    }
 
     let forwarded = ForwardedRequest {
         method: request.method,
