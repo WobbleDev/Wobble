@@ -252,6 +252,19 @@ Three files: `src/lib/shell/navigation-rail.svelte` (the control),
    Worksite, or `change` or `replace` (its comment says when). This decides what Sync does.
 4. Run `npm run gen:types`, then call `core.name(input)` from `#lib/client/generated/core.ts`.
 
+### 10. Save an edit
+
+Every Worksite edit goes through `edits::save` (routes) or a `save` entry in `actions.rs`. It opens
+the transaction, arms the recording triggers in `crates/wobble-core/src/edits/record.rs`, feeds the
+recorded row changes to Sync via `crates/wobble-core/src/edits/feed.rs`, and remembers them for
+`edits::undo`. In debug and test builds, a write guard aborts any direct change to a recorded table
+outside `edits::save` and `edits::undo` unless the caller names a reason from `edits::Exempt`.
+
+To add a new kind of edit:
+
+1. Add its table and columns to `TABLES` in `crates/wobble-core/src/edits/record.rs`.
+2. Add its branch to `crates/wobble-core/src/edits/feed.rs`.
+
 ## Where to look when you are stuck
 
 - The local project glossary — what the project's words mean.

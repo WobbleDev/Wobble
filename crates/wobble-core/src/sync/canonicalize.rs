@@ -1223,6 +1223,16 @@ pub fn project_to_sqlite(
     worksite_id: &str,
     canonical: &CanonicalWorksiteState,
 ) -> Result<()> {
+    crate::edits::exempt(conn, crate::edits::Exempt::SyncApply, || {
+        project_to_sqlite_inner(conn, worksite_id, canonical)
+    })
+}
+
+fn project_to_sqlite_inner(
+    conn: &Connection,
+    worksite_id: &str,
+    canonical: &CanonicalWorksiteState,
+) -> Result<()> {
     let foreign = foreign_ids(conn, worksite_id, canonical)?;
     let isolated;
     let canonical = if foreign.is_empty() {
@@ -1518,6 +1528,17 @@ pub fn project_to_sqlite(
 /// remote delta changed only their scalar fields, notes or attribute values. Returns `false`,
 /// having written nothing, if any of them is not, so the caller projects in full.
 pub fn project_workers_incremental(
+    conn: &Connection,
+    worksite_id: &str,
+    raw_workers: &[RawWorker],
+    answer_merges: &BTreeMap<String, String>,
+) -> Result<bool> {
+    crate::edits::exempt(conn, crate::edits::Exempt::SyncApply, || {
+        project_workers_incremental_inner(conn, worksite_id, raw_workers, answer_merges)
+    })
+}
+
+fn project_workers_incremental_inner(
     conn: &Connection,
     worksite_id: &str,
     raw_workers: &[RawWorker],

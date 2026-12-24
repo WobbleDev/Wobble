@@ -96,36 +96,40 @@ pub fn create_worksite_with_template(
     id_source: &impl IdSource,
     locale: WorksiteTemplateLocale,
 ) -> Result<Worksite> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    crate::edits::exempt(conn, crate::edits::Exempt::CreateWorksite, || {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
 
-    let used_names = {
-        let mut statement = tx.prepare("SELECT name FROM worksites")?;
-        let names = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
-        names
-    };
+        let used_names = {
+            let mut statement = tx.prepare("SELECT name FROM worksites")?;
+            let names = statement
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
+            names
+        };
 
-    let default_name = locale.default_name();
-    let mut name = default_name.to_owned();
-    let mut suffix = 2;
-    while used_names.iter().any(|used| used == &name) {
-        name = format!("{default_name} {suffix}");
-        suffix += 1;
-    }
+        let default_name = locale.default_name();
+        let mut name = default_name.to_owned();
+        let mut suffix = 2;
+        while used_names.iter().any(|used| used == &name) {
+            name = format!("{default_name} {suffix}");
+            suffix += 1;
+        }
 
-    let worksite = schema::insert_worksite(&tx, &name, id_source)?;
-    schema::seed_default_worker_attributes_for(&tx, &worksite.id, id_source, locale)?;
-    tx.commit()?;
+        let worksite = schema::insert_worksite(&tx, &name, id_source)?;
+        schema::seed_default_worker_attributes_for(&tx, &worksite.id, id_source, locale)?;
+        tx.commit()?;
 
-    Ok(worksite)
+        Ok(worksite)
+    })
 }
 
 /// `deleteWorksite`: removes the Worksite and everything it owns through the
 /// schema's cascading foreign keys. True when a row was removed.
 pub fn delete_worksite(conn: &Connection, id: &str) -> Result<bool> {
-    let removed = conn.execute("DELETE FROM worksites WHERE id = ?1", params![id])?;
-    Ok(removed > 0)
+    crate::edits::exempt(conn, crate::edits::Exempt::DeleteWorksite, || {
+        let removed = conn.execute("DELETE FROM worksites WHERE id = ?1", params![id])?;
+        Ok(removed > 0)
+    })
 }
 
 /// `saveWorksiteName`: writes the name and returns the updated Worksite.

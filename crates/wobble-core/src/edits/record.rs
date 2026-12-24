@@ -317,6 +317,96 @@ pub(super) fn touched_workers(conn: &Connection, rows: &[Row]) -> Result<Vec<(St
     Ok(found)
 }
 
+/// The only operations allowed to change a recorded table outside [`super::save`] and
+/// [`super::undo`].
+#[derive(Clone, Copy)]
+#[allow(dead_code)] // Release builds do not inspect the reason.
+pub(crate) enum Exempt {
+    /// Creating a Worksite and seeding its default Attributes.
+    CreateWorksite,
+    /// Deleting a Worksite and cascading its rows.
+    DeleteWorksite,
+    /// Replacing the open database with a backup, or relinking one after Restore.
+    Restore,
+    /// Erasing every Worksite in the database.
+    Erase,
+    /// Upgrading the database schema.
+    DatabaseUpgrade,
+    /// Applying changes that arrive from Sync (including projection, join and detach).
+    SyncApply,
+}
+
+#[cfg(any(debug_assertions, test))]
+struct FlagGuard<'a> {
+    conn: &'a Connection,
+    view: &'static str,
+}
+
+#[cfg(any(debug_assertions, test))]
+impl Drop for FlagGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(depth) =
+            self.conn
+                .query_row(&format!("SELECT on_ FROM temp.{}", self.view), [], |row| {
+                    row.get::<_, i64>(0)
+                })
+        {
+            if depth > 0 {
+                let _ = self.conn.execute_batch(&format!(
+                    "DROP VIEW temp.{view}; CREATE TEMP VIEW {view} AS SELECT {next} AS on_;",
+                    view = self.view,
+                    next = depth - 1,
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(any(debug_assertions, test))]
+fn push_flag<'a>(conn: &'a Connection, view: &'static str) -> Option<FlagGuard<'a>> {
+    let depth: i64 = conn
+        .query_row(&format!("SELECT on_ FROM temp.{view}"), [], |row| {
+            row.get(0)
+        })
+        .ok()?;
+    conn.execute_batch(&format!(
+        "DROP VIEW temp.{view}; CREATE TEMP VIEW {view} AS SELECT {next} AS on_;",
+        next = depth + 1,
+    ))
+    .ok()?;
+    Some(FlagGuard { conn, view })
+}
+
+/// Arms the debug/test write guard for `body`. Outside debug and test builds this is a no-op.
+#[cfg(any(debug_assertions, test))]
+pub(crate) fn guard<T>(conn: &Connection, body: impl FnOnce() -> T) -> T {
+    let _g = push_flag(conn, "edit_guard");
+    body()
+}
+
+/// Arms the debug/test write guard for `body`. Outside debug and test builds this is a no-op.
+#[cfg(not(any(debug_assertions, test)))]
+#[inline(always)]
+pub(crate) fn guard<T>(_conn: &Connection, body: impl FnOnce() -> T) -> T {
+    body()
+}
+
+/// Allows `body` to change recorded tables outside [`super::save`] and [`super::undo`].
+/// Outside debug and test builds this is a no-op.
+#[cfg(any(debug_assertions, test))]
+pub(crate) fn exempt<T>(conn: &Connection, _why: Exempt, body: impl FnOnce() -> T) -> T {
+    let _g = push_flag(conn, "edit_exempt");
+    body()
+}
+
+/// Allows `body` to change recorded tables outside [`super::save`] and [`super::undo`].
+/// Outside debug and test builds this is a no-op.
+#[cfg(not(any(debug_assertions, test)))]
+#[inline(always)]
+pub(crate) fn exempt<T>(_conn: &Connection, _why: Exempt, body: impl FnOnce() -> T) -> T {
+    body()
+}
+
 /// Adds the recording triggers to a connection that has the current schema. They write only
 /// between [`start`] and [`finish`].
 pub(crate) fn install(conn: &Connection) -> Result<()> {
@@ -358,6 +448,29 @@ pub(crate) fn install(conn: &Connection) -> Result<()> {
                  WHEN {when} BEGIN \
                  INSERT INTO edit_rows (t, old, new) VALUES ({t}, {old}, {new}); END;\n"
             ));
+        }
+    }
+    #[cfg(any(debug_assertions, test))]
+    {
+        // Use TEMP VIEWs instead of tables so arming/disarming the guard is DDL and never
+        // increments SQLite's `total_changes()`.
+        sql.push_str(
+            "CREATE TEMP VIEW edit_guard AS SELECT 0 AS on_;\n\
+             CREATE TEMP VIEW edit_exempt AS SELECT 0 AS on_;\n",
+        );
+        for table in &TABLES {
+            let name = table.name;
+            for event in ["INSERT", "DELETE", "UPDATE"] {
+                sql.push_str(&format!(
+                    "CREATE TEMP TRIGGER edit_{name}_{event}_guard BEFORE {event} ON main.{name} \
+                     WHEN (SELECT on_ FROM temp.edit_guard) > 0 \
+                      AND NOT EXISTS (SELECT 1 FROM temp.edit_open) \
+                      AND (SELECT on_ FROM temp.edit_exempt) = 0 \
+                     BEGIN \
+                       SELECT RAISE(ABORT, 'Table {name} changed outside edits::save'); \
+                     END;\n"
+                ));
+            }
         }
     }
     conn.execute_batch(&sql)?;

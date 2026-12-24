@@ -262,3 +262,205 @@ fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
     assert_eq!((undone.restored, undone.kept), (2, 0));
     assert_eq!(shown(), before);
 }
+
+#[test]
+fn guard_blocks_direct_writes_to_recorded_tables_outside_save() {
+    let ids = CounterId::new();
+    let db = open_seeded(":memory:", &ids).unwrap();
+    let worksite: String = db
+        .conn()
+        .query_row("SELECT id FROM worksites", [], |row| row.get(0))
+        .unwrap();
+    let mut attr_ids = db
+        .conn()
+        .prepare(
+            "SELECT id FROM worker_attributes WHERE worksite_id = ?1 ORDER BY position LIMIT 2",
+        )
+        .unwrap()
+        .query_map([&worksite], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    let attr2 = attr_ids.pop().unwrap();
+    let attr = attr_ids.pop().unwrap();
+
+    // Seed one row in each checked table before arming the guard.
+    save(&db, "en", || {
+        db.conn().execute(
+            "INSERT INTO workers VALUES ('w1', ?1, 'Ada Example', '', '', 'Unassessed', '[]')",
+            [&worksite],
+        )?;
+        db.conn().execute(
+            "INSERT INTO agitations VALUES ('a1', ?1, 'Pay')",
+            [&worksite],
+        )?;
+        db.conn().execute(
+            "INSERT INTO worker_attribute_values VALUES ('w1', ?1, '\"one\"')",
+            [&attr],
+        )?;
+        Ok(json_response(200, json!({})))
+    })
+    .unwrap();
+
+    let cases: [(&str, &str, Option<&str>, &str); 9] = [
+        (
+            "workers",
+            "INSERT INTO workers VALUES ('w2', ?1, 'Bea Example', '', '', 'Unassessed', '[]')",
+            Some(&worksite),
+            "SELECT count(*) FROM workers WHERE id = 'w2'",
+        ),
+        (
+            "workers",
+            "UPDATE workers SET name = 'Changed' WHERE id = 'w1'",
+            None,
+            "SELECT count(*) FROM workers WHERE id = 'w1' AND name = 'Changed'",
+        ),
+        (
+            "workers",
+            "DELETE FROM workers WHERE id = 'w1'",
+            None,
+            "SELECT count(*) FROM workers WHERE id = 'w1'",
+        ),
+        (
+            "agitations",
+            "INSERT INTO agitations VALUES ('a2', ?1, 'Hours')",
+            Some(&worksite),
+            "SELECT count(*) FROM agitations WHERE id = 'a2'",
+        ),
+        (
+            "agitations",
+            "UPDATE agitations SET text = 'Safety' WHERE id = 'a1'",
+            None,
+            "SELECT count(*) FROM agitations WHERE id = 'a1' AND text = 'Safety'",
+        ),
+        (
+            "agitations",
+            "DELETE FROM agitations WHERE id = 'a1'",
+            None,
+            "SELECT count(*) FROM agitations WHERE id = 'a1'",
+        ),
+        (
+            "worker_attribute_values",
+            "INSERT INTO worker_attribute_values VALUES ('w1', ?1, '\"two\"')",
+            Some(&attr2),
+            "SELECT count(*) FROM worker_attribute_values WHERE worker_id = 'w1' AND value = '\"two\"'",
+        ),
+        (
+            "worker_attribute_values",
+            "UPDATE worker_attribute_values SET value = '\"changed\"' WHERE worker_id = 'w1'",
+            None,
+            "SELECT count(*) FROM worker_attribute_values WHERE worker_id = 'w1' AND value = '\"changed\"'",
+        ),
+        (
+            "worker_attribute_values",
+            "DELETE FROM worker_attribute_values WHERE worker_id = 'w1'",
+            None,
+            "SELECT count(*) FROM worker_attribute_values WHERE worker_id = 'w1'",
+        ),
+    ];
+
+    for (table, sql, param, check) in cases {
+        let before = rows(&db, check);
+        let result = guard(&db, || match param {
+            Some(value) => db.conn().execute(sql, [value]),
+            None => db.conn().execute(sql, []),
+        });
+        let err = result.expect_err(&format!("{table}: {sql}"));
+        let message = err.to_string();
+        assert!(
+            message.contains(table) && message.contains("outside edits::save"),
+            "unexpected error for {table} ({sql}): {message}"
+        );
+        assert_eq!(rows(&db, check), before, "{table}: {sql}");
+    }
+
+    // A subsequent edits::save still works normally.
+    let saved = save(&db, "en", || {
+        db.conn().execute(
+            "INSERT INTO workers VALUES ('w3', ?1, 'Cam Example', '', '', 'Unassessed', '[]')",
+            [&worksite],
+        )?;
+        Ok(json_response(200, json!({})))
+    });
+    assert_eq!(saved.unwrap().status, 200);
+    assert_eq!(rows(&db, "SELECT count(*) FROM workers WHERE id = 'w3'"), 1);
+}
+
+#[test]
+fn guard_allows_unrecorded_tables_outside_save() {
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let result = guard(&db, || {
+        db.conn().execute(
+            "INSERT INTO app_settings (key, value) VALUES ('guard_test', 'ok')",
+            [],
+        )
+    });
+    assert!(result.is_ok());
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT count(*) FROM app_settings WHERE key = 'guard_test' AND value = 'ok'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn exempt_allows_recorded_writes_and_rearms_guard_on_ok_and_err() {
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let worksite: String = db
+        .conn()
+        .query_row("SELECT id FROM worksites", [], |row| row.get(0))
+        .unwrap();
+
+    guard(&db, || {
+        let ok = exempt(db.conn(), Exempt::SyncApply, || {
+            db.conn().execute(
+                "INSERT INTO agitations VALUES ('a_ok', ?1, 'Schedules')",
+                [&worksite],
+            )
+        });
+        assert!(ok.is_ok());
+        assert_eq!(
+            rows(&db, "SELECT count(*) FROM agitations WHERE id = 'a_ok'"),
+            1
+        );
+
+        let after_ok = db.conn().execute(
+            "INSERT INTO agitations VALUES ('a_blocked_1', ?1, 'Blocked')",
+            [&worksite],
+        );
+        assert!(after_ok.unwrap_err().to_string().contains("agitations"));
+
+        let err: Result<()> = exempt(db.conn(), Exempt::SyncApply, || {
+            db.conn().execute(
+                "INSERT INTO agitations VALUES ('a_err', ?1, 'Safety')",
+                [&worksite],
+            )?;
+            Err(Error::Message("boom".to_owned()))
+        });
+        assert!(err.is_err());
+
+        let after_err = db.conn().execute(
+            "INSERT INTO agitations VALUES ('a_blocked_2', ?1, 'Blocked')",
+            [&worksite],
+        );
+        assert!(after_err.unwrap_err().to_string().contains("agitations"));
+    });
+
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT count(*) FROM agitations WHERE id IN ('a_blocked_1', 'a_blocked_2')"
+        ),
+        0
+    );
+}
+
+#[test]
+fn guard_does_not_increment_total_changes() {
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let before = db.conn().total_changes();
+    guard(&db, || {});
+    assert_eq!(db.conn().total_changes(), before);
+}

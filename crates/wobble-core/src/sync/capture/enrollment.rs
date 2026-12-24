@@ -30,15 +30,17 @@ pub fn found_from_restore(
     mode: SyncMode,
     folder: Option<String>,
 ) -> Result<Option<String>> {
-    atomically(db.conn(), |conn| {
-        if crate::sync::lifecycle::worksite_sync_status(conn, ws)?.1
-            != LifecycleState::DisconnectedAfterRestore
-        {
-            return Ok(None);
-        }
-        let id = move_worksite(conn, ws)?;
-        enable_in_transaction(conn, &id, mode, folder)?;
-        Ok(Some(id))
+    crate::edits::exempt(db.conn(), crate::edits::Exempt::Restore, || {
+        atomically(db.conn(), |conn| {
+            if crate::sync::lifecycle::worksite_sync_status(conn, ws)?.1
+                != LifecycleState::DisconnectedAfterRestore
+            {
+                return Ok(None);
+            }
+            let id = move_worksite(conn, ws)?;
+            enable_in_transaction(conn, &id, mode, folder)?;
+            Ok(Some(id))
+        })
     })
 }
 
@@ -314,6 +316,37 @@ fn bootstrap_in_transaction(
     arti_keys: Option<&EnrolledArtiKeys>,
     replace: bool,
 ) -> Result<()> {
+    crate::edits::exempt(conn, crate::edits::Exempt::SyncApply, || {
+        bootstrap_in_transaction_inner(
+            conn,
+            worksite_id,
+            mode,
+            epoch,
+            epoch_id,
+            epoch_key,
+            registry,
+            crdt_snapshot,
+            dropbox_shared_folder_id,
+            arti_keys,
+            replace,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bootstrap_in_transaction_inner(
+    conn: &Connection,
+    worksite_id: &str,
+    mode: SyncMode,
+    epoch: u64,
+    epoch_id: [u8; 32],
+    epoch_key: &EpochKey,
+    registry: &MemberRegistry,
+    crdt_snapshot: &[u8],
+    dropbox_shared_folder_id: Option<String>,
+    arti_keys: Option<&EnrolledArtiKeys>,
+    replace: bool,
+) -> Result<()> {
     if !mode.is_enabled() {
         return Err(Error::coded(
             "sync_invalid_mode",
@@ -404,30 +437,32 @@ fn bootstrap_in_transaction(
 }
 
 pub(super) fn move_worksite(conn: &Connection, ws: &str) -> Result<String> {
-    let id = crate::id::random_id();
-    conn.execute("INSERT INTO worksites(id,name,committee_goal) SELECT ?1,name,committee_goal FROM worksites WHERE id=?2",[id.as_str(),ws])?;
-    for table in [
-        "workers",
-        "worker_attributes",
-        "agitations",
-        "languages",
-        "worker_drafts",
-        "saved_views",
-    ] {
+    crate::edits::exempt(conn, crate::edits::Exempt::SyncApply, || {
+        let id = crate::id::random_id();
+        conn.execute("INSERT INTO worksites(id,name,committee_goal) SELECT ?1,name,committee_goal FROM worksites WHERE id=?2",[id.as_str(),ws])?;
+        for table in [
+            "workers",
+            "worker_attributes",
+            "agitations",
+            "languages",
+            "worker_drafts",
+            "saved_views",
+        ] {
+            conn.execute(
+                &format!("UPDATE {table} SET worksite_id=?1 WHERE worksite_id=?2"),
+                [id.as_str(), ws],
+            )?;
+        }
         conn.execute(
-            &format!("UPDATE {table} SET worksite_id=?1 WHERE worksite_id=?2"),
-            [id.as_str(), ws],
+            "UPDATE app_settings SET key=?1 WHERE key=?2",
+            [
+                crate::abbreviation_revision::revision_key(&id),
+                crate::abbreviation_revision::revision_key(ws),
+            ],
         )?;
-    }
-    conn.execute(
-        "UPDATE app_settings SET key=?1 WHERE key=?2",
-        [
-            crate::abbreviation_revision::revision_key(&id),
-            crate::abbreviation_revision::revision_key(ws),
-        ],
-    )?;
-    conn.execute("DELETE FROM worksites WHERE id=?1", [ws])?;
-    Ok(id)
+        conn.execute("DELETE FROM worksites WHERE id=?1", [ws])?;
+        Ok(id)
+    })
 }
 
 pub fn disable_worksite_sync_on_db(db: &Db, ws: &str) -> Result<bool> {
@@ -455,7 +490,9 @@ pub fn relink_restored_worksite_on_db(
     approval: &JoinApproval,
     arti: Option<&EnrolledArtiKeys>,
 ) -> Result<()> {
-    install_approval(db, ticket, request, approval, arti, true)
+    crate::edits::exempt(db.conn(), crate::edits::Exempt::Restore, || {
+        install_approval(db, ticket, request, approval, arti, true)
+    })
 }
 fn install_approval(
     db: &Db,

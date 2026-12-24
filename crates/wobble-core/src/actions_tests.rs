@@ -243,3 +243,20 @@ fn an_action_gets_the_language_of_the_call_or_english() {
         assert!(matches!(reply, Reply::Done { value, .. } if value == json!(expected)));
     }
 }
+
+#[test]
+fn a_change_that_writes_a_recorded_table_outside_save_is_blocked_by_the_guard() {
+    let (db, ids) = seeded();
+    let before = languages(&db, &ids);
+    let reply = dispatch(
+        |a| a.change("unrecordedLanguage", vocabulary::add_language),
+        &db,
+        named("unrecordedLanguage", json!({ "name": "Welsh" }), None),
+        &ids,
+    );
+    assert!(
+        matches!(reply, Reply::Failed(failure) if failure.message.contains("languages")),
+        "expected guard failure naming languages"
+    );
+    assert_eq!(languages(&db, &ids), before);
+}

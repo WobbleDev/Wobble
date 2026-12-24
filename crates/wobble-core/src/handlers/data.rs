@@ -136,7 +136,9 @@ pub(crate) fn post_erase_keyed(
         // Before the transaction, so the cascade from `worksites` overwrites what it frees.
         db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
         let tx = db.conn().unchecked_transaction()?;
-        tx.execute("DELETE FROM worksites", [])?;
+        crate::edits::exempt(&tx, crate::edits::Exempt::Erase, || {
+            tx.execute("DELETE FROM worksites", [])
+        })?;
         crate::sync::lifecycle::wipe_all_sync_tables(&tx)?;
         tx.commit()?;
         Ok(())

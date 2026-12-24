@@ -57,6 +57,12 @@ fn population(ids: &Ids, pop: &mut Population) {
     list(ids, &mut pop.missing);
 }
 pub fn keep_private_copy(db: &Db, ws: &str) -> Result<String> {
+    crate::edits::exempt(db.conn(), crate::edits::Exempt::SyncApply, || {
+        keep_private_copy_inner(db, ws)
+    })
+}
+
+fn keep_private_copy_inner(db: &Db, ws: &str) -> Result<String> {
     let id = atomically(db.conn(), |c| {
         if crate::sync::lifecycle::worksite_sync_status(c, ws)?.1
             != LifecycleState::PeerConflictHalted
