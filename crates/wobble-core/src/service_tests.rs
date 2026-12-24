@@ -6,6 +6,8 @@ use crate::domain::assessment::AssessmentOption;
 use crate::id::{counter_id, CounterId};
 use crate::language_persistence::{create_language, get_languages};
 use crate::operations::workers::edit::{edit_worker, WorkerEdit, WorkerEditResult};
+use crate::router::dispatch;
+use crate::test_support::request;
 use crate::worksite_persistence::{create_worksite, resolve_active_worksite};
 use serde_json::json;
 
@@ -882,26 +884,16 @@ fn merges_one_attribute_value_and_revalidates_the_whole_object() {
 fn imports_contacts_with_empty_assignments_and_trimmed_details() {
     let (db, ids, worksite) = seeded();
 
-    let imported = import_workers(
-        db.conn(),
-        &worksite,
-        &[
-            WorkerImportContact {
-                name: "  Ada Lovelace  ".to_owned(),
-                email: Some("  ada@example.test ".to_owned()),
-                phone: Some("  555-010-0100  ".to_owned()),
-            },
-            WorkerImportContact {
-                name: "Grace Hopper".to_owned(),
-                email: None,
-                phone: None,
-            },
-        ],
-        &ids,
-    )
-    .unwrap();
+    let mut ada = row(1, "  Ada Lovelace  ");
+    ada.contact.email = Some("  ada@example.test ".to_owned());
+    ada.contact.phone = Some("  555-010-0100  ".to_owned());
+    let rows = [ada, row(2, "Grace Hopper")];
+    let imported = import_reviewed_rows(db.conn(), &worksite, &rows, None, &ids).unwrap();
 
-    assert_eq!(imported, [counter_id(5), counter_id(6)]);
+    assert_eq!(
+        imported,
+        ImportOutcome::Created(vec![(1, counter_id(5)), (2, counter_id(6))])
+    );
 
     let workers = get_workers(db.conn(), Some(&worksite)).unwrap();
     assert_eq!(workers[0].name, "Ada Lovelace");
@@ -924,29 +916,21 @@ fn imports_contacts_with_empty_assignments_and_trimmed_details() {
 #[test]
 fn import_rejects_a_blank_name_and_rolls_the_batch_back() {
     let (db, ids, worksite) = seeded();
+    let import = |second: &str| {
+        let body = json!([{ "name": "Ada Lovelace" }, { "name": second }]);
+        let request = request("POST", "/api/workers", Some(body));
+        dispatch(&db, &request, &ids).status
+    };
+    // Stands in for a row that only the database finds fault with, after the first is in.
+    db.conn()
+        .execute_batch(
+            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON workers WHEN NEW.name = 'Bea Example' \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
 
-    let error = import_workers(
-        db.conn(),
-        &worksite,
-        &[
-            WorkerImportContact {
-                name: "Ada Lovelace".to_owned(),
-                email: None,
-                phone: None,
-            },
-            WorkerImportContact {
-                name: "   ".to_owned(),
-                email: None,
-                phone: None,
-            },
-        ],
-        &ids,
-    )
-    .unwrap_err();
-
-    assert!(
-        matches!(error, Error::Message(message) if message == "Imported workers must have a name.")
-    );
+    assert_eq!(import("   "), 400);
+    assert_eq!(import("Bea Example"), 500);
     assert_eq!(get_workers(db.conn(), Some(&worksite)).unwrap(), Vec::new());
 }
 

@@ -1,6 +1,6 @@
 //! Worker service: orchestrates worker writes (create, update, patch, delete, notes, and contact import) over the persistence modules.
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -174,8 +174,8 @@ fn unknown_languages(
     Ok(Some(unknown_languages_message(&unknown)))
 }
 
-/// `createWorker`: one deferred transaction that mints the id, rejects relationships
-/// and unknown assignments before writing anything, then inserts and reads back.
+/// `createWorker`: mints the id, rejects relationships and unknown assignments before writing
+/// anything, then inserts and reads back, inside the transaction of [`crate::edits::save`].
 pub fn create_worker(
     conn: &Connection,
     worksite: Option<&Worksite>,
@@ -187,41 +187,29 @@ pub fn create_worker(
         return Ok(WorkerCreateResult::NoActiveWorksite);
     };
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
     // The id is minted before the checks, exactly as `randomUUID()` is in the TS.
     let worker_id = id_source.next_id();
 
-    if has_invalid_relationship(&tx, worksite, &worker_id, &values.relationships)? {
+    if has_invalid_relationship(conn, worksite, &worker_id, &values.relationships)? {
         return Ok(WorkerCreateResult::InvalidRelationships);
     }
-    if let Some(message) = unknown_agitations(&tx, worksite, &values.agitations)? {
+    if let Some(message) = unknown_agitations(conn, worksite, &values.agitations)? {
         return Ok(WorkerCreateResult::InvalidAgitations { message });
     }
-    if let Some(message) = unknown_languages(&tx, worksite, &values.languages)? {
+    if let Some(message) = unknown_languages(conn, worksite, &values.languages)? {
         return Ok(WorkerCreateResult::InvalidLanguages { message });
     }
 
-    insert_worker_record_with_attributes(&tx, worksite, &worker_id, values, attributes)?;
-    replace_relationships(&tx, worksite, &worker_id, &values.relationships)?;
+    insert_worker_record_with_attributes(conn, worksite, &worker_id, values, attributes)?;
+    replace_relationships(conn, worksite, &worker_id, &values.relationships)?;
     // A draft started in the New Worker form belongs to this Worker now.
-    rekey_new_worker_drafts(&tx, &worksite.id, &worker_id)?;
+    rekey_new_worker_drafts(conn, &worksite.id, &worker_id)?;
 
-    let Some(worker) = read_worker(&tx, &Some(worksite.clone()), &worker_id)? else {
+    let Some(worker) = read_worker(conn, &Some(worksite.clone()), &worker_id)? else {
         return Err(Error::Message(format!(
             "Created worker \"{worker_id}\" could not be loaded."
         )));
     };
-    let crdt_update = crate::sync::capture::worker_to_update(&worker);
-    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-        crdt.upsert_worker(&worker.id, &crdt_update)?;
-        for peer in &worker.relationships {
-            crdt.set_relationship(&worker.id, peer, true)?;
-        }
-        Ok(())
-    })?;
-
-    tx.commit()?;
 
     Ok(WorkerCreateResult::Created {
         worker: Box::new(worker),
@@ -293,17 +281,10 @@ pub fn delete_worker(
         return Ok(false);
     };
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let removed = tx.execute(
+    let removed = conn.execute(
         "DELETE FROM workers WHERE id = ?1 AND worksite_id = ?2",
         params![worker_id, worksite.id],
     )?;
-    if removed > 0 {
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.delete_worker(worker_id)
-        })?;
-    }
-    tx.commit()?;
 
     Ok(removed > 0)
 }
@@ -701,36 +682,11 @@ pub enum ImportOutcome {
     NoWorksite,
 }
 
-/// `importWorkers`: one deferred transaction that inserts a named contact per row, each
-/// with empty attributes, relationships and notes.
-pub fn import_workers(
-    conn: &Connection,
-    worksite: &Worksite,
-    contacts: &[WorkerImportContact],
-    id_source: &impl IdSource,
-) -> Result<Vec<String>> {
-    let rows: Vec<ImportRow> = contacts
-        .iter()
-        .enumerate()
-        .map(|(index, contact)| ImportRow {
-            row: u32::try_from(index + 1).unwrap_or(u32::MAX),
-            contact: contact.clone(),
-            attributes: serde_json::Map::new(),
-        })
-        .collect();
-    match import_reviewed_rows(conn, worksite, &rows, None, id_source)? {
-        ImportOutcome::Created(created) => Ok(created.into_iter().map(|(_, id)| id).collect()),
-        ImportOutcome::StaleVocabulary | ImportOutcome::NoWorksite => Err(Error::Message(
-            "The Worksite changed during the import.".to_owned(),
-        )),
-    }
-}
-
-/// The accepted rows of a reviewed CSV, created in one deferred transaction. Revalidation
-/// points, all inside that transaction: the Worksite row is still there; the Attribute
-/// definitions are read live (the new Workers take their empty values from them) and, when
-/// the review named the definitions it saw, they must be the same set; every name is
-/// non-blank. Any refusal rolls everything back, so a stale review never creates.
+/// The accepted rows of a reviewed CSV, inside the transaction of [`crate::edits::save`].
+/// Revalidation points, all inside that transaction: the Worksite row is still there; the
+/// Attribute definitions are read live (the new Workers take their empty values from them)
+/// and, when the review named the definitions it saw, they must be the same set; every name
+/// is non-blank. Any refusal rolls everything back, so a stale review never creates.
 pub fn import_reviewed_rows(
     conn: &Connection,
     worksite: &Worksite,
@@ -738,9 +694,7 @@ pub fn import_reviewed_rows(
     reviewed_attribute_ids: Option<&[String]>,
     id_source: &impl IdSource,
 ) -> Result<ImportOutcome> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    let live: Option<String> = tx
+    let live: Option<String> = conn
         .query_row(
             "SELECT id FROM worksites WHERE id = ?1",
             rusqlite::params![worksite.id],
@@ -751,7 +705,7 @@ pub fn import_reviewed_rows(
         return Ok(ImportOutcome::NoWorksite);
     }
 
-    let attributes = get_worker_attributes(&tx, &Some(worksite.clone()))?;
+    let attributes = get_worker_attributes(conn, &Some(worksite.clone()))?;
     if let Some(reviewed) = reviewed_attribute_ids {
         let mut seen: Vec<&str> = reviewed.iter().map(String::as_str).collect();
         let mut current: Vec<&str> = attributes.iter().map(|a| a.id.as_str()).collect();
@@ -785,7 +739,6 @@ pub fn import_reviewed_rows(
     }
 
     let mut created = Vec::new();
-    let mut created_updates: Vec<(String, WorkerUpdate)> = Vec::new();
     for (ImportRow { row, contact, .. }, values) in rows.iter().zip(values_by_row) {
         let name = contact.name.trim();
         if name.is_empty() {
@@ -815,21 +768,9 @@ pub fn import_reviewed_rows(
             relationships: Vec::new(),
             notes: Value::Array(Vec::new()),
         };
-        insert_worker_record_with_attributes(&tx, worksite, &id, &update, &attributes)?;
-        created_updates.push((id.clone(), update));
+        insert_worker_record_with_attributes(conn, worksite, &id, &update, &attributes)?;
         created.push((*row, id));
     }
-
-    if !created_updates.is_empty() {
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            for (id, update) in &created_updates {
-                crdt.upsert_worker(id, update)?;
-            }
-            Ok(())
-        })?;
-    }
-
-    tx.commit()?;
 
     Ok(ImportOutcome::Created(created))
 }

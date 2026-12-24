@@ -177,13 +177,14 @@ export async function deleteWorker(workerId: string): Promise<void> {
 /**
  * Creates one Worker with the Attributes chosen in the New Worker panel. The body
  * is the whole-record update shape the core already accepts, with empty contact
- * fields and no Notes, Relationships, Agitations or Languages yet.
+ * fields and no Notes, Relationships, Agitations or Languages yet. Answers the Worker
+ * with the edit's number, which Undo takes.
  */
 export async function createWorker(
 	name: string,
 	attributes: WorkerAttributeValues
-): Promise<Worker> {
-	return requestJson(
+): Promise<{ worker: Worker; edit: EditNumber }> {
+	const { body, edit } = await requestEdit(
 		'/api/workers',
 		jsonInit('POST', {
 			name,
@@ -196,9 +197,9 @@ export async function createWorker(
 			relationships: [],
 			notes: []
 		}),
-		(status) => `Could not add worker (HTTP ${status}).`,
-		(value) => (value as WorkerReply).worker
+		(status) => `Could not add worker (HTTP ${status}).`
 	);
+	return { worker: (body as WorkerReply).worker, edit };
 }
 
 export function updateWorkerLanguages(

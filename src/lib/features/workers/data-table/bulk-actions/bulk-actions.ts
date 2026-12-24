@@ -215,6 +215,36 @@ export type SingleEdit = {
 };
 
 /**
+ * The Undo of one saved edit. It reloads the Workers table whether or not the change went
+ * back, and says so when something newer was left as it is.
+ */
+export function singleEditUndo(
+	number: number,
+	edit: Pick<SingleEdit, 'workerId' | 'workerName' | 'onUndone' | 'refresh' | 'fallback'>
+): () => Promise<DataTableUndoResult> {
+	const { refresh, workerId, workerName, onUndone } = edit;
+	// The core no longer remembers the edit, so trying again could not work.
+	let expired = false;
+	return resumableUndo(
+		[number],
+		async (saved) => {
+			try {
+				if ((await undoEdit(saved)).kept > 0) return 'kept';
+			} catch (error) {
+				if (errorCodeOf(error) !== 'undo_expired') throw error;
+				expired = true;
+				return 'kept';
+			}
+			onUndone?.();
+		},
+		refresh,
+		edit.fallback,
+		workerId ? () => workerId : undefined,
+		() => (expired ? m.workers_change_undo_expired() : m.workers_undo_kept({ worker: workerName }))
+	);
+}
+
+/**
  * Runs one Worker's change and reports it. Whether it persisted is decided by
  * the write alone: a reload that fails afterwards is reported as a reload
  * failure, with a retry that only reloads, and the Undo for what landed.
@@ -232,30 +262,8 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 	}
 
 	const refreshError = await reload(edit.refresh, edit.fallback);
-	const { refresh, workerId, workerName, onUndone } = edit;
-	// The core no longer remembers the edit, so trying again could not work.
-	let expired = false;
-	const undo =
-		typeof number === 'number'
-			? resumableUndo(
-					[number],
-					async (saved) => {
-						try {
-							if ((await undoEdit(saved)).kept > 0) return 'kept';
-						} catch (error) {
-							if (errorCodeOf(error) !== 'undo_expired') throw error;
-							expired = true;
-							return 'kept';
-						}
-						onUndone?.();
-					},
-					refresh,
-					edit.fallback,
-					workerId ? () => workerId : undefined,
-					() =>
-						expired ? m.workers_change_undo_expired() : m.workers_undo_kept({ worker: workerName })
-				)
-			: undefined;
+	const { refresh, workerId } = edit;
+	const undo = typeof number === 'number' ? singleEditUndo(number, edit) : undefined;
 
 	return {
 		message: edit.summary,

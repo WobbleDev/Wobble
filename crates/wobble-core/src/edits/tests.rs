@@ -119,7 +119,8 @@ fn a_recorded_column_is_bound_as_what_it_was() {
     assert!(same);
 }
 
-/// Sync has no operation for a deleted Worker yet. Saving it anyway would leave the devices apart.
+/// Sync has no operation for merging Workers here yet. Saving it anyway would leave the devices
+/// apart.
 #[test]
 fn a_change_sync_cannot_send_is_refused() {
     use crate::sync::capture::{enable_worksite_sync, save_device_identity};
@@ -127,26 +128,77 @@ fn a_change_sync_cannot_send_is_refused() {
 
     let db = open_seeded(":memory:", &CounterId::new()).unwrap();
     let conn = db.conn();
-    conn.execute_batch(
-        "DELETE FROM worker_attributes; \
-         INSERT INTO workers SELECT 'w', id, 'Ada Example', '', '', 'Unassessed', '[]' \
-         FROM worksites",
-    )
-    .unwrap();
+    insert_worker(&db, "w").unwrap();
     let worksite: String = conn
         .query_row("SELECT id FROM worksites", [], |row| row.get(0))
         .unwrap();
+    conn.execute_batch("DELETE FROM worker_attributes").unwrap();
     let device = DeviceIdentity::generate("dev-a".to_owned()).unwrap();
     save_device_identity(conn, &device).unwrap();
     enable_worksite_sync(conn, &worksite, SyncMode::AlwaysAvailableDropbox, None).unwrap();
     let queued = rows(&db, "SELECT count(*) FROM sync_outbox");
 
     let refused = save(&db, "en", || {
-        conn.execute("DELETE FROM workers WHERE id = 'w'", [])?;
+        conn.execute("UPDATE workers SET name = 'Bea Example'", [])?;
+        fold(conn, "worker", "gone", "w")?;
         Ok(json_response(200, json!({})))
     });
 
     assert!(refused.is_err());
-    assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1);
+    assert_eq!(
+        rows(
+            &db,
+            "SELECT count(*) FROM workers WHERE name = 'Ada Example'"
+        ),
+        1
+    );
     assert_eq!(rows(&db, "SELECT count(*) FROM sync_outbox"), queued);
+}
+
+/// A new Worker through the route, as New Worker saves them, with an empty value for every
+/// Attribute.
+fn new_worker(db: &Db, ids: &CounterId) -> (String, u64) {
+    let body = json!({ "name": "Ada Example" });
+    let response = dispatch(db, &request("POST", "/api/workers", Some(body)), ids);
+    assert_eq!(response.status, 201, "{}", response.body);
+    let id = response.body["worker"]["id"].as_str().unwrap().to_owned();
+    (id, number(&response))
+}
+
+/// Undo removes a row the edit added only while it holds all that the edit left, and a row
+/// that has changed since is not one that is already gone.
+#[test]
+fn an_undo_of_a_new_worker_leaves_one_whose_name_or_answer_has_changed() {
+    for change in [
+        "UPDATE workers SET name = 'Bea Example'",
+        "UPDATE worker_attribute_values SET value = '\"changed\"'",
+    ] {
+        let ids = CounterId::new();
+        let db = open_seeded(":memory:", &ids).unwrap();
+        let (_, added) = new_worker(&db, &ids);
+        assert!(rows(&db, "SELECT count(*) FROM worker_attribute_values") > 0);
+        // The changed answer still reads, so only the comparison stands in the way.
+        db.conn().execute_batch(change).unwrap();
+
+        assert_eq!(undo(&db, "en", added).unwrap(), Undone::Kept, "{change}");
+        assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1, "{change}");
+    }
+}
+
+/// Rows go back last first, so a deleted Worker is there again before their answers and links.
+#[test]
+fn an_undo_of_a_delete_puts_the_worker_back_before_their_answers() {
+    let ids = CounterId::new();
+    let db = open_seeded(":memory:", &ids).unwrap();
+    let (worker, _) = new_worker(&db, &ids);
+    let answers = rows(&db, "SELECT count(*) FROM worker_attribute_values");
+    let path = format!("/api/workers/{worker}");
+    let deleted = dispatch(&db, &request("DELETE", &path, None), &ids);
+
+    assert_eq!(undo(&db, "en", number(&deleted)).unwrap(), Undone::Restored);
+    assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1);
+    assert_eq!(
+        rows(&db, "SELECT count(*) FROM worker_attribute_values"),
+        answers
+    );
 }

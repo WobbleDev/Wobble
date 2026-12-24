@@ -47,7 +47,7 @@ pub fn insert_worker_attribute_values(
     values: &Value,
     attributes: &[WorkerAttributeDefinition],
 ) -> Result<()> {
-    let mut insert = conn.prepare(
+    let mut insert = conn.prepare_cached(
         "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) VALUES (?1, ?2, ?3)",
     )?;
     for attribute in attributes {

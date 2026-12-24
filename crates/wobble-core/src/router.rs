@@ -75,7 +75,9 @@ pub(crate) fn dispatch_keyed(
         ("POST", "/api/worker-merge") => worker_merge::post_merge(db, request, id_source),
         ("POST", "/api/worker-merge/undo") => worker_merge::post_undo(db, request),
         ("POST", "/api/worker-merge/dismiss") => worker_merge::post_dismiss(db, request),
-        ("POST", "/api/workers") => workers::post_worker(db, request, id_source),
+        ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
+            workers::post_worker(db, request, id_source)
+        }),
         ("POST", "/api/undo") => undo::post_undo(db, request),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/views") => views::get_views(db, request),
@@ -133,7 +135,9 @@ pub(crate) fn dispatch_keyed(
                         "PATCH" => edits::save(db, request_locale(request), || {
                             workers::patch_worker(db, request, worker_id, id_source)
                         }),
-                        "DELETE" => workers::delete_worker_route(db, request, worker_id),
+                        "DELETE" => edits::save(db, request_locale(request), || {
+                            workers::delete_worker_route(db, request, worker_id)
+                        }),
                         _ => return json_response(501, json!({ "message": "Not implemented." })),
                     },
                     None => return json_response(501, json!({ "message": "Not implemented." })),

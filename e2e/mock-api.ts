@@ -16,8 +16,11 @@ import type { Worksite } from '../src/lib/client/generated/Worksite.ts';
 
 type MockResponse = { status: number; body: unknown; headers?: Record<string, string> };
 
-/** One value an edit changed on one Worker, which is what its Undo puts back. */
-type Change = { id: string; key: keyof Worker; before: unknown; after: unknown };
+/**
+ * What an edit did to one Worker, which is what its Undo puts back: one value changed, or,
+ * with no `key`, the Worker added.
+ */
+type Change = { id: string; key?: keyof Worker; before?: unknown; after: unknown };
 
 export type MockBackend = {
 	worksite: Worksite;
@@ -144,9 +147,9 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 		const stored = structuredClone(workers);
 		const reply = edit();
 		if (reply.status >= 300) return reply;
-		const changes = workers.flatMap((worker) => {
+		const changes = workers.flatMap((worker): Change[] => {
 			const before = stored.find((other) => other.id === worker.id);
-			if (!before) return [];
+			if (!before) return [{ id: worker.id, after: worker }];
 			return (Object.keys(worker) as (keyof Worker)[])
 				.filter((key) => !same(before[key], worker[key]))
 				.map((key) => ({ id: worker.id, key, before: before[key], after: worker[key] }));
@@ -168,11 +171,15 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 			change,
 			worker: workers.find((worker) => worker.id === change.id)
 		}));
-		if (!held.every(({ change, worker }) => worker && same(worker[change.key], change.after))) {
+		const now = (worker: Worker, key?: keyof Worker) => (key ? worker[key] : worker);
+		if (
+			!held.every(({ change, worker }) => worker && same(now(worker, change.key), change.after))
+		) {
 			return { status: 200, body: { restored: 0, kept: 1 } };
 		}
 		for (const { change, worker } of held) {
-			Object.assign(worker!, { [change.key]: change.before });
+			if (change.key) Object.assign(worker!, { [change.key]: change.before });
+			else workers.splice(workers.indexOf(worker!), 1);
 		}
 		return { status: 200, body: { restored: 1, kept: 0 } };
 	};
@@ -414,12 +421,14 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 				});
 				return { status: 201, body: { imported: created.length, created } };
 			}
-			const worker = makeWorker(payload ?? {}, attributes, newId);
-			workers.push(worker);
-			if (Array.isArray(payload?.relationships)) {
-				syncRelationships(workers, worker, payload.relationships as string[]);
-			}
-			return { status: 201, body: { worker } };
+			return remembered(() => {
+				const worker = makeWorker(payload ?? {}, attributes, newId);
+				workers.push(worker);
+				if (Array.isArray(payload?.relationships)) {
+					syncRelationships(workers, worker, payload.relationships as string[]);
+				}
+				return { status: 201, body: { worker } };
+			});
 		}
 		if (method === 'POST' && path === '/api/undo') {
 			return undo(payload?.edit);
