@@ -4,6 +4,7 @@ import { openWorkers } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call, onCall } from './calls.ts';
 
 /** The Workers table's checkbox for one Worker, by the name its label carries. */
 function checkbox(page: Page, name: string) {
@@ -17,7 +18,11 @@ function cell(page: Page, column: string, workerName: string) {
 
 /** Adds contacts through the same bulk import endpoint the app uses. */
 async function seedContacts(request: APIRequestContext, names: string[]): Promise<void> {
-	const created = await request.post('/api/workers', { data: names.map((name) => ({ name })) });
+	const created = await call(
+		request,
+		'importWorkers',
+		names.map((name) => ({ name }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 }
 
@@ -273,7 +278,7 @@ test('bulk Delete removes the selection and offers no Undo', async ({ page, requ
 	await expect(page.getByRole('row').filter({ hasText: 'Grace Hopper' })).toHaveCount(0);
 
 	// The records are gone from the core, and nothing offers to put them back.
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string }[];
 	};
 	const names = dataset.workers.map((worker) => worker.name);
@@ -305,7 +310,7 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	};
 
 	const workers = async () => {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			workers: DatasetWorker[];
 		};
 		return body.workers;
@@ -319,9 +324,7 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	// Ada and Grace point at each other and at a Worker who survives the deletion.
 	const relate = async (worker: DatasetWorker, relationships: string[]) => {
 		const fields = workerUpdateFrom(worker);
-		const put = await request.put(`/api/workers/${worker.id}`, {
-			data: { ...fields, relationships }
-		});
+		const put = await call(request, 'saveWorker', { ...fields, relationships }, { id: worker.id });
 		expect(put.ok(), await put.text()).toBeTruthy();
 	};
 	await relate(ada, [grace.id, katherine.id]);
@@ -355,8 +358,7 @@ test('a batch that fails part-way reloads, counts what saved and undoes only tha
 
 	// The second PATCH is refused; everything else reaches the core.
 	let patches = 0;
-	await page.route('**/api/workers/*', async (route) => {
-		if (route.request().method() !== 'PATCH') return route.continue();
+	await onCall(page, 'editWorker', async (route) => {
 		patches += 1;
 		if (patches === 2) {
 			return route.fulfill({
@@ -385,7 +387,7 @@ test('a batch that fails part-way reloads, counts what saved and undoes only tha
 	await expect(cell(page, 'assessment', 'Grace Hopper')).toHaveText('Supporter');
 
 	const storedAssessment = async (name: string) => {
-		const dataset = (await (await request.get('/api/dataset')).json()) as {
+		const dataset = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { name: string; assessment: string }[];
 		};
 		return dataset.workers.find((worker) => worker.name === name)?.assessment;
@@ -450,23 +452,26 @@ test('the bar folds its actions into one menu below the Shell tier', async ({ pa
 
 /** Three contacts; Ada and Grace speak French, Katherine does not. */
 async function seedFrench(request: APIRequestContext) {
-	const created = await request.post('/api/languages', { data: { name: 'French' } });
+	const created = await call(request, 'addLanguage', { name: 'French' });
 	expect(created.ok(), await created.text()).toBeTruthy();
 	const frenchId = (await created.json()).language.id as string;
 	await seedContacts(request, ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson']);
 	const workers = await storedWorkers(request);
 	for (const name of ['Ada Lovelace', 'Grace Hopper']) {
 		const id = workers.find((worker) => worker.name === name)!.id;
-		const patched = await request.patch(`/api/workers/${id}`, {
-			data: { field: 'languages', value: [frenchId] }
-		});
+		const patched = await call(
+			request,
+			'editWorker',
+			{ field: 'languages', value: [frenchId] },
+			{ id }
+		);
 		expect(patched.ok(), await patched.text()).toBeTruthy();
 	}
 	return frenchId;
 }
 
 async function storedWorkers(request: APIRequestContext) {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string; languages: string[] }[];
 	};
 	return body.workers;
@@ -690,7 +695,7 @@ test('Edit languages offers a search field only once the list is long', async ({
 	await page.keyboard.press('Escape');
 
 	for (const name of ['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Eee', 'Fff', 'Ggg', 'Hhh', 'Iii']) {
-		const created = await request.post('/api/languages', { data: { name: `Lang ${name}` } });
+		const created = await call(request, 'addLanguage', { name: `Lang ${name}` });
 		expect(created.ok(), await created.text()).toBeTruthy();
 	}
 	await page.reload();

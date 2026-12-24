@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { activeWorksiteHeaderName, shimDatabaseHeaderName } from './api.ts';
 import { TEST_PASSPHRASE } from './fixtures.ts';
 import type { Scenario } from './scenarios/workers-filtered.ts';
+import { call } from './calls.ts';
 
 /** A scenario that needs the real core: it runs on its own shim and temporary database. */
 export type CoreScenario = Scenario & {
@@ -103,7 +104,7 @@ export async function ownedShim(
 				message: 'the owned shim binds its allocated port'
 			})
 			.toBe(true);
-		await expect.poll(async () => (await request.get('/api/boot-status')).status()).toBe(200);
+		await expect.poll(async () => (await call(request, 'bootStatus')).status()).toBe(200);
 	}
 	async function stop() {
 		const running = child;
@@ -121,12 +122,13 @@ export async function ownedShim(
 	/** Creates the passphrase and first Worksite; later requests name that Worksite. */
 	async function createWorksite() {
 		if (!inMemory) {
-			const booted = await request.post('/api/boot-create', {
-				data: { passphrase: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }
+			const booted = await call(request, 'createData', {
+				passphrase: TEST_PASSPHRASE,
+				confirm: TEST_PASSPHRASE
 			});
 			expect(booted.status(), await booted.text()).toBe(200);
 		}
-		const created = await request.post('/api/worksite');
+		const created = await call(request, 'createWorksite');
 		expect(created.status(), await created.text()).toBe(201);
 		const { worksite } = (await created.json()) as { worksite: { id: string } };
 		await connect({ [activeWorksiteHeaderName]: worksite.id });

@@ -25,6 +25,7 @@ function answerKey(attributeId: string | undefined, text: string | undefined): s
 	return text && attributeId ? answerId(attributeId, text) : '';
 }
 import { flattenPath } from '../src/lib/features/mapping/layout/graph-shapes.ts';
+import { addressOf } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -264,7 +265,8 @@ async function baselineContext(
 	worksite: CompositionWorksite
 ): Promise<{ context: BrowserContext; populated: PopulatedWorksite }> {
 	const base = baselineUrl!;
-	const response = await fetch(`${base}/api/worksite`, { method: 'POST' });
+	const create = addressOf('createWorksite');
+	const response = await fetch(base + create.path, { method: create.method });
 	const { worksite: created } = (await response.json()) as { worksite: { id: string } };
 	const { request: playwrightRequest } = await import('@playwright/test');
 	const api = await playwrightRequest.newContext({

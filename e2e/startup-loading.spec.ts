@@ -2,6 +2,7 @@ import { expect, test } from './fixtures.ts';
 import { worksiteDataset } from './api.ts';
 import { appReady } from './page-ready.ts';
 import { seedWorkers } from './workers-table-grid.ts';
+import { failNext } from './calls.ts';
 
 test(
 	'startup finishes when a required JavaScript chunk arrives after five seconds',
@@ -33,19 +34,11 @@ test('startup failure removes the splash, copies safe details and retries withou
 	);
 	await seedWorkers(request);
 	const before = await worksiteDataset(request);
-	await page.route(
-		'**/api/dataset',
-		(route) =>
-			route.fulfill({
-				status: 503,
-				contentType: 'application/json',
-				body: JSON.stringify({
-					message: 'Private Worker Jane at /private/roster.sqlite',
-					code: 'private-code'
-				})
-			}),
-		{ times: 1 }
-	);
+	await failNext(page, 'loadDataset', {
+		status: 503,
+		message: 'Private Worker Jane at /private/roster.sqlite',
+		code: 'private-code'
+	});
 	await page.goto('/workers');
 	await expect(page.getByRole('heading', { name: 'Wobble could not start' })).toBeVisible();
 	await expect(page.locator('#splash')).toHaveCount(0);

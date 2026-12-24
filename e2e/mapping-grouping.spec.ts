@@ -6,6 +6,7 @@ import { appReady } from './page-ready.ts';
 import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { workerUpdateFrom } from './api.ts';
 import { scenario as grouped } from './scenarios/mapping-grouped.ts';
+import { call } from './calls.ts';
 
 /** Opens the Group popover unless it is already open. */
 async function openGroupMenu(page: Page) {
@@ -19,8 +20,10 @@ test.use({ reducedMotion: 'reduce' });
 async function seedWorksite(request: APIRequestContext) {
 	const deptId = testId();
 	const roleId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -29,7 +32,7 @@ async function seedWorksite(request: APIRequestContext) {
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Server', 'Cook'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const workers = [
@@ -40,26 +43,26 @@ async function seedWorksite(request: APIRequestContext) {
 	const ids: string[] = [];
 
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [deptId]: worker.dept, [roleId]: worker.role }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({ [deptId]: worker.dept, [roleId]: worker.role }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 		ids.push((await created.json()).worker.id);
 	}
 
 	// Two stored relationships, so the ungrouped map has lines to draw.
-	const related = await request.put(`/api/workers/${ids[0]}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			name: workers[0].name,
 			email: '',
 			phone: '',
@@ -69,8 +72,9 @@ async function seedWorksite(request: APIRequestContext) {
 			languages: [],
 			relationships: [ids[1], ids[2]],
 			notes: []
-		}
-	});
+		},
+		{ id: ids[0] }
+	);
 	expect(related.ok()).toBeTruthy();
 
 	return { deptId, roleId, workerIds: ids };
@@ -79,8 +83,10 @@ async function seedWorksite(request: APIRequestContext) {
 /** One Category with two options, two Workers each, and no Relationships. */
 async function seedWorkersWithoutRelationships(request: APIRequestContext) {
 	const deptId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -88,7 +94,7 @@ async function seedWorkersWithoutRelationships(request: APIRequestContext) {
 				options: ['Front of House', 'Back of House']
 			}
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	for (const [name, dept] of [
@@ -97,18 +103,16 @@ async function seedWorkersWithoutRelationships(request: APIRequestContext) {
 		['Lin', 'Back of House'],
 		['Noor', 'Back of House']
 	] as const) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [deptId]: dept }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({ [deptId]: dept }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 	}
@@ -121,8 +125,10 @@ async function seedWorksiteWithATag(request: APIRequestContext) {
 	const deptId = testId();
 	const roleId = testId();
 	const tagId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -132,25 +138,23 @@ async function seedWorksiteWithATag(request: APIRequestContext) {
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Server', 'Cook'] },
 			{ id: tagId, name: 'Certifications', kind: 'tag', options: ['First Aid'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const created = await request.post('/api/workers', {
-		data: {
-			name: 'Ada',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: wireWorkerAttributes({
-				[deptId]: 'Front of House',
-				[roleId]: 'Server',
-				[tagId]: ['First Aid']
-			}),
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const created = await call(request, 'createWorker', {
+		name: 'Ada',
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: wireWorkerAttributes({
+			[deptId]: 'Front of House',
+			[roleId]: 'Server',
+			[tagId]: ['First Aid']
+		}),
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(created.status()).toBe(201);
 
@@ -159,29 +163,29 @@ async function seedWorksiteWithATag(request: APIRequestContext) {
 async function seedRelationshipChain(request: APIRequestContext) {
 	const names = ['Ada', 'Bo', 'Cy', 'Di'];
 	const deptId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const attributes = wireWorkerAttributes({ [deptId]: 'Front of House' });
 	const workerIds: string[] = [];
 
 	for (const name of names) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes,
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes,
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 		workerIds.push((await created.json()).worker.id);
@@ -196,8 +200,10 @@ async function seedRelationshipChain(request: APIRequestContext) {
 	];
 
 	for (const [index, relationships] of chain) {
-		const updated = await request.put(`/api/workers/${workerIds[index]}`, {
-			data: {
+		const updated = await call(
+			request,
+			'saveWorker',
+			{
 				name: names[index],
 				email: '',
 				phone: '',
@@ -207,8 +213,9 @@ async function seedRelationshipChain(request: APIRequestContext) {
 				languages: [],
 				relationships,
 				notes: []
-			}
-		});
+			},
+			{ id: workerIds[index] }
+		);
 		expect(updated.ok()).toBeTruthy();
 	}
 
@@ -260,11 +267,13 @@ const shapeTolerance = 0.25;
 
 /** A hub with two spokes, and enough unconnected Workers to fill the canvas. */
 async function seedSmallNeighbourhood(request: APIRequestContext) {
-	const created = await request.post('/api/workers', {
-		data: Array.from({ length: 18 }, (_, index) => ({
+	const created = await call(
+		request,
+		'importWorkers',
+		Array.from({ length: 18 }, (_, index) => ({
 			name: `W${String(index + 1).padStart(2, '0')}`
 		}))
-	});
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
 	type DatasetWorker = {
@@ -279,7 +288,7 @@ async function seedSmallNeighbourhood(request: APIRequestContext) {
 		relationships: string[];
 		notes: unknown[];
 	};
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: DatasetWorker[];
 	};
 	const workerNamed = (name: string) => {
@@ -289,12 +298,15 @@ async function seedSmallNeighbourhood(request: APIRequestContext) {
 	};
 
 	const hub = workerNamed('W01');
-	const related = await request.put(`/api/workers/${hub.id}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			...workerUpdateFrom(hub),
 			relationships: [workerNamed('W02').id, workerNamed('W03').id]
-		}
-	});
+		},
+		{ id: hub.id }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 
 	return { hubId: hub.id };
@@ -953,11 +965,13 @@ test('the Isolate focus ghosts the second degree and removes the rest', async ({
 /** Ada—Bo, with Bo tied to Cy and Di, and a Cy—Di tie joining the two-second-degree pair. */
 async function seedSecondDegreeTie(request: APIRequestContext) {
 	const deptId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const names = ['Ada', 'Bo', 'Cy', 'Di'];
@@ -965,18 +979,16 @@ async function seedSecondDegreeTie(request: APIRequestContext) {
 	const workerIds: string[] = [];
 
 	for (const name of names) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes,
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes,
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workerIds.push((await created.json()).worker.id);
@@ -992,8 +1004,10 @@ async function seedSecondDegreeTie(request: APIRequestContext) {
 	];
 
 	for (const [index, relationships] of wiring) {
-		const updated = await request.put(`/api/workers/${workerIds[index]}`, {
-			data: {
+		const updated = await call(
+			request,
+			'saveWorker',
+			{
 				name: names[index],
 				email: '',
 				phone: '',
@@ -1003,8 +1017,9 @@ async function seedSecondDegreeTie(request: APIRequestContext) {
 				languages: [],
 				relationships,
 				notes: []
-			}
-		});
+			},
+			{ id: workerIds[index] }
+		);
 		expect(updated.ok()).toBeTruthy();
 	}
 
@@ -1035,29 +1050,29 @@ test('Isolate leaves two second-degree workers unwired', async ({ page, request 
 
 async function seedAssessed(request: APIRequestContext) {
 	const deptId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	const ids: Record<string, string> = {};
 	for (const [name, assessment] of [
 		['Hank', 'Hostile'],
 		['Sue', 'Supporter']
 	]) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment,
-				attributes: wireWorkerAttributes({ [deptId]: 'Front of House' }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment,
+			attributes: wireWorkerAttributes({ [deptId]: 'Front of House' }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		ids[name] = (await created.json()).worker.id;
@@ -1167,8 +1182,10 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 		const departmentId = `department-${suffix}`;
 		const rolesId = `roles-${suffix}`;
 
-		const configured = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const configured = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: departmentId,
 					name: 'Department',
@@ -1177,7 +1194,7 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 				},
 				{ id: rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 
 		const people = [
@@ -1194,21 +1211,19 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 
 		const workerIds: Record<string, string> = {};
 		for (const person of people) {
-			const created = await request.post('/api/workers', {
-				data: {
-					name: person.name,
-					email: '',
-					phone: '',
-					assessment: person.assessment,
-					attributes: wireWorkerAttributes({
-						[departmentId]: person.department,
-						[rolesId]: person.roles
-					}),
-					agitations: [],
-					languages: [],
-					relationships: [],
-					notes: []
-				}
+			const created = await call(request, 'createWorker', {
+				name: person.name,
+				email: '',
+				phone: '',
+				assessment: person.assessment,
+				attributes: wireWorkerAttributes({
+					[departmentId]: person.department,
+					[rolesId]: person.roles
+				}),
+				agitations: [],
+				languages: [],
+				relationships: [],
+				notes: []
 			});
 			expect(created.status(), await created.text()).toBe(201);
 			workerIds[person.name] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -1245,8 +1260,10 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 			relationships: string[];
 		}
 	): Promise<void> {
-		const updated = await request.put(`/api/workers/${id}`, {
-			data: {
+		const updated = await call(
+			request,
+			'saveWorker',
+			{
 				name: worker.name,
 				email: '',
 				phone: '',
@@ -1256,8 +1273,9 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 				languages: [],
 				relationships: worker.relationships,
 				notes: []
-			}
-		});
+			},
+			{ id }
+		);
 		expect(updated.ok(), await updated.text()).toBeTruthy();
 	}
 
@@ -1268,8 +1286,10 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 		seeded: Seeded,
 		path: string
 	): Promise<void> {
-		const renamed = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const renamed = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: seeded.departmentId,
 					name: 'Team',
@@ -1278,7 +1298,7 @@ test.describe('E6 folds product-gap-03 mapping reading', () => {
 				},
 				{ id: seeded.rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 		await page.goto(path);
 		await appReady(page);

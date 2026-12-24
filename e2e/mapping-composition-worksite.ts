@@ -3,6 +3,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import type { CompositionWorksite } from './mapping-composition-dataset.ts';
+import { call } from './calls.ts';
 
 export * from './mapping-composition-dataset.ts';
 
@@ -25,8 +26,10 @@ export async function populateWorksite(
 		Object.fromEntries(
 			Object.entries(attributes).map(([name, value]) => [attributeIds.get(name)!, value])
 		);
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions(
 			worksite.attributes.map((attribute) => ({
 				id: attributeIds.get(attribute.name)!,
 				name: attribute.name,
@@ -34,22 +37,20 @@ export async function populateWorksite(
 				kind: 'category'
 			}))
 		)
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	const ids: string[] = [];
 	for (const worker of worksite.workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes(answers(worker.attributes)),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes(answers(worker.attributes)),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		ids.push((await created.json()).worker.id as string);
@@ -60,8 +61,10 @@ export async function populateWorksite(
 		partners[b].add(ids[a]);
 	}
 	for (let index = 0; index < ids.length; index += 1) {
-		const updated = await request.put(`/api/workers/${ids[index]}`, {
-			data: {
+		const updated = await call(
+			request,
+			'saveWorker',
+			{
 				name: worksite.workers[index].name,
 				email: '',
 				phone: '',
@@ -71,8 +74,9 @@ export async function populateWorksite(
 				languages: [],
 				relationships: [...partners[index]],
 				notes: []
-			}
-		});
+			},
+			{ id: ids[index] }
+		);
 		expect(updated.ok(), await updated.text()).toBeTruthy();
 	}
 	return { ids, attributeIds };

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
+import { call, callInPage } from './calls.ts';
 
 // The dialog's phone handling end to end: the preview promises exactly what the core
 // stores, and a bad phone never blocks the row.
@@ -54,13 +55,11 @@ test('the import dialog cleans, flags and imports phone numbers', async ({ page 
 	await expect(completed).toContainText('2 phone numbers were left blank.');
 
 	// What the preview promised is what the Worksite now holds.
-	const stored = await page.evaluate(async () => {
-		const response = await fetch('/api/dataset');
-		const dataset = (await response.json()) as {
-			workers: { name: string; phone: string }[];
-		};
-		return Object.fromEntries(dataset.workers.map((worker) => [worker.name, worker.phone]));
-	});
+	const { body: dataset } = await callInPage<{ workers: { name: string; phone: string }[] }>(
+		page,
+		'loadDataset'
+	);
+	const stored = Object.fromEntries(dataset.workers.map((worker) => [worker.name, worker.phone]));
 	expect(stored).toEqual({
 		'Ada Lovelace': '(555) 010-0100',
 		'Grace Hopper': '(555) 010-0100',
@@ -208,23 +207,21 @@ test('a vocabulary edit between review and commit blocks the import and creates 
 	await importer.getByRole('button', { name: 'Review rows' }).click();
 	await expect(importer.getByRole('button', { name: 'Import 1 contact' })).toBeEnabled();
 
-	const dataset = (await (await request.get('/api/dataset')).json()) as { attributes: unknown[] };
-	const changed = await request.put('/api/attributes', {
-		data: [
-			...dataset.attributes,
-			{
-				id: `stale-${randomUUID().slice(0, 8)}`,
-				name: 'Added later',
-				kind: 'tag',
-				options: [{ id: `stale-${randomUUID().slice(0, 8)}~a`, value: 'A' }]
-			}
-		]
-	});
+	const dataset = (await (await call(request, 'loadDataset')).json()) as { attributes: unknown[] };
+	const changed = await call(request, 'saveAttributes', [
+		...dataset.attributes,
+		{
+			id: `stale-${randomUUID().slice(0, 8)}`,
+			name: 'Added later',
+			kind: 'tag',
+			options: [{ id: `stale-${randomUUID().slice(0, 8)}~a`, value: 'A' }]
+		}
+	]);
 	expect(changed.ok(), await changed.text()).toBeTruthy();
 
 	await importer.getByRole('button', { name: 'Import 1 contact' }).click();
 	await expect(importer.getByRole('alert')).toContainText('Attributes changed after this review');
-	const after = (await (await request.get('/api/dataset')).json()) as {
+	const after = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string }[];
 	};
 	expect(after.workers.filter((worker) => worker.name === name)).toHaveLength(0);

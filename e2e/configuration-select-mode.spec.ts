@@ -12,6 +12,7 @@ import {
 	openAttributeEditor,
 	workerColumn
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * ADR 0043: every value with sub-values carries its own Single-Select or Multi-Select mode.
@@ -48,9 +49,7 @@ function departmentAttribute(department: string) {
 }
 
 async function seedDepartment(request: APIRequestContext, department: string): Promise<void> {
-	const configured = await request.put('/api/attributes', {
-		data: [departmentAttribute(department)]
-	});
+	const configured = await call(request, 'saveAttributes', [departmentAttribute(department)]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 }
 
@@ -186,12 +185,14 @@ async function seedCardinalities(request: APIRequestContext) {
 	const departmentId = `department-${suffix}`;
 	const rolesId = `roles-${suffix}`;
 
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: departmentId, name: 'Department', kind: 'category', options: ['Packing', 'Delivery'] },
 			{ id: rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const workers = [
@@ -200,21 +201,19 @@ async function seedCardinalities(request: APIRequestContext) {
 		{ name: 'Casey', department: '', roles: [] }
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({
-					[departmentId]: worker.department,
-					[rolesId]: worker.roles
-				}),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({
+				[departmentId]: worker.department,
+				[rolesId]: worker.roles
+			}),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

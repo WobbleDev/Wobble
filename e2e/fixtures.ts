@@ -7,6 +7,7 @@ import {
 	followActiveWorksite,
 	shimDatabaseHeaderName
 } from './api.ts';
+import { call } from './calls.ts';
 
 /** Known credential for owned, disposable encrypted test databases only. */
 export const TEST_PASSPHRASE = 'Wobble isolated fixture passphrase';
@@ -54,7 +55,7 @@ export const test = base.extend<{
 		const headers = { ...extraHTTPHeaders, [shimDatabaseHeaderName]: randomUUID() };
 		await use(headers);
 		const shim = await playwright.request.newContext({ baseURL, extraHTTPHeaders: headers });
-		const dropped = await shim.delete('/api/shim/database');
+		const dropped = await call(shim, 'dropDatabase');
 		expect(dropped.ok(), await dropped.text()).toBeTruthy();
 		await shim.dispose();
 	},
@@ -63,7 +64,7 @@ export const test = base.extend<{
 	// depends on a cookie the server set.
 	request: async ({ playwright, baseURL, extraHTTPHeaders }, use) => {
 		const bootstrap = await playwright.request.newContext({ baseURL, extraHTTPHeaders });
-		const boot = await bootstrap.get('/api/boot-status');
+		const boot = await call(bootstrap, 'bootStatus');
 		expect(boot.ok()).toBeTruthy();
 		const status = await boot.json();
 		if (status.state === 'open') expect(status.encrypted).toBe(true);
@@ -71,18 +72,13 @@ export const test = base.extend<{
 			expect(status.state).toBe('locked');
 			expect(status.legacyPlaintext).toBe(false);
 			expect(status.markerPending).toBe(false);
-			const unlocked = await bootstrap.post(
-				status.firstRun ? '/api/boot-create' : '/api/boot-unlock',
-				{
-					data: {
-						passphrase: TEST_PASSPHRASE,
-						...(status.firstRun ? { confirm: TEST_PASSPHRASE } : {})
-					}
-				}
-			);
+			const unlocked = await call(bootstrap, status.firstRun ? 'createData' : 'unlock', {
+				passphrase: TEST_PASSPHRASE,
+				...(status.firstRun ? { confirm: TEST_PASSPHRASE } : {})
+			});
 			if (unlocked.status() === 409) {
 				// Another worker created or unlocked the store first: it must be open now.
-				const after = await (await bootstrap.get('/api/boot-status')).json();
+				const after = await (await call(bootstrap, 'bootStatus')).json();
 				expect(after.state).toBe('open');
 				expect(after.encrypted).toBe(true);
 			} else {
@@ -90,7 +86,7 @@ export const test = base.extend<{
 				expect((await unlocked.json()).encrypted).toBe(true);
 			}
 		}
-		const created = await bootstrap.post('/api/worksite');
+		const created = await call(bootstrap, 'createWorksite');
 		expect(created.status()).toBe(201);
 		const { worksite } = (await created.json()) as { worksite: TestWorksite };
 		await bootstrap.dispose();
@@ -105,7 +101,7 @@ export const test = base.extend<{
 
 	activeWorksite: [
 		async ({ context, request, extraHTTPHeaders }, use) => {
-			const selected = await request.get('/api/worksite');
+			const selected = await call(request, 'readWorksite');
 			const { worksite } = (await selected.json()) as { worksite: TestWorksite };
 			await activateWorksite(context, worksite.id, extraHTTPHeaders);
 			await followActiveWorksite(context, extraHTTPHeaders);

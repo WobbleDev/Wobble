@@ -2,16 +2,19 @@ import { type APIRequestContext } from '@playwright/test';
 import { expect, test, testId } from './fixtures.ts';
 import { waitForMapInteraction } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
 async function seed(request: APIRequestContext) {
 	const deptId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Kitchen', 'Floor'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	const ids: Record<string, string> = {};
 	for (const [name, assessment, dept] of [
@@ -19,18 +22,16 @@ async function seed(request: APIRequestContext) {
 		['Worker 07', 'Unassessed', 'Floor'],
 		['Worker 08', 'Activist', 'Kitchen']
 	] as const) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment,
-				attributes: wireWorkerAttributes({ [deptId]: dept }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment,
+			attributes: wireWorkerAttributes({ [deptId]: dept }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 		ids[`${name}/${dept}`] = (await created.json()).worker.id;

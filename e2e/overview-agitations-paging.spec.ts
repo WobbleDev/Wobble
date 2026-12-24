@@ -4,6 +4,7 @@ import { addAgitations, addAttributes, addWorkers } from './worksite-builder.ts'
 import { expect, test, testId } from './fixtures.ts';
 import { answerId, wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 02: the Overview Agitations card pages horizontally instead of
@@ -65,21 +66,23 @@ async function seedWide(
 		{ length: groupCount },
 		(_, i) => 'Team ' + String(i + 1).padStart(2, '0')
 	);
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: groups },
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Cook', 'Server'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
-	const hours = await request.post('/api/agitations', { data: { text: 'Hours' } });
+	const hours = await call(request, 'addAgitation', { text: 'Hours' });
 	expect(hours.ok()).toBeTruthy();
 	const hoursId = (await hours.json()).agitation.id as string;
-	const snacks = await request.post('/api/agitations', { data: { text: 'Snacks' } });
+	const snacks = await call(request, 'addAgitation', { text: 'Snacks' });
 	expect(snacks.ok()).toBeTruthy();
 	const snacksId = (await snacks.json()).agitation.id as string;
 	const ids = [payId, hoursId, snacksId];
@@ -97,13 +100,15 @@ async function seedWide(
 
 async function seedNarrow(request: APIRequestContext): Promise<void> {
 	const deptId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['North', 'South'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
 	await createWorker(request, {
@@ -243,11 +248,13 @@ test('keeps the empty message with no page controls when nothing is held', async
 	request
 }) => {
 	const departmentId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: departmentId, name: 'Department', kind: 'category', options: ['North', 'South'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	await createWorker(request, { name: 'Ana', attributes: { [departmentId]: 'North' } });
 	await openOverview(page);
@@ -300,7 +307,7 @@ test('keeps the visible header fixed during vertical scroll and preserves cell l
 	const { deptId, roleId } = await seedWide(request);
 	const extraAgitations: string[] = [];
 	for (let i = 0; i < 12; i += 1) {
-		const response = await request.post('/api/agitations', { data: { text: `Scroll issue ${i}` } });
+		const response = await call(request, 'addAgitation', { text: `Scroll issue ${i}` });
 		expect(response.ok()).toBeTruthy();
 		extraAgitations.push((await response.json()).agitation.id);
 	}
@@ -557,7 +564,7 @@ test.describe('E6 folds product-gap-05 agitations matrix', () => {
 	const rowByName = (page: Page, name: string) => agitationRows(page).filter({ hasText: name });
 
 	async function agitationId(request: APIRequestContext, text: string): Promise<string> {
-		const created = await request.post('/api/agitations', { data: { text } });
+		const created = await call(request, 'addAgitation', { text });
 		expect(created.ok(), await created.text()).toBeTruthy();
 		return ((await created.json()) as { agitation: { id: string } }).agitation.id;
 	}
@@ -567,8 +574,10 @@ test.describe('E6 folds product-gap-05 agitations matrix', () => {
 		request
 	}) => {
 		const departmentId = testId();
-		const configured = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const configured = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: departmentId,
 					name: 'Department',
@@ -576,7 +585,7 @@ test.describe('E6 folds product-gap-05 agitations matrix', () => {
 					options: ['Packing', 'Delivery', 'No Department']
 				}
 			])
-		});
+		);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 		const equipment = await agitationId(request, 'Equipment');
 		const schedule = await agitationId(request, 'Schedule');
@@ -813,12 +822,12 @@ test.describe('E6 folds product-gap-09 agitation links', () => {
 		await follow(equipmentCell(page, 0).getByRole('link'), page);
 
 		// Rename through the normal save shape: the whole set, same ids.
-		const schedule = await request.get('/api/agitations');
+		const schedule = await call(request, 'listAgitations');
 		const current = (await schedule.json()) as { agitations: { id: string; text: string }[] };
 		const next = current.agitations.map((agitation) =>
 			agitation.id === seeded.equipmentId ? { ...agitation, text: 'Gear' } : agitation
 		);
-		const updated = await request.put('/api/agitations', { data: next });
+		const updated = await call(request, 'saveAgitations', next);
 		expect(updated.ok(), await updated.text()).toBeTruthy();
 
 		await page.reload();

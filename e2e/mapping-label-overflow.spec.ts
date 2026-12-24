@@ -6,6 +6,7 @@ import { createWorker } from './api.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import density from './fixtures/mapping-density-clipping.json' with { type: 'json' };
 import underKey from './fixtures/mapping-name-under-key.json' with { type: 'json' };
+import { call, onCall } from './calls.ts';
 
 /**
  * The desktop floor: at 1024×640 a dense drawing can run out of clear spots for a
@@ -22,7 +23,7 @@ const FLOOR = { width: 1024, height: 640 };
 async function seedSevenRelationships(request: APIRequestContext): Promise<string> {
 	// The suite's default Worksite carries Attributes a bare Worker does not answer, so
 	// clear them first, as the other Mapping seeds do.
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	const friends: string[] = [];
 	for (let index = 1; index <= 7; index += 1) {
 		friends.push(await createWorker(request, { name: `Related ${index}` }));
@@ -33,7 +34,7 @@ async function seedSevenRelationships(request: APIRequestContext): Promise<strin
 async function openDenseFloor(page: Page) {
 	await page.setViewportSize(FLOOR);
 	// The captured ring is the dense synthetic worksite: sixty Workers in eight clusters.
-	await page.route('**/api/dataset', (route) => route.fulfill({ json: density.dataset }));
+	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: density.dataset }));
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
 	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(60);
@@ -72,7 +73,7 @@ test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear o
 	await page.setViewportSize(FLOOR);
 	// A captured ring Worksite in which one resting name has nowhere to stand but under the
 	// bottom bar. Which one depends on the Worker ids, so a freshly made Worksite rarely does.
-	await page.route('**/api/dataset', (route) => route.fulfill({ json: underKey.dataset }));
+	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: underKey.dataset }));
 	await page.goto(`/mapping?group=${underKey.dataset.attributes[0].id}`);
 	await waitForMapInteraction(page);
 	await waitForSceneReady(page);

@@ -4,6 +4,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 11 — labels, contrast, explanations, and the Worksite-action scope.
@@ -16,21 +17,19 @@ import { createWorker } from './api.ts';
  * so they are cleared first — neither the Overview nor the chart reads one.
  */
 async function seedWorkers(request: APIRequestContext, names: string[]) {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 
 	for (const name of names) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Supporter',
-				attributes: wireWorkerAttributes({}),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Supporter',
+			attributes: wireWorkerAttributes({}),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -99,11 +98,13 @@ test('essential field labels read as 12px sentence sans; Overview card titles re
 	// hardcoded literal is claimed by whichever browser project runs first and
 	// the other project's copy is rejected at setup (the pre-existing collision).
 	const departmentId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: departmentId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	await page.goto('/mapping');
@@ -130,14 +131,16 @@ test('the Agitations matrix column headers read as uppercase mono eyebrows', asy
 	// the Overview dashboard seeding helpers: enough for the matrix to draw its
 	// All column alongside one group column.
 	const departmentId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: departmentId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok(), await pay.text()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
 

@@ -3,6 +3,7 @@ import { expect, test, testId } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
 import { appReady } from './page-ready.ts';
+import { call } from './calls.ts';
 
 const card = (page: Page) => page.getByRole('region', { name: 'Agitations' });
 const headerTable = (page: Page) => card(page).locator('[data-agitations-headers]');
@@ -24,8 +25,10 @@ async function seedAttributes(
 	attributes: { name: string; values: string[]; occupied?: string[] }[]
 ) {
 	const ids = attributes.map(() => testId());
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions(
 			attributes.map((attribute, index) => ({
 				id: ids[index]!,
 				name: attribute.name,
@@ -33,9 +36,9 @@ async function seedAttributes(
 				options: attribute.values
 			}))
 		)
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
-	const agitation = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const agitation = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(agitation.ok()).toBeTruthy();
 	const agitationId = (await agitation.json()).agitation.id as string;
 	for (const [position, attribute] of attributes.entries()) {

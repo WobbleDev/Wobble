@@ -9,6 +9,7 @@
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { activeWorksiteHeaderName, activeWorksiteStorageKey } from './api.ts';
 import { expect, test, testId } from './fixtures.ts';
+import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
 
 /** A promise and the call that settles it: what holds a request until the test lets it go. */
 function gate() {
@@ -18,13 +19,13 @@ function gate() {
 }
 
 async function makeWorksite(request: APIRequestContext, name: string) {
-	const created = await request.post('/api/worksite');
+	const created = await call(request, 'createWorksite');
 	expect(created.status(), await created.text()).toBe(201);
 	const { worksite } = (await created.json()) as { worksite: { id: string } };
 	const headers = { [activeWorksiteHeaderName]: worksite.id };
-	const named = await request.put('/api/worksite', { headers, data: { name } });
+	const named = await call(request, 'changeWorksite', { name }, { headers });
 	expect(named.ok(), await named.text()).toBeTruthy();
-	const added = await request.post('/api/workers', { headers, data: [{ name: 'Ada Example' }] });
+	const added = await call(request, 'importWorkers', [{ name: 'Ada Example' }], { headers });
 	expect(added.ok(), await added.text()).toBeTruthy();
 	return { id: worksite.id, name };
 }
@@ -63,7 +64,7 @@ test('a late reply for the old Worksite cannot undo a switch', async ({
 	const reply = gate();
 	const landed = gate();
 	let held = false;
-	await page.route('**/api/dataset', async (route) => {
+	await onCall(page, 'loadDataset', async (route) => {
 		if (held) return route.continue();
 		const response = await route.fetch();
 		held = true;
@@ -73,7 +74,7 @@ test('a late reply for the old Worksite cannot undo a switch', async ({
 	});
 	// Let it go once the switch has been accepted: the switch waits for this read before it
 	// reads the new Worksite.
-	await page.route('**/api/worksite/active', async (route) => {
+	await onCall(page, 'chooseWorksite', async (route) => {
 		const response = await route.fetch();
 		await route.fulfill({ response });
 		reply.open();
@@ -108,7 +109,7 @@ test('a save that lands during a navigation reaches the next page', async ({
 	let held = false;
 	let holdCode = false;
 	let codeHeld = 0;
-	await page.route('**/api/dataset', async (route) => {
+	await onCall(page, 'loadDataset', async (route) => {
 		if (held) return route.continue();
 		const response = await route.fetch();
 		held = true;
@@ -130,7 +131,7 @@ test('a save that lands during a navigation reaches the next page', async ({
 	await page.getByRole('link', { name: 'Overview', exact: true }).click();
 	await expect.poll(() => codeHeld).toBeGreaterThan(0);
 
-	const arrived = page.waitForResponse('**/api/dataset');
+	const arrived = waitForCall(page, 'loadDataset');
 	reply.open();
 	await (await arrived).finished();
 	// Nothing on screen marks the refresh finishing under a navigation, so give it a moment.
@@ -158,7 +159,7 @@ test('a switch chosen while a refresh is being shown takes effect', async ({
 	const switchAsked = gate();
 	const firstAnswered = gate();
 	let asked = 0;
-	await page.route('**/api/boot-status', async (route) => {
+	await onCall(page, 'bootStatus', async (route) => {
 		asked += 1;
 		if (asked === 1) {
 			await switchAsked.opened;
@@ -194,15 +195,14 @@ const railLink = (page: Page, name: string) =>
 function countReads(page: Page) {
 	const reads = { count: 0 };
 	page.on('request', (request) => {
-		if (request.url().endsWith('/api/dataset')) reads.count += 1;
+		if (isCall(request, 'loadDataset')) reads.count += 1;
 	});
 	return reads;
 }
 
 async function addWorker(request: APIRequestContext, worksiteId: string, name: string) {
-	const added = await request.post('/api/workers', {
-		headers: { [activeWorksiteHeaderName]: worksiteId },
-		data: [{ name }]
+	const added = await call(request, 'importWorkers', [{ name }], {
+		headers: { [activeWorksiteHeaderName]: worksiteId }
 	});
 	expect(added.ok(), await added.text()).toBeTruthy();
 }
@@ -215,12 +215,12 @@ test('a click on the open page’s link reads again after a failed re-read', asy
 	const worksite = await makeWorksite(request, testId('Site'));
 	const page = await openWorkers(browser, baseURL!, worksite.id);
 
-	await page.route('**/api/dataset', (route) =>
+	await onCall(page, 'loadDataset', (route) =>
 		route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
 	);
 	await makeLeader(page);
 	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-	await page.unroute('**/api/dataset');
+	await offCall(page, 'loadDataset');
 	await addWorker(request, worksite.id, 'Grace Example');
 	const reads = countReads(page);
 
@@ -253,7 +253,7 @@ test('a click on the open page’s link keeps an unsaved Configuration draft', a
 	const agitation = page.getByRole('textbox', { name: 'Add an agitation' });
 	await agitation.fill('Half an agitation');
 
-	const read = page.waitForResponse('**/api/dataset');
+	const read = waitForCall(page, 'loadDataset');
 	await link.click();
 	await (await read).finished();
 

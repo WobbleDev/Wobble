@@ -5,6 +5,7 @@ import { nextFrames } from './frames.ts';
 import type { Page } from '@playwright/test';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 /**
  * Document semantics and long content. The axe findings this stands in for are
@@ -85,7 +86,7 @@ test('the navigation rail is a named landmark and the current route is marked', 
 
 test('the expanded record is a valid description list', async ({ page, request }) => {
 	// A Worker answers every configured Attribute, so clear the seeded vocabulary.
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	await createWorker(request, { name: 'Listed Worker' });
 
 	await page.goto('/workers');
@@ -116,8 +117,10 @@ test('a long unbroken record stays inside its widths at every size', async ({ pa
 	// hardcoded literal collides with the other browser project's copy of this
 	// test (the pre-existing setup failure). The id never appears in a selector.
 	const longAttributeId = randomUUID();
-	await request.put('/api/attributes', {
-		data: wireDefinitions([
+	await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: longAttributeId,
 				name: 'A very long Attribute name that will not fit a narrow column',
@@ -125,7 +128,7 @@ test('a long unbroken record stays inside its widths at every size', async ({ pa
 				options: [LONG_VALUE]
 			}
 		])
-	});
+	);
 	await createWorker(request, {
 		name: LONG_NAME,
 		email: UNBROKEN_EMAIL,
@@ -157,7 +160,7 @@ test('a long unbroken record stays inside its widths at every size', async ({ pa
 });
 
 test('a Note keeps its own line breaks and still wraps', async ({ page, request }) => {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	await createWorker(request, {
 		name: 'Note Keeper',
 		notes: [

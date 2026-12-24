@@ -5,6 +5,7 @@ import { expect, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { call } from './calls.ts';
 
 const agitationsCard = (page: Page) => page.getByRole('region', { name: 'Agitations' });
 const byCard = (page: Page) => page.getByRole('region', { name: /^By/ });
@@ -12,18 +13,20 @@ const LONG_AGITATION =
 	'The weekend rota is never posted before the Friday afternoon rush begins and changes again after closing';
 
 async function seedEmpty(request: APIRequestContext) {
-	const configured = await request.put('/api/attributes', { data: wireDefinitions([]) });
+	const configured = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(configured.ok()).toBeTruthy();
 }
 
 async function seedSixGroups(request: APIRequestContext) {
 	const deptId = randomUUID();
 	const groups = ['North', 'South', 'East', 'West', 'Central', 'Riverside'];
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id: deptId, name: 'Department', kind: 'category', options: groups }])
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([{ id: deptId, name: 'Department', kind: 'category', options: groups }])
+	);
 	expect(configured.ok()).toBeTruthy();
-	const created = await request.post('/api/agitations', { data: { text: LONG_AGITATION } });
+	const created = await call(request, 'addAgitation', { text: LONG_AGITATION });
 	expect(created.ok()).toBeTruthy();
 	const agitationId = (await created.json()).agitation.id as string;
 	for (const [index, group] of groups.entries()) {

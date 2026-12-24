@@ -2,6 +2,7 @@ import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { settled, waitForMapInteraction } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 // Touch capability is present before layout; toggling it mid-gesture changes input metrics.
 test.use({ reducedMotion: 'reduce', hasTouch: true });
@@ -9,34 +10,36 @@ test.use({ reducedMotion: 'reduce', hasTouch: true });
 /** Three Workers, one of them related to the other two, and one Category. */
 async function seedMappedWorkers(request: APIRequestContext) {
 	const deptId = crypto.randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const ids: string[] = [];
 	for (const name of ['Ada', 'Grace', 'Lin']) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [deptId]: 'Front of House' }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({ [deptId]: 'Front of House' }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		ids.push((await created.json()).worker.id);
 	}
 
-	const related = await request.put(`/api/workers/${ids[0]}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			name: 'Ada',
 			email: '',
 			phone: '',
@@ -46,8 +49,9 @@ async function seedMappedWorkers(request: APIRequestContext) {
 			languages: [],
 			relationships: [ids[1], ids[2]],
 			notes: []
-		}
-	});
+		},
+		{ id: ids[0] }
+	);
 	expect(related.ok()).toBeTruthy();
 }
 
