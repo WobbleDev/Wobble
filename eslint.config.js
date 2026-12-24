@@ -128,8 +128,8 @@ export default defineConfig(
 			'no-restricted-syntax': [
 				'error',
 				...[
-					'Literal[value=/\\u002Fapi\\u002F/]',
-					'TemplateElement[value.raw=/\\u002Fapi\\u002F/]',
+					'Literal[value=/(^|\\u002F)api(\\u002F|$)/]',
+					'TemplateElement[value.raw=/(^|\\u002F)api(\\u002F|$)/]',
 					'Literal[regex.pattern=/api\\W+/]'
 				].map((selector) => ({
 					selector,
