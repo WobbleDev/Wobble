@@ -2,10 +2,8 @@ import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
 
 /**
- * Issue #267: the Dark Mode open surface ladder. This is a regular-suite test —
- * it needs the real backend and seeds nothing, so the Settings pad renders from
- * the empty Worksite. The `ui` suite cannot answer a new title: it has no
- * recording for one.
+ * Issue #267: the Dark Mode open surface ladder. This is a regular-suite test that
+ * seeds nothing, so the Settings pad renders from the empty Worksite.
  */
 test('Dark Mode paints the tonal ladder and the top-edge highlight', async ({ page }) => {
 	// Pin the system appearance and motion; forced colors and increased contrast
