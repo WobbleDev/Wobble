@@ -265,7 +265,6 @@ pub fn bootstrap_joined_worksite_on_db(
         dropbox_shared_folder_id,
         arti_keys,
     )?;
-    db.set_merge_snapshot(None);
     Ok(())
 }
 
@@ -524,6 +523,5 @@ fn install_approval(
         )?;
         record_seen(conn, ws, &hash)
     })?;
-    db.set_merge_snapshot(None);
     Ok(())
 }

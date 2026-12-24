@@ -331,7 +331,6 @@
 	"workers_merge_stale": "Los trabajadores cambiaron. Revisa de nuevo.",
 	"workers_merge_failed": "No se pudo combinar a los trabajadores.",
 	"workers_merge_done": "Se combinó a {absorbed} con {survivor}",
-	"workers_merge_undo_expired": "Esta combinación ya no se puede deshacer.",
 	"workers_merge_undo_failed": "No se pudo deshacer la combinación.",
 	"workers_import_table_attributes": "Atributos",
 	"workers_import_attribute_empty_entry": "{attribute}: sin respuesta en la entrada {position}",
