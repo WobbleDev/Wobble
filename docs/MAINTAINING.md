@@ -200,13 +200,13 @@ The fast loop while you work (timings from a 4-core machine; a warm laptop is si
   `identity` job run `scripts/check-commit-identity.sh`. CI only sees commits that are already
   pushed, and so already public.
 - CI: lint, types plus unit, and Rust run as parallel jobs behind one required `verify` check.
-  The browser tests run in up to three macOS jobs (half of `regular`; the other half with
+  The browser tests run in up to three Linux jobs (half of `regular`; the other half with
   `mapping` and `isolated`; `ui`), reported by one `browser` job that `verify` needs. They run only the affected
   areas unless the change touches dependencies, build or test config, the Rust core or shared
   test helpers. To run one job's share here:
-  `node scripts/verify.mjs --e2e-only --part 1` (add `--full` for the whole merge set). GitHub
-  runs five macOS jobs at once, so a second PR's jobs may wait for a runner. The nightly run
-  covers everything, including WebKit.
+  `node scripts/verify.mjs --e2e-only --part 1` (add `--full` for the whole merge set). The
+  nightly run is on macOS and covers everything, including WebKit, so a Mac-only failure can show
+  up a day after the merge.
 - Fresh Linux machine: `scripts/linux-setup.sh` installs the system packages, `npm ci`, gitleaks
   and the Rust packages, and builds ahead for as long as its time budget allows. CI's Rust job
   takes the package list from it (`linux-setup.sh packages`). A cloud machine image runs the whole
