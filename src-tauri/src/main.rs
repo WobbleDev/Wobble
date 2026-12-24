@@ -20,6 +20,7 @@ use sync::{Desktop, TauriHost};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
+use wobble_core::actions::{Call, Reply};
 use wobble_core::handle::{App, Request, Response};
 
 struct WindowRestoration {
@@ -64,6 +65,13 @@ async fn api_request(
         }
     }
     Ok(response)
+}
+
+/// One action from the list in the core.
+#[tauri::command(async)]
+async fn call(window: tauri::WebviewWindow, request: Call) -> Result<Reply, &'static str> {
+    let desktop = window.state::<Arc<Desktop>>().inner().clone();
+    desktop.call(request).await
 }
 
 type Gate = QuitGate<TauriHost>;
@@ -375,6 +383,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             api_request,
+            call,
             initialize_native_locale,
             exit_app,
             quit_ack,

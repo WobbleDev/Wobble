@@ -14,7 +14,7 @@ use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::handle::Response;
 use crate::schema::Worksite;
 use crate::sync::capture::merge_target;
@@ -129,13 +129,45 @@ pub(crate) fn save(
     locale: &str,
     edit: impl FnOnce() -> Result<Response>,
 ) -> Result<Response> {
-    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    enum Stop {
+        Refused(Response),
+        Failed(Error),
+    }
+    impl From<Error> for Stop {
+        fn from(error: Error) -> Self {
+            Stop::Failed(error)
+        }
+    }
+    let saved = save_value(db, locale, || match edit()? {
+        response if response.status >= 300 => Err(Stop::Refused(response)),
+        response => Ok(response),
+    });
+    match saved {
+        Ok((mut response, id)) => {
+            if let Some(id) = id {
+                response
+                    .headers
+                    .push((EDIT_HEADER.to_owned(), id.to_string()));
+            }
+            Ok(response)
+        }
+        Err(Stop::Refused(response)) => Ok(response),
+        Err(Stop::Failed(error)) => Err(error),
+    }
+}
+
+/// [`save`] for an edit with any answer: an `Err` saves and sends nothing. Also answers the
+/// number [`undo`] takes, or None when there is nothing to undo.
+pub(crate) fn save_value<T, E: From<Error>>(
+    db: &Db,
+    locale: &str,
+    edit: impl FnOnce() -> std::result::Result<T, E>,
+) -> std::result::Result<(T, Option<u64>), E> {
+    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)
+        .map_err(Error::from)?;
     record::start(&tx)?;
     // Returning before the commit rolls back the edit and its record.
-    let mut response = edit()?;
-    if response.status >= 300 {
-        return Ok(response);
-    }
+    let value = edit()?;
     let rows = record::finish(&tx)?;
     let folds = record::take_folds(&tx)?;
     feed::tell_sync(&tx, locale, &rows, &folds, None)?;
@@ -143,7 +175,7 @@ pub(crate) fn save(
         Some(fold) => Some(Merge::read(&tx, fold)?),
         None => None,
     };
-    tx.commit()?;
+    tx.commit().map_err(Error::from)?;
     let mut history = db.history().borrow_mut();
     if let Some(merge) = &merge {
         history.took_over.push(merge.kept.clone());
@@ -153,13 +185,9 @@ pub(crate) fn save(
     // drafts, which are not recorded.
     let lists = folds.iter().any(|fold| fold.kind != "worker");
     let attributes = rows.iter().any(|row| row.table() == "worker_attributes");
-    if !rows.is_empty() && !lists && !attributes {
-        let id = history.remember(Edit { rows, merge });
-        response
-            .headers
-            .push((EDIT_HEADER.to_owned(), id.to_string()));
-    }
-    Ok(response)
+    let undoable = !rows.is_empty() && !lists && !attributes;
+    let id = undoable.then(|| history.remember(Edit { rows, merge }));
+    Ok((value, id))
 }
 
 /// Starts a new part of the edit being saved, which [`undo`] restores or keeps on its own.

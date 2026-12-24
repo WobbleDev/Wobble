@@ -179,6 +179,7 @@ async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
     let mock = Mock::default();
     let port = mock.start().await;
     let core = Core {
+        woken: Default::default(),
         app: Arc::new(Mutex::new(Some(App::locked(file.to_str().unwrap())))),
         handle: Arc::default(),
         retrying: Arc::default(),
@@ -422,6 +423,35 @@ async fn lifecycle_error_and_panic_resume_the_worker() {
         assert!(failure.is_err());
         wait_for(|| mock.count("/2/files/upload") == 3).await;
         assert_eq!(desktop.coordinator.worker_count().await, 1);
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_save_moved_to_call_still_wakes_sync() {
+    timeout(HANG, async {
+        let temp = Temp::new();
+        let (desktop, _, ws) = fixture(&temp, false).await;
+        dispatch(&desktop, unlock()).await;
+        let send = |action: &str, input: Value| Call {
+            action: action.to_owned(),
+            input,
+            worksite: Some(ws.clone()),
+            locale: None,
+        };
+        desktop.core.woken.lock().unwrap().clear();
+        desktop
+            .call(send("listLanguages", Value::Null))
+            .await
+            .unwrap();
+        assert!(desktop.core.woken.lock().unwrap().is_empty());
+        let reply = desktop
+            .call(send("addLanguage", json!({ "name": "Welsh" })))
+            .await
+            .unwrap();
+        assert!(matches!(reply, Reply::Done { .. }));
+        assert_eq!(*desktop.core.woken.lock().unwrap(), vec![ws.clone()]);
     })
     .await
     .expect("test timed out");

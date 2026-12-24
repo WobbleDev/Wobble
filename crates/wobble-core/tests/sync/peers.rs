@@ -3,10 +3,10 @@
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Request;
 use wobble_core::id::{CounterId, RandomId};
-use wobble_core::router::dispatch;
 use wobble_core::sync::capture::{
     apply_remote_data_envelope_on_db, bootstrap_joined_worksite, capture_worksite_mutation,
     enable_worksite_sync, load_current_epoch_material, save_device_identity,

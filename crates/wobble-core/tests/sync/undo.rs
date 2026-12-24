@@ -3,9 +3,9 @@
 
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::handle::Response;
 use wobble_core::id::RandomId;
-use wobble_core::router::dispatch;
 
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, note, patch, record, send, Fixture};

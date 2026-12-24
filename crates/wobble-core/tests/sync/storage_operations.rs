@@ -12,11 +12,11 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::Db;
 use wobble_core::id::{CounterId, IdSource};
 use wobble_core::key::{open_keyed_readonly, Secret};
 use wobble_core::open_database::OpenDatabase;
-use wobble_core::router::dispatch;
 use wobble_core::sync::capture::enable_worksite_sync;
 use wobble_core::sync::SyncMode;
 

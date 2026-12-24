@@ -1,11 +1,12 @@
-use super::*;
+use crate::actions::fixtures::dispatch;
+use crate::db::Db;
+use crate::handle::{Request, Response};
 use crate::id::CounterId;
-use crate::router::dispatch;
 use crate::test_support::{first_worksite, request, seeded};
 use crate::worker_persistence::insert_bare_worker;
 use crate::worksite_persistence::delete_worksite;
 use rusqlite::params;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[test]
 fn agitation_and_language_posts_resolve_the_active_worksite_before_the_body() {
@@ -27,7 +28,7 @@ fn agitation_and_language_posts_resolve_the_active_worksite_before_the_body() {
         assert_eq!(response.status, 409, "{path}");
         assert_eq!(
             response.body,
-            json!({ "message": "There is no Active Worksite." })
+            json!({ "code": "no_active_worksite", "message": "There is no Active Worksite." })
         );
     }
 }

@@ -338,36 +338,6 @@
   },
   {
     "method": "POST",
-    "path": "/api/agitations",
-    "requestBody": {
-      "text": "Scheduling"
-    },
-    "status": 200,
-    "body": {
-      "agitation": {
-        "id": "00000000-0000-4000-8000-00000000000a",
-        "text": "Scheduling"
-      },
-      "created": true
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/languages",
-    "requestBody": {
-      "name": "Spanish"
-    },
-    "status": 200,
-    "body": {
-      "created": true,
-      "language": {
-        "id": "00000000-0000-4000-8000-00000000000b",
-        "name": "Spanish"
-      }
-    }
-  },
-  {
-    "method": "POST",
     "path": "/api/configuration/preview",
     "requestBody": {
       "agitations": [],

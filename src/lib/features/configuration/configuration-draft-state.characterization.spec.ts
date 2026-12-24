@@ -313,7 +313,7 @@ describe('the preview-then-save flow', () => {
 	it('confirming a preview hands back to the same save', async () => {
 		const { calls } = scriptFetch({
 			'POST /api/configuration/preview': () => ({ body: lossyPreview }),
-			'PUT /api/agitations': () => ({})
+			'CALL saveAgitations': () => ({})
 		});
 		const draft = open();
 		draft.agitations.remove('pay');
@@ -323,7 +323,7 @@ describe('the preview-then-save flow', () => {
 		await vi.waitFor(() => expect(draft.dirtyAgitations).toBe(false));
 		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
 			'POST /api/configuration/preview',
-			'PUT /api/agitations'
+			'CALL saveAgitations'
 		]);
 	});
 
@@ -332,7 +332,7 @@ describe('the preview-then-save flow', () => {
 			'POST /api/configuration/preview': () => ({
 				body: { ...lossyPreview, changes: [], totals: { ...lossyPreview.totals, lossyWorkers: 0 } }
 			}),
-			'PUT /api/agitations': () => ({})
+			'CALL saveAgitations': () => ({})
 		});
 		const draft = open();
 		draft.agitations.remove('pay');
@@ -340,7 +340,7 @@ describe('the preview-then-save flow', () => {
 		expect(draft.previewFlow.open).toBe(false);
 		expect(calls.map((call) => call.path)).toEqual([
 			'/api/configuration/preview',
-			'/api/agitations'
+			'saveAgitations'
 		]);
 	});
 

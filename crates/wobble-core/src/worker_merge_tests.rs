@@ -1,7 +1,7 @@
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::db::Db;
 use crate::id::CounterId;
-use crate::router::dispatch;
 use crate::test_support::{first_worksite, request_for, seeded};
 use serde_json::json;
 
