@@ -17,6 +17,8 @@ struct Table {
     /// How many of the leading columns are the primary key.
     keys: usize,
     columns: &'static [&'static str],
+    /// The columns that name the Worker a row is part of; none if it is part of no Worker.
+    worker: &'static [&'static str],
 }
 
 /// The recorded tables, with every column each one has. Parents come before their children.
@@ -25,11 +27,13 @@ const TABLES: [Table; 10] = [
         name: "worksites",
         keys: 1,
         columns: &["id", "name", "committee_goal"],
+        worker: &[],
     },
     Table {
         name: "worker_attributes",
         keys: 1,
         columns: &["id", "worksite_id", "name", "kind", "options", "position"],
+        worker: &[],
     },
     Table {
         name: "saved_views",
@@ -43,16 +47,19 @@ const TABLES: [Table; 10] = [
             "created_at",
             "updated_at",
         ],
+        worker: &[],
     },
     Table {
         name: "agitations",
         keys: 1,
         columns: &["id", "worksite_id", "text"],
+        worker: &[],
     },
     Table {
         name: "languages",
         keys: 1,
         columns: &["id", "worksite_id", "name"],
+        worker: &[],
     },
     Table {
         name: "workers",
@@ -66,32 +73,37 @@ const TABLES: [Table; 10] = [
             "assessment",
             "notes",
         ],
+        worker: &["id"],
     },
     Table {
         name: "worker_attribute_values",
         keys: 2,
         columns: &["worker_id", "attribute_id", "value"],
+        worker: &["worker_id"],
     },
     Table {
         name: "worker_agitations",
         keys: 2,
         columns: &["worker_id", "agitation_id"],
+        worker: &["worker_id"],
     },
     Table {
         name: "worker_languages",
         keys: 2,
         columns: &["worker_id", "language_id"],
+        worker: &["worker_id"],
     },
     Table {
         name: "worker_relationships",
         keys: 2,
         columns: &["worker_a_id", "worker_b_id"],
+        worker: &["worker_a_id", "worker_b_id"],
     },
 ];
 
 /// An entry merged into another. The rows alone cannot tell this from a delete.
 pub(super) struct Fold {
-    /// What the entry is: `"agitation"`, `"language"` or `"answer"`.
+    /// What the entry is: `"worker"`, `"agitation"`, `"language"` or `"answer"`.
     pub(super) kind: String,
     pub(super) folded: String,
     pub(super) kept: String,
@@ -141,6 +153,7 @@ impl Row {
             name,
             keys,
             columns,
+            ..
         } = self.table;
         let mut values = Vec::new();
         let mut is = |column: &str, value: &Value| {
@@ -209,6 +222,7 @@ impl Row {
             name,
             keys,
             columns,
+            ..
         } = self.table;
         let is: Vec<String> = (0..*keys)
             .map(|n| format!("{} = ?{}", columns[n], n + 1))
@@ -256,6 +270,31 @@ pub(super) fn apply_backwards(
 pub(super) fn only_these(done: &[Row], edit: &[Row]) -> bool {
     let known: HashSet<_> = edit.iter().map(Row::key).collect();
     done.iter().all(|row| known.contains(&row.key()))
+}
+
+/// Every recorded row that is part of one Worker, as stored now. Answers and Notes are read as
+/// JSON, so that the same value written another way is equal.
+pub(super) fn of_worker(conn: &Connection, id: &str) -> Result<Vec<Value>> {
+    let mut found = Vec::new();
+    for table in TABLES.iter().filter(|table| !table.worker.is_empty()) {
+        let Table { name, columns, .. } = table;
+        let is: Vec<String> = table.worker.iter().map(|c| format!("{c} = ?1")).collect();
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT json_array({}) FROM {name} WHERE {} ORDER BY 1",
+            columns.join(", "),
+            is.join(" OR ")
+        ))?;
+        for row in statement.query_map([id], |row| row.get::<_, String>(0))? {
+            let mut values: Vec<Value> = serde_json::from_str(&row?)?;
+            for (column, value) in columns.iter().zip(&mut values) {
+                if matches!(*column, "value" | "notes") {
+                    *value = serde_json::from_str(value.as_str().unwrap_or_default())?;
+                }
+            }
+            found.push(Value::Array(values));
+        }
+    }
+    Ok(found)
 }
 
 /// The Workers these rows belong to that are still there, each with its Worksite.

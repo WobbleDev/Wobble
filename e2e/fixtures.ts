@@ -1,15 +1,18 @@
 import { expect, test as base } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { activateWorksite, activeWorksiteHeaderName, followActiveWorksite } from './api.ts';
-import { createMockBackend, createMockRequest, type MockBackend } from './mock-api.ts';
-import { installMockRoutes } from './mock-routes.ts';
+import {
+	activateWorksite,
+	activeWorksiteHeaderName,
+	followActiveWorksite,
+	shimDatabaseHeaderName
+} from './api.ts';
 
 /** Known credential for owned, disposable encrypted test databases only. */
 export const TEST_PASSPHRASE = 'Wobble isolated fixture passphrase';
 
-/** The `ui` suite answers every API call from the in-memory mock backend (no Rust core, no shim). */
-export const isReplay = process.env.WOBBLE_E2E_SUITE === 'ui';
+/** The `ui` suite's shim keeps its databases in memory, one for each test. */
+const inMemory = process.env.WOBBLE_E2E_SUITE === 'ui';
 
 /**
  * A fresh id for the running test. Random UUID so repeat-each and parallel workers never
@@ -24,8 +27,7 @@ type TestWorksite = { id: string; name: string };
 
 export const test = base.extend<{
 	activeWorksite: TestWorksite;
-	mockBackend: MockBackend | undefined;
-	apiReplay: void;
+	knownRoutes: void;
 	splash: 'skip' | 'hold';
 }>({
 	// Specs that assert what the app looks like once it has settled after start-up keep the
@@ -42,20 +44,25 @@ export const test = base.extend<{
 		await use(context);
 	},
 
-	// One fresh in-memory backend per `ui` test; undefined on shim suites.
-	mockBackend: async ({ baseURL }, use) => {
-		void baseURL;
-		await use(isReplay ? createMockBackend() : undefined);
+	// `ui` suite: every request names this test's own database, which is dropped once its
+	// browser context, a dependent of these headers, has closed.
+	extraHTTPHeaders: async ({ extraHTTPHeaders, playwright, baseURL }, use) => {
+		if (!inMemory) {
+			await use(extraHTTPHeaders);
+			return;
+		}
+		const headers = { ...extraHTTPHeaders, [shimDatabaseHeaderName]: randomUUID() };
+		await use(headers);
+		const shim = await playwright.request.newContext({ baseURL, extraHTTPHeaders: headers });
+		const dropped = await shim.delete('/api/shim/database');
+		expect(dropped.ok(), await dropped.text()).toBeTruthy();
+		await shim.dispose();
 	},
 
 	// Every API call a spec makes names the Active Worksite, so the suite no longer
 	// depends on a cookie the server set.
-	request: async ({ playwright, baseURL, mockBackend }, use) => {
-		if (mockBackend) {
-			await use(createMockRequest(mockBackend));
-			return;
-		}
-		const bootstrap = await playwright.request.newContext({ baseURL });
+	request: async ({ playwright, baseURL, extraHTTPHeaders }, use) => {
+		const bootstrap = await playwright.request.newContext({ baseURL, extraHTTPHeaders });
 		const boot = await bootstrap.get('/api/boot-status');
 		expect(boot.ok()).toBeTruthy();
 		const status = await boot.json();
@@ -90,39 +97,34 @@ export const test = base.extend<{
 
 		const request = await playwright.request.newContext({
 			baseURL,
-			extraHTTPHeaders: { [activeWorksiteHeaderName]: worksite.id }
+			extraHTTPHeaders: { ...extraHTTPHeaders, [activeWorksiteHeaderName]: worksite.id }
 		});
 		await use(request);
 		await request.dispose();
 	},
 
 	activeWorksite: [
-		async ({ context, request, mockBackend }, use) => {
-			if (mockBackend) {
-				await activateWorksite(context, mockBackend.worksite.id);
-				await use({ id: mockBackend.worksite.id, name: mockBackend.worksite.name });
-				return;
-			}
+		async ({ context, request, extraHTTPHeaders }, use) => {
 			const selected = await request.get('/api/worksite');
 			const { worksite } = (await selected.json()) as { worksite: TestWorksite };
-			await activateWorksite(context, worksite.id);
-			await followActiveWorksite(context);
+			await activateWorksite(context, worksite.id, extraHTTPHeaders);
+			await followActiveWorksite(context, extraHTTPHeaders);
 			await use(worksite);
 		},
 		{ auto: true }
 	],
 
-	// `ui` suite: answers `/api/` from this test's mockBackend; an unhandled request fails with 599.
-	apiReplay: [
-		async ({ page, mockBackend }, use) => {
-			if (!mockBackend) {
-				await use();
-				return;
-			}
-			const misses = new Set<string>();
-			await installMockRoutes(page, mockBackend, misses);
+	// The core answers 501 to a request it has no route for. The screen may hide that, so the
+	// test fails here.
+	knownRoutes: [
+		async ({ context }, use) => {
+			const unknown = new Set<string>();
+			context.on('response', (response) => {
+				if (response.status() !== 501) return;
+				unknown.add(`${response.request().method()} ${new URL(response.url()).pathname}`);
+			});
 			await use();
-			expect([...misses], 'Unhandled mock API requests').toEqual([]);
+			expect([...unknown], 'Requests the core has no route for').toEqual([]);
 		},
 		{ auto: true }
 	]

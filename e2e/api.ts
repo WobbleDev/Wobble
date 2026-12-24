@@ -5,14 +5,24 @@ import { wireWorkerAttributes } from './answer-wire.ts';
 /** The request header that names the Active Worksite (mirrors `#lib/client/request-json.ts`). */
 export const activeWorksiteHeaderName = 'x-wobble-worksite';
 
+/** The request header that picks the dev shim's in-memory database (`ui` suite). */
+export const shimDatabaseHeaderName = 'x-wobble-shim-database';
+
 /** The webview-storage key the client remembers the Active Worksite under. */
 export const activeWorksiteStorageKey = 'wobble.active-worksite-id';
 
 type WorksiteResponse = { worksite: { id: string } | null };
 
-/** Makes every request the context sends name this Worksite, and seeds the app's own memory. */
-export async function activateWorksite(context: BrowserContext, id: string): Promise<void> {
-	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: id });
+/**
+ * Makes every request the context sends name this Worksite, and seeds the app's own memory.
+ * `headers` are the ones the context already sends: setting headers replaces them all.
+ */
+export async function activateWorksite(
+	context: BrowserContext,
+	id: string,
+	headers: Record<string, string> = {}
+): Promise<void> {
+	await context.setExtraHTTPHeaders({ ...headers, [activeWorksiteHeaderName]: id });
 	await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [
 		activeWorksiteStorageKey,
 		id
@@ -26,12 +36,15 @@ export async function activateWorksite(context: BrowserContext, id: string): Pro
  * change its own requests, so the test browser follows the app's activate/create/
  * delete calls to resolve the same Worksite on the next request.
  */
-export async function followActiveWorksite(context: BrowserContext): Promise<void> {
+export async function followActiveWorksite(
+	context: BrowserContext,
+	headers: Record<string, string> = {}
+): Promise<void> {
 	await context.route('**/api/worksite/active', async (route) => {
 		try {
 			const body = route.request().postDataJSON() as { id?: unknown };
 			if (typeof body?.id === 'string') {
-				await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: body.id });
+				await context.setExtraHTTPHeaders({ ...headers, [activeWorksiteHeaderName]: body.id });
 			}
 		} catch {
 			// A non-JSON selection body is the handler's 400 to give; leave the header alone.
@@ -49,7 +62,7 @@ export async function followActiveWorksite(context: BrowserContext): Promise<voi
 		const response = await route.fetch();
 		const body = (await response.json()) as WorksiteResponse;
 		await context.setExtraHTTPHeaders(
-			body.worksite ? { [activeWorksiteHeaderName]: body.worksite.id } : {}
+			body.worksite ? { ...headers, [activeWorksiteHeaderName]: body.worksite.id } : headers
 		);
 		await route.fulfill({ response });
 	});

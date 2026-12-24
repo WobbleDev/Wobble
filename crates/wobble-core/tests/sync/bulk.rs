@@ -181,11 +181,20 @@ fn a_bulk_delete_is_one_envelope() {
     );
     exchange(&f.a, &f.b);
 
-    saved(&f.a, &each(&f, &json!({ "delete": true })));
+    let before = shows(&f, &f.a);
+    let edit = saved(&f.a, &each(&f, &json!({ "delete": true })));
     one_envelope(&f, "delete");
     for peer in [&f.a, &f.b] {
         let dataset = peer.call("GET", "/api/dataset", None);
         assert_eq!(dataset["workers"], json!([]));
+    }
+
+    // The page offers no Undo yet. The first one deleted took the Relationship along, so the
+    // last one deleted has to come back first.
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 2, "kept": 0 }));
+    one_envelope(&f, "undo");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(shows(&f, peer), before);
     }
 }
 

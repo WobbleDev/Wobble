@@ -224,7 +224,8 @@ describe('the Workers table bulk appliers', () => {
 			error: 'Worker not found.',
 			errorCode: undefined
 		});
-		expect(refresh).not.toHaveBeenCalled();
+		// The table may still show a Worker who is gone, which would refuse the next try too.
+		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps Undo when only the reload failed, and retries only the reload', async () => {
