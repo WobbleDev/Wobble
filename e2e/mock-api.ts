@@ -283,6 +283,7 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 					uploadedAt: null,
 					review: null,
 					needsSetup: false,
+					needsUpdate: false,
 					conflictBranches: [],
 					pending: false,
 					retrying: false

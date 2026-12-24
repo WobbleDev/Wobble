@@ -37,7 +37,8 @@ const base: SyncStatus = {
 	confirmedAt: null,
 	uploadedAt: null,
 	review: 'rev-token-1',
-	needsSetup: false
+	needsSetup: false,
+	needsUpdate: false
 };
 
 describe('recovery comparison', () => {

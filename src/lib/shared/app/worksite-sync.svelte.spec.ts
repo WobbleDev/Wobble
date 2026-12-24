@@ -25,6 +25,7 @@ function setup(lifecycleState: SyncStatus['lifecycleState']) {
 		uploadedAt: null,
 		review: null,
 		needsSetup: false,
+		needsUpdate: false,
 		missingHistory: false,
 		conflictBranches: [],
 		pending: false,
@@ -68,6 +69,14 @@ it.each([
 	await sync.load();
 	expect(sync.notice).toContain(copy);
 	expect(sync.label).toBe(label);
+});
+it('says to update only while a newer Wobble’s changes are held', async () => {
+	const { sync, status } = setup('active');
+	await sync.load();
+	expect(sync.notice).toBe('');
+	status.mockResolvedValueOnce({ ...sync.status!, needsUpdate: true });
+	await sync.load();
+	expect(sync.notice).toBe('Update Wobble on this device to get new changes.');
 });
 it('loads the Active Worksite status and installation-wide account together', async () => {
 	const { sync, status, account } = setup('active');

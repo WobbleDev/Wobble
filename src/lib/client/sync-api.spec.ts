@@ -49,6 +49,7 @@ const status = {
 	uploadedAt: null,
 	review: null,
 	needsSetup: false,
+	needsUpdate: false,
 	conflictBranches: [
 		{
 			canAdopt: true,

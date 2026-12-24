@@ -28,6 +28,7 @@ const base: SyncStatus = {
 	uploadedAt: null,
 	review: null,
 	needsSetup: false,
+	needsUpdate: false,
 	conflictBranches: [],
 	pending: false,
 	retrying: false
