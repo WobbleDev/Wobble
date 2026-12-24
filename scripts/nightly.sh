@@ -17,6 +17,9 @@ day=$(date +%Y-%m-%d)
 weekly=false
 if [ "${1:-}" = --weekly ] || [ "$(date +%u)" = 7 ]; then weekly=true; fi
 
+# Clean only the main checkout's expired documents, even if the test worktree is busy.
+node "$main/scripts/scratch-clean.ts" --apply || echo "Warning: scratch cleanup failed." >&2
+
 if [ -d "$nightly" ]; then
 	git -C "$nightly" checkout --detach main
 else

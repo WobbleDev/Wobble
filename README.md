@@ -98,6 +98,21 @@ Layering rule: `shared/` imports nothing above it, a feature never imports anoth
 and `shell/` may use both. See `src/lib/README.md`. Keep a folder's README current when you move
 or rename files in it.
 
+### Local handoffs and temporary reports
+
+Run `npm run scratch:clean -- --init` once per checkout to create the local, Git-ignored
+folders. Put unread Markdown handoffs in `.scratch/inbox/`. Move one to `.scratch/active/`
+when acknowledged, then to `.scratch/archive/` when the work is complete. Use
+`.scratch/preserved/` for anything that should stay indefinitely. Moving documents is
+manual. This inbox does not deliver messages to another checkout or cloud session.
+
+`npm run scratch:clean` previews expiry without changing files. To remove expired files,
+run `npm run scratch:clean -- --apply`. The nightly script does this automatically in
+the main checkout. Only ordinary, visible
+`.md` files directly in `archive/` expire after 14 days. In `overnight/`, only valid
+`YYYY-MM-DD.md` reports expire after 30 days. Recent changes extend retention. Links,
+subfolders, `flakes.md`, root `HANDOFF.md` and all other scratch locations are left alone.
+
 ## Data storage
 
 The desktop app stores its data in
