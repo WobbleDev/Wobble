@@ -12,8 +12,10 @@ const globToRegExp = (glob) =>
 			.replaceAll('*', '[^/]*')}$`
 	);
 
+// Any mention of a settings action counts, so a list, a variable or `addressOf` cannot hide one.
+// 'restore' and 'erase' are ordinary words, so they count only as an argument of a helper.
 const stateOwning =
-	/api\/(settings|restore|erase)|(call|callInPage|onCall|waitForCall|isCall|failNext)\([^'"`]*['"`](readSettings|saveSettings|resetSettings|restore|erase)['"`]/;
+	/api\/(settings|restore|erase)|(['"`])(read|save|reset)Settings\2|\b(call|callInPage|onCall|waitForCall|isCall|failNext|addressOf)(<[^(]*>)?\([^'"`]*(['"`]\w+['"`],\s*)*['"`](restore|erase)['"`]/;
 
 let failed = false;
 /** Judges the specs directly in `e2e/`, reading files by their name there. */
