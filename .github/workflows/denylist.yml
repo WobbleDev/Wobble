@@ -2,7 +2,7 @@ name: denylist
 # Fails when a change holds a string from the private denylist: in its files (those of every commit),
 # file names, commit metadata, or the pull request's title, branch, description and comments. The
 # denylist itself is never in the repo; only its hashes are, as the DENYLIST_HASHES Actions secret
-# (generate it with scripts/make-denylist-hashes.mjs). The log shows counts only.
+# (generate it with scripts/make-denylist-hashes.mjs). A failure logs one total and nothing else.
 #
 # Without the secret the job FAILS, except on fork and Dependabot pull requests, which get no
 # secrets and pass with a warning. Keep the `pull_request` trigger. Never switch it to

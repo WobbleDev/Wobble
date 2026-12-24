@@ -60,14 +60,17 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 		expect(output).toContain('1 commits');
 	});
 
-	it('fails on a name in a file, with counts and no file name', () => {
+	it('fails on a name in a file, with one total and no file name or kind', () => {
 		const { dir, commit, range } = base();
 		commit('people.txt', `${listed}\n`);
 		const { status, output } = check(dir, range);
 		expect(status).toBe(1);
-		expect(output).toContain('FAILED. 1 line(s) in files, 0 file name(s), 0 commit(s)');
+		expect(output).toContain('FAILED. 1 hit(s).');
 		expect(output).not.toContain('people.txt');
-		expect(check(dir, [...range, '--where']).output).toContain('people.txt: line 1');
+		expect(output).not.toContain('line(s)');
+		const where = check(dir, [...range, '--where']).output;
+		expect(where).toContain('1 line(s) in files, 0 file name(s), 0 commit(s)');
+		expect(where).toContain('people.txt: line 1');
 	});
 
 	it('fails on a name that a later commit removed, and on one in a commit message', () => {
@@ -75,9 +78,41 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 		commit('gone.txt', `${listed}\n`);
 		rmSync(join(dir, 'gone.txt'));
 		commit('b.txt', 'b\n', `remove ${listed}`);
-		const { status, output } = check(dir, range);
+		const { status, output } = check(dir, [...range, '--where']);
 		expect(status).toBe(1);
 		expect(output).toContain('1 line(s) in files, 0 file name(s), 1 commit(s)');
+	});
+
+	it('reads a commit message past its first line, wrapped, and the email addresses', () => {
+		const { dir, commit, range } = base();
+		commit('b.txt', 'b\n', `change\n\nreported by ${listed.replace(' ', '\n')} today`);
+		write(dir, 'c.txt', 'c\n');
+		git(dir, 'add', '--all');
+		const email = `${listed.replace(' ', '.').toLowerCase()}@example.test`;
+		git(dir, 'commit', '--quiet', '-m', 'c', '--author', `Test <${email}>`);
+		expect(check(dir, range).output).toContain('FAILED. 2 hit(s).');
+	});
+
+	it('reads a file over 2 MB', () => {
+		const { dir, commit, range } = base();
+		commit('big.txt', `${'nobody here\n'.repeat(200_000)}${listed}\n`);
+		expect(check(dir, range).output).toContain('FAILED. 1 hit(s).');
+	});
+
+	it('reads the whole tree for whole words, camelCase and accents included', () => {
+		const { dir, commit } = base();
+		commit('old.ts', `const a = get${listed.replace(' ', '')}Row;\n`);
+		commit('accent.txt', `${listed.replace('a P', 'á P')}\n`);
+		commit('glued.txt', `${listed}s\n`);
+		// Without a range nothing counts as added, so the stuck-on "s" hides the third.
+		expect(check(dir).output).toContain('FAILED. 2 hit(s).');
+	});
+
+	it('is not stalled by a long unbroken string', () => {
+		const { dir, commit, range } = base();
+		const blob = Array.from({ length: 30_000 }, (_, i) => (i * 7919).toString(36)).join('');
+		commit('blob.txt', `${blob}${listed.replace(' ', '')}${blob}\n`);
+		expect(check(dir, range).output).toContain('FAILED. 1 hit(s).');
 	});
 
 	it('fails without hashes, unless the run is one that gets no secrets', () => {
@@ -95,16 +130,32 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 		expect(check(dir, ['--allow-missing'], 'something else').status).toBe(1);
 	});
 
+	it('fails on a name stuck to other text, as columns are in a database file', () => {
+		const { dir, commit, range } = base();
+		commit('data.bin', `\0${listed}2026-12-24${listed.toLowerCase()}s\0`);
+		expect(check(dir, range).output).toContain('FAILED. 1 hit(s).');
+	});
+
+	it('fails for a pull request without its commits, and in a shallow clone', () => {
+		const { dir, commit } = base();
+		expect(check(dir, ['--pr', '7']).output).toContain('needs --range');
+		commit('b.txt', 'b\n');
+		const shallow = temporary();
+		git(shallow, 'clone', '--quiet', '--depth', '1', `file://${dir}`, 'copy');
+		expect(check(join(shallow, 'copy')).output).toContain('shallow');
+	});
+
 	it('fails on a Git error without printing what Git said', () => {
 		const { dir } = base();
 		const { status, output } = check(dir, ['--range', 'nowhere..HEAD']);
 		expect(status).toBe(1);
 		expect(output).toContain('could not finish');
+		expect(output).not.toContain('fatal');
 	});
 
 	/** Run with `--pr 7` against a stand-in for GitHub's API. */
 	async function withPullRequest(answers: Record<string, unknown>) {
-		const { dir } = base();
+		const { dir, range } = base();
 		const server = createServer((request, response) => {
 			const path = new URL(request.url!, 'http://localhost').pathname;
 			const answer = answers[path.replace('/repos/o/r/', '')];
@@ -116,7 +167,7 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 			return await new Promise<{ status: number; output: string }>((done) => {
 				execFile(
 					'node',
-					[script, '--pr', '7'],
+					[script, '--pr', '7', ...range],
 					{
 						cwd: dir,
 						env: env(secret, {
@@ -151,7 +202,7 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 	])("fails on a name in the pull request's %s", async (_where, changed) => {
 		const { status, output } = await withPullRequest({ ...pullRequest, ...changed });
 		expect(status, output).toBe(1);
-		expect(output).toContain('1 pull request text(s) hit');
+		expect(output).toContain('FAILED. 1 hit(s).');
 		expect(output.toLowerCase()).not.toContain('zyxa');
 	});
 

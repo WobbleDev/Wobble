@@ -10,6 +10,10 @@ import { createHash } from 'node:crypto';
 
 export const MAX_TOKENS = 8;
 const HASH_LENGTH = 20;
+/** A shorter name is only matched as a whole word: glued, it would turn up inside ordinary words. */
+const GLUED_MIN = 6;
+/** Nor is a longer one: without a limit, one long unbroken string (base64, say) would stall the scan. */
+export const GLUED_MAX = 64;
 const SALT = 'wobble-denylist-v1\0';
 
 const TOKEN = /[\p{L}\p{N}]+/gu;
@@ -65,12 +69,33 @@ export function buildMatcher(secretText) {
 	const seen = new Map();
 	const hashed = (s) => {
 		let found = seen.get(s);
+		// A Map holds at most 2^24 entries.
+		if (seen.size > 4e6) seen.clear();
 		if (found === undefined) seen.set(s, (found = digest(s)));
 		return found;
 	};
 
-	function tokensMatch(tokens) {
+	/** Whether a listed name starts at token `i` or inside it, and ends inside a later part of the run. */
+	function gluedMatch(tokens, i) {
+		const first = tokens[i];
+		for (let from = 0; from < first.length; from++) {
+			let joined = '';
+			for (let n = 1; n <= longest && i + n <= tokens.length; n++) {
+				const token = n === 1 ? first.slice(from) : tokens[i + n - 1];
+				const most = Math.min(token.length, GLUED_MAX - joined.length);
+				for (let to = Math.max(1, GLUED_MIN - joined.length); to <= most; to++) {
+					if (all.has(hashed(joined + token.slice(0, to)))) return true;
+				}
+				joined += token;
+				if (joined.length >= GLUED_MAX) break;
+			}
+		}
+		return false;
+	}
+
+	function tokensMatch(tokens, glued) {
 		for (let i = 0; i < tokens.length; i++) {
+			if (glued && gluedMatch(tokens, i)) return true;
 			let joined = '';
 			for (let n = 1; n <= longest && i + n <= tokens.length; n++) {
 				joined += tokens[i + n - 1];
@@ -82,13 +107,17 @@ export function buildMatcher(secretText) {
 		return false;
 	}
 
-	/** Whether one line of text (or a path, or a commit field) holds a denylisted run of tokens. */
-	function lineMatches(line) {
+	/**
+	 * Whether one line of text (or a path, or a commit field) holds a denylisted run of tokens. With
+	 * `glued`, also one stuck to other letters or digits. That is slower, so it is for what a change
+	 * adds, not for the whole tree.
+	 */
+	function lineMatches(line, { glued = false } = {}) {
 		if (all.size === 0) return false;
 		const plain = tokenize(line);
-		if (tokensMatch(plain)) return true;
+		if (tokensMatch(plain, glued)) return true;
 		const camel = tokenize(line, { splitCamel: true });
-		return camel.length !== plain.length && tokensMatch(camel);
+		return camel.length !== plain.length && tokensMatch(camel, false);
 	}
 
 	const size = [...byLength.values()].reduce((sum, set) => sum + set.size, 0);

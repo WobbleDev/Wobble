@@ -4,8 +4,10 @@
 // again later stays in history), those commits' authors, committers and messages, and, with --pr,
 // the pull request's title, branch name, description and comments. The denylist is known only as
 // hashes, in the DENYLIST_HASHES secret (see scripts/make-denylist-hashes.mjs). This repository is
-// public, so the output is counts only: never matched text, a hash, or where a hit is.
-// Every run first plants a made-up name in a throwaway repository and fails unless it is caught.
+// public, so a failure prints one total: never matched text, a hash, or where a hit is.
+// What a change adds is also searched for names stuck to other text; the rest of the tree only for
+// whole words. Every run first plants a made-up name in a throwaway repository and fails unless it
+// is caught.
 // Usage: node scripts/check-denylist-hashes.mjs [--range <base..head>] [--pr <number>]
 //          [--allow-missing] [--where]
 //   DENYLIST_HASHES   the secret's value (environment only, never an argument)
@@ -13,7 +15,7 @@
 //   --pr              read this pull request's text too (GITHUB_REPOSITORY and GITHUB_TOKEN)
 //   --allow-missing   pass with a warning when there are no hashes. For fork and Dependabot PRs,
 //                     which get no secrets; anywhere else a missing secret fails.
-//   --where           also list the files, lines and commits hit. On your own computer only.
+//   --where           also say what kind of thing hit, and list files, lines and commits. Never in CI.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +23,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildMatcher, entriesForPattern } from './denylist-hash.mjs';
-import { changedFiles, contents, git, treeFiles } from './git-content.mjs';
+import { changedFiles, contents, git, quietGit, treeFiles } from './git-content.mjs';
+
+// A made-up name and its entries as first written. If this has to change, the secret must be set again.
+const FIXED_NAME = 'Ｚorvïn Q. Plumbwick-Test 99';
+const FIXED_ENTRIES = '5:9df8266cb35bd5c375c2,5:be629a6e82b4975a722e';
 
 /** Reads the repository in the working directory, and returns the hits and how much was read. */
 function scan(matcher, range, texts) {
@@ -29,7 +35,9 @@ function scan(matcher, range, texts) {
 	const commits = range ? git(['rev-list', range]).toString().split('\n').filter(Boolean) : [];
 	// One entry for each content a path has had, the checked commit's own first.
 	const files = new Map();
-	for (const found of [...treeFiles(head), ...changedFiles(commits)]) {
+	const changed = changedFiles(commits);
+	const added = new Set(changed.map(({ object, file }) => `${object} ${file}`));
+	for (const found of [...treeFiles(head), ...changed]) {
 		const key = `${found.object} ${found.file}`;
 		if (!files.has(key)) files.set(key, found);
 	}
@@ -38,23 +46,27 @@ function scan(matcher, range, texts) {
 	const badPaths = new Set();
 	const lines = [];
 	for (const { commit, file, object } of files.values()) {
+		const glued = { glued: added.has(`${object} ${file}`) };
 		paths.add(file);
-		if (matcher.lineMatches(file)) badPaths.add(file);
+		if (matcher.lineMatches(file, glued)) badPaths.add(file);
 		blobs
 			.get(object)
 			.toString('utf8')
 			.split('\n')
 			.forEach((line, i) => {
-				if (matcher.lineMatches(line)) lines.push({ commit, file, line: i + 1 });
+				if (matcher.lineMatches(line, glued)) lines.push({ commit, file, line: i + 1 });
 			});
 	}
+	// Read whole, not line by line: prose is wrapped, which can put a name on two lines.
 	const badCommits = commits.filter((sha) =>
-		git(['log', '-1', '--no-show-signature', '--format=%an%n%ae%n%cn%n%ce%n%B', sha])
-			.toString('utf8')
-			.split('\n')
-			.some((line) => matcher.lineMatches(line))
+		matcher.lineMatches(
+			git(['log', '-1', '--no-show-signature', '--format=%an%n%ae%n%cn%n%ce%n%B', sha]).toString(
+				'utf8'
+			),
+			{ glued: true }
+		)
 	);
-	const badTexts = texts.filter((text) => text.split('\n').some((l) => matcher.lineMatches(l)));
+	const badTexts = texts.filter((text) => matcher.lineMatches(text, { glued: true }));
 	return {
 		read: { files: files.size, paths: paths.size, commits: commits.length, texts: texts.length },
 		lines,
@@ -74,6 +86,9 @@ function canaryCaught(secret) {
 	const [first, last] = [word(), word()];
 	const name = `${first} ${last}`;
 	const matcher = buildMatcher([secret, ...entriesForPattern(name)].join('\n'));
+	// The secret was made by an earlier copy of the hashing. If the hashing changes, the secret matches
+	// nothing, and the planted name, hashed by the new copy, would not show it.
+	if (entriesForPattern(FIXED_NAME).join() !== FIXED_ENTRIES) return false;
 
 	const back = process.cwd();
 	// A Git hook's GIT_* variables would point these commands at the real repository.
@@ -83,6 +98,7 @@ function canaryCaught(secret) {
 	const run = (args, env = {}) =>
 		execFileSync('git', args, {
 			cwd: dir,
+			stdio: ['ignore', 'pipe', 'ignore'],
 			env: {
 				...process.env,
 				GIT_CONFIG_GLOBAL: '/dev/null',
@@ -104,17 +120,28 @@ function canaryCaught(secret) {
 	};
 	try {
 		run(['init', '--quiet']);
-		commit('base');
+		// Not touched again, so it is only in the final tree and matched as whole words, camelCase too.
+		const capital = (part) => part[0].toUpperCase() + part.slice(1);
+		commit('base', { 'old.ts': `get${capital(first)}${capital(last)}Row\n` });
+		const base = run(['rev-parse', 'HEAD']).toString().trim();
 		commit('add', { 'kept.txt': `${name}\n`, 'gone.txt': `x\n${first}${last}@example.test\n` });
 		rmSync(join(dir, 'gone.txt'));
 		commit('remove', { [`${first}-${last}.txt`]: 'nothing\n' });
-		commit(`about ${name}`);
+		commit(`about\n\nwrapped after ${first}\n${last}`);
 		commit('author', {}, { GIT_AUTHOR_NAME: name });
-		commit('committer', {}, { GIT_COMMITTER_NAME: name });
+		commit('committer', {}, { GIT_COMMITTER_EMAIL: `${first}.${last}@example.test` });
+		// Glued to what is around it, as in a database file, and only in a merge's own changes.
+		const side = run(['commit-tree', 'HEAD^{tree}', '-p', 'HEAD~1', '-m', 'side'])
+			.toString()
+			.trim();
+		run(['merge', '--quiet', '--no-commit', '-s', 'ours', side]);
+		commit('merge', { 'merged.bin': `\0id${first} ${last}2026\0` });
+		rmSync(join(dir, 'merged.bin'));
+		commit('remove again');
 		process.chdir(dir);
-		const { counts } = scan(matcher, 'HEAD~5..HEAD', [`A description\nnaming ${name}.`]);
-		// The kept and the removed file, the file name, three commits and the one text.
-		return counts.join() === '2,1,3,1';
+		const { counts } = scan(matcher, `${base}..HEAD`, [`A description\nnaming ${name}.`]);
+		// The old, kept, removed and merged files, the file name, three commits and the one text.
+		return counts.join() === '4,1,3,1';
 	} finally {
 		process.chdir(back);
 		for (const [key, value] of saved) process.env[key] = value;
@@ -166,6 +193,7 @@ const fail = (text) => {
 };
 
 async function main() {
+	quietGit();
 	const { values } = parseArgs({
 		options: {
 			range: { type: 'string' },
@@ -174,6 +202,10 @@ async function main() {
 			where: { type: 'boolean' }
 		}
 	});
+	if (values.pr && !values.range) fail('a pull request needs --range, or its commits go unread.');
+	if (git(['rev-parse', '--is-shallow-repository']).toString().trim() !== 'false') {
+		fail('this clone is shallow, so commits could go unread.');
+	}
 	const secret = process.env.DENYLIST_HASHES ?? '';
 	const matcher = buildMatcher(secret);
 	if (!canaryCaught(secret)) fail('the planted made-up name was not caught. The check is broken.');
@@ -205,10 +237,15 @@ async function main() {
 		console.log('denylist: clean.');
 		return;
 	}
+	// One total: which kind it was would help a reader of the public log to find it.
+	const total = counts.reduce((sum, n) => sum + n, 0);
 	console.error(
-		`denylist: FAILED. ${lines.length} line(s) in files, ${badPaths.size} file name(s), ${badCommits.length} commit(s) and ${badTexts} pull request text(s) hit. Matched text is never printed; to find where, run with --where on your own computer.`
+		`denylist: FAILED. ${total} hit(s). Matched text is never printed; to find where, run with --where on your own computer.`
 	);
 	if (values.where) {
+		console.error(
+			`  ${lines.length} line(s) in files, ${badPaths.size} file name(s), ${badCommits.length} commit(s), ${badTexts} pull request text(s)`
+		);
 		for (const { commit, file, line } of lines) {
 			const at = commit.slice(0, 10);
 			// A listed file name is not repeated.
