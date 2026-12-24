@@ -226,7 +226,7 @@ test('filters and bulk updates use Spanish, keeping canonical filter values', as
 	await expect(rows(page)).toHaveCount(8);
 
 	// A refused batch keeps its Spanish failure text.
-	await onCall(page, 'editWorker', (route) => route.abort());
+	await onCall(page, 'changeWorkers', (route) => route.abort());
 	await page.getByRole('checkbox', { name: 'Seleccionar a Grace Hopper' }).check();
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Editar', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Establecer evaluación' }).click();
@@ -235,9 +235,9 @@ test('filters and bulk updates use Spanish, keeping canonical filter values', as
 		'No se pudo establecer la evaluación para 2 trabajadores.'
 	);
 	await expect(page.getByTestId('status-line').getByRole('alert')).toContainText(
-		'Algunos cambios no se pudieron guardar.'
+		'No se guardó nada.'
 	);
-	await offCall(page, 'editWorker');
+	await offCall(page, 'changeWorkers');
 });
 
 test('Contact import explains unusable phones and skipped rows in Spanish', async ({

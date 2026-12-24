@@ -1,13 +1,13 @@
-//! The Worker routes: create (one, named, or an imported batch), replace, patch and delete.
+//! The Worker routes: create (one, named, or an imported batch), replace, patch and delete,
+//! one Worker or several at once.
 //! Each handler reads the body, hands it to the service, and maps the outcome to a response.
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::assembly::Worker;
 use crate::db::Db;
-#[cfg(feature = "ts")]
-use crate::domain::assessment::AssessmentOption;
+use crate::edits;
 use crate::error::Result;
 use crate::handle::{Request, Response};
 use crate::id::IdSource;
@@ -32,7 +32,7 @@ const INVALID_UPDATED_RELATIONSHIPS_MESSAGE: &str =
 /// actions. The route's error copy belongs to the UI (ADR-0024), so these are diagnostic.
 const RELATIONSHIP_EXISTS_MESSAGE: &str = "These workers are already related.";
 const RELATIONSHIP_NOT_FOUND_MESSAGE: &str = "These workers are not related.";
-const ASSESSMENT_CHANGED_MESSAGE: &str = "The assessment is not the expected one.";
+const INVALID_BATCH_MESSAGE: &str = "Request must include patches, each with a Worker id.";
 const WORKER_NOT_FOUND_MESSAGE: &str = "Worker not found.";
 
 /// The 400 a refused Worker body answers.
@@ -46,17 +46,6 @@ fn invalid_worker_response(message: &str) -> Response {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 struct WorkerReply {
     worker: Worker,
-}
-
-/// `{worker, previousAssessment}` for a saved Assessment. The page may show an older value
-/// than the one the save replaced, so Undo puts back this one.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-struct AssessmentReply {
-    worker: Worker,
-    #[cfg_attr(feature = "ts", ts(as = "AssessmentOption"))]
-    previous_assessment: String,
 }
 
 /// `{workerId}` for a Worker that was just deleted.
@@ -272,29 +261,25 @@ pub(crate) fn patch_worker(
 
     let worksite = resolve_request_worksite(db.conn(), request)?;
 
-    let outcome = match patch_worker_from_payload(
-        db.conn(),
-        worksite.as_ref(),
-        worker_id,
-        &payload,
-        id_source,
-    )? {
-        PayloadOutcome::Invalid { message } => return Ok(invalid_worker_response(&message)),
-        PayloadOutcome::Done(outcome) => outcome,
-    };
+    patch_reply(db, worksite.as_ref(), worker_id, &payload, id_source)
+}
+
+/// One Worker's patch and its reply, for [`patch_worker`] and [`post_batch`].
+fn patch_reply(
+    db: &Db,
+    worksite: Option<&Worksite>,
+    worker_id: &str,
+    payload: &Value,
+    id_source: &impl IdSource,
+) -> Result<Response> {
+    let outcome =
+        match patch_worker_from_payload(db.conn(), worksite, worker_id, payload, id_source)? {
+            PayloadOutcome::Invalid { message } => return Ok(invalid_worker_response(&message)),
+            PayloadOutcome::Done(outcome) => outcome,
+        };
 
     Ok(match outcome {
         WorkerPatchOutcome::Updated { worker } => worker_response(200, *worker)?,
-        WorkerPatchOutcome::AssessmentSaved { worker, previous } => json_response(
-            200,
-            serde_json::to_value(AssessmentReply {
-                worker: *worker,
-                previous_assessment: previous,
-            })?,
-        ),
-        WorkerPatchOutcome::AssessmentChanged => {
-            coded_message_response(409, "assessment_changed", ASSESSMENT_CHANGED_MESSAGE)
-        }
         WorkerPatchOutcome::NotFound => worker_not_found_response(),
         WorkerPatchOutcome::InvalidVocabulary { message } => {
             coded_message_response(400, "vocabulary_other_worksite", &message)
@@ -322,7 +307,12 @@ pub(crate) fn patch_worker(
 pub(crate) fn delete_worker_route(db: &Db, request: &Request, worker_id: &str) -> Result<Response> {
     let worksite = resolve_request_worksite(db.conn(), request)?;
 
-    if !delete_worker(db.conn(), worksite.as_ref(), worker_id)? {
+    delete_reply(db, worksite.as_ref(), worker_id)
+}
+
+/// One Worker's deletion and its reply, for [`delete_worker_route`] and [`post_batch`].
+fn delete_reply(db: &Db, worksite: Option<&Worksite>, worker_id: &str) -> Result<Response> {
+    if !delete_worker(db.conn(), worksite, worker_id)? {
         return Ok(worker_not_found_response());
     }
 
@@ -332,6 +322,43 @@ pub(crate) fn delete_worker_route(db: &Db, request: &Request, worker_id: &str) -
             worker_id: worker_id.to_owned(),
         })?,
     ))
+}
+
+/// `POST /api/workers/batch {"patches": [...]}`: one change to each of several Workers. An
+/// entry is what `PATCH` takes plus the Worker's `id`, or `{"id", "delete": true}`. The first
+/// refused entry answers, and [`edits::save`] then saves none of them.
+pub(crate) fn post_batch(
+    db: &Db,
+    request: &Request,
+    id_source: &impl IdSource,
+) -> Result<Response> {
+    let mut payload = match read_payload(request) {
+        Ok(payload) => payload,
+        Err(response) => return Ok(response),
+    };
+    let Some(entries) = payload.get_mut("patches").and_then(Value::as_array_mut) else {
+        return Ok(invalid_worker_response(INVALID_BATCH_MESSAGE));
+    };
+
+    let worksite = resolve_request_worksite(db.conn(), request)?;
+
+    for entry in entries {
+        let Some(Value::String(id)) = entry.as_object_mut().and_then(|e| e.remove("id")) else {
+            return Ok(invalid_worker_response(INVALID_BATCH_MESSAGE));
+        };
+        // Undo restores or keeps each Worker on its own.
+        edits::part(db.conn())?;
+        let response = if entry.get("delete") == Some(&Value::Bool(true)) {
+            delete_reply(db, worksite.as_ref(), &id)?
+        } else {
+            patch_reply(db, worksite.as_ref(), &id, entry, id_source)?
+        };
+        if response.status >= 300 {
+            return Ok(response);
+        }
+    }
+
+    Ok(json_response(200, json!({})))
 }
 
 #[cfg(test)]

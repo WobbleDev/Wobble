@@ -216,6 +216,13 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         .and_then(|(_, id)| id.parse().ok())
         .expect("the saved edit's number");
     record("POST", "/api/undo", None, Some(json!({ "edit": edit })));
+    let assess = json!({ "id": added["worker"]["id"], "field": "assessment", "value": "Leader" });
+    record(
+        "POST",
+        "/api/workers/batch",
+        Some(&worksite_id),
+        Some(json!({ "patches": [assess] })),
+    );
     record(
         "POST",
         "/api/erase",
@@ -283,10 +290,6 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     let body = json!({ "edit": 0 });
     let resp = send("POST", "/api/undo", body.clone());
     keep("POST", "/api/undo", body, 409, resp);
-
-    let body = json!({ "field": "assessment", "value": "Supporter", "expected": "Leader" });
-    let resp = send("PATCH", &worker_path, body.clone());
-    keep("PATCH", &worker_path, body, 409, resp);
 
     let path = "/api/workers/no-such-worker";
     let body = json!({ "field": "assessment", "value": "Supporter" });

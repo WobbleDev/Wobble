@@ -42,12 +42,6 @@ export function blankPhoneSummary(count: number): string {
 		: m.workers_import_blank_phone_many({ count });
 }
 
-/** What an Undo says when some of its Workers were assessed again since, and left alone. */
-export function assessmentsKept(kept: number, total: number): string {
-	if (kept === total) return m.workers_undo_assessments_kept_all();
-	return m.workers_undo_assessments_kept_some({ restored: total - kept, total });
-}
-
 /** The complete copy one bulk run needs, selected by count at call time. */
 export function bulkCopy(): BulkCopy {
 	return {
@@ -60,8 +54,10 @@ export function bulkCopy(): BulkCopy {
 			if (count === 1) return m.workers_bulk_saved_one({ field });
 			return m.workers_bulk_saved_many({ field, count });
 		},
-		savedPartial: (field, applied, requested) =>
-			m.workers_bulk_saved_partial({ field, applied, requested }),
+		changesKept: (restored, kept) =>
+			restored === 0
+				? m.workers_undo_changes_kept_all()
+				: m.workers_undo_changes_kept_some({ restored, total: restored + kept }),
 		assessmentFailed: (count) => {
 			if (count === 0) return m.workers_bulk_assessment_failed_zero();
 			if (count === 1) return m.workers_bulk_assessment_failed_one();
@@ -91,8 +87,7 @@ export function bulkCopy(): BulkCopy {
 			if (count === 0) return m.workers_bulk_deleted_zero();
 			if (count === 1) return m.workers_bulk_deleted_one();
 			return m.workers_bulk_deleted_many({ count });
-		},
-		deletedPartial: (applied, total) => m.workers_bulk_deleted_partial({ applied, total })
+		}
 	};
 }
 

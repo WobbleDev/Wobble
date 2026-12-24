@@ -10,7 +10,6 @@
 	import {
 		mergeWorkers,
 		previewWorkerMerge,
-		undoWorkerMerge,
 		type MergeChoice
 	} from '#lib/client/worker-merge-api.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -24,6 +23,7 @@
 		WorkerAttributeValue
 	} from '#lib/domain-vocabulary.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
+	import { singleEditUndo } from '../data-table/bulk-actions/bulk-actions.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import { createMergeModel } from './merge-model.svelte.ts';
 
@@ -44,14 +44,10 @@
 		{
 			preview: previewWorkerMerge,
 			merge: mergeWorkers,
-			undo: undoWorkerMerge,
 			refresh: () => activeWorksite.refresh(),
 			copy: {
 				failed: m.workers_merge_failed(),
-				stale: m.workers_merge_stale(),
-				undoExpired: m.workers_merge_undo_expired(),
-				undoFailed: m.workers_merge_undo_failed(),
-				reloadFailed: m.workers_reload_failed()
+				stale: m.workers_merge_stale()
 			}
 		},
 		untrack(() => workers)
@@ -91,12 +87,21 @@
 		const absorbedId = model.absorbedId;
 		const result = await model.commit();
 		if (!result) return;
+		const undo =
+			result.edit === null
+				? undefined
+				: singleEditUndo(result.edit, {
+						workerId: result.survivorId,
+						workerName: nameOf(survivorId),
+						refresh: () => activeWorksite.refresh(),
+						fallback: m.workers_merge_undo_failed()
+					});
 		onMerged({
 			message: m.workers_merge_done({
 				absorbed: nameOf(absorbedId),
 				survivor: nameOf(survivorId)
 			}),
-			undo: result.undo
+			undo
 		});
 		open = false;
 	}

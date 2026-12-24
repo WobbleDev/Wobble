@@ -383,6 +383,34 @@ test('deleting the selected worker empties the panel', async ({ page, request })
 	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(0);
 	await expect(anyInspector(page)).toHaveCount(0);
 	await expect(panel(page)).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(1);
+});
+
+test('a deleted worker who cannot be restored is named, with no second Undo', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await selectWorker(page, 'Grace Hopper');
+	await inspector(page, 'Grace Hopper').getByRole('button', { name: 'Delete worker' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+	const status = page.getByTestId('status-line');
+	await expect(status).toContainText('Grace Hopper deleted');
+
+	// An Attribute added since: the deleted Worker has no answer to it.
+	const { attributes } = await (await call(request, 'loadDataset')).json();
+	const later = { id: crypto.randomUUID(), name: 'Later', kind: 'tag', options: [] };
+	const added = await call(request, 'saveAttributes', [...attributes, later]);
+	expect(added.ok(), await added.text()).toBeTruthy();
+
+	await status.getByRole('button', { name: 'Undo' }).click();
+	await expect(status).toContainText(
+		"Grace Hopper couldn't be restored because of a later change."
+	);
+	await expect(status.getByRole('button', { name: /undo/i })).toHaveCount(0);
+	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(0);
 });
 
 test('switching Worksite empties the panel', async ({ page, request }) => {

@@ -3,6 +3,8 @@
 #[path = "common/mod.rs"]
 mod common;
 
+#[path = "sync/bulk.rs"]
+mod bulk;
 #[path = "sync/convergence.rs"]
 mod convergence;
 #[path = "sync/crdt.rs"]
@@ -21,6 +23,8 @@ mod record;
 mod record_attributes;
 #[path = "sync/record_lists.rs"]
 mod record_lists;
+#[path = "sync/record_merge.rs"]
+mod record_merge;
 #[path = "sync/record_workers.rs"]
 mod record_workers;
 #[path = "sync/record_worksite.rs"]

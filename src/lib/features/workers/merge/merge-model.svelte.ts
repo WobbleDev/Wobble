@@ -1,7 +1,7 @@
 /**
  * The Worker merge dialog's behaviour: choose the surviving Worker, load the core's
- * preview, collect one decision per conflict, commit, and hand back an Undo for the one
- * recent merge the core remembers.
+ * preview, collect one decision per conflict, commit, and hand back the edit's number, which
+ * Undo takes.
  *
  * The core owns every rule; this model only sequences the calls. The preview's `readSet`
  * is an opaque token sent back unchanged. A `merge_stale` refusal reloads the preview and
@@ -12,11 +12,10 @@ import type {
 	MergeChoice,
 	MergeCommitted,
 	MergeDecisions,
-	MergePreview,
-	MergeUndone
+	MergePreview
 } from '#lib/client/worker-merge-api.ts';
+import type { EditNumber } from '#lib/client/request-json.ts';
 import type { Worker } from '#lib/domain-vocabulary.ts';
-import type { DataTableUndoResult } from '../data-table/features.ts';
 
 export type MergeHost = {
 	preview: (survivorId: string, absorbedId: string) => Promise<MergePreview>;
@@ -25,23 +24,19 @@ export type MergeHost = {
 		absorbedId: string,
 		readSet: string,
 		decisions: MergeDecisions
-	) => Promise<MergeCommitted>;
-	undo: (token: string) => Promise<MergeUndone>;
+	) => Promise<MergeCommitted & { edit: EditNumber }>;
 	refresh: () => Promise<void>;
 	copy: {
 		failed: string;
 		stale: string;
-		undoExpired: string;
-		undoFailed: string;
-		reloadFailed: string;
 	};
 };
 
-/** What a finished merge hands the table: which Workers, and how to take it back. */
+/** What a finished merge answers: which Workers, and the edit that Undo takes back. */
 export type MergeResult = {
 	survivorId: string;
 	absorbedId: string;
-	undo: () => Promise<DataTableUndoResult>;
+	edit: EditNumber;
 };
 
 export function createMergeModel(host: MergeHost, workers: readonly [Worker, Worker]) {
@@ -85,39 +80,6 @@ export function createMergeModel(host: MergeHost, workers: readonly [Worker, Wor
 
 	function messageOf(error: unknown, fallback: string): string {
 		return error instanceof Error && error.message ? error.message : fallback;
-	}
-
-	function takeBack(token: string): () => Promise<DataTableUndoResult> {
-		let done = false;
-		return async () => {
-			let error: string | null = null;
-			if (!done) {
-				try {
-					await host.undo(token);
-					done = true;
-				} catch (cause) {
-					// The core spends the token on any refusal, so a retry cannot succeed.
-					done = true;
-					error =
-						cause instanceof ApiError && cause.code === 'merge_undo_expired'
-							? host.copy.undoExpired
-							: messageOf(cause, host.copy.undoFailed);
-				}
-			}
-			let refreshError: string | null = null;
-			try {
-				await host.refresh();
-			} catch {
-				refreshError = host.copy.reloadFailed;
-			}
-			return {
-				restored: error ? 0 : 1,
-				total: 1,
-				remaining: 0,
-				error,
-				refreshError
-			};
-		};
 	}
 
 	return {
@@ -184,7 +146,7 @@ export function createMergeModel(host: MergeHost, workers: readonly [Worker, Wor
 				return {
 					survivorId: survivor,
 					absorbedId: absorbed,
-					undo: takeBack(committed.undoToken)
+					edit: committed.edit
 				};
 			} catch (error) {
 				if (error instanceof ApiError && error.code === 'merge_stale') {

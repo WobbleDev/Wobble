@@ -686,3 +686,124 @@ test('a column can be resized without sorting and returned to automatic fit', as
 		.poll(() => name.evaluate((node) => node.getBoundingClientRect().width))
 		.toBeCloseTo(initial, 0);
 });
+
+test('a resize that is cancelled puts the width back', async ({ page, request }) => {
+	await openWorkersTable(page, request, { rows: 8, viewport: { width: 1440, height: 900 } });
+	const name = page.locator('th[data-column-id="name"]');
+	const handle = name.getByRole('button', { name: 'Resize Name' });
+	const width = () => name.evaluate((node) => node.getBoundingClientRect().width);
+	const initial = await width();
+	const drag = async () => {
+		const box = (await handle.boundingBox())!;
+		await page.mouse.move(box.x + 2, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 66, box.y + box.height / 2);
+		await expect.poll(width).toBeGreaterThan(initial + 40);
+	};
+
+	await drag();
+	await page.keyboard.press('Escape');
+	await expect.poll(width).toBeCloseTo(initial, 0);
+	await page.mouse.up();
+	await expect.poll(width).toBeCloseTo(initial, 0);
+
+	await drag();
+	await handle.dispatchEvent('pointercancel');
+	await expect.poll(width).toBeCloseTo(initial, 0);
+	await page.mouse.up();
+});
+
+test('a saved change flashes its row, or offers to show it when it is scrolled away', async ({
+	page,
+	request
+}) => {
+	const created = await call(
+		request,
+		'importWorkers',
+		Array.from({ length: 80 }, (_, index) => ({
+			name: `Worker ${String(index).padStart(2, '0')} Example`
+		}))
+	);
+	expect(created.ok(), await created.text()).toBeTruthy();
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/workers');
+	await expect(page.locator('tbody tr[data-worker-id]').first()).toBeVisible();
+	await page.evaluate(() => {
+		const flashed: string[] = [];
+		(window as unknown as { flashed: string[] }).flashed = flashed;
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (frames, options) {
+			if (typeof options === 'object' && options.id === 'change-saved' && this.matches('tr'))
+				flashed.push(this.querySelector('[data-name-cell]')?.textContent?.trim() ?? '');
+			return animate.call(this, frames, options);
+		};
+	});
+	const flashed = () =>
+		page.evaluate(() => (window as unknown as { flashed: string[] }).flashed.slice());
+	const setAssessment = async (value: string) => {
+		await page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Set Assessment' }).click();
+		await page.getByRole('menuitem', { name: value }).click();
+	};
+	await page.getByRole('checkbox', { name: 'Select Worker 02 Example' }).check();
+	await setAssessment('Leader');
+	await expect.poll(flashed).toEqual(['Worker 02 Example']);
+
+	await page
+		.getByTestId('workers-scroll-viewport')
+		.evaluate((viewport) => viewport.scrollTo(0, viewport.scrollHeight));
+	await expect(page.locator('tbody tr').filter({ hasText: 'Worker 02 Example' })).toHaveCount(0);
+	await setAssessment('Hostile');
+	await page.getByRole('button', { name: 'Show edited worker' }).click();
+	const focused = page.locator('tbody tr:has(td:focus)');
+	await expect(focused).toContainText('Worker 02 Example');
+	await expect(focused).toBeInViewport();
+});
+
+test('a saved view keeps the column order', async ({ page, request }) => {
+	await openWorkersTable(page, request, { rows: 8, viewport: { width: 1440, height: 900 } });
+	const order = () =>
+		page
+			.locator('th[data-column-id]')
+			.evaluateAll((cells) => cells.map((node) => (node as HTMLElement).dataset.columnId));
+	const automatic = await order();
+	const assessment = page.locator('th[data-column-id="assessment"]').getByRole('button').first();
+	await assessment.focus();
+	await page.keyboard.press('Alt+ArrowRight');
+	await expect.poll(order).not.toEqual(automatic);
+	const moved = await order();
+
+	await page.getByTestId('views-trigger').click();
+	await page.getByTestId('view-name').fill('Moved');
+	await page.getByTestId('view-save-as').click();
+	await expect(page.getByTestId('view-row')).toHaveCount(1);
+	await page.reload();
+	await expect.poll(order).toEqual(automatic);
+	await page.getByTestId('views-trigger').click();
+	await page.getByRole('button', { name: 'Open Moved' }).click();
+	await expect.poll(order).toEqual(moved);
+});
+
+test('New Worker on a phone is named and created in the sheet', async ({ page, request }) => {
+	await openWorkersTable(page, request, { rows: 8, viewport: { width: 400, height: 844 } });
+	await page.locator('[data-new-worker-trigger]').first().click();
+	const sheet = page.getByRole('dialog');
+	await sheet.getByLabel('Name').fill('Zelda Example');
+	await sheet.getByLabel('Name').press('Enter');
+	await expect(sheet.getByRole('heading', { name: 'Zelda Example' })).toBeVisible();
+});
+
+test('deleting from the record card moves focus to the row that took its place', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { rows: 8, viewport: { width: 1440, height: 900 } });
+	const rows = page.locator('tbody tr[data-worker-id]');
+	const next = await rows.nth(2).getAttribute('data-worker-id');
+	await rows.nth(1).locator('td[data-column-id="name"]').click();
+	await page.getByTestId('record-card').getByRole('button', { name: 'Delete worker' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+	await expect(rows).toHaveCount(7);
+	await expect(page.locator('tbody tr:has(td:focus)')).toHaveAttribute('data-worker-id', next!);
+});

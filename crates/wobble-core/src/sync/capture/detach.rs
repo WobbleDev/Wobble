@@ -145,6 +145,5 @@ pub fn keep_private_copy(db: &Db, ws: &str) -> Result<String> {
         }
         move_worksite(c, ws)
     })?;
-    db.set_merge_snapshot(None);
     Ok(id)
 }

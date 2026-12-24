@@ -19,6 +19,7 @@ export const calls = {
 	saveWorker: 'PUT /api/workers/:id',
 	editWorker: 'PATCH /api/workers/:id',
 	deleteWorker: 'DELETE /api/workers/:id',
+	changeWorkers: 'POST /api/workers/batch',
 	undo: 'POST /api/undo',
 
 	readDraft: 'GET /api/worker-drafts/:id',
@@ -36,7 +37,6 @@ export const calls = {
 	suggestAbbreviations: 'POST /api/configuration/abbreviations',
 	previewMerge: 'POST /api/worker-merge/preview',
 	mergeWorkers: 'POST /api/worker-merge',
-	undoMerge: 'POST /api/worker-merge/undo',
 
 	loadDataset: 'GET /api/dataset',
 	countWorkers: 'GET /api/worksite/counts',

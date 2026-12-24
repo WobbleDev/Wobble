@@ -11,13 +11,13 @@ use wobble_core::router::dispatch;
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, patch, record, Fixture};
 
-fn call(peer: &Peer, method: &str, path: &str, body: Option<Value>) -> Response {
+pub(crate) fn call(peer: &Peer, method: &str, path: &str, body: Option<Value>) -> Response {
     let response = dispatch(&peer.db, &request(method, path, &peer.ws, body), &RandomId);
     assert!(response.status < 300, "{path}: {}", response.body);
     response
 }
 
-fn number(response: &Response) -> u64 {
+pub(crate) fn number(response: &Response) -> u64 {
     let found = response
         .headers
         .iter()
@@ -45,15 +45,15 @@ fn delete(peer: &Peer, worker: &str) -> u64 {
     number(&call(peer, "DELETE", &path, None))
 }
 
-fn undo(peer: &Peer, edit: u64) -> Value {
+pub(crate) fn undo(peer: &Peer, edit: u64) -> Value {
     call(peer, "POST", "/api/undo", Some(json!({ "edit": edit }))).body
 }
 
-fn restored() -> Value {
+pub(crate) fn restored() -> Value {
     json!({ "restored": 1, "kept": 0 })
 }
 
-fn kept() -> Value {
+pub(crate) fn kept() -> Value {
     json!({ "restored": 0, "kept": 1 })
 }
 
@@ -68,7 +68,7 @@ fn names(peer: &Peer) -> Vec<String> {
 }
 
 /// Sends what A queued, which has to be one envelope, to B.
-fn one_envelope(a: &Peer, b: &Peer, what: &str) {
+pub(crate) fn one_envelope(a: &Peer, b: &Peer, what: &str) {
     let sent = a.drain();
     assert_eq!(sent.len(), 1, "{what}: envelopes");
     b.receive_all(&sent);
