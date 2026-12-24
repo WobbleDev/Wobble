@@ -223,30 +223,46 @@ fn serve_static(static_dir: &Path, path: &str) -> Response {
     }
 }
 
+/// The in-memory core the request's headers name, made on first use.
+fn memory_core<'a>(
+    cores: &'a mut HashMap<String, App>,
+    headers: &[(String, String)],
+) -> Result<&'a App, Response> {
+    let Some((_, name)) = headers
+        .iter()
+        .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
+    else {
+        // A shared fallback would let tests see each other's data without failing.
+        return Err(json_response(
+            400,
+            r#"{"message":"Name a database in the x-wobble-shim-database header."}"#,
+        ));
+    };
+    Ok(cores
+        .entry(name.clone())
+        .or_insert_with(|| App::open(MEMORY_DB_PATH)))
+}
+
 /// Answers from the in-memory core the request names, or drops it.
 fn serve_memory(
     cores: &mut HashMap<String, App>,
     request: &ForwardedRequest,
     ids: &ShimIds,
 ) -> Response {
-    let Some((_, name)) = request
-        .headers
-        .iter()
-        .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
-    else {
-        // A shared fallback would let tests see each other's data without failing.
-        return json_response(
-            400,
-            r#"{"message":"Name a database in the x-wobble-shim-database header."}"#,
-        );
-    };
     if request.method == "DELETE" && request.path == DATABASE_PATH {
-        cores.remove(name);
-        return json_response(200, "{}");
+        if let Some((_, name)) = request
+            .headers
+            .iter()
+            .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
+        {
+            cores.remove(name);
+            return json_response(200, "{}");
+        }
     }
-    let app = cores
-        .entry(name.clone())
-        .or_insert_with(|| App::open(MEMORY_DB_PATH));
+    let app = match memory_core(cores, &request.headers) {
+        Ok(app) => app,
+        Err(response) => return response,
+    };
     let mut response = app.handle(request, ids);
     // The core calls an in-memory database unencrypted, which the start-up screen refuses.
     if request.path == BOOT_STATUS_PATH {
@@ -284,6 +300,13 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
     };
 
     if action {
+        let app: &App = match cores {
+            Cores::File(app) => app,
+            Cores::Memory(cores) => match memory_core(cores, &request.headers) {
+                Ok(app) => app,
+                Err(response) => return response,
+            },
+        };
         return json_response(200, &app.call_json(&body, ids).to_string());
     }
 
