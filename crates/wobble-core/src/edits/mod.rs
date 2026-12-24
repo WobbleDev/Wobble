@@ -16,10 +16,11 @@ pub(crate) use record::{fold, install};
 /// Runs one edit on the open database. An error, or a response of 300 or above, saves and sends
 /// nothing. `edit` must not open a transaction of its own.
 ///
-/// `_locale` is the language the organizer is writing in. No edit saved here needs it yet.
+/// `locale` is the language the organizer is writing in, which Sync records with a change to
+/// the Attributes.
 pub(crate) fn save(
     db: &Db,
-    _locale: &str,
+    locale: &str,
     edit: impl FnOnce() -> Result<Response>,
 ) -> Result<Response> {
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
@@ -31,7 +32,7 @@ pub(crate) fn save(
     }
     let rows = record::finish(&tx)?;
     let folds = record::take_folds(&tx)?;
-    feed::tell_sync(&tx, &rows, &folds)?;
+    feed::tell_sync(&tx, locale, &rows, &folds)?;
     tx.commit()?;
     Ok(response)
 }

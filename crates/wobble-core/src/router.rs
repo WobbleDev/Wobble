@@ -47,7 +47,9 @@ pub(crate) fn dispatch_keyed(
             worksite::put_worksite(db, request)
         }),
         ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
-        ("PUT", "/api/attributes") => attributes::put_attributes(db, request, id_source),
+        ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
+            attributes::put_attributes(db, request, id_source)
+        }),
         ("POST", "/api/configuration/preview") => {
             configuration::post_configuration_preview(db, request)
         }
