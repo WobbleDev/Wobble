@@ -234,7 +234,7 @@ test('filters and bulk updates use Spanish, keeping canonical filter values', as
 		'No se pudo establecer la evaluación para 2 trabajadores.'
 	);
 	await expect(page.getByTestId('status-line').getByRole('alert')).toContainText(
-		'Algunos cambios no se pudieron guardar.'
+		'No se guardó nada.'
 	);
 	await page.unroute('**/api/workers/*');
 });

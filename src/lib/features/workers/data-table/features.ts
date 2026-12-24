@@ -18,45 +18,42 @@ import type { WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
 import type { WorkersSelection } from './selection/selection.svelte.ts';
 
 /**
- * What an Undo managed to put back. A sequential batch can stop part-way, so the
- * report says how much landed and leaves the rest for another attempt.
+ * What an Undo managed to put back. One that failed leaves its work outstanding for another
+ * attempt.
  */
 export type DataTableUndoResult = {
-	/** Steps this call put back. */
+	/** Workers this call put back. */
 	restored: number;
-	/** Steps the original change completed, and so the most an Undo could restore. */
+	/** Workers the Undo covered, once the core has answered. */
 	total: number;
 	/** Restorations still outstanding; calling the same Undo again retries them. */
 	remaining: number;
-	/** The restore that stopped the Undo, if it stopped early. */
+	/** Why the Undo failed, if it did. */
 	error: string | null;
 	/** What to show instead of "Undone" when later edits were found and left in place. */
 	keptMessage?: string;
 	/** The reload after the Undo failed, if it did. */
 	refreshError: string | null;
-	/** Unique worker IDs whose restoration succeeded during this attempt. */
+	/** The Workers put back by this attempt; absent when the core left any of them alone. */
 	restoredWorkerIds?: readonly string[];
 	/** Retries just that reload; present only for a single edit whose reload failed. */
 	retryRefresh?: () => Promise<void>;
 };
 
 /**
- * A completed record edit, reported so the table can confirm it and offer Undo.
- *
- * A batch that only partly landed keeps both failures visible: the endpoint error
- * that stopped it, and a reload failure that must not hide it. `undo` is absent
- * when nothing landed, and when deletion cannot honestly be taken back.
+ * A record edit, reported so the table can confirm it and offer Undo. `undo` is absent when
+ * nothing was saved or changed, and for a deletion.
  */
 export type DataTableEditReport = {
 	message: string;
-	/** The failure that stopped the change part-way, when some steps did not run. */
+	/** Why the edit was refused. Nothing was saved. */
 	error?: string;
 	/** The core's stable code for that failure (ADR-0024), when the reply carried one.
 	 *  The UI words the failure from it rather than showing the core's diagnostic. */
 	errorCode?: string;
 	/** The reload's own failure, when the Workers table could not be refreshed. */
 	refreshError?: string;
-	/** Unique worker IDs from the successfully applied prefix of this edit. */
+	/** The Workers this edit changed. */
 	changedWorkerIds?: readonly string[];
 	/** Puts the change back. Calling it again retries only what is left. */
 	undo?: () => Promise<DataTableUndoResult>;

@@ -1,0 +1,199 @@
+//! A bulk change is one request: saved for every Worker or for none, sent to Sync as one
+//! envelope, and undone for every Worker except those changed since.
+
+use serde_json::{json, Value};
+
+use wobble_core::handle::Response;
+use wobble_core::id::RandomId;
+use wobble_core::router::dispatch;
+
+use crate::peers::{exchange, request, Peer};
+use crate::record::{fixture, patch, record, Fixture};
+
+fn post(peer: &Peer, path: &str, body: Value) -> Response {
+    let request = request("POST", path, &peer.ws, Some(body));
+    dispatch(&peer.db, &request, &RandomId)
+}
+
+fn batch(peer: &Peer, patches: &[Value]) -> Response {
+    post(peer, "/api/workers/batch", json!({ "patches": patches }))
+}
+
+/// Saves a bulk change and answers the edit's number.
+fn saved(peer: &Peer, patches: &[Value]) -> u64 {
+    let response = batch(peer, patches);
+    assert_eq!(response.status, 200, "{}", response.body);
+    let number = response.headers.iter().find(|(n, _)| n == "x-wobble-edit");
+    number.expect("the edit's number").1.parse().unwrap()
+}
+
+fn undone(peer: &Peer, edit: u64) -> Value {
+    let response = post(peer, "/api/undo", json!({ "edit": edit }));
+    assert_eq!(response.status, 200, "{}", response.body);
+    response.body
+}
+
+/// One entry for each Worker, each the same change.
+fn each(f: &Fixture, change: &Value) -> [Value; 2] {
+    [&f.worker, &f.other].map(|id| {
+        let mut entry = change.clone();
+        entry["id"] = json!(id);
+        entry
+    })
+}
+
+fn shows(f: &Fixture, peer: &Peer) -> Value {
+    json!([record(peer, &f.worker), record(peer, &f.other)])
+}
+
+/// Sends what A queued to B, checking that it is one envelope.
+fn one_envelope(f: &Fixture, what: &str) {
+    let sent = f.a.drain();
+    assert_eq!(sent.len(), 1, "{what}: envelopes");
+    f.b.receive_all(&sent);
+    assert_eq!(f.b.drain().len(), 0, "{what}: sent back");
+}
+
+#[test]
+fn every_bulk_change_is_one_envelope_and_one_undo() {
+    let f = fixture();
+    let [tagalog, french] = &f.languages;
+    let languages = |ids: &[&String]| json!({ "field": "languages", "value": ids });
+    let department = json!({ "attributeId": "dept", "value": "d-foh" });
+    let tags = |ids: &[&str]| json!({ "attributeId": "skills", "value": ids });
+    let check = |what: &str, change: Value| {
+        let before = shows(&f, &f.a);
+        let edit = saved(&f.a, &each(&f, &change));
+        one_envelope(&f, what);
+        assert_eq!(shows(&f, &f.b), shows(&f, &f.a), "{what}: on B");
+        assert_ne!(shows(&f, &f.a), before, "{what} changed nothing");
+
+        assert_eq!(undone(&f.a, edit), json!({ "restored": 2, "kept": 0 }));
+        assert_eq!(shows(&f, &f.a), before, "{what}: undone on A");
+        one_envelope(&f, what);
+        assert_eq!(shows(&f, &f.b), before, "{what}: undone on B");
+    };
+    // Makes the change stay, so the next one has something to take away.
+    let keep = |change: Value| {
+        saved(&f.a, &each(&f, &change));
+        exchange(&f.a, &f.b);
+    };
+
+    check(
+        "set Assessment",
+        json!({ "field": "assessment", "value": "Leader" }),
+    );
+    check("add a Language", languages(&[tagalog, french]));
+    keep(languages(&[tagalog, french]));
+    check("remove a Language", languages(&[french]));
+    check("set a Category", department);
+    check("add Tags", tags(&["s-bar", "s-grill"]));
+    keep(tags(&["s-bar", "s-grill"]));
+    check("remove a Tag", tags(&["s-grill"]));
+    check("clear Tags", tags(&[]));
+}
+
+#[test]
+fn undo_restores_every_worker_except_one_changed_since() {
+    for remote in [false, true] {
+        let f = fixture();
+        let change = json!({ "field": "assessment", "value": "Leader" });
+        let edit = saved(&f.a, &each(&f, &change));
+        exchange(&f.a, &f.b);
+        let newer = if remote { &f.b } else { &f.a };
+        newer.patch(&f.other, "assessment", json!("Hostile"));
+        exchange(&f.a, &f.b);
+        f.a.drain();
+
+        assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 1 }));
+        one_envelope(&f, "undo");
+        for peer in [&f.a, &f.b] {
+            assert_eq!(record(peer, &f.worker)["assessment"], "Unassessed");
+            assert_eq!(record(peer, &f.other)["assessment"], "Hostile");
+        }
+    }
+}
+
+/// The first Worker's Undo takes one Language link off before it finds that the other cannot
+/// be put back, so that half must be taken back too.
+#[test]
+fn a_worker_who_can_only_be_half_restored_is_left_alone() {
+    let f = fixture();
+    let [tagalog, french] = &f.languages;
+    patch(
+        &f.a,
+        &f.worker,
+        json!({ "field": "languages", "value": [tagalog] }),
+    );
+    let change = json!({ "field": "languages", "value": [french] });
+    let edit = saved(&f.a, &each(&f, &change));
+    // Tagalog leaves the Worksite.
+    f.a.call(
+        "PUT",
+        "/api/languages",
+        Some(json!([{ "id": french, "name": "French" }])),
+    );
+    exchange(&f.a, &f.b);
+
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 1 }));
+    one_envelope(&f, "undo");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(record(peer, &f.worker)["languages"], json!([french]));
+        assert_eq!(record(peer, &f.other)["languages"], json!([]));
+    }
+}
+
+#[test]
+fn one_refused_entry_saves_and_sends_nothing() {
+    let f = fixture();
+    let before = shows(&f, &f.a);
+    let good = json!({ "id": f.worker, "field": "assessment", "value": "Leader" });
+    let gone = json!({ "id": f.other, "delete": true });
+    let refused = [
+        (
+            404,
+            json!({ "id": "nobody", "field": "assessment", "value": "Leader" }),
+        ),
+        (404, json!({ "id": "nobody", "delete": true })),
+        (
+            400,
+            json!({ "id": f.other, "field": "assessment", "value": "leader" }),
+        ),
+        (400, json!({ "field": "assessment", "value": "Leader" })),
+    ];
+    for (status, bad) in refused {
+        for patches in [[good.clone(), bad.clone()], [gone.clone(), bad.clone()]] {
+            assert_eq!(batch(&f.a, &patches).status, status, "{bad}");
+            assert_eq!(shows(&f, &f.a), before, "{bad}");
+            assert_eq!(f.a.drain().len(), 0, "{bad}");
+        }
+    }
+    assert_eq!(post(&f.a, "/api/workers/batch", json!({})).status, 400);
+}
+
+#[test]
+fn a_bulk_delete_is_one_envelope() {
+    let f = fixture();
+    patch(
+        &f.a,
+        &f.worker,
+        json!({ "field": "relationships", "action": "add", "value": { "id": f.other } }),
+    );
+    exchange(&f.a, &f.b);
+
+    let before = shows(&f, &f.a);
+    let edit = saved(&f.a, &each(&f, &json!({ "delete": true })));
+    one_envelope(&f, "delete");
+    for peer in [&f.a, &f.b] {
+        let dataset = peer.call("GET", "/api/dataset", None);
+        assert_eq!(dataset["workers"], json!([]));
+    }
+
+    // The page offers no Undo yet. The first one deleted took the Relationship along, so the
+    // last one deleted has to come back first.
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 2, "kept": 0 }));
+    one_envelope(&f, "undo");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(shows(&f, peer), before);
+    }
+}

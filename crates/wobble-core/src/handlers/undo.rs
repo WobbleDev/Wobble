@@ -1,4 +1,5 @@
-//! `POST /api/undo {"edit": n}`: puts back what one saved edit changed.
+//! `POST /api/undo {"edit": n}`: puts back what one saved edit changed. The reply counts the
+//! parts restored and kept: one part for each Worker of a bulk change, one for any other edit.
 
 use serde_json::{json, Value};
 
@@ -20,14 +21,10 @@ pub(crate) fn post_undo(db: &Db, request: &Request) -> Result<Response> {
             "Request must include an edit number.",
         ));
     };
-    let reply = |restored: u32, kept: u32| {
-        json_response(200, json!({ "restored": restored, "kept": kept }))
-    };
     Ok(match edits::undo(db, request_locale(request), id)? {
-        Undone::Restored => reply(1, 0),
-        Undone::Kept => reply(0, 1),
-        Undone::Expired => {
-            coded_message_response(409, "undo_expired", "This edit can no longer be undone.")
+        Some(Undone { restored, kept }) => {
+            json_response(200, json!({ "restored": restored, "kept": kept }))
         }
+        None => coded_message_response(409, "undo_expired", "This edit can no longer be undone."),
     })
 }

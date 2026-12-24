@@ -4,27 +4,21 @@
  * back to the edit model, which shows it.
  */
 import { getContext, setContext } from 'svelte';
-import { ApiError } from '#lib/client/api-error.ts';
 import type { EditNumber } from '#lib/client/request-json.ts';
+import type { WorkerBatchEntry } from '#lib/client/worker-writes-api.ts';
 import type { AssessmentOption, Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { assessmentsKept, bulkCopy } from './copy.ts';
-import { runBatchEdit, runSingleEdit } from './data-table/bulk-actions/bulk-actions.ts';
+import { bulkCopy } from './copy.ts';
+import { runBulkEdit, runSingleEdit } from './data-table/bulk-actions/bulk-actions.ts';
 import type { DataTableEditReport } from './data-table/features.ts';
 
 export type WorkerEditsHost = {
-	/**
-	 * Saves the Assessment and answers the value it replaced. With `expected`, it is refused
-	 * with `assessment_changed` when something else is stored.
-	 */
-	writeAssessment: (
-		workerId: string,
-		assessment: AssessmentOption,
-		expected?: AssessmentOption
-	) => Promise<{ previousAssessment: AssessmentOption; edit: EditNumber }>;
+	writeAssessment: (workerId: string, assessment: AssessmentOption) => Promise<EditNumber>;
 	/** Saves one of the free-text fields; the core validates it. */
 	writeText: (workerId: string, field: WorkerTextField, value: string) => Promise<EditNumber>;
-	/** Reads the Worksite again. Runs once per edit or batch, after the writes. */
+	/** Changes several Workers in one edit, all of them or none. */
+	writeBatch: (patches: WorkerBatchEntry[]) => Promise<EditNumber>;
+	/** Reads the Worksite again. Runs once per edit, after the write. */
 	refresh: () => Promise<void>;
 };
 
@@ -37,25 +31,6 @@ export function textFieldLabel(field: WorkerTextField): string {
 export type WorkerEdits = ReturnType<typeof createWorkerEdits>;
 
 export function createWorkerEdits(host: WorkerEditsHost) {
-	/** One Worker's part of a bulk change, whose way back never writes over a later Assessment. */
-	function change(workerId: string, assessment: AssessmentOption) {
-		let replaced: AssessmentOption;
-		return {
-			workerId,
-			apply: async () => {
-				replaced = (await host.writeAssessment(workerId, assessment)).previousAssessment;
-			},
-			restore: async () => {
-				try {
-					await host.writeAssessment(workerId, replaced, assessment);
-				} catch (error) {
-					if (error instanceof ApiError && error.code === 'assessment_changed') return 'kept';
-					throw error;
-				}
-			}
-		};
-	}
-
 	return {
 		/** Sets one Worker's Assessment. */
 		setAssessment(
@@ -66,7 +41,7 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 			return runSingleEdit({
 				workerId: id,
 				workerName: name,
-				apply: async () => (await host.writeAssessment(id, assessment)).edit,
+				apply: () => host.writeAssessment(id, assessment),
 				refresh: host.refresh,
 				summary: m.workers_field_saved({ worker: name, field: m.workers_field_assessment() }),
 				fallback: m.workers_assessment_save_failed()
@@ -96,16 +71,17 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 			assessment: AssessmentOption
 		): Promise<DataTableEditReport> {
 			const copy = bulkCopy();
-			return runBatchEdit(workers, (worker) => change(worker.id, assessment), {
-				field: copy.assessmentField,
-				fallback: copy.assessmentFailed(workers.length),
-				refresh: host.refresh,
-				copy,
-				keptMessage: (kept, total) =>
-					total === 1
-						? m.workers_undo_kept({ worker: workers[0].name })
-						: assessmentsKept(kept, total)
-			});
+			return runBulkEdit(
+				workers,
+				(worker) => ({ id: worker.id, field: 'assessment', value: assessment }),
+				{
+					field: copy.assessmentField,
+					fallback: copy.assessmentFailed(workers.length),
+					saveBatch: host.writeBatch,
+					refresh: host.refresh,
+					copy
+				}
+			);
 		}
 	};
 }

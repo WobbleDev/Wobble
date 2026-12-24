@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssessmentOption, Worker, WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
+import type { Worker } from '#lib/domain-vocabulary.ts';
 import { worker as baseWorker } from '#lib/testing/builders.ts';
 import {
 	bulkValueState,
@@ -7,8 +7,9 @@ import {
 	runSingleEdit,
 	type BulkEndpoints
 } from './bulk-actions.ts';
-import { createWorkerEdits, type WorkerEditsHost } from '../../worker-edits.ts';
+import { createWorkerEdits } from '../../worker-edits.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
+import type { WorkerBatchEntry } from '#lib/client/worker-writes-api.ts';
 
 const undoEdit = vi.hoisted(() => vi.fn());
 vi.mock('#lib/client/worker-writes-api.ts', () => ({ undoEdit }));
@@ -21,8 +22,7 @@ const copy: BulkCopy = {
 	reloadFailed: 'Could not reload the Workers table.',
 	count: (count) => `${count} ${count === 1 ? 'worker' : 'workers'}`,
 	saved: (field, count) => `Saved ${field} for ${count} ${count === 1 ? 'worker' : 'workers'}`,
-	savedPartial: (field, applied, requested) =>
-		`Saved ${field} for ${applied} of ${requested} workers`,
+	changesKept: (restored, kept) => `Put back ${restored}, left ${kept}`,
 	assessmentFailed: (count) =>
 		`Could not set the assessment for ${count} ${count === 1 ? 'worker' : 'workers'}.`,
 	languagesFailed: (count) =>
@@ -32,8 +32,7 @@ const copy: BulkCopy = {
 	changeFailed: (field, count) =>
 		`Could not change ${field} for ${count} ${count === 1 ? 'worker' : 'workers'}.`,
 	deleteFailed: (count) => `Could not delete ${count} ${count === 1 ? 'worker' : 'workers'}.`,
-	deleted: (count) => `${count} ${count === 1 ? 'worker' : 'workers'} deleted`,
-	deletedPartial: (applied, total) => `Deleted ${applied} of ${total} workers`
+	deleted: (count) => `${count} ${count === 1 ? 'worker' : 'workers'} deleted`
 };
 
 const department = {
@@ -77,234 +76,175 @@ function undoOf(
 	return report.undo;
 }
 
-/**
- * Endpoint spies that record their calls and answer like the core does.
- *
- * Every endpoint takes an optional predicate that returns a message to reject
- * with, so a test can fail the first, a middle, or the last call of a batch and
- * can let a later attempt succeed.
- */
-function endpoints(
-	options: {
-		/** What the core holds for a Worker who is not a Supporter. */
-		stored?: Record<string, AssessmentOption>;
-		assessmentFails?: (
-			workerId: string,
-			assessment: AssessmentOption,
-			attempt: number
-		) => string | null;
-		languageFails?: (workerId: string, languageIds: string[], attempt: number) => string | null;
-		attributeFails?: (
-			workerId: string,
-			attributeId: string,
-			value: WorkerAttributeValue,
-			attempt: number
-		) => string | null;
-		deleteFails?: (workerId: string, attempt: number) => string | null;
-		refreshFails?: (attempt: number) => string | null;
-	} = {}
-) {
-	const calls: {
-		updateAssessment: [string, AssessmentOption][];
-		updateLanguages: [string, string[]][];
-		deleteWorker: string[];
-	} = { updateAssessment: [], updateLanguages: [], deleteWorker: [] };
-	const attributes: [string, string, WorkerAttributeValue][] = [];
-	const attempted: string[] = [];
-	const stored = new Map(Object.entries(options.stored ?? {}));
-	let refreshes = 0;
-
-	const refresh = vi.fn(async () => {
-		refreshes += 1;
-		const failure = options.refreshFails?.(refreshes);
-		if (failure) throw new Error(failure);
-	});
-
-	const host: WorkerEditsHost = {
-		writeAssessment: async (workerId, assessment) => {
-			attempted.push(workerId);
-			const failure = options.assessmentFails?.(workerId, assessment, attempted.length);
-			if (failure) throw new Error(failure);
-			calls.updateAssessment.push([workerId, assessment]);
-			const previousAssessment = stored.get(workerId) ?? 'Supporter';
-			stored.set(workerId, assessment);
-			return { previousAssessment, edit: null };
+/** A core that takes a batch as one edit, numbered 9, and records it. */
+function endpoints() {
+	undoEdit.mockReset();
+	undoEdit.mockResolvedValue({ restored: 2, kept: 0 });
+	const saveBatch = vi.fn(async (patches: WorkerBatchEntry[]): Promise<number | null> =>
+		patches.length ? 9 : null
+	);
+	const refresh = vi.fn(async () => {});
+	const bulk: BulkEndpoints = { saveBatch, refresh };
+	const edits = createWorkerEdits({
+		writeBatch: saveBatch,
+		writeAssessment: async () => {
+			throw new Error('unexpected single write');
 		},
-		// No bulk action edits a text field.
 		writeText: async () => {
 			throw new Error('unexpected text write');
 		},
 		refresh
-	};
-
-	const bulk: BulkEndpoints = {
-		updateLanguages: async (workerId, languageIds) => {
-			attempted.push(workerId);
-			const failure = options.languageFails?.(workerId, [...languageIds], attempted.length);
-			if (failure) throw new Error(failure);
-			calls.updateLanguages.push([workerId, [...languageIds]]);
-		},
-		updateAttribute: async (workerId, attributeId, value) => {
-			attempted.push(workerId);
-			const failure = options.attributeFails?.(workerId, attributeId, value, attempted.length);
-			if (failure) throw new Error(failure);
-			attributes.push([workerId, attributeId, value]);
-		},
-		deleteWorker: async (workerId) => {
-			attempted.push(workerId);
-			const failure = options.deleteFails?.(workerId, attempted.length);
-			if (failure) throw new Error(failure);
-			calls.deleteWorker.push(workerId);
-		},
-		refresh
-	};
-
-	return {
-		host,
-		bulk,
-		calls,
-		attributes,
-		attempted,
-		deleted: calls.deleteWorker,
-		refresh
-	};
+	});
+	return { bulk, edits, saveBatch, refresh };
 }
 
 describe('the Workers table bulk appliers', () => {
-	it('sets one assessment across the selection and undoes every previous standing', async () => {
-		const { host, calls, refresh } = endpoints({ stored: { b: 'Disengaged' } });
-		const edits = createWorkerEdits(host);
-		const workers = [worker('a'), worker('b', { assessment: 'Disengaged' })];
+	const two = [
+		worker('a', { languages: ['es'] }),
+		worker('b', { languages: ['pl'], attributes: { department: 'boh', shifts: ['brunch'] } })
+	];
+	type Actions = ReturnType<typeof createBulkActions>;
+	const changes: [string, (actions: Actions) => Promise<DataTableEditReport>, unknown[]][] = [
+		[
+			'adds a Language without duplicating it',
+			(actions) => actions.addLanguage(two, spanish),
+			[
+				{ id: 'a', field: 'languages', value: ['es'] },
+				{ id: 'b', field: 'languages', value: ['pl', 'es'] }
+			]
+		],
+		[
+			'removes a Language',
+			(actions) => actions.removeLanguage(two, polish),
+			[
+				{ id: 'a', field: 'languages', value: ['es'] },
+				{ id: 'b', field: 'languages', value: [] }
+			]
+		],
+		[
+			'sets a Category',
+			(actions) => actions.setCategoryValue(two, department, 'boh'),
+			[
+				{ id: 'a', attributeId: 'department', value: 'boh' },
+				{ id: 'b', attributeId: 'department', value: 'boh' }
+			]
+		],
+		[
+			'adds a Tag',
+			(actions) => actions.addTag(two, shifts, 'brunch'),
+			[
+				{ id: 'a', attributeId: 'shifts', value: ['dinner', 'brunch'] },
+				{ id: 'b', attributeId: 'shifts', value: ['brunch'] }
+			]
+		],
+		[
+			'removes a Tag',
+			(actions) => actions.removeTag(two, shifts, 'dinner'),
+			[
+				{ id: 'a', attributeId: 'shifts', value: [] },
+				{ id: 'b', attributeId: 'shifts', value: ['brunch'] }
+			]
+		],
+		[
+			'clears Tags',
+			(actions) => actions.clearTags(two, shifts),
+			[
+				{ id: 'a', attributeId: 'shifts', value: [] },
+				{ id: 'b', attributeId: 'shifts', value: [] }
+			]
+		]
+	];
 
-		const report = await edits.setAssessmentForAll(workers, 'Hostile');
+	it.each(changes)('%s in one write, with one Undo', async (_what, run, sent) => {
+		const { bulk, saveBatch, refresh } = endpoints();
 
-		expect(calls.updateAssessment).toEqual([
-			['a', 'Hostile'],
-			['b', 'Hostile']
-		]);
-		expect(report.message).toBe('Saved Assessment for 2 workers');
-		// One reload for the batch, not one per Worker.
+		const report = await run(createBulkActions(bulk, copy));
+
+		expect(saveBatch.mock.calls).toEqual([[sent]]);
+		expect(report.message).toMatch(/^Saved .+ for 2 workers$/);
+		expect(report.changedWorkerIds).toEqual(['a', 'b']);
 		expect(refresh).toHaveBeenCalledTimes(1);
 
-		await undoOf(report)();
+		const undone = await undoOf(report)();
 
-		expect(calls.updateAssessment.slice(2)).toEqual([
-			['a', 'Supporter'],
-			['b', 'Disengaged']
-		]);
+		expect(undoEdit.mock.calls).toEqual([[9]]);
+		expect(undone).toMatchObject({ restored: 2, total: 2, remaining: 0, error: null });
+		expect(undone.restoredWorkerIds).toEqual(['a', 'b']);
+		expect(saveBatch).toHaveBeenCalledTimes(1);
 		expect(refresh).toHaveBeenCalledTimes(2);
 	});
 
-	it('adds a language without duplicating it and restores the previous sets', async () => {
-		const { bulk, calls } = endpoints();
-		const actions = createBulkActions(bulk, copy);
-		const workers = [worker('a', { languages: ['es'] }), worker('b', { languages: [] })];
+	it('sets one Assessment across the selection in one write', async () => {
+		const { edits, saveBatch } = endpoints();
 
-		const report = await actions.addLanguage(workers, spanish);
+		const report = await edits.setAssessmentForAll(two, 'Hostile');
 
-		expect(calls.updateLanguages).toEqual([
-			['a', ['es']],
-			['b', ['es']]
+		expect(saveBatch.mock.calls).toEqual([
+			[
+				[
+					{ id: 'a', field: 'assessment', value: 'Hostile' },
+					{ id: 'b', field: 'assessment', value: 'Hostile' }
+				]
+			]
 		]);
+		expect(report.message).toBe('Saved Assessment for 2 workers');
+		expect(report.undo).toBeDefined();
+	});
+
+	it('says how many Workers an Undo left, and names none of them as restored', async () => {
+		const { bulk } = endpoints();
+		const report = await createBulkActions(bulk, copy).clearTags(two, shifts);
+		undoEdit.mockResolvedValueOnce({ restored: 1, kept: 1 });
+
+		const undone = await undoOf(report)();
+
+		expect(undone).toMatchObject({ restored: 1, total: 2, remaining: 0 });
+		expect(undone.keptMessage).toBe('Put back 1, left 1');
+		expect(undone.restoredWorkerIds).toBeUndefined();
+	});
+
+	it('names the Worker when the selection was one', async () => {
+		const { edits } = endpoints();
+		const report = await edits.setAssessmentForAll([worker('a')], 'Leader');
+		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+
+		expect((await undoOf(report)()).keptMessage).toBe(
+			'Worker a was changed again since, so that was left as it is.'
+		);
+	});
+
+	it('reports a refused change as nothing saved, with no Undo', async () => {
+		const { edits, saveBatch, refresh } = endpoints();
+		saveBatch.mockRejectedValueOnce(new Error('Worker not found.'));
+
+		const report = await edits.setAssessmentForAll(two, 'Hostile');
+
+		expect(report).toEqual({
+			message: 'Could not set the assessment for 2 workers.',
+			error: 'Worker not found.',
+			errorCode: undefined
+		});
+		// The table may still show a Worker who is gone, which would refuse the next try too.
+		expect(refresh).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps Undo when only the reload failed, and retries only the reload', async () => {
+		const { bulk, saveBatch, refresh } = endpoints();
+		refresh.mockRejectedValueOnce(new Error('offline'));
+
+		const report = await createBulkActions(bulk, copy).addLanguage(two, polish);
+
 		expect(report.message).toBe('Saved Languages for 2 workers');
-
-		await undoOf(report)();
-
-		expect(calls.updateLanguages.slice(2)).toEqual([
-			['a', ['es']],
-			['b', []]
-		]);
+		expect(report.error).toBeUndefined();
+		expect(report.refreshError).toBe('offline');
+		expect(report.undo).toBeDefined();
+		await report.retryRefresh?.();
+		expect(saveBatch).toHaveBeenCalledTimes(1);
+		expect(refresh).toHaveBeenCalledTimes(2);
 	});
 
-	it('removes a language from every selected worker', async () => {
-		const { bulk, calls } = endpoints();
-		const actions = createBulkActions(bulk, copy);
-
-		const report = await actions.removeLanguage([worker('a', { languages: ['es', 'pl'] })], polish);
-
-		expect(calls.updateLanguages).toEqual([['a', ['es']]]);
-		expect(report.message).toBe('Saved Languages for 1 worker');
-	});
-
-	it('sets and clears a category for the whole selection', async () => {
-		const { bulk, attributes } = endpoints();
-		const actions = createBulkActions(bulk, copy);
-		const workers = [
-			worker('a'),
-			worker('b', {
-				attributes: { department: 'boh' }
-			})
-		];
-
-		const set = await actions.setCategoryValue(workers, department, 'boh');
-		expect(attributes).toEqual([
-			['a', 'department', 'boh'],
-			['b', 'department', 'boh']
-		]);
-		expect(set.message).toBe('Saved Department for 2 workers');
-
-		const cleared = await actions.setCategoryValue(workers, department, '');
-		expect(cleared.message).toBe('Saved Department for 2 workers');
-
-		await undoOf(set)();
-
-		expect(attributes.slice(4)).toEqual([
-			['a', 'department', 'fof'],
-			['b', 'department', 'boh']
-		]);
-	});
-
-	it('adds and removes one tag across the selection', async () => {
-		const { bulk, attributes } = endpoints();
-		const actions = createBulkActions(bulk, copy);
-		const workers = [
-			worker('a'),
-			worker('b', {
-				attributes: { shifts: ['dinner', 'brunch'] }
-			})
-		];
-
-		const added = await actions.addTag(workers, shifts, 'brunch');
-		expect(attributes).toEqual([
-			['a', 'shifts', ['dinner', 'brunch']],
-			['b', 'shifts', ['dinner', 'brunch']]
-		]);
-		expect(added.message).toBe('Saved Shifts for 2 workers');
-
-		const removed = await actions.removeTag(workers, shifts, 'dinner');
-		expect(removed.message).toBe('Saved Shifts for 2 workers');
-
-		await undoOf(removed)();
-
-		expect(attributes.slice(4)).toEqual([
-			['a', 'shifts', ['dinner']],
-			['b', 'shifts', ['dinner', 'brunch']]
-		]);
-	});
-
-	it("clears every tag across the selection and restores each Worker's own set", async () => {
-		const { bulk, attributes } = endpoints();
-		const actions = createBulkActions(bulk, copy);
-		const workers = [worker('a'), worker('b', { attributes: { shifts: ['dinner', 'brunch'] } })];
-
-		const cleared = await actions.clearTags(workers, shifts);
-		expect(attributes).toEqual([
-			['a', 'shifts', []],
-			['b', 'shifts', []]
-		]);
-		expect(cleared.message).toBe('Saved Shifts for 2 workers');
-
-		await undoOf(cleared)();
-
-		expect(attributes.slice(2)).toEqual([
-			['a', 'shifts', ['dinner']],
-			['b', 'shifts', ['dinner', 'brunch']]
-		]);
-	});
-
-	it('does nothing and offers no Undo when the selection is empty', async () => {
-		const { host, refresh } = endpoints();
-		const edits = createWorkerEdits(host);
+	it('offers no Undo when nothing changed, as with an empty selection', async () => {
+		const { edits, refresh } = endpoints();
 
 		const report = await edits.setAssessmentForAll([], 'Hostile');
 
@@ -313,258 +253,31 @@ describe('the Workers table bulk appliers', () => {
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
-	it('deletes the selection once per worker and reports completion with no Undo', async () => {
-		const { bulk, deleted, refresh } = endpoints();
-		const actions = createBulkActions(bulk, copy);
-		const workers = [
-			worker('a', { relationships: ['b', 'survivor'] }),
-			worker('b', { relationships: ['a'] })
-		];
+	it('deletes the selection in one write and offers no Undo', async () => {
+		const { bulk, saveBatch, refresh } = endpoints();
 
-		const report = await actions.deleteWorkers(workers);
+		const report = await createBulkActions(bulk, copy).deleteWorkers(two);
 
-		expect(deleted).toEqual(['a', 'b']);
-		expect(report.message).toBe('2 workers deleted');
-		expect(refresh).toHaveBeenCalledTimes(1);
-		// Recreating the records would not restore their ids or Relationships, so
-		// the completion report deliberately carries no way back.
-		expect(report.undo).toBeUndefined();
-	});
-});
-
-describe('a batch that stops part-way', () => {
-	it('stops at the first rejection, reloads anyway, and undoes only what saved', async () => {
-		const { host, calls, attempted, refresh } = endpoints({
-			assessmentFails: (workerId) => (workerId === 'a' ? 'Worker a could not be saved' : null)
-		});
-		const edits = createWorkerEdits(host);
-		const workers = [worker('a'), worker('b'), worker('c')];
-
-		const report = await edits.setAssessmentForAll(workers, 'Hostile');
-
-		// Only the first call is attempted, and it did not save.
-		expect(attempted).toEqual(['a']);
-		expect(calls.updateAssessment).toEqual([]);
-		expect(report.message).toBe('Could not set the assessment for 3 workers.');
-		expect(report.error).toBe('Worker a could not be saved');
-		expect(report.undo).toBeUndefined();
-		// The Workers table is reloaded even though the batch failed.
+		expect(saveBatch.mock.calls).toEqual([
+			[
+				[
+					{ id: 'a', delete: true },
+					{ id: 'b', delete: true }
+				]
+			]
+		]);
+		expect(report).toEqual({ message: '2 workers deleted' });
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
-	it('never runs the calls behind a middle failure and undoes the successful subset', async () => {
-		const { host, calls, attempted, refresh } = endpoints({
-			assessmentFails: (workerId) => (workerId === 'b' ? 'Worker b could not be saved' : null)
-		});
-		const edits = createWorkerEdits(host);
-		const workers = [worker('a'), worker('b'), worker('c')];
+	it('reports a refused deletion as nothing deleted', async () => {
+		const { bulk, saveBatch } = endpoints();
+		saveBatch.mockRejectedValueOnce(new Error('Worker not found.'));
 
-		const report = await edits.setAssessmentForAll(workers, 'Hostile');
+		const report = await createBulkActions(bulk, copy).deleteWorkers(two);
 
-		// The third update is never called.
-		expect(attempted).toEqual(['a', 'b']);
-		expect(calls.updateAssessment).toEqual([['a', 'Hostile']]);
-		expect(report.message).toBe('Saved Assessment for 1 of 3 workers');
-		expect(report.error).toBe('Worker b could not be saved');
-		expect(refresh).toHaveBeenCalledTimes(1);
-
-		await undoOf(report)();
-
-		// Undo covers the Worker that saved, and only that one.
-		expect(calls.updateAssessment.slice(1)).toEqual([['a', 'Supporter']]);
-	});
-
-	it('stops at a last-call failure and undoes the two that saved', async () => {
-		const { host, calls } = endpoints({
-			assessmentFails: (workerId) => (workerId === 'c' ? 'Worker c could not be saved' : null)
-		});
-		const edits = createWorkerEdits(host);
-		const workers = [worker('a'), worker('b'), worker('c')];
-
-		const report = await edits.setAssessmentForAll(workers, 'Hostile');
-
-		expect(report.message).toBe('Saved Assessment for 2 of 3 workers');
-		expect(calls.updateAssessment).toEqual([
-			['a', 'Hostile'],
-			['b', 'Hostile']
-		]);
-
-		await undoOf(report)();
-
-		expect(calls.updateAssessment.slice(2)).toEqual([
-			['a', 'Supporter'],
-			['b', 'Supporter']
-		]);
-	});
-
-	it('reports a partial Language change through the same runner', async () => {
-		const { bulk, calls, attempted } = endpoints({
-			languageFails: (workerId) => (workerId === 'b' ? 'Worker b could not be saved' : null)
-		});
-		const actions = createBulkActions(bulk, copy);
-		const workers = [
-			worker('a', { languages: [] }),
-			worker('b', { languages: [] }),
-			worker('c', { languages: [] })
-		];
-
-		const report = await actions.addLanguage(workers, polish);
-
-		expect(attempted).toEqual(['a', 'b']);
-		expect(calls.updateLanguages).toEqual([['a', ['pl']]]);
-		expect(report.message).toBe('Saved Languages for 1 of 3 workers');
-		expect(report.error).toBe('Worker b could not be saved');
-	});
-
-	it('keeps the apply failure and the reload failure independently visible', async () => {
-		const { host, refresh } = endpoints({
-			assessmentFails: (workerId) => (workerId === 'b' ? 'Worker b could not be saved' : null),
-			refreshFails: (attempt) => (attempt === 1 ? 'The Workers table could not be reloaded' : null)
-		});
-		const edits = createWorkerEdits(host);
-
-		const report = await edits.setAssessmentForAll([worker('a'), worker('b')], 'Hostile');
-
-		expect(report.message).toBe('Saved Assessment for 1 of 2 workers');
-		expect(report.error).toBe('Worker b could not be saved');
-		expect(report.refreshError).toBe('The Workers table could not be reloaded');
-		// A reload error must not hide the original failure.
-		expect(report.error).not.toBe(report.refreshError);
-
-		await report.retryRefresh?.();
-		expect(refresh).toHaveBeenCalledTimes(2);
-	});
-
-	it('surfaces a reload that fails again, rather than swallowing it', async () => {
-		const { host } = endpoints({ refreshFails: (attempt) => `Reload failed (${attempt})` });
-		const edits = createWorkerEdits(host);
-
-		const report = await edits.setAssessmentForAll([worker('a')], 'Hostile');
-
-		expect(report.refreshError).toBe('Reload failed (1)');
-		await expect(report.retryRefresh?.()).rejects.toThrow('Reload failed (2)');
-	});
-
-	it('reports a reload failure after a full save without claiming less was applied', async () => {
-		const { host, refresh } = endpoints({
-			refreshFails: (attempt) => (attempt === 1 ? 'The Workers table could not be reloaded' : null)
-		});
-		const edits = createWorkerEdits(host);
-
-		const report = await edits.setAssessmentForAll([worker('a'), worker('b')], 'Hostile');
-
-		expect(report.message).toBe('Saved Assessment for 2 workers');
-		expect(report.error).toBeUndefined();
-		expect(report.refreshError).toBe('The Workers table could not be reloaded');
-		expect(report.retryRefresh).toBeDefined();
-
-		await report.retryRefresh?.();
-		expect(refresh).toHaveBeenCalledTimes(2);
-	});
-});
-
-describe('an Undo that stops part-way', () => {
-	it('refreshes, keeps the restorations it could not make, and retries only those', async () => {
-		let refuseWorkerB = true;
-		const { host, calls, refresh } = endpoints({
-			assessmentFails: (workerId, assessment) =>
-				refuseWorkerB && workerId === 'b' && assessment === 'Supporter'
-					? 'Worker b could not be restored'
-					: null
-		});
-		const edits = createWorkerEdits(host);
-		const workers = [worker('a'), worker('b'), worker('c')];
-
-		const report = await edits.setAssessmentForAll(workers, 'Hostile');
-		expect(calls.updateAssessment).toEqual([
-			['a', 'Hostile'],
-			['b', 'Hostile'],
-			['c', 'Hostile']
-		]);
-
-		const undo = undoOf(report);
-		const first = await undo();
-
-		expect(first).toEqual({
-			restored: 1,
-			total: 3,
-			remaining: 2,
-			error: 'Worker b could not be restored',
-			refreshError: null,
-			restoredWorkerIds: ['a']
-		});
-		// Refreshed even though a restoration failed.
-		expect(refresh).toHaveBeenCalledTimes(2);
-
-		refuseWorkerB = false;
-		const second = await undo();
-
-		expect(second).toEqual({
-			restored: 2,
-			total: 3,
-			remaining: 0,
-			error: null,
-			refreshError: null,
-			restoredWorkerIds: ['b', 'c']
-		});
-		// Worker a was not restored twice.
-		expect(calls.updateAssessment.slice(3)).toEqual([
-			['a', 'Supporter'],
-			['b', 'Supporter'],
-			['c', 'Supporter']
-		]);
-	});
-
-	it('reports a reload failure during Undo without dropping the restorations', async () => {
-		let reloads = 0;
-		const { host } = endpoints({
-			refreshFails: () => {
-				reloads += 1;
-				return reloads > 1 ? 'The Workers table could not be reloaded' : null;
-			}
-		});
-		const edits = createWorkerEdits(host);
-
-		const report = await edits.setAssessmentForAll([worker('a')], 'Hostile');
-		const result = await undoOf(report)();
-
-		expect(result.restored).toBe(1);
-		expect(result.remaining).toBe(0);
-		expect(result.refreshError).toBe('The Workers table could not be reloaded');
-	});
-});
-
-describe('a partial delete', () => {
-	it('is reported as irreversible rather than offered as recreation', async () => {
-		const { bulk, deleted, attempted, refresh } = endpoints({
-			deleteFails: (workerId) => (workerId === 'b' ? 'Worker b could not be deleted' : null)
-		});
-		const actions = createBulkActions(bulk, copy);
-
-		const report = await actions.deleteWorkers([worker('a'), worker('b'), worker('c')]);
-
-		expect(attempted).toEqual(['a', 'b']);
-		expect(deleted).toEqual(['a']);
-		expect(report.message).toBe('Deleted 1 of 3 workers');
-		expect(report.error).toBe('Worker b could not be deleted');
-		// Recreating the deleted Worker would not be a restoration.
-		expect(report.undo).toBeUndefined();
-		expect(refresh).toHaveBeenCalledTimes(1);
-	});
-
-	it('keeps the reload failure visible beside the delete failure', async () => {
-		const { bulk } = endpoints({
-			deleteFails: (workerId) => (workerId === 'b' ? 'Worker b could not be deleted' : null),
-			refreshFails: (attempt) => (attempt === 1 ? 'The Workers table could not be reloaded' : null)
-		});
-		const actions = createBulkActions(bulk, copy);
-
-		const report = await actions.deleteWorkers([worker('a'), worker('b')]);
-
-		expect(report.message).toBe('Deleted 1 of 2 workers');
-		expect(report.error).toBe('Worker b could not be deleted');
-		expect(report.refreshError).toBe('The Workers table could not be reloaded');
-		expect(report.retryRefresh).toBeDefined();
+		expect(report.message).toBe('Could not delete 2 workers.');
+		expect(report.error).toBe('Worker not found.');
 		expect(report.undo).toBeUndefined();
 	});
 });
