@@ -183,8 +183,6 @@ const ROUTES: &[&str] = &[
     "/api/agitations",
     "/api/languages",
     "/api/worker-merge/preview",
-    "/api/worker-merge/undo",
-    "/api/worker-merge/dismiss",
     "/api/worker-merge",
     "/api/workers",
     "/api/workers/batch",

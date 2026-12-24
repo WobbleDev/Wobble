@@ -262,14 +262,6 @@ pub(crate) fn put_active_worksite(db: &Db, request: &Request) -> Result<Response
         ));
     };
 
-    // Switching Worksites ends the remembered merge; naming the current one does not.
-    if db
-        .merge_snapshot()
-        .is_some_and(|snapshot| snapshot.worksite_id() != worksite.id)
-    {
-        db.set_merge_snapshot(None);
-    }
-
     Ok(json_response(
         200,
         serde_json::to_value(SavedWorksiteReply { worksite })?,

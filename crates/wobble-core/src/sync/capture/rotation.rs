@@ -139,7 +139,6 @@ pub fn apply_rotation_with_folder(
         }
         Ok(outcome)
     })?;
-    db.set_merge_snapshot(None);
     Ok(outcome)
 }
 
@@ -902,7 +901,6 @@ pub fn revoke_peer_with_key_on_db(
             key,
         )
     })?;
-    db.set_merge_snapshot(None);
     Ok(bytes)
 }
 pub fn revoke_peer_and_rotate_on_db(
@@ -974,7 +972,6 @@ pub fn resolve_peer_conflict_on_db(db: &Db, ws: &str, choice: ConflictResolution
         )?;
         Ok(())
     })?;
-    db.set_merge_snapshot(None);
     Ok(())
 }
 

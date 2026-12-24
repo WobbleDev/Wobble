@@ -23,6 +23,8 @@ mod record;
 mod record_attributes;
 #[path = "sync/record_lists.rs"]
 mod record_lists;
+#[path = "sync/record_merge.rs"]
+mod record_merge;
 #[path = "sync/record_workers.rs"]
 mod record_workers;
 #[path = "sync/record_worksite.rs"]
