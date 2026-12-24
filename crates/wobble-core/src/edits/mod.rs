@@ -79,8 +79,10 @@ pub(crate) fn save(
     let folds = record::take_folds(&tx)?;
     feed::tell_sync(&tx, locale, &rows, &folds)?;
     tx.commit()?;
-    // A merge gets no number: the rows alone cannot take it back on the other devices.
-    if !rows.is_empty() && folds.is_empty() {
+    // A merge gets no number: the rows alone cannot take it back on the other devices. Nor does
+    // a change to the Attributes: it also rewrites Worker drafts, which are not recorded.
+    let attributes = rows.iter().any(|row| row.table() == "worker_attributes");
+    if !rows.is_empty() && folds.is_empty() && !attributes {
         let id = db.history().borrow_mut().remember(rows);
         response
             .headers
@@ -99,8 +101,9 @@ pub(crate) enum Undone {
     Expired,
 }
 
-/// Puts back what edit `id` changed, all of it or none, and tells Sync.
-pub(crate) fn undo(db: &Db, id: u64) -> Result<Undone> {
+/// Puts back what edit `id` changed, all of it or none, and tells Sync. `locale` is as in
+/// [`save`].
+pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Undone> {
     let done = {
         let history = db.history().borrow();
         let Some(edit) = history.get(id) else {
@@ -111,7 +114,7 @@ pub(crate) fn undo(db: &Db, id: u64) -> Result<Undone> {
         let applied = record::apply_backwards(&tx, edit)?;
         let rows = record::finish(&tx)?;
         if applied && record::only_these(&rows, edit) && still_reads(&tx, &rows)? {
-            feed::tell_sync(&tx, &rows, &[])?;
+            feed::tell_sync(&tx, locale, &rows, &[])?;
             tx.commit()?;
             Undone::Restored
         } else {
