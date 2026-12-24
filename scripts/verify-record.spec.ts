@@ -323,8 +323,10 @@ describe('e2e-all.sh', { timeout: 60_000 }, () => {
 		const bin = temporary();
 		const calls = join(bin, 'calls');
 		write(bin, 'npm', '#!/bin/sh\n');
+		// The shim's build too; the script reads where it went from `cargo metadata`.
+		write(bin, 'cargo', `#!/bin/sh\necho '{"target_directory":"${bin}"}'\n`);
 		write(bin, 'npx', `#!/bin/sh\necho run >>'${calls}'\nexec sleep 30\n`);
-		for (const name of ['npm', 'npx']) chmodSync(join(bin, name), 0o755);
+		for (const name of ['npm', 'npx', 'cargo']) chmodSync(join(bin, name), 0o755);
 		const child = spawn(resolve('scripts/e2e-all.sh'), ['ui', 'ui'], {
 			env: {
 				...process.env,

@@ -18,7 +18,7 @@ describe('response decode', () => {
 	it('covers every fixture entry with a matching decoder when declared', () => {
 		const failures: string[] = [];
 		for (const entry of responses) {
-			// An error reply has no data to decode; mock-api.spec.ts compares those.
+			// An error reply has no data to decode.
 			if (entry.status >= 400) continue;
 			expect(entry.status).toBeGreaterThanOrEqual(200);
 			expect(entry.status).toBeLessThanOrEqual(299);

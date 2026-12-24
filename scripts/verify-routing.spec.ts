@@ -184,9 +184,8 @@ describe('routeChanges', () => {
 		['src/lib/contract/scenario-decode.spec.ts'],
 		['e2e/fixtures.ts'],
 		['e2e/ui-specs.ts'],
-		['e2e/mock-api.ts'],
-		['e2e/mock-routes.ts'],
 		['e2e/scenarios/workers-filtered.ts'],
+		['crates/wobble-dev-shim/src/main.rs'],
 		['e2e/overview-default.spec.ts']
 	])('selects the ui suite for %s', (path) => {
 		expect(route(path).ui).toBe(true);
@@ -340,7 +339,6 @@ describe('routeChanges, row by row', () => {
 	it.each([
 		['src/lib/client/transport.ts'],
 		['src/lib/contract/scenario.json'],
-		['e2e/mock-api.ts'],
 		['e2e/fixtures.ts'],
 		['e2e/ui-specs.ts']
 	])('runs all of ui for %s', (path) => {
