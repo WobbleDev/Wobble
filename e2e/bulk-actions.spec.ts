@@ -4,6 +4,7 @@ import { openWorkers } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call, nameOf } from './calls.ts';
 
 /** The Workers table's checkbox for one Worker, by the name its label carries. */
 function checkbox(page: Page, name: string) {
@@ -17,7 +18,11 @@ function cell(page: Page, column: string, workerName: string) {
 
 /** Adds contacts through the same bulk import endpoint the app uses. */
 async function seedContacts(request: APIRequestContext, names: string[]): Promise<void> {
-	const created = await request.post('/api/workers', { data: names.map((name) => ({ name })) });
+	const created = await call(
+		request,
+		'importWorkers',
+		names.map((name) => ({ name }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 }
 
@@ -275,7 +280,7 @@ test('bulk Delete removes the selection, and one Undo brings it back', async ({
 	await expect(page.getByRole('row').filter({ hasText: 'Grace Hopper' })).toHaveCount(0);
 
 	// The records are gone from the core.
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string }[];
 	};
 	const names = dataset.workers.map((worker) => worker.name);
@@ -310,7 +315,7 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	};
 
 	const workers = async () => {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			workers: DatasetWorker[];
 		};
 		return body.workers;
@@ -324,9 +329,7 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	// Ada and Grace point at each other and at a Worker who survives the deletion.
 	const relate = async (worker: DatasetWorker, relationships: string[]) => {
 		const fields = workerUpdateFrom(worker);
-		const put = await request.put(`/api/workers/${worker.id}`, {
-			data: { ...fields, relationships }
-		});
+		const put = await call(request, 'saveWorker', { ...fields, relationships }, { id: worker.id });
 		expect(put.ok(), await put.text()).toBeTruthy();
 	};
 	await relate(ada, [grace.id, katherine.id]);
@@ -355,14 +358,14 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 test('a refused bulk change saves nothing for anyone and says so', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 	const workers = async () => {
-		const dataset = (await (await request.get('/api/dataset')).json()) as {
+		const dataset = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { id: string; name: string; assessment: string }[];
 		};
 		return dataset.workers;
 	};
 	const sent: string[] = [];
 	page.on('request', (made) => {
-		if (made.method() !== 'GET') sent.push(`${made.method()} ${new URL(made.url()).pathname}`);
+		if (made.method() !== 'GET') sent.push(nameOf(made));
 	});
 
 	const bar = page.getByTestId('bulk-bar');
@@ -370,7 +373,7 @@ test('a refused bulk change saves nothing for anyone and says so', async ({ page
 	await checkbox(page, 'Grace Hopper').check();
 	// Grace is deleted behind the page, so the core refuses their entry, after Ada's.
 	const grace = (await workers()).find((worker) => worker.name === 'Grace Hopper')!;
-	expect((await request.delete(`/api/workers/${grace.id}`)).ok()).toBeTruthy();
+	expect((await call(request, 'deleteWorker', undefined, { id: grace.id })).ok()).toBeTruthy();
 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Assessment' }).click();
@@ -385,7 +388,7 @@ test('a refused bulk change saves nothing for anyone and says so', async ({ page
 	expect((await workers()).find((worker) => worker.name === 'Ada Lovelace')?.assessment).toBe(
 		'Supporter'
 	);
-	expect(sent).toEqual(['POST /api/workers/batch']);
+	expect(sent).toEqual(['changeWorkers']);
 });
 
 test('the record panel reads Notes, Relationships and Agitations in the rail and in the narrow sheet', async ({
@@ -433,23 +436,26 @@ test('the bar folds its actions into one menu below the Shell tier', async ({ pa
 
 /** Three contacts; Ada and Grace speak French, Katherine does not. */
 async function seedFrench(request: APIRequestContext) {
-	const created = await request.post('/api/languages', { data: { name: 'French' } });
+	const created = await call(request, 'addLanguage', { name: 'French' });
 	expect(created.ok(), await created.text()).toBeTruthy();
 	const frenchId = (await created.json()).language.id as string;
 	await seedContacts(request, ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson']);
 	const workers = await storedWorkers(request);
 	for (const name of ['Ada Lovelace', 'Grace Hopper']) {
 		const id = workers.find((worker) => worker.name === name)!.id;
-		const patched = await request.patch(`/api/workers/${id}`, {
-			data: { field: 'languages', value: [frenchId] }
-		});
+		const patched = await call(
+			request,
+			'editWorker',
+			{ field: 'languages', value: [frenchId] },
+			{ id }
+		);
 		expect(patched.ok(), await patched.text()).toBeTruthy();
 	}
 	return frenchId;
 }
 
 async function storedWorkers(request: APIRequestContext) {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string; languages: string[] }[];
 	};
 	return body.workers;
@@ -673,7 +679,7 @@ test('Edit languages offers a search field only once the list is long', async ({
 	await page.keyboard.press('Escape');
 
 	for (const name of ['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Eee', 'Fff', 'Ggg', 'Hhh', 'Iii']) {
-		const created = await request.post('/api/languages', { data: { name: `Lang ${name}` } });
+		const created = await call(request, 'addLanguage', { name: `Lang ${name}` });
 		expect(created.ok(), await created.text()).toBeTruthy();
 	}
 	await page.reload();

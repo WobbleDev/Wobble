@@ -10,6 +10,7 @@ import {
 	expandAttribute,
 	openAttributeEditor
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Merging two leaf answers. The organizer chooses the source and the surviving answer in
@@ -64,7 +65,7 @@ const attributes = (id: Ids) => [
 ];
 
 async function configure(request: APIRequestContext, id: Ids): Promise<void> {
-	const response = await request.put('/api/attributes', { data: attributes(id) });
+	const response = await call(request, 'saveAttributes', attributes(id));
 	expect(response.ok(), await response.text()).toBeTruthy();
 }
 
@@ -116,7 +117,7 @@ function jobOptions(view: Dataset, id: Ids): string[] {
 }
 
 async function draft(request: APIRequestContext, workerId: string): Promise<unknown> {
-	const response = await request.get('/api/worker-drafts/' + workerId);
+	const response = await call(request, 'readDraft', undefined, { id: workerId });
 	expect(response.ok(), await response.text()).toBeTruthy();
 	return (await response.json()).draft as unknown;
 }
@@ -275,9 +276,12 @@ test('a stale merge preview is refused and writes nothing', async ({ page, reque
 	await expect(preview).toBeVisible();
 
 	// A Worker edit lands between the preview and the confirmation.
-	const changed = await request.patch('/api/workers/' + alexId, {
-		data: { attributeId: id.job, value: id.sales }
-	});
+	const changed = await call(
+		request,
+		'editWorker',
+		{ attributeId: id.job, value: id.sales },
+		{ id: alexId }
+	);
 	expect(changed.status(), await changed.text()).toBe(200);
 	const before = await dataset(request);
 
@@ -341,45 +345,39 @@ async function gap12SeedFixture(request: APIRequestContext): Promise<Gap12Fixtur
 		steward: `pg12-steward-${suffix}`
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: fixture.department,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: fixture.packing, value: 'Packing' },
-					{ id: fixture.delivery, value: 'Delivery' },
-					{ id: fixture.noDepartment, value: 'No Department' }
-				]
-			},
-			{
-				id: fixture.roles,
-				name: 'Roles',
-				kind: 'tag',
-				options: [
-					{ id: fixture.trainer, value: 'Trainer' },
-					{ id: fixture.steward, value: 'Steward' }
-				]
-			},
-			{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: fixture.department,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: fixture.packing, value: 'Packing' },
+				{ id: fixture.delivery, value: 'Delivery' },
+				{ id: fixture.noDepartment, value: 'No Department' }
+			]
+		},
+		{
+			id: fixture.roles,
+			name: 'Roles',
+			kind: 'tag',
+			options: [
+				{ id: fixture.trainer, value: 'Trainer' },
+				{ id: fixture.steward, value: 'Steward' }
+			]
+		},
+		{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitations = await request.put('/api/agitations', {
-		data: [
-			{ id: `pg12-equipment-${suffix}`, text: 'Equipment' },
-			{ id: `pg12-schedule-${suffix}`, text: 'Schedule' }
-		]
-	});
+	const agitations = await call(request, 'saveAgitations', [
+		{ id: `pg12-equipment-${suffix}`, text: 'Equipment' },
+		{ id: `pg12-schedule-${suffix}`, text: 'Schedule' }
+	]);
 	expect(agitations.ok(), await agitations.text()).toBeTruthy();
-	const languages = await request.put('/api/languages', {
-		data: [
-			{ id: `pg12-english-${suffix}`, name: 'English' },
-			{ id: `pg12-spanish-${suffix}`, name: 'Spanish' }
-		]
-	});
+	const languages = await call(request, 'saveLanguages', [
+		{ id: `pg12-english-${suffix}`, name: 'English' },
+		{ id: `pg12-spanish-${suffix}`, name: 'Spanish' }
+	]);
 	expect(languages.ok(), await languages.text()).toBeTruthy();
 
 	const workers: { name: string; assessment: string; department: string; roles: string[] }[] = [
@@ -399,22 +397,20 @@ async function gap12SeedFixture(request: APIRequestContext): Promise<Gap12Fixtur
 		}
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: {
-					[fixture.department]: worker.department,
-					[fixture.roles]: worker.roles,
-					[fixture.shifts]: []
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: {
+				[fixture.department]: worker.department,
+				[fixture.roles]: worker.roles,
+				[fixture.shifts]: []
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -450,45 +446,39 @@ async function gap13SeedFixture(request: APIRequestContext): Promise<Gap13Fixtur
 		spanish: `pg13-spanish-${suffix}`
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: fixture.department,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: fixture.packing, value: 'Packing' },
-					{ id: fixture.delivery, value: 'Delivery' },
-					{ id: fixture.noDepartment, value: 'No Department' }
-				]
-			},
-			{
-				id: fixture.roles,
-				name: 'Roles',
-				kind: 'tag',
-				options: [
-					{ id: fixture.trainer, value: 'Trainer' },
-					{ id: fixture.steward, value: 'Steward' }
-				]
-			},
-			{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: fixture.department,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: fixture.packing, value: 'Packing' },
+				{ id: fixture.delivery, value: 'Delivery' },
+				{ id: fixture.noDepartment, value: 'No Department' }
+			]
+		},
+		{
+			id: fixture.roles,
+			name: 'Roles',
+			kind: 'tag',
+			options: [
+				{ id: fixture.trainer, value: 'Trainer' },
+				{ id: fixture.steward, value: 'Steward' }
+			]
+		},
+		{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitations = await request.put('/api/agitations', {
-		data: [
-			{ id: fixture.equipment, text: 'Equipment' },
-			{ id: fixture.schedule, text: 'Schedule' }
-		]
-	});
+	const agitations = await call(request, 'saveAgitations', [
+		{ id: fixture.equipment, text: 'Equipment' },
+		{ id: fixture.schedule, text: 'Schedule' }
+	]);
 	expect(agitations.ok(), await agitations.text()).toBeTruthy();
-	const languages = await request.put('/api/languages', {
-		data: [
-			{ id: fixture.english, name: 'English' },
-			{ id: fixture.spanish, name: 'Spanish' }
-		]
-	});
+	const languages = await call(request, 'saveLanguages', [
+		{ id: fixture.english, name: 'English' },
+		{ id: fixture.spanish, name: 'Spanish' }
+	]);
 	expect(languages.ok(), await languages.text()).toBeTruthy();
 
 	const workers = [
@@ -526,22 +516,20 @@ async function gap13SeedFixture(request: APIRequestContext): Promise<Gap13Fixtur
 		}
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: {
-					[fixture.department]: worker.department,
-					[fixture.roles]: worker.roles,
-					[fixture.shifts]: []
-				},
-				agitations: worker.agitations,
-				languages: worker.languages,
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: {
+				[fixture.department]: worker.department,
+				[fixture.roles]: worker.roles,
+				[fixture.shifts]: []
+			},
+			agitations: worker.agitations,
+			languages: worker.languages,
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

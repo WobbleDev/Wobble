@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ownedShim } from './owned-shim.ts';
+import { call, isCall, waitForCall } from './calls.ts';
 
 const passphrase = '  exact á fixture passphrase  ';
 
@@ -78,26 +79,26 @@ test('a new process locks existing data and exact credentials restore the same d
 	try {
 		await app.start();
 		await page.goto(`${app.url}/configuration`);
-		expect((await app.request.get('/api/settings')).status()).toBe(423);
-		expect((await app.request.post('/api/worksite')).status()).toBe(423);
+		expect((await call(app.request, 'readSettings')).status()).toBe(423);
+		expect((await call(app.request, 'createWorksite')).status()).toBe(423);
 		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
 		await page.getByLabel('Confirm passphrase', { exact: true }).fill(passphrase);
 		// Creating storage takes seconds of CPU on a busy machine, past a poll's 5 s: wait for
 		// the reply itself.
-		const storageCreated = page.waitForResponse('**/api/boot-create');
+		const storageCreated = waitForCall(page, 'createData');
 		await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
 		expect((await storageCreated).status()).toBe(200);
-		const created = await app.request.post('/api/worksite');
+		const created = await call(app.request, 'createWorksite');
 		expect(created.status()).toBe(201);
-		const renamed = await app.request.put('/api/worksite', { data: { name: 'Private Worksite' } });
+		const renamed = await call(app.request, 'changeWorksite', { name: 'Private Worksite' });
 		expect(renamed.status()).toBe(200);
-		const before = await (await app.request.get('/api/dataset')).json();
+		const before = await (await call(app.request, 'loadDataset')).json();
 		await app.stop();
 		await app.start();
 		await page.goto(`${app.url}/configuration`);
 		await expect(page.getByRole('heading', { name: 'Unlock Wobble' })).toBeVisible();
 		await expect(page).toHaveURL(/\/configuration$/);
-		expect((await app.request.get('/api/dataset')).status()).toBe(423);
+		expect((await call(app.request, 'loadDataset')).status()).toBe(423);
 		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase.trim());
 		await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 		await expect(page.getByRole('alert')).toContainText('did not unlock');
@@ -106,9 +107,9 @@ test('a new process locks existing data and exact credentials restore the same d
 		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
 		await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 		await expect
-			.poll(async () => (await (await app.request.get('/api/boot-status')).json()).state)
+			.poll(async () => (await (await call(app.request, 'bootStatus')).json()).state)
 			.toBe('open');
-		expect(await (await app.request.get('/api/dataset')).json()).toEqual(before);
+		expect(await (await call(app.request, 'loadDataset')).json()).toEqual(before);
 		await expect(page.getByRole('heading', { name: 'Unlock Wobble' })).toHaveCount(0);
 		const storage = await page.evaluate(() =>
 			JSON.stringify({
@@ -134,7 +135,7 @@ test('legacy conversion shows verified encrypted paths before loading any datase
 	const app = await ownedShim(playwright.request, fixture);
 	let datasetReads = 0;
 	page.on('request', (request) => {
-		if (new URL(request.url()).pathname === '/api/dataset') datasetReads += 1;
+		if (isCall(request, 'loadDataset')) datasetReads += 1;
 	});
 	try {
 		await app.start();
@@ -166,7 +167,7 @@ test('legacy conversion shows verified encrypted paths before loading any datase
 		await page.getByRole('button', { name: 'Continue', exact: true }).click();
 		await expect.poll(() => datasetReads).toBeGreaterThan(0);
 		await expect(page.getByRole('heading', { name: 'Existing data encrypted' })).toHaveCount(0);
-		const { worksites } = await (await app.request.get('/api/dataset')).json();
+		const { worksites } = await (await call(app.request, 'loadDataset')).json();
 		expect(worksites.map((worksite: { name: string }) => worksite.name)).toEqual([
 			'Upgrade Fixture'
 		]);

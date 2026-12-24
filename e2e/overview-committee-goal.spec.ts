@@ -1,5 +1,6 @@
 import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
+import { call } from './calls.ts';
 
 test('sets the committee coverage goal in Configuration and persists it', async ({
 	page,
@@ -20,7 +21,7 @@ test('sets the committee coverage goal in Configuration and persists it', async 
 
 	await expect
 		.poll(async () => {
-			const response = await request.get('/api/worksite');
+			const response = await call(request, 'readWorksite');
 			return (await response.json()).worksite.committeeGoal;
 		})
 		.toBe(3);

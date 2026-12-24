@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { call } from './calls.ts';
 
 /**
  * The development-only expanded pseudo-locale stress pass.
@@ -24,7 +25,7 @@ test('expanded messages stay readable at the viewport floor and larger text', as
 	page,
 	request
 }) => {
-	expect((await request.put('/api/attributes', { data: wireDefinitions([]) })).ok()).toBeTruthy();
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	await createWorker(request, {
 		name: 'إيليا Грейс العربية\u202eLTR',
 		notes: [

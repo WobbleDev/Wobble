@@ -11,6 +11,7 @@ import {
 	expandAttribute,
 	openAttributeEditor
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Editing Attribute answers in place: rename (Category and Tag), cancel, blank, merge
@@ -26,12 +27,14 @@ async function seedAttributes(request: APIRequestContext) {
 	const suffix = randomUUID().slice(0, 8);
 	const role = `role-${suffix}`;
 	const shifts = `shifts-${suffix}`;
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: role, name: 'Role', kind: 'category', options: ['Server', 'Cook'] },
 			{ id: shifts, name: 'Shifts', kind: 'tag', options: ['Dinner', 'Breakfast'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const workers: [string, string, string[]][] = [
@@ -39,18 +42,16 @@ async function seedAttributes(request: APIRequestContext) {
 		['Grace Hopper', 'Cook', ['Dinner', 'Breakfast']]
 	];
 	for (const [name, roleText, shiftTexts] of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [role]: roleText, [shifts]: shiftTexts }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({ [role]: roleText, [shifts]: shiftTexts }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

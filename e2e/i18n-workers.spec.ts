@@ -2,6 +2,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts';
+import { call, offCall, onCall } from './calls.ts';
 
 /**
  * The Workers view in Latin American Spanish: table and record reading, contact
@@ -31,14 +32,14 @@ async function selectWorker(page: Page, name: string) {
 
 /** The stored Assessment of a Worker, read through the same API the app uses. */
 async function storedAssessment(request: APIRequestContext, name: string): Promise<string> {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; assessment: string; email: string; notes: { text: string }[] }[];
 	};
 	return body.workers.find((worker) => worker.name === name)?.assessment ?? '';
 }
 
 async function storedWorker(request: APIRequestContext, name: string) {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: {
 			name: string;
 			email: string;
@@ -109,7 +110,7 @@ test('the table and record read in Spanish while names and Worksite vocabulary s
 	expect((await storedWorker(request, 'Ada Lovelace'))?.email).toBe('ada.es@example.test');
 
 	// A refused contact write stays open with Spanish copy and keeps the typed value.
-	await page.route('**/api/workers/*', (route) => route.abort());
+	await onCall(page, 'editWorker', (route) => route.abort());
 	await ada.getByRole('button', { name: 'Editar correo electrónico' }).click();
 	await inlineField(page).getByLabel('Correo electrónico', { exact: true }).fill('not-an-email');
 	await inlineField(page).getByLabel('Correo electrónico', { exact: true }).press('Enter');
@@ -117,7 +118,7 @@ test('the table and record read in Spanish while names and Worksite vocabulary s
 	await expect(inlineField(page).getByLabel('Correo electrónico', { exact: true })).toHaveValue(
 		'not-an-email'
 	);
-	await page.unroute('**/api/workers/*');
+	await offCall(page, 'editWorker');
 });
 
 test('Notes, Relationships and Agitations are edited in Spanish', async ({ page, request }) => {
@@ -225,7 +226,7 @@ test('filters and bulk updates use Spanish, keeping canonical filter values', as
 	await expect(rows(page)).toHaveCount(8);
 
 	// A refused batch keeps its Spanish failure text.
-	await page.route('**/api/workers/*', (route) => route.abort());
+	await onCall(page, 'changeWorkers', (route) => route.abort());
 	await page.getByRole('checkbox', { name: 'Seleccionar a Grace Hopper' }).check();
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Editar', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Establecer evaluación' }).click();
@@ -236,7 +237,7 @@ test('filters and bulk updates use Spanish, keeping canonical filter values', as
 	await expect(page.getByTestId('status-line').getByRole('alert')).toContainText(
 		'No se guardó nada.'
 	);
-	await page.unroute('**/api/workers/*');
+	await offCall(page, 'changeWorkers');
 });
 
 test('Contact import explains unusable phones and skipped rows in Spanish', async ({
@@ -286,7 +287,7 @@ test('Contact import explains unusable phones and skipped rows in Spanish', asyn
 	await expect(completed).toContainText('2 números de teléfono quedaron en blanco.');
 
 	// The preview's promise is what the core stores.
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; phone: string }[];
 	};
 	const stored = Object.fromEntries(body.workers.map((worker) => [worker.name, worker.phone]));
@@ -299,11 +300,12 @@ test('a restored draft banner reads in Spanish and Discard them forgets it', asy
 	page,
 	request
 }) => {
-	const created = await request.post('/api/workers', {
-		data: [{ name: 'Borrador Keeper' }, { name: 'Otra Persona' }]
-	});
+	const created = await call(request, 'importWorkers', [
+		{ name: 'Borrador Keeper' },
+		{ name: 'Otra Persona' }
+	]);
 	expect(created.ok()).toBeTruthy();
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const keeper = body.workers.find((worker) => worker.name === 'Borrador Keeper');
@@ -323,7 +325,9 @@ test('a restored draft banner reads in Spanish and Discard them forgets it', asy
 	// The autosave lands about a second after the last keystroke.
 	await expect
 		.poll(async () => {
-			const draft = (await (await request.get(`/api/worker-drafts/${keeper!.id}`)).json()) as {
+			const draft = (await (
+				await call(request, 'readDraft', undefined, { id: keeper!.id })
+			).json()) as {
 				draft: unknown;
 			};
 			return draft.draft;

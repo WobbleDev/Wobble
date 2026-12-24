@@ -3,14 +3,17 @@ import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 async function seed(request: APIRequestContext) {
 	const teamId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: teamId, name: 'Team', kind: 'category', options: ['Shipping', 'Support'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	const people = [
 		{ name: 'Ada', assessment: 'Leader', team: 'Shipping' },
@@ -19,24 +22,24 @@ async function seed(request: APIRequestContext) {
 	] as const;
 	const ids: string[] = [];
 	for (const person of people) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: person.assessment,
-				attributes: wireWorkerAttributes({ [teamId]: person.team ?? '' }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: person.assessment,
+			attributes: wireWorkerAttributes({ [teamId]: person.team ?? '' }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 		ids.push((await created.json()).worker.id);
 	}
-	const related = await request.put(`/api/workers/${ids[0]}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			name: 'Ada',
 			email: '',
 			phone: '',
@@ -46,8 +49,9 @@ async function seed(request: APIRequestContext) {
 			languages: [],
 			relationships: [ids[1]],
 			notes: []
-		}
-	});
+		},
+		{ id: ids[0] }
+	);
 	expect(related.ok()).toBeTruthy();
 	return { ids };
 }

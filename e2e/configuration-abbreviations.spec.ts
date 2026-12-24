@@ -13,6 +13,7 @@ import {
 	saveAll
 } from './configuration-outline.ts';
 import { ABBREVIATION_LIMIT } from '../src/lib/shared/text/abbreviation.ts';
+import { call } from './calls.ts';
 
 /**
  * Abbreviations in the Configuration outline (ADR 0046): the core suggests one for every
@@ -22,9 +23,11 @@ import { ABBREVIATION_LIMIT } from '../src/lib/shared/text/abbreviation.ts';
 
 async function seedDepartments(request: APIRequestContext, values: string[]) {
 	const id = `dept-${randomUUID().slice(0, 8)}`;
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id, name: 'Department', kind: 'category', options: values }])
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([{ id, name: 'Department', kind: 'category', options: values }])
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	return id;
 }
@@ -34,21 +37,19 @@ const field = (row: Locator, name: string) =>
 
 /** Three levels plus a root sibling, so nesting depth and a Single-Select badge both show. */
 async function seedHierarchy(request: APIRequestContext, id: string) {
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: `${id}~central`, value: 'Central' },
-					{ id: `${id}~store-a`, value: 'Store A', parentId: `${id}~central` },
-					{ id: `${id}~packing`, value: 'Packing', parentId: `${id}~store-a` },
-					{ id: `${id}~other`, value: 'Other' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: `${id}~central`, value: 'Central' },
+				{ id: `${id}~store-a`, value: 'Store A', parentId: `${id}~central` },
+				{ id: `${id}~packing`, value: 'Packing', parentId: `${id}~store-a` },
+				{ id: `${id}~other`, value: 'Other' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 }
 
@@ -60,7 +61,7 @@ function alphaOf(color: string): number {
 }
 
 async function storedForms(request: APIRequestContext, attributeId: string) {
-	const dataset = await request.get('/api/dataset');
+	const dataset = await call(request, 'loadDataset');
 	const attribute = (
 		(await dataset.json()) as {
 			attributes: {
@@ -210,7 +211,7 @@ test('the field is named, and Shift+F2 on a row moves into it', async ({ page, r
 
 test('an edited Abbreviation appears in an Agitations header', async ({ page, request }) => {
 	const id = await seedDepartments(request, ['Customer Service North', 'Maintenance Hub']);
-	const agitation = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const agitation = await call(request, 'addAgitation', { text: 'Pay' });
 	const agitationId = (await agitation.json()).agitation.id as string;
 	for (const value of ['Customer Service North', 'Maintenance Hub']) {
 		await createWorker(request, {

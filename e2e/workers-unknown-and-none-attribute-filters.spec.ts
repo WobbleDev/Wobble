@@ -4,6 +4,7 @@ import { openWorkers } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 06: the Workers filters read ordinary Worker Attributes. Every Attribute is
@@ -86,51 +87,49 @@ async function seed(request: APIRequestContext): Promise<Seeded> {
 		noAssignments: answerId(team, 'No work assignments')
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: location,
-				name: 'Location',
-				kind: 'tag',
-				options: [
-					{ id: answers.central, value: 'Central' },
-					{ id: answers.storeA, value: 'Store A', parentId: answers.central },
-					{ id: answers.packing, value: 'Packing', parentId: answers.storeA },
-					{ id: answers.storeB, value: 'Store B', parentId: answers.central },
-					{ id: answers.northStore, value: 'North Store' }
-				]
-			},
-			{
-				id: job,
-				name: 'Job',
-				kind: 'tag',
-				options: [
-					{ id: answers.cashier, value: 'Cashier' },
-					{ id: answers.stocker, value: 'Stocker' },
-					{ id: answers.noJob, value: 'No Job' }
-				]
-			},
-			{
-				id: shift,
-				name: 'Shift',
-				kind: 'category',
-				options: [
-					{ id: answers.days, value: 'Days' },
-					{ id: answers.nights, value: 'Nights' }
-				]
-			},
-			{
-				id: team,
-				name: 'Team',
-				kind: 'category',
-				options: [
-					{ id: answers.teamA, value: 'Team A' },
-					{ id: answers.teamB, value: 'Team B' },
-					{ id: answers.noAssignments, value: 'No work assignments' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: location,
+			name: 'Location',
+			kind: 'tag',
+			options: [
+				{ id: answers.central, value: 'Central' },
+				{ id: answers.storeA, value: 'Store A', parentId: answers.central },
+				{ id: answers.packing, value: 'Packing', parentId: answers.storeA },
+				{ id: answers.storeB, value: 'Store B', parentId: answers.central },
+				{ id: answers.northStore, value: 'North Store' }
+			]
+		},
+		{
+			id: job,
+			name: 'Job',
+			kind: 'tag',
+			options: [
+				{ id: answers.cashier, value: 'Cashier' },
+				{ id: answers.stocker, value: 'Stocker' },
+				{ id: answers.noJob, value: 'No Job' }
+			]
+		},
+		{
+			id: shift,
+			name: 'Shift',
+			kind: 'category',
+			options: [
+				{ id: answers.days, value: 'Days' },
+				{ id: answers.nights, value: 'Nights' }
+			]
+		},
+		{
+			id: team,
+			name: 'Team',
+			kind: 'category',
+			options: [
+				{ id: answers.teamA, value: 'Team A' },
+				{ id: answers.teamB, value: 'Team B' },
+				{ id: answers.noAssignments, value: 'No work assignments' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const people: Array<{
@@ -195,23 +194,21 @@ async function seed(request: APIRequestContext): Promise<Seeded> {
 
 	const workers: Record<string, string> = {};
 	for (const person of people) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: {
-					[location]: person.location,
-					[job]: person.job,
-					[shift]: person.shift,
-					[team]: person.team
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: {
+				[location]: person.location,
+				[job]: person.job,
+				[shift]: person.shift,
+				[team]: person.team
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workers[person.name] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -402,63 +399,61 @@ test('@ticket-06 a missing link works for either cardinality and follows a renam
 	await expectNames(page, ['Member 13', 'Charles Darwin'], 2);
 	await expect(active(page).locator('span.font-medium')).toHaveText('No Location');
 
-	const renamed = await request.put('/api/attributes', {
-		data: [
-			{
-				id: seeded.ids.location,
-				name: 'Territory',
-				kind: 'tag',
-				options: [
-					{ id: seeded.answers.central, value: 'Central' },
-					{
-						id: seeded.answers.storeA,
-						value: 'Store A',
-						parentId: seeded.answers.central
-					},
-					{
-						id: seeded.answers.packing,
-						value: 'Packing',
-						parentId: seeded.answers.storeA
-					},
-					{
-						id: seeded.answers.storeB,
-						value: 'Store B',
-						parentId: seeded.answers.central
-					},
-					{ id: seeded.answers.northStore, value: 'North Store' }
-				]
-			},
-			{
-				id: seeded.ids.job,
-				name: 'Job',
-				kind: 'tag',
-				options: [
-					{ id: seeded.answers.cashier, value: 'Cashier' },
-					{ id: seeded.answers.stocker, value: 'Stocker' },
-					{ id: seeded.answers.noJob, value: 'No Job' }
-				]
-			},
-			{
-				id: seeded.ids.shift,
-				name: 'Shift',
-				kind: 'category',
-				options: [
-					{ id: seeded.answers.days, value: 'Days' },
-					{ id: seeded.answers.nights, value: 'Nights' }
-				]
-			},
-			{
-				id: seeded.ids.team,
-				name: 'Team',
-				kind: 'category',
-				options: [
-					{ id: seeded.answers.teamA, value: 'Team A' },
-					{ id: seeded.answers.teamB, value: 'Team B' },
-					{ id: seeded.answers.noAssignments, value: 'No work assignments' }
-				]
-			}
-		]
-	});
+	const renamed = await call(request, 'saveAttributes', [
+		{
+			id: seeded.ids.location,
+			name: 'Territory',
+			kind: 'tag',
+			options: [
+				{ id: seeded.answers.central, value: 'Central' },
+				{
+					id: seeded.answers.storeA,
+					value: 'Store A',
+					parentId: seeded.answers.central
+				},
+				{
+					id: seeded.answers.packing,
+					value: 'Packing',
+					parentId: seeded.answers.storeA
+				},
+				{
+					id: seeded.answers.storeB,
+					value: 'Store B',
+					parentId: seeded.answers.central
+				},
+				{ id: seeded.answers.northStore, value: 'North Store' }
+			]
+		},
+		{
+			id: seeded.ids.job,
+			name: 'Job',
+			kind: 'tag',
+			options: [
+				{ id: seeded.answers.cashier, value: 'Cashier' },
+				{ id: seeded.answers.stocker, value: 'Stocker' },
+				{ id: seeded.answers.noJob, value: 'No Job' }
+			]
+		},
+		{
+			id: seeded.ids.shift,
+			name: 'Shift',
+			kind: 'category',
+			options: [
+				{ id: seeded.answers.days, value: 'Days' },
+				{ id: seeded.answers.nights, value: 'Nights' }
+			]
+		},
+		{
+			id: seeded.ids.team,
+			name: 'Team',
+			kind: 'category',
+			options: [
+				{ id: seeded.answers.teamA, value: 'Team A' },
+				{ id: seeded.answers.teamB, value: 'Team B' },
+				{ id: seeded.answers.noAssignments, value: 'No work assignments' }
+			]
+		}
+	]);
 	expect(renamed.ok(), await renamed.text()).toBeTruthy();
 
 	await page.reload();
@@ -550,8 +545,10 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 		const departmentId = `department-${suffix}`;
 		const rolesId = `roles-${suffix}`;
 
-		const configured = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const configured = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: departmentId,
 					name: 'Department',
@@ -560,7 +557,7 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 				},
 				{ id: rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 
 		const people = [
@@ -577,21 +574,19 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 
 		const workerIds: Record<string, string> = {};
 		for (const person of people) {
-			const created = await request.post('/api/workers', {
-				data: {
-					name: person.name,
-					email: '',
-					phone: '',
-					assessment: person.assessment,
-					attributes: wireWorkerAttributes({
-						[departmentId]: person.department,
-						[rolesId]: person.roles
-					}),
-					agitations: [],
-					languages: [],
-					relationships: [],
-					notes: []
-				}
+			const created = await call(request, 'createWorker', {
+				name: person.name,
+				email: '',
+				phone: '',
+				assessment: person.assessment,
+				attributes: wireWorkerAttributes({
+					[departmentId]: person.department,
+					[rolesId]: person.roles
+				}),
+				agitations: [],
+				languages: [],
+				relationships: [],
+				notes: []
 			});
 			expect(created.status(), await created.text()).toBe(201);
 			workerIds[person.name] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -628,8 +623,10 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 			relationships: string[];
 		}
 	): Promise<void> {
-		const updated = await request.put(`/api/workers/${id}`, {
-			data: {
+		const updated = await call(
+			request,
+			'saveWorker',
+			{
 				name: worker.name,
 				email: '',
 				phone: '',
@@ -639,8 +636,9 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 				languages: [],
 				relationships: worker.relationships,
 				notes: []
-			}
-		});
+			},
+			{ id }
+		);
 		expect(updated.ok(), await updated.text()).toBeTruthy();
 	}
 
@@ -651,8 +649,10 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 		seeded: Seeded,
 		path: string
 	): Promise<void> {
-		const renamed = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const renamed = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: seeded.departmentId,
 					name: 'Team',
@@ -661,7 +661,7 @@ test.describe('E6 folds product-gap-03 attribute reading', () => {
 				},
 				{ id: seeded.rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 		await page.goto(path);
 		await appReady(page);
@@ -762,8 +762,10 @@ test.describe('E6 folds product-gap-06 attribute filters', () => {
 	}
 
 	async function renameDepartmentToTeam(request: APIRequestContext, seeded: Seeded): Promise<void> {
-		const renamed = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const renamed = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: seeded.departmentId,
 					name: 'Team',
@@ -772,7 +774,7 @@ test.describe('E6 folds product-gap-06 attribute filters', () => {
 				},
 				{ id: seeded.rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 	}
 
@@ -1102,12 +1104,10 @@ test.describe('E6 folds product-gap-08 agitation filters', () => {
 		from: string,
 		to: string
 	): Promise<void> {
-		const renamed = await request.put('/api/agitations', {
-			data: [
-				{ id: seeded.agitations[from], text: to },
-				{ id: seeded.agitations.Schedule, text: 'Schedule' }
-			]
-		});
+		const renamed = await call(request, 'saveAgitations', [
+			{ id: seeded.agitations[from], text: to },
+			{ id: seeded.agitations.Schedule, text: 'Schedule' }
+		]);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 	}
 
@@ -1120,7 +1120,7 @@ test.describe('E6 folds product-gap-08 agitation filters', () => {
 		const remaining = Object.entries(seeded.agitations)
 			.filter(([name]) => name !== text)
 			.map(([, id]) => ({ id, text: nameOf(seeded, id) }));
-		const deleted = await request.put('/api/agitations', { data: remaining });
+		const deleted = await call(request, 'saveAgitations', remaining);
 		expect(deleted.ok(), await deleted.text()).toBeTruthy();
 	}
 

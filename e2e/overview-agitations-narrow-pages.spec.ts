@@ -4,6 +4,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 /**
  * Narrow-window pager traversal: three groups at 700px, where the page
@@ -23,14 +24,16 @@ const errorPage = (page: Page) => page.getByText('Wobble could not start');
 async function seedThreeGroups(request: APIRequestContext): Promise<void> {
 	const deptId = randomUUID();
 	const groups = ['Front of House', 'Back of House', 'Overnight Deep-Clean Crew'];
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id: deptId, name: 'Department', kind: 'category', options: groups }])
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([{ id: deptId, name: 'Department', kind: 'category', options: groups }])
+	);
 	expect(configured.ok()).toBeTruthy();
 	const texts = ['Pay', 'Hours', 'Staffing'];
 	const ids: string[] = [];
 	for (const text of texts) {
-		const created = await request.post('/api/agitations', { data: { text } });
+		const created = await call(request, 'addAgitation', { text });
 		expect(created.ok()).toBeTruthy();
 		ids.push((await created.json()).agitation.id as string);
 	}

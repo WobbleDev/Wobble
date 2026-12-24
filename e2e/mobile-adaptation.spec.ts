@@ -4,6 +4,7 @@ import { expect, test } from './fixtures.ts';
 import { seedWorkers } from './workers-table-grid.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { addAttribute, openAttributeEditor, workerColumn } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 // Pin the media features the layout depends on, as the other specs do.
 test.use({
@@ -37,8 +38,10 @@ test('mobile Workers keeps rows actionable and opens attributes without horizont
 }) => {
 	const departmentId = randomUUID();
 	const shiftsId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: departmentId,
 				name: 'Department',
@@ -47,24 +50,22 @@ test('mobile Workers keeps rows actionable and opens attributes without horizont
 			},
 			{ id: shiftsId, name: 'Shifts', kind: 'tag', options: ['Dinner', 'Brunch'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const created = await request.post('/api/workers', {
-		data: {
-			name: 'Alexander Fleming',
-			email: 'taylor@example.test',
-			phone: '',
-			assessment: 'Supporter',
-			attributes: wireWorkerAttributes({
-				[departmentId]: 'Front of House',
-				[shiftsId]: ['Dinner']
-			}),
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const created = await call(request, 'createWorker', {
+		name: 'Alexander Fleming',
+		email: 'taylor@example.test',
+		phone: '',
+		assessment: 'Supporter',
+		attributes: wireWorkerAttributes({
+			[departmentId]: 'Front of House',
+			[shiftsId]: ['Dinner']
+		}),
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(created.status(), await created.text()).toBe(201);
 
@@ -199,9 +200,11 @@ test('mobile Workers keeps the toolbar on two rows and the bulk bar on one line 
 	page,
 	request
 }) => {
-	const created = await request.post('/api/workers', {
-		data: Array.from({ length: 8 }, (_, index) => ({ name: `Bar Worker ${index + 1}` }))
-	});
+	const created = await call(
+		request,
+		'importWorkers',
+		Array.from({ length: 8 }, (_, index) => ({ name: `Bar Worker ${index + 1}` }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
 	await page.setViewportSize({ width: 400, height: 844 });
@@ -281,15 +284,19 @@ test('at 400px bulk actions stay in the toolbar with no bottom dead band and app
 	// A long configured Attribute name makes the bulk report wrap at phone width, so the
 	// status line is measured while it is taller than one row and carries the Undo.
 	const fieldName = 'Emergency Contact Relationship Notes';
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: randomUUID(), name: fieldName, kind: 'category', options: ['Daughter', 'Friend'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
-	const created = await request.post('/api/workers', {
-		data: Array.from({ length: 6 }, (_, index) => ({ name: `Band Worker ${index + 1}` }))
-	});
+	const created = await call(
+		request,
+		'importWorkers',
+		Array.from({ length: 6 }, (_, index) => ({ name: `Band Worker ${index + 1}` }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
 	await page.setViewportSize({ width: 400, height: 844 });
@@ -357,9 +364,11 @@ test('at 400px tapping the toolbar selection count opens the sheet on the select
 	page,
 	request
 }) => {
-	const created = await request.post('/api/workers', {
-		data: Array.from({ length: 5 }, (_, index) => ({ name: `Count Worker ${index + 1}` }))
-	});
+	const created = await call(
+		request,
+		'importWorkers',
+		Array.from({ length: 5 }, (_, index) => ({ name: `Count Worker ${index + 1}` }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
 	await page.setViewportSize({ width: 400, height: 844 });
@@ -426,7 +435,7 @@ const PHONE = { width: 390, height: 844 };
 const LONG_WORKSITE = 'A Very Long Worksite Name That Will Not Fit On A Phone Breadcrumb';
 
 async function renameWorksite(request: import('@playwright/test').APIRequestContext) {
-	const renamed = await request.put('/api/worksite', { data: { name: LONG_WORKSITE } });
+	const renamed = await call(request, 'changeWorksite', { name: LONG_WORKSITE });
 	expect(renamed.ok(), await renamed.text()).toBeTruthy();
 }
 
@@ -588,8 +597,10 @@ test('at 390x844 Workers filters, select all and the empty state stay inside the
 }) => {
 	const departmentId = randomUUID();
 	const roleId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: departmentId,
 				name: 'Department',
@@ -598,10 +609,10 @@ test('at 390x844 Workers filters, select all and the empty state stay inside the
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Server', 'Cook'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	for (const name of ['Spanish', 'Polish', 'Vietnamese']) {
-		const created = await request.post('/api/languages', { data: { name } });
+		const created = await call(request, 'addLanguage', { name });
 		expect(created.ok(), await created.text()).toBeTruthy();
 	}
 	await renameWorksite(request);
@@ -677,7 +688,7 @@ test('at 390x844 Configuration meets the tap floor on every control in its attri
 	await seedWorkers(request);
 	// A fresh Worksite has no Agitations; the rename buttons measured below need two.
 	for (const text of ['Hours', 'Pay']) {
-		const created = await request.post('/api/agitations', { data: { text } });
+		const created = await call(request, 'addAgitation', { text });
 		expect(created.ok(), await created.text()).toBeTruthy();
 	}
 	await renameWorksite(request);

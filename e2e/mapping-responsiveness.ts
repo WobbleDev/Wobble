@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { workerUpdateFrom } from './api.ts';
 import { expect } from './fixtures.ts';
+import { call } from './calls.ts';
 
 type DatasetWorker = {
 	id: string;
@@ -17,10 +18,14 @@ type DatasetWorker = {
 
 export async function seedRelationshipHub(request: APIRequestContext, total = 50) {
 	const names = Array.from({ length: total }, (_, index) => `Map Worker ${index + 1}`);
-	const created = await request.post('/api/workers', { data: names.map((name) => ({ name })) });
+	const created = await call(
+		request,
+		'importWorkers',
+		names.map((name) => ({ name }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
-	const response = await request.get('/api/dataset');
+	const response = await call(request, 'loadDataset');
 	expect(response.ok(), await response.text()).toBeTruthy();
 	const dataset = (await response.json()) as { workers: DatasetWorker[] };
 	const hub = dataset.workers.find((worker) => worker.name === 'Map Worker 1');
@@ -29,9 +34,12 @@ export async function seedRelationshipHub(request: APIRequestContext, total = 50
 	expect(spokes).toHaveLength(total - 1);
 
 	const fields = workerUpdateFrom(hub);
-	const related = await request.put(`/api/workers/${hub.id}`, {
-		data: { ...fields, relationships: spokes }
-	});
+	const related = await call(
+		request,
+		'saveWorker',
+		{ ...fields, relationships: spokes },
+		{ id: hub.id }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 

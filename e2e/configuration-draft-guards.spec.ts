@@ -2,6 +2,7 @@ import { expect, test } from './fixtures.ts';
 import { openConfiguration } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { Page } from '@playwright/test';
+import { isCall } from './calls.ts';
 
 /**
  * The ways out of a dirty Configuration draft. Every one of them asks the same
@@ -43,7 +44,7 @@ test('a dirty Configuration holds a rail navigation until answered', async ({ pa
 	const writes: string[] = [];
 	page.on('request', (request) => {
 		// The Abbreviation suggestions are a read, not a write.
-		if (request.method() !== 'GET' && !request.url().endsWith('/api/configuration/abbreviations')) {
+		if (request.method() !== 'GET' && !isCall(request, 'suggestAbbreviations')) {
 			writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
 		}
 	});
@@ -165,7 +166,7 @@ test('choosing the already-active Worksite leaves a dirty draft alone', async ({
 
 	const selections: string[] = [];
 	page.on('request', (request) => {
-		if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/worksite/active') {
+		if (isCall(request, 'chooseWorksite')) {
 			selections.push(request.postData() ?? '');
 		}
 	});

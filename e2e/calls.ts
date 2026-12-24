@@ -1,0 +1,194 @@
+/**
+ * Browser tests and app checks name what the core is asked to do, not where. This table is
+ * the one place that knows each action's method and address (the lint rule holds `e2e/` to
+ * that). `scripts/check-app.mjs` imports it too, so it imports nothing but types.
+ */
+import type { APIRequestContext, APIResponse, BrowserContext, Page, Route } from '@playwright/test';
+
+export const calls = {
+	listLanguages: 'GET /api/languages',
+	addLanguage: 'POST /api/languages',
+	saveLanguages: 'PUT /api/languages',
+	listAgitations: 'GET /api/agitations',
+	addAgitation: 'POST /api/agitations',
+	saveAgitations: 'PUT /api/agitations',
+
+	createWorker: 'POST /api/workers',
+	// The same address as `createWorker`, sent a list.
+	importWorkers: 'POST /api/workers',
+	saveWorker: 'PUT /api/workers/:id',
+	editWorker: 'PATCH /api/workers/:id',
+	deleteWorker: 'DELETE /api/workers/:id',
+	changeWorkers: 'POST /api/workers/batch',
+	undo: 'POST /api/undo',
+
+	readDraft: 'GET /api/worker-drafts/:id',
+	saveDraft: 'PUT /api/worker-drafts/:id',
+	deleteDraft: 'DELETE /api/worker-drafts/:id',
+	listViews: 'GET /api/views',
+	createView: 'POST /api/views',
+	changeView: 'PUT /api/views/:id',
+	deleteView: 'DELETE /api/views/:id',
+
+	saveAttributes: 'PUT /api/attributes',
+	// The same address as `saveAttributes`, sent the resolutions too.
+	saveConfiguration: 'PUT /api/attributes',
+	previewConfiguration: 'POST /api/configuration/preview',
+	suggestAbbreviations: 'POST /api/configuration/abbreviations',
+	previewMerge: 'POST /api/worker-merge/preview',
+	mergeWorkers: 'POST /api/worker-merge',
+
+	loadDataset: 'GET /api/dataset',
+	countWorkers: 'GET /api/worksite/counts',
+	readWorksite: 'GET /api/worksite',
+	createWorksite: 'POST /api/worksite',
+	chooseWorksite: 'PUT /api/worksite/active',
+	changeWorksite: 'PUT /api/worksite',
+	deleteWorksite: 'DELETE /api/worksite',
+	readRuntime: 'GET /api/runtime',
+
+	readSettings: 'GET /api/settings',
+	saveSettings: 'PUT /api/settings',
+	resetSettings: 'DELETE /api/settings',
+	backUp: 'POST /api/backup',
+	readDataFile: 'GET /api/data-file',
+
+	bootStatus: 'GET /api/boot-status',
+	createData: 'POST /api/boot-create',
+	unlock: 'POST /api/boot-unlock',
+	changePassphrase: 'POST /api/boot-change-passphrase',
+	restore: 'POST /api/restore',
+	erase: 'POST /api/erase',
+	syncStatus: 'GET /api/sync/status',
+	sync: 'POST /api/sync',
+
+	// The dev shim's own.
+	dropDatabase: 'DELETE /api/shim/database',
+	syncFixture: 'POST /api/sync/fixture',
+	// An address the core has no route for.
+	noSuchAction: 'GET /api/not-a-route'
+} as const;
+
+export type CallName = keyof typeof calls;
+
+/** `id` fills the address's `:id`; `query` is what follows its `?`. */
+export type CallOptions = { id?: string; query?: string; headers?: Record<string, string> };
+
+/** Where one action is sent. */
+export function addressOf(
+	name: CallName,
+	{ id, query }: CallOptions = {}
+): { method: string; path: string } {
+	const [method, address] = calls[name].split(' ') as [string, string];
+	if (address.includes(':id') && !id) throw new Error(`${name} needs an id.`);
+	const path = address.replace(':id', id ?? '');
+	return { method, path: query ? `${path}?${query}` : path };
+}
+
+/** The part of a URL that says these actions, whatever the method. */
+function pattern(names: readonly CallName[], id?: string): RegExp {
+	const paths = names.map((name) => {
+		const address = calls[name].split(' ')[1] as string;
+		return address.replace(':id', id ?? '[^/?#]+');
+	});
+	return new RegExp(`^[a-z]+://[^/]+(?:${[...new Set(paths)].join('|')})(?:[?#].*)?$`);
+}
+
+type Sent = { method(): string; url(): string };
+
+/** Whether a request of the page's is this action, for one id if given. */
+export function isCall(request: Sent, name: CallName, id?: string): boolean {
+	return calls[name].startsWith(`${request.method()} `) && pattern([name], id).test(request.url());
+}
+
+/** Whether a request of the page's goes to the core at all. */
+export function isCoreRequest(request: Sent): boolean {
+	return new URL(request.url()).pathname.startsWith('/api/');
+}
+
+/** The action a request is, or its method and address if the table has no name for it. */
+export function nameOf(request: Sent): string {
+	const name = (Object.keys(calls) as CallName[]).find((name) => isCall(request, name));
+	return name ?? `${request.method()} ${new URL(request.url()).pathname}`;
+}
+
+/** Makes a real call. `input` is sent as it is, so a string can be a malformed body. */
+export function call(
+	request: APIRequestContext,
+	name: CallName,
+	input?: unknown,
+	options: CallOptions = {}
+): Promise<APIResponse> {
+	const { method, path } = addressOf(name, options);
+	return request.fetch(path, { method, data: input, headers: options.headers });
+}
+
+/** Makes a real call from inside the page, as the app's own code would. */
+export function callInPage<Body = unknown>(
+	page: Page,
+	name: CallName,
+	input?: unknown,
+	options: CallOptions = {}
+): Promise<{ status: number; body: Body }> {
+	return page.evaluate(
+		async ({ method, path, body }) => {
+			const headers: Record<string, string> = {};
+			if (body !== undefined) headers['content-type'] = 'application/json';
+			const response = await fetch(path, { method, headers, body });
+			const text = await response.text();
+			return { status: response.status, body: (text ? JSON.parse(text) : null) as never };
+		},
+		{
+			...addressOf(name, options),
+			body: input === undefined ? undefined : JSON.stringify(input)
+		}
+	);
+}
+
+/** The reply to the next time the page does this action. Ask before what sends it. */
+export function waitForCall(page: Page, name: CallName, id?: string) {
+	return page.waitForResponse((response) => isCall(response.request(), name, id));
+}
+
+/**
+ * Hands the page's requests for these actions to `handler`, which answers, holds, changes
+ * or continues them. A request for another action is left alone.
+ */
+export function onCall(
+	target: Page | BrowserContext,
+	names: CallName | CallName[],
+	handler: (route: Route) => unknown,
+	id?: string
+): Promise<unknown> {
+	const list = [names].flat();
+	return target.route(pattern(list, id), async (route) => {
+		if (list.some((name) => isCall(route.request(), name, id))) await handler(route);
+		else await route.fallback();
+	});
+}
+
+/** Removes what `onCall` set for the same actions. */
+export function offCall(
+	target: Page | BrowserContext,
+	names: CallName | CallName[],
+	id?: string
+): Promise<void> {
+	return target.unroute(pattern([names].flat(), id));
+}
+
+/** How a refused action answers. */
+export type Refusal = { status?: number; code?: string; message?: string };
+
+/** Refuses the next time the page does this action, and leaves the ones after it alone. */
+export function failNext(
+	page: Page,
+	name: CallName,
+	{ status = 500, code, message }: Refusal = {}
+): Promise<unknown> {
+	let failed = false;
+	return onCall(page, name, (route) => {
+		if (failed) return route.fallback();
+		failed = true;
+		return route.fulfill({ status, json: { message, code } });
+	});
+}

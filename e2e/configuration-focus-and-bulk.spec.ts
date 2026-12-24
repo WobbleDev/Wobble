@@ -4,6 +4,7 @@ import { expect, test } from './fixtures.ts';
 import { choose } from './select.ts';
 import { openConfiguration } from './pages.ts';
 import { answerRow, attributeRowByName } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Focus and bulk resolution on the outline: Delete lands on the row that took the
@@ -38,40 +39,36 @@ async function seed(
 	harborHolders: number,
 	extraAnswers = 0
 ) {
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: settings.location,
-				name: 'Location',
-				kind: 'category',
-				options: [
-					{ id: settings.downtown, value: 'Downtown' },
-					{ id: settings.mainStreet, value: 'Main Street', parentId: settings.downtown },
-					{ id: settings.uptown, value: 'Uptown' },
-					{ id: settings.westside, value: 'Westside' },
-					{ id: settings.harbor, value: 'Harbor' },
-					...Array.from({ length: extraAnswers }, (_, index) => ({
-						id: `${settings.location}~overflow-${index + 1}`,
-						value: `Overflow answer ${index + 1}`
-					}))
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: settings.location,
+			name: 'Location',
+			kind: 'category',
+			options: [
+				{ id: settings.downtown, value: 'Downtown' },
+				{ id: settings.mainStreet, value: 'Main Street', parentId: settings.downtown },
+				{ id: settings.uptown, value: 'Uptown' },
+				{ id: settings.westside, value: 'Westside' },
+				{ id: settings.harbor, value: 'Harbor' },
+				...Array.from({ length: extraAnswers }, (_, index) => ({
+					id: `${settings.location}~overflow-${index + 1}`,
+					value: `Overflow answer ${index + 1}`
+				}))
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	for (let index = 0; index < harborHolders; index += 1) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: `Harbor Holder ${index} ${randomUUID().slice(0, 4)}`,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: { [settings.location]: settings.harbor },
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: `Harbor Holder ${index} ${randomUUID().slice(0, 4)}`,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: { [settings.location]: settings.harbor },
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

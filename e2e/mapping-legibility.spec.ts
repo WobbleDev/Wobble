@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * The map's marks hold their reading at every camera scale. Zoom changes the
@@ -14,11 +15,13 @@ test.use({ reducedMotion: 'reduce' });
 /** A hub with two spokes by default and the requested number of Workers in one department. */
 async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const names = [
@@ -34,26 +37,26 @@ async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) 
 	const workerIds: string[] = [];
 
 	for (const name of names) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes,
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes,
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workerIds.push((await created.json()).worker.id);
 	}
 
 	// Ada is the only hub: the other Workers either know her or have no ties.
-	const related = await request.put(`/api/workers/${workerIds[0]}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			name: names[0],
 			email: '',
 			phone: '',
@@ -63,8 +66,9 @@ async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) 
 			languages: [],
 			relationships: [workerIds[1], workerIds[2]],
 			notes: []
-		}
-	});
+		},
+		{ id: workerIds[0] }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 
 	return { deptId, workerIds };

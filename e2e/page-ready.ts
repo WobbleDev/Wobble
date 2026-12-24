@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures.ts';
+import { waitForCall } from './calls.ts';
 
 /**
  * The app has mounted: the start-up screen (src/app.html) has faded out and been
@@ -20,7 +21,7 @@ export async function appReady(page: Page): Promise<void> {
  * it, so what a test sends differs from run to run.
  */
 export async function gotoConfiguration(page: Page): Promise<void> {
-	const suggested = page.waitForResponse('**/api/configuration/abbreviations');
+	const suggested = waitForCall(page, 'suggestAbbreviations');
 	await page.goto('/configuration');
 	await appReady(page);
 	await suggested;

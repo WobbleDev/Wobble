@@ -42,6 +42,7 @@ import {
 	themePreferences,
 	type AppSettings
 } from '../src/lib/shared/app/app-settings.ts';
+import { call } from '../e2e/calls.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const scenarioDir = new URL('../e2e/scenarios/', import.meta.url);
@@ -97,7 +98,7 @@ async function seed(scenario: Scenario, request: APIRequestContext, options: Scr
 	// One setting per write, as the core accepts them.
 	for (const { option, setting } of settingFlags) {
 		if (options[option] === undefined) continue;
-		const saved = await request.put('/api/settings', { data: { [setting]: options[option] } });
+		const saved = await call(request, 'saveSettings', { [setting]: options[option] });
 		if (!saved.ok()) throw new Error(`Could not save ${setting}: ${await saved.text()}`);
 	}
 }
@@ -177,7 +178,7 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 			proxy!.target = core.app.url;
 			await connect(context);
 		},
-		dataset: async () => (await core.app.request.get('/api/dataset')).json(),
+		dataset: async () => (await call(core.app.request, 'loadDataset')).json(),
 		core: () => ({
 			url: core.app.url,
 			database: core.app.database,

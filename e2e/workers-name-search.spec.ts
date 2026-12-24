@@ -2,6 +2,7 @@ import { expect, test } from './fixtures.ts';
 import { createWorkerWithIds } from './api.ts';
 import { appReady } from './page-ready.ts';
 import { waitForMapInteraction } from './map.ts';
+import { call } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -9,7 +10,7 @@ test('Workers, Add relationship and Mapping find the same names and keep distinc
 	page,
 	request
 }) => {
-	const configured = await request.put('/api/attributes', { data: [] });
+	const configured = await call(request, 'saveAttributes', []);
 	expect(configured.ok()).toBeTruthy();
 	const names = ['María O’Neill', "Maria O'Neill"];
 	for (const name of [...names, 'Remy Park']) await createWorkerWithIds(request, { name });

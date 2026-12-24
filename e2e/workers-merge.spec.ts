@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures.ts';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call } from './calls.ts';
 
 const rows = (page: import('@playwright/test').Page) => page.locator('tbody tr[data-worker-id]');
 
@@ -84,13 +85,16 @@ test('an edit to the merged worker stops Undo, says so and leaves the merge in p
 	await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
 	await expect(rows(page)).toHaveCount(7);
 
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const survivor = dataset.workers.find((worker) => worker.name === 'Ada Lovelace')!;
-	const edited = await request.patch(`/api/workers/${survivor.id}`, {
-		data: { field: 'email', value: 'ada@example.org' }
-	});
+	const edited = await call(
+		request,
+		'editWorker',
+		{ field: 'email', value: 'ada@example.org' },
+		{ id: survivor.id }
+	);
 	expect(edited.ok(), await edited.text()).toBeTruthy();
 
 	await page.getByRole('button', { name: 'Undo' }).click();

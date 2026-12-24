@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { createWorkerWithIds } from './api.ts';
+import { call } from './calls.ts';
 
 /**
  * Issue 214: a By-Attribute row with children opens in place, the bars show their
@@ -21,21 +22,19 @@ async function seed(request: APIRequestContext): Promise<Seeded> {
 		prep: 'prep-' + randomUUID(),
 		floor: 'floor-' + randomUUID()
 	};
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: departmentId,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: ids.kitchen, value: 'Kitchen' },
-					{ id: ids.line, value: 'Line', parentId: ids.kitchen },
-					{ id: ids.prep, value: 'Prep', parentId: ids.kitchen },
-					{ id: ids.floor, value: 'Floor' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: departmentId,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: ids.kitchen, value: 'Kitchen' },
+				{ id: ids.line, value: 'Line', parentId: ids.kitchen },
+				{ id: ids.prep, value: 'Prep', parentId: ids.kitchen },
+				{ id: ids.floor, value: 'Floor' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	for (const worker of [
 		{ name: 'Ana', assessment: 'Leader', answer: ids.line },

@@ -4,6 +4,7 @@ import { expect } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { seedWorkers } from './workers-table-grid.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /** Options for opening the Workers table in an e2e spec. */
 export type WorkersTableOptions = {
@@ -40,8 +41,10 @@ export async function openWorkersTable(
 export async function seedInspectorWorkers(request: APIRequestContext) {
 	const departmentId = randomUUID();
 	const shiftsId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: departmentId,
 				name: 'Department',
@@ -50,35 +53,31 @@ export async function seedInspectorWorkers(request: APIRequestContext) {
 			},
 			{ id: shiftsId, name: 'Shifts', kind: 'tag', options: ['Dinner', 'Brunch'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitation = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const agitation = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(agitation.ok(), await agitation.text()).toBeTruthy();
 	const payId = (await agitation.json()).agitation.id as string;
-	const language = await request.post('/api/languages', { data: { name: 'English' } });
+	const language = await call(request, 'addLanguage', { name: 'English' });
 	expect(language.ok(), await language.text()).toBeTruthy();
 	const englishId = (await language.json()).language.id as string;
 
 	const names = ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson'];
 	for (const name of names) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: `${name.split(' ')[0].toLowerCase()}@example.test`,
-				phone: '555-0100',
-				assessment: 'Supporter',
-				attributes: wireWorkerAttributes({
-					[departmentId]: 'Front of House',
-					[shiftsId]: ['Dinner']
-				}),
-				agitations: [payId],
-				languages: [englishId],
-				relationships: [],
-				notes: [
-					{ id: `note-${name}`, text: `${name} notes`, timestamp: '2024-01-01T00:00:00.000Z' }
-				]
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: `${name.split(' ')[0].toLowerCase()}@example.test`,
+			phone: '555-0100',
+			assessment: 'Supporter',
+			attributes: wireWorkerAttributes({
+				[departmentId]: 'Front of House',
+				[shiftsId]: ['Dinner']
+			}),
+			agitations: [payId],
+			languages: [englishId],
+			relationships: [],
+			notes: [{ id: `note-${name}`, text: `${name} notes`, timestamp: '2024-01-01T00:00:00.000Z' }]
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
