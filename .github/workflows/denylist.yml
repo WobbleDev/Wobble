@@ -44,14 +44,16 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           NO_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
+          # The full ref name: a branch or tag called `origin/main` would otherwise be read instead.
+          main=refs/remotes/origin/main
+          # Everything main lacks, also for a pull request into another branch: that branch's commits come too.
+          if [ -n "$PR" ]; then BASE_SHA="$main"; fi
           args=()
           if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
             args+=(--range "$BASE_SHA..$HEAD_SHA")
           fi
           if [ -n "$PR" ]; then args+=(--pr "$PR"); fi
           if [ "$NO_SECRETS" = true ]; then args+=(--allow-missing); fi
-          # The full ref name: a branch or tag called `origin/main` would otherwise be read instead.
-          main=refs/remotes/origin/main
           trusted="$(mktemp -d)"
           git archive "$main" scripts | tar -x -C "$trusted"
           node "$trusted/scripts/check-denylist-hashes.mjs" "${args[@]}"

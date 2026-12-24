@@ -44,7 +44,8 @@ function run(dir: string, env: Record<string, string> = {}) {
 	return { status: done.status, ran };
 }
 
-const args = ['--range', 'aaa..bbb', '--pr', '7'];
+// A pull request is read from `main`, not from its base `aaa`, which may be another branch.
+const args = ['--range', 'refs/remotes/origin/main..bbb', '--pr', '7'];
 
 describe('the denylist workflow', () => {
 	it("runs main's copy with the commits and number, and fails when it does", () => {
