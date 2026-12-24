@@ -1,18 +1,23 @@
 name: denylist
-# Fails when tracked files, their paths or this change's commit metadata hold a string from the
-# private denylist. The denylist itself is never in the repo; only its hashes are, as the
-# DENYLIST_HASHES Actions secret (generate it with scripts/make-denylist-hashes.mjs).
+# Fails when a change holds a string from the private denylist: in its files (those of every commit),
+# file names, commit metadata, or the pull request's title, branch, description and comments. The
+# denylist itself is never in the repo; only its hashes are, as the DENYLIST_HASHES Actions secret
+# (generate it with scripts/make-denylist-hashes.mjs). The log shows counts only.
 #
-# Keep the `pull_request` trigger. Fork and Dependabot pull requests get no secrets under it, so
-# the check skips with a notice there. Never switch it to `pull_request_target`: that trigger
-# hands secrets to code from a fork.
-# Without the secret the job passes with a notice instead of failing.
+# Without the secret the job FAILS, except on fork and Dependabot pull requests, which get no
+# secrets and pass with a warning. Keep the `pull_request` trigger. Never switch it to
+# `pull_request_target`: that trigger hands secrets to code from a fork.
+#
+# Comments do not start a run: one posted after the last run is read by the next.
 on:
   pull_request:
+    # `edited` so that a changed title or description is read again.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   denylist:
     runs-on: ubuntu-latest
@@ -26,17 +31,19 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Scan for denylisted strings (counts only)
+        # Never put the PR's title or description in `env`: the log prints it.
         env:
           DENYLIST_HASHES: ${{ secrets.DENYLIST_HASHES }}
+          GITHUB_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          NO_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
-          range=""
+          args=()
           if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            range="$BASE_SHA..$HEAD_SHA"
+            args+=(--range "$BASE_SHA..$HEAD_SHA")
           fi
-          if [ -n "$range" ]; then
-            node scripts/check-denylist-hashes.mjs --range "$range"
-          else
-            node scripts/check-denylist-hashes.mjs
-          fi
+          if [ -n "$PR" ]; then args+=(--pr "$PR"); fi
+          if [ "$NO_SECRETS" = true ]; then args+=(--allow-missing); fi
+          node scripts/check-denylist-hashes.mjs "${args[@]}"

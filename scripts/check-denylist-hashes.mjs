@@ -1,89 +1,224 @@
 #!/usr/bin/env node
-// CI check: fails when tracked files, their paths, or the commit metadata of a range hold a string
-// from the private denylist. The denylist is known only as hashes, in the DENYLIST_HASHES secret
-// (see scripts/make-denylist-hashes.mjs). Output is counts, file paths and line numbers only,
-// never matched text; a path that itself matches is counted, not named.
-// Usage: node scripts/check-denylist-hashes.mjs [--range <rev-range>] [--require]
+// CI check: fails when a change would publish a string from the private denylist. It reads the files
+// and paths of the checked commit, every file each commit of the range adds or changes (one removed
+// again later stays in history), those commits' authors, committers and messages, and, with --pr,
+// the pull request's title, branch name, description and comments. The denylist is known only as
+// hashes, in the DENYLIST_HASHES secret (see scripts/make-denylist-hashes.mjs). This repository is
+// public, so the output is counts only: never matched text, a hash, or where a hit is.
+// Every run first plants a made-up name in a throwaway repository and fails unless it is caught.
+// Usage: node scripts/check-denylist-hashes.mjs [--range <base..head>] [--pr <number>]
+//          [--allow-missing] [--where]
 //   DENYLIST_HASHES   the secret's value (environment only, never an argument)
-//   --range           also scan author, committer and message of these commits (e.g. base..head)
-//   --require         fail instead of skipping when no hashes are available (for local runs)
-// Without hashes (a fork PR or Dependabot PR gets no secrets, or the secret is not created yet)
-// the check passes with a notice.
+//   --range           the commits to read (without it, only the files of HEAD)
+//   --pr              read this pull request's text too (GITHUB_REPOSITORY and GITHUB_TOKEN)
+//   --allow-missing   pass with a warning when there are no hashes. For fork and Dependabot PRs,
+//                     which get no secrets; anywhere else a missing secret fails.
+//   --where           also list the files, lines and commits hit. On your own computer only.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
-import { buildMatcher } from './denylist-hash.mjs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { buildMatcher, entriesForPattern } from './denylist-hash.mjs';
+import { changedFiles, contents, git, treeFiles } from './git-content.mjs';
 
-const args = process.argv.slice(2);
-const require = args.includes('--require');
-const rangeAt = args.indexOf('--range');
-const range = rangeAt >= 0 ? args[rangeAt + 1] : '';
-
-const secret = process.env.DENYLIST_HASHES ?? '';
-const matcher = buildMatcher(secret);
-if (matcher.size === 0) {
-	const why =
-		'no denylist hashes are available (the DENYLIST_HASHES secret is not set, or this run, such as a fork or Dependabot PR, cannot read it)';
-	if (require) {
-		console.error(`denylist: ${why}.`);
-		process.exit(1);
+/** Reads the repository in the working directory, and returns the hits and how much was read. */
+function scan(matcher, range, texts) {
+	const head = range ? range.split('..').pop() : 'HEAD';
+	const commits = range ? git(['rev-list', range]).toString().split('\n').filter(Boolean) : [];
+	// One entry for each content a path has had, the checked commit's own first.
+	const files = new Map();
+	for (const found of [...treeFiles(head), ...changedFiles(commits)]) {
+		const key = `${found.object} ${found.file}`;
+		if (!files.has(key)) files.set(key, found);
 	}
-	const note = `Denylist check skipped: ${why}.`;
-	console.log(process.env.GITHUB_ACTIONS ? `::notice title=Denylist check skipped::${note}` : note);
-	process.exit(0);
+	const blobs = contents([...files.values()].map(({ object }) => object));
+	const paths = new Set();
+	const badPaths = new Set();
+	const lines = [];
+	for (const { commit, file, object } of files.values()) {
+		paths.add(file);
+		if (matcher.lineMatches(file)) badPaths.add(file);
+		blobs
+			.get(object)
+			.toString('utf8')
+			.split('\n')
+			.forEach((line, i) => {
+				if (matcher.lineMatches(line)) lines.push({ commit, file, line: i + 1 });
+			});
+	}
+	const badCommits = commits.filter((sha) =>
+		git(['log', '-1', '--no-show-signature', '--format=%an%n%ae%n%cn%n%ce%n%B', sha])
+			.toString('utf8')
+			.split('\n')
+			.some((line) => matcher.lineMatches(line))
+	);
+	const badTexts = texts.filter((text) => text.split('\n').some((l) => matcher.lineMatches(l)));
+	return {
+		read: { files: files.size, paths: paths.size, commits: commits.length, texts: texts.length },
+		lines,
+		badPaths,
+		badCommits,
+		badTexts: badTexts.length,
+		counts: [lines.length, badPaths.size, badCommits.length, badTexts.length]
+	};
 }
 
-const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
-const SKIP_FILE =
-	/\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|zip|gz|pdf)$|(^|\/)(package-lock\.json|Cargo\.lock)$/i;
-const MAX_BYTES = 2_000_000;
+/**
+ * Plants a made-up name, new on every run, in each kind of thing `scan` reads, and says whether all
+ * of them were found. It goes through the same code as the real scan, with the real hashes loaded.
+ */
+function canaryCaught(secret) {
+	const word = () => `zz${randomBytes(6).toString('hex')}`;
+	const [first, last] = [word(), word()];
+	const name = `${first} ${last}`;
+	const matcher = buildMatcher([secret, ...entriesForPattern(name)].join('\n'));
 
-const files = git('ls-files', '-z').split('\0').filter(Boolean);
-let scanned = 0;
-let pathHits = 0;
-const contentHits = new Map(); // path -> line numbers
-for (const file of files) {
-	if (matcher.lineMatches(file)) pathHits++;
-	if (SKIP_FILE.test(file)) continue;
-	let buf;
+	const back = process.cwd();
+	// A Git hook's GIT_* variables would point these commands at the real repository.
+	const saved = Object.entries(process.env).filter(([key]) => key.startsWith('GIT_'));
+	for (const [key] of saved) delete process.env[key];
+	const dir = mkdtempSync(join(tmpdir(), 'denylist-canary-'));
+	const run = (args, env = {}) =>
+		execFileSync('git', args, {
+			cwd: dir,
+			env: {
+				...process.env,
+				GIT_CONFIG_GLOBAL: '/dev/null',
+				GIT_CONFIG_NOSYSTEM: '1',
+				GIT_AUTHOR_NAME: 'Canary',
+				GIT_AUTHOR_EMAIL: 'canary@example.test',
+				GIT_COMMITTER_NAME: 'Canary',
+				GIT_COMMITTER_EMAIL: 'canary@example.test',
+				...env
+			}
+		});
+	const commit = (message, files = {}, env = {}) => {
+		for (const [file, content] of Object.entries(files)) {
+			mkdirSync(dirname(join(dir, file)), { recursive: true });
+			writeFileSync(join(dir, file), content);
+		}
+		run(['add', '--all']);
+		run(['commit', '--quiet', '--allow-empty', '--no-verify', '-m', message], env);
+	};
 	try {
-		if (statSync(file).size > MAX_BYTES) continue;
-		buf = readFileSync(file);
-	} catch {
-		continue; // a submodule or a file removed from the work tree
+		run(['init', '--quiet']);
+		commit('base');
+		commit('add', { 'kept.txt': `${name}\n`, 'gone.txt': `x\n${first}${last}@example.test\n` });
+		rmSync(join(dir, 'gone.txt'));
+		commit('remove', { [`${first}-${last}.txt`]: 'nothing\n' });
+		commit(`about ${name}`);
+		commit('author', {}, { GIT_AUTHOR_NAME: name });
+		commit('committer', {}, { GIT_COMMITTER_NAME: name });
+		process.chdir(dir);
+		const { counts } = scan(matcher, 'HEAD~5..HEAD', [`A description\nnaming ${name}.`]);
+		// The kept and the removed file, the file name, three commits and the one text.
+		return counts.join() === '2,1,3,1';
+	} finally {
+		process.chdir(back);
+		for (const [key, value] of saved) process.env[key] = value;
+		rmSync(dir, { recursive: true, force: true });
 	}
-	if (buf.includes(0)) continue;
-	scanned++;
-	const lines = buf.toString('utf8').split('\n');
-	for (let i = 0; i < lines.length; i++) {
-		if (matcher.lineMatches(lines[i])) {
-			if (!contentHits.has(file)) contentHits.set(file, []);
-			contentHits.get(file).push(i + 1);
+}
+
+/** The pull request's title, branch, description and our own comments, as they are now. */
+async function pullRequestTexts(number) {
+	const {
+		GITHUB_API_URL = 'https://api.github.com',
+		GITHUB_REPOSITORY,
+		GITHUB_TOKEN
+	} = process.env;
+	const get = async (path) => {
+		const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+			headers: {
+				accept: 'application/vnd.github+json',
+				...(GITHUB_TOKEN && { authorization: `Bearer ${GITHUB_TOKEN}` })
+			}
+		});
+		if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+		return response.json();
+	};
+	const pr = await get(`pulls/${number}`);
+	const texts = [pr.title, pr.head.ref, pr.body ?? ''];
+	// Anyone can comment on a public repository. Reading only our own keeps a stranger from turning
+	// the check red, or from using it to test guesses at what is on the list.
+	const ours = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+	for (const list of [
+		`issues/${number}/comments`,
+		`pulls/${number}/comments`,
+		`pulls/${number}/reviews`
+	]) {
+		for (let page = 1; ; page++) {
+			const found = await get(`${list}?per_page=100&page=${page}`);
+			texts.push(...found.filter((c) => ours.has(c.author_association)).map((c) => c.body ?? ''));
+			if (found.length < 100) break;
 		}
 	}
+	return texts.filter(Boolean);
 }
 
-let commits = 0;
-const commitHits = [];
-if (range) {
-	const shas = git('rev-list', range).split('\n').filter(Boolean);
-	commits = shas.length;
-	for (const sha of shas) {
-		const meta = git('log', '-1', '--format=%an%n%ae%n%cn%n%ce%n%B', sha);
-		if (meta.split('\n').some((l) => matcher.lineMatches(l))) commitHits.push(sha.slice(0, 10));
+const notice = (kind, text) =>
+	console.log(process.env.GITHUB_ACTIONS ? `::${kind} title=Denylist check::${text}` : text);
+const fail = (text) => {
+	console.error(`denylist: ${text}`);
+	process.exit(1);
+};
+
+async function main() {
+	const { values } = parseArgs({
+		options: {
+			range: { type: 'string' },
+			pr: { type: 'string' },
+			'allow-missing': { type: 'boolean' },
+			where: { type: 'boolean' }
+		}
+	});
+	const secret = process.env.DENYLIST_HASHES ?? '';
+	const matcher = buildMatcher(secret);
+	if (!canaryCaught(secret)) fail('the planted made-up name was not caught. The check is broken.');
+	console.log('denylist: self-test passed, a made-up name was caught everywhere it was planted.');
+
+	if (matcher.invalid) {
+		fail(`${matcher.invalid} line(s) of DENYLIST_HASHES are not hash entries. Set it again.`);
 	}
+	if (matcher.size === 0) {
+		if (!values['allow-missing']) fail('DENYLIST_HASHES is not set, so nothing could be checked.');
+		notice(
+			'warning',
+			'NOT CHECKED: fork and Dependabot pull requests get no secrets, so the names list was not used.'
+		);
+		return;
+	}
+
+	const texts = values.pr ? await pullRequestTexts(values.pr) : [];
+	const { read, lines, badPaths, badCommits, badTexts, counts } = scan(
+		matcher,
+		values.range,
+		texts
+	);
+	console.log(`denylist: ${matcher.size} hash entries.`);
+	console.log(
+		`denylist: read ${read.files} file versions under ${read.paths} paths, ${read.commits} commits and ${read.texts} pull request texts.`
+	);
+	if (counts.every((n) => n === 0)) {
+		console.log('denylist: clean.');
+		return;
+	}
+	console.error(
+		`denylist: FAILED. ${lines.length} line(s) in files, ${badPaths.size} file name(s), ${badCommits.length} commit(s) and ${badTexts} pull request text(s) hit. Matched text is never printed; to find where, run with --where on your own computer.`
+	);
+	if (values.where) {
+		for (const { commit, file, line } of lines) {
+			const at = commit.slice(0, 10);
+			// A listed file name is not repeated.
+			const named = badPaths.has(file) ? 'a file whose name hits' : file;
+			console.error(`  ${named}: line ${line} (${at})`);
+		}
+		for (const sha of badCommits) console.error(`  commit ${sha.slice(0, 10)}`);
+	}
+	process.exitCode = 1;
 }
 
-console.log(`denylist: scanned ${scanned} files, ${files.length} paths and ${commits} commits.`);
-const contentTotal = [...contentHits.values()].reduce((n, l) => n + l.length, 0);
-if (contentTotal + pathHits + commitHits.length === 0) {
-	console.log('denylist: clean.');
-	process.exit(0);
-}
-console.error(
-	`denylist: FAILED. ${contentTotal} line hit(s) in ${contentHits.size} file(s), ${pathHits} matching path(s), ${commitHits.length} commit(s) with hits. Matched text is intentionally not printed.`
-);
-for (const [file, lines] of contentHits) {
-	if (!matcher.lineMatches(file)) console.error(`  ${file}: line(s) ${lines.join(', ')}`);
-}
-for (const sha of commitHits) console.error(`  commit ${sha}: author, committer or message`);
-process.exit(1);
+// An error from Git or the network can carry file text, so only its short reason is printed.
+main().catch((error) => fail(`could not finish (${error.code ?? error.status ?? error.name}).`));
