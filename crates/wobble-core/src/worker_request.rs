@@ -6,8 +6,7 @@ use crate::domain::assessment::AssessmentOption;
 use crate::domain::worker_text::is_worker_name;
 use crate::phone::{normalize_phone, phone_for_whole_record_update};
 use crate::serialization::{
-    is_agitation_ids, is_language_ids, is_note_timestamp, is_worker_attribute_value,
-    is_worker_email, is_worker_update,
+    is_agitation_ids, is_language_ids, is_worker_attribute_value, is_worker_email, is_worker_update,
 };
 
 /// `invalidWorkerUpdateMessage`: shared by the create and update routes.
@@ -30,8 +29,6 @@ pub enum WorkerNoteAction {
     Add,
     Edit,
     Delete,
-    /// Puts a deleted Note back exactly as it was, which is what its Undo sends.
-    Restore,
 }
 
 impl WorkerNoteAction {
@@ -41,7 +38,6 @@ impl WorkerNoteAction {
             "add" => Some(WorkerNoteAction::Add),
             "edit" => Some(WorkerNoteAction::Edit),
             "delete" => Some(WorkerNoteAction::Delete),
-            "restore" => Some(WorkerNoteAction::Restore),
             _ => None,
         }
     }
@@ -191,16 +187,12 @@ const INVALID_PHONE_MESSAGE: &str = "Worker phone must be a 10-digit US or Canad
 /// `decodeWorkerTextPatch`: one of the Worker's free-text fields, trimmed and, for
 /// Name, Email and Phone, validated. Email may be emptied; a Name may not be, and a
 /// Phone is empty or a complete number stored formatted.
-///
-/// `action: "restore"` on Phone accepts the value without validating or reformatting
-/// it (the patch trims it like every text field): Undo sends the previous stored value
-/// back through this same patch, and that value may predate the format.
 fn decode_worker_text_patch(value: &Value) -> WorkerPatchDecode {
     let invalid = || WorkerPatchDecode::Invalid {
         message: INVALID_TEXT_FIELD_MESSAGE.to_owned(),
     };
 
-    if !has_only_keys(value, &["field", "value", "action"]) {
+    if !has_only_keys(value, &["field", "value"]) {
         return invalid();
     }
 
@@ -216,20 +208,6 @@ fn decode_worker_text_patch(value: &Value) -> WorkerPatchDecode {
     };
 
     let text = text.trim();
-
-    if value.get("action").is_some() {
-        let restoring = value.get("action").and_then(Value::as_str) == Some("restore")
-            && field == WorkerTextField::Phone;
-        if !restoring {
-            return invalid();
-        }
-        return WorkerPatchDecode::Ok {
-            patch: WorkerPatch::Text {
-                field,
-                value: text.to_owned(),
-            },
-        };
-    }
 
     match field {
         WorkerTextField::Name if !is_worker_name(text) => WorkerPatchDecode::Invalid {
@@ -308,7 +286,7 @@ fn decode_worker_note_patch(payload: &Value) -> WorkerPatchDecode {
         WorkerNoteAction::Edit => {
             if value
                 .keys()
-                .any(|key| !matches!(key.as_str(), "id" | "text" | "editedAt"))
+                .any(|key| !matches!(key.as_str(), "id" | "text"))
             {
                 return invalid();
             }
@@ -330,22 +308,10 @@ fn decode_worker_note_patch(payload: &Value) -> WorkerPatchDecode {
                 };
             }
 
-            let mut decoded = serde_json::json!({ "id": id, "text": text });
-            // `editedAt` is sent only by an Undo, which puts back the Note's earlier
-            // edit time exactly (or `null` for a Note never edited before).
-            if let Some(edited_at) = value.get("editedAt") {
-                match edited_at {
-                    Value::Null => {}
-                    Value::String(stamp) if is_note_timestamp(stamp) => {}
-                    _ => return invalid(),
-                }
-                decoded["editedAt"] = edited_at.clone();
-            }
-
             WorkerPatchDecode::Ok {
                 patch: WorkerPatch::Note {
                     action,
-                    value: decoded,
+                    value: serde_json::json!({ "id": id, "text": text }),
                 },
             }
         }
@@ -365,63 +331,6 @@ fn decode_worker_note_patch(payload: &Value) -> WorkerPatchDecode {
                 patch: WorkerPatch::Note {
                     action,
                     value: serde_json::json!({ "id": id }),
-                },
-            }
-        }
-        WorkerNoteAction::Restore => {
-            if value
-                .keys()
-                .any(|key| !matches!(key.as_str(), "id" | "text" | "timestamp" | "editedAt"))
-            {
-                return invalid();
-            }
-
-            let Some(id) = value
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty())
-            else {
-                return invalid();
-            };
-            let Some(text) = value.get("text").and_then(Value::as_str) else {
-                return invalid();
-            };
-            let text = text.trim();
-            if text.is_empty() {
-                return WorkerPatchDecode::Invalid {
-                    message: "A note needs text.".to_owned(),
-                };
-            }
-            let Some(timestamp) = value
-                .get("timestamp")
-                .and_then(Value::as_str)
-                .filter(|stamp| is_note_timestamp(stamp))
-            else {
-                return invalid();
-            };
-
-            // The note is put back exactly as it was, so its written time is the
-            // one the client held and its edit time comes back untouched (or
-            // stays absent for a Note that was never edited).
-            let mut decoded = serde_json::json!({
-                "id": id,
-                "text": text,
-                "timestamp": timestamp,
-            });
-            if let Some(edited_at) = value.get("editedAt") {
-                match edited_at {
-                    Value::Null => {}
-                    Value::String(stamp) if is_note_timestamp(stamp) => {
-                        decoded["editedAt"] = edited_at.clone();
-                    }
-                    _ => return invalid(),
-                }
-            }
-
-            WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Note {
-                    action,
-                    value: decoded,
                 },
             }
         }

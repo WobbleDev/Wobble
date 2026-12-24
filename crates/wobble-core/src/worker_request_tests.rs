@@ -369,21 +369,9 @@ fn decode_worker_patch_accepts_a_note_edit_and_its_undo() {
             }
         }
     );
-    assert_eq!(
-        decode_worker_patch(
-            &json!({ "field": "notes", "action": "edit", "value": { "id": "n1", "text": "x", "editedAt": null } }),
-            &attributes()
-        ),
-        WorkerPatchDecode::Ok {
-            patch: WorkerPatch::Note {
-                action: WorkerNoteAction::Edit,
-                value: json!({ "id": "n1", "text": "x", "editedAt": null })
-            }
-        }
-    );
     for bad in [
         json!({ "id": "", "text": "x" }),
-        json!({ "id": "n1", "text": "x", "editedAt": "yesterday" }),
+        json!({ "id": "n1", "text": "x", "editedAt": null }),
         json!({ "id": "n1", "text": "x", "timestamp": "2026-10-07T00:00:00Z" }),
     ] {
         assert!(matches!(
@@ -426,101 +414,6 @@ fn decode_worker_patch_accepts_a_note_delete_and_rejects_an_empty_id() {
         ),
         WorkerPatchDecode::Invalid {
             message: "Request must include a valid note change.".to_owned()
-        }
-    );
-}
-
-#[test]
-fn decode_worker_patch_accepts_a_note_restore_with_its_written_time() {
-    assert_eq!(
-        decode_worker_patch(
-            &json!({
-                "field": "notes",
-                "action": "restore",
-                "value": {
-                    "id": "n1",
-                    "text": "  Back  ",
-                    "timestamp": "2026-10-07T09:15:00.000Z",
-                    "editedAt": "2026-10-08T09:15:00.000Z"
-                }
-            }),
-            &attributes()
-        ),
-        WorkerPatchDecode::Ok {
-            patch: WorkerPatch::Note {
-                action: WorkerNoteAction::Restore,
-                value: json!({
-                    "id": "n1",
-                    "text": "Back",
-                    "timestamp": "2026-10-07T09:15:00.000Z",
-                    "editedAt": "2026-10-08T09:15:00.000Z"
-                })
-            }
-        }
-    );
-
-    // A Note that was never edited comes back without an edit time, not a null one.
-    assert_eq!(
-        decode_worker_patch(
-            &json!({
-                "field": "notes",
-                "action": "restore",
-                "value": {
-                    "id": "n1",
-                    "text": "Back",
-                    "timestamp": "2026-10-07T09:15:00.000Z",
-                    "editedAt": null
-                }
-            }),
-            &attributes()
-        ),
-        WorkerPatchDecode::Ok {
-            patch: WorkerPatch::Note {
-                action: WorkerNoteAction::Restore,
-                value: json!({
-                    "id": "n1",
-                    "text": "Back",
-                    "timestamp": "2026-10-07T09:15:00.000Z"
-                })
-            }
-        }
-    );
-}
-
-#[test]
-fn decode_worker_patch_refuses_a_note_restore_it_cannot_trust() {
-    let invalid = WorkerPatchDecode::Invalid {
-        message: "Request must include a valid note change.".to_owned(),
-    };
-    let note = |value: Value| json!({ "field": "notes", "action": "restore", "value": value });
-
-    for value in [
-        // No id, an empty id.
-        json!({ "text": "Back", "timestamp": "2026-10-07T09:15:00.000Z" }),
-        json!({ "id": "", "text": "Back", "timestamp": "2026-10-07T09:15:00.000Z" }),
-        // A written time that is not an instant.
-        json!({ "id": "n1", "text": "Back", "timestamp": "yesterday" }),
-        json!({ "id": "n1", "text": "Back" }),
-        // An edit time that is neither absent nor an instant.
-        json!({ "id": "n1", "text": "Back", "timestamp": "2026-10-07T09:15:00.000Z", "editedAt": 3 }),
-        // A key the action does not take.
-        json!({ "id": "n1", "text": "Back", "timestamp": "2026-10-07T09:15:00.000Z", "author": "Ada" }),
-    ] {
-        assert_eq!(
-            decode_worker_patch(&note(value.clone()), &attributes()),
-            invalid,
-            "{value}"
-        );
-    }
-
-    // Text and date keep the action's own refusals.
-    assert_eq!(
-        decode_worker_patch(
-            &note(json!({ "id": "n1", "text": "  ", "timestamp": "2026-10-07T09:15:00.000Z" })),
-            &attributes()
-        ),
-        WorkerPatchDecode::Invalid {
-            message: "A note needs text.".to_owned()
         }
     );
 }

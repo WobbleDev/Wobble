@@ -189,9 +189,8 @@ test('a failed Undo says so and can be tried again', async ({ page, request }) =
 	await setAssessmentInCell(page, 'Ada Lovelace', 'Leader');
 	await expect(statusLine(page)).toContainText("Saved Ada Lovelace's Assessment");
 
-	const undoRoute = '**/api/workers/*';
+	const undoRoute = '**/api/undo';
 	await page.route(undoRoute, async (route) => {
-		if (route.request().method() !== 'PATCH') return route.continue();
 		return route.fulfill({
 			status: 500,
 			contentType: 'application/json',
@@ -222,7 +221,7 @@ test('Undo in the table leaves a later Assessment in place and says so', async (
 	await undoButton(page).click();
 
 	await expect(statusLine(page)).toContainText(
-		"Ada Lovelace's Assessment was changed again since, so it was left as it is."
+		'Ada Lovelace was changed again since, so that was left as it is.'
 	);
 	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Activist');
 	await expect(undoButton(page)).toHaveCount(0);
@@ -251,7 +250,7 @@ test('Undo in the record panel leaves a later Assessment in place and says so', 
 	await undoButton(page).click();
 
 	await expect(statusLine(page)).toContainText(
-		"Ada Lovelace's Assessment was changed again since, so it was left as it is."
+		'Ada Lovelace was changed again since, so that was left as it is.'
 	);
 	await expect(header).toContainText('Activist');
 	await expect(undoButton(page)).toHaveCount(0);
@@ -330,4 +329,37 @@ test('a submenu closed and reopened keeps the parent in place and takes input', 
 	await submenu.getByRole('menuitemradio', { name: 'Middle of House' }).click();
 	await submenu.getByRole('button', { name: 'Apply', exact: true }).click();
 	await expect(statusLine(page)).toContainText('Saved Department for 2 workers');
+});
+
+test('Undo of a Note leaves a newer Note in place and says so', async ({ page, request }) => {
+	await openWorkersTable(page, request, {
+		seed: seedInspectorWorkers,
+		viewport: { width: 1440, height: 900 }
+	});
+	await page
+		.getByRole('gridcell', { name: 'Name for Ada Lovelace: Ada Lovelace', exact: true })
+		.click();
+	const panel = page.getByRole('complementary', { name: 'Worker details: Ada Lovelace' });
+	await panel.getByRole('textbox', { name: 'Note' }).fill('Asked about the rota');
+	await panel.getByRole('textbox', { name: 'Note' }).press('ControlOrMeta+Enter');
+	await expect(statusLine(page)).toContainText('Ada Lovelace');
+	await expect(undoButton(page)).toBeVisible();
+
+	// Another Note arrives behind the page, so the stored Notes are no longer what Undo expects.
+	const { workers } = (await (await request.get('/api/dataset')).json()) as {
+		workers: { id: string; name: string }[];
+	};
+	const ada = workers.find((worker) => worker.name === 'Ada Lovelace')!;
+	const added = await request.patch(`/api/workers/${ada.id}`, {
+		data: { field: 'notes', action: 'add', value: { text: 'Called back' } }
+	});
+	expect(added.ok()).toBeTruthy();
+	await undoButton(page).click();
+
+	await expect(statusLine(page)).toContainText(
+		'Ada Lovelace was changed again since, so that was left as it is.'
+	);
+	await expect(panel).toContainText('Asked about the rota');
+	await expect(panel).toContainText('Called back');
+	await expect(undoButton(page)).toHaveCount(0);
 });

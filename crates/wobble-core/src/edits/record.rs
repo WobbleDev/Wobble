@@ -5,9 +5,9 @@
 //! The record holds names and notes, and the database file is encrypted, so the temporary table
 //! is kept in memory.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rusqlite::Connection;
+use rusqlite::{params_from_iter, types::Value as Sql, Connection, ErrorCode, OptionalExtension};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
@@ -131,6 +131,135 @@ impl Row {
         let key = (0..self.table.keys).map(|column| self.id(column).to_owned());
         (self.table.name, key.collect())
     }
+
+    /// Puts this row back as the edit found it. `false`: it no longer holds what the edit left,
+    /// or what it held no longer fits (its Agitation or other Worker is gone).
+    fn put_back(&self, conn: &Connection) -> Result<bool> {
+        let Table {
+            name,
+            keys,
+            columns,
+        } = self.table;
+        let mut values = Vec::new();
+        let mut is = |column: &str, value: &Value| {
+            values.push(sql(value));
+            format!("{column} IS ?{}", values.len())
+        };
+        let statement = match (&self.old, &self.new) {
+            (Some(old), None) => {
+                let marks: Vec<String> = (1..=columns.len()).map(|n| format!("?{n}")).collect();
+                values.extend(old.iter().map(sql));
+                format!(
+                    "INSERT INTO {name} ({}) VALUES ({})",
+                    columns.join(", "),
+                    marks.join(", ")
+                )
+            }
+            (None, Some(new)) => {
+                let same: Vec<String> = columns.iter().zip(new).map(|(c, v)| is(c, v)).collect();
+                format!("DELETE FROM {name} WHERE {}", same.join(" AND "))
+            }
+            (Some(old), Some(new)) => {
+                // The key, and only the columns the edit changed: a newer value in any other
+                // column stays and does not stop the Undo.
+                let (mut set, mut same) = (Vec::new(), Vec::new());
+                for (n, column) in columns.iter().enumerate() {
+                    if n < *keys || old[n] != new[n] {
+                        same.push(is(column, &new[n]));
+                    }
+                }
+                for (n, column) in columns.iter().enumerate() {
+                    if old[n] != new[n] {
+                        values.push(sql(&old[n]));
+                        set.push(format!("{column} = ?{}", values.len()));
+                    }
+                }
+                format!(
+                    "UPDATE {name} SET {} WHERE {}",
+                    set.join(", "),
+                    same.join(" AND ")
+                )
+            }
+            (None, None) => return Ok(true),
+        };
+        let done = conn
+            .prepare_cached(&statement)?
+            .execute(params_from_iter(values));
+        match done {
+            Ok(1) => Ok(true),
+            // A row the edit added that is already gone needs nothing.
+            Ok(_) => Ok(self.old.is_none() && !self.exists(conn)?),
+            Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
+                Ok(false)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn exists(&self, conn: &Connection) -> Result<bool> {
+        let Table {
+            name,
+            keys,
+            columns,
+        } = self.table;
+        let is: Vec<String> = (0..*keys)
+            .map(|n| format!("{} = ?{}", columns[n], n + 1))
+            .collect();
+        let key = (0..*keys).map(|n| self.id(n));
+        Ok(conn
+            .prepare_cached(&format!("SELECT 1 FROM {name} WHERE {}", is.join(" AND ")))?
+            .exists(params_from_iter(key))?)
+    }
+}
+
+/// A recorded column as SQLite takes it back. Every recorded column is text, a number or null.
+pub(super) fn sql(value: &Value) -> Sql {
+    match value {
+        Value::String(text) => Sql::Text(text.clone()),
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => Sql::Integer(whole),
+            None => number.as_f64().map_or(Sql::Null, Sql::Real),
+        },
+        _ => Sql::Null,
+    }
+}
+
+/// Applies an edit's rows backwards, last first. `false` as soon as one cannot go back; the
+/// caller then rolls back.
+pub(super) fn apply_backwards(conn: &Connection, rows: &[Row]) -> Result<bool> {
+    for row in rows.iter().rev() {
+        if !row.put_back(conn)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `done` touches nothing that `edit` did not: removing a row the edit added must not
+/// take along what has been linked to it since.
+pub(super) fn only_these(done: &[Row], edit: &[Row]) -> bool {
+    let known: HashSet<_> = edit.iter().map(Row::key).collect();
+    done.iter().all(|row| known.contains(&row.key()))
+}
+
+/// The Workers these rows belong to that are still there, each with its Worksite.
+pub(super) fn touched_workers(conn: &Connection, rows: &[Row]) -> Result<Vec<(String, String)>> {
+    let mut ids = BTreeSet::new();
+    for row in rows {
+        ids.insert(row.id(0));
+        if row.table() == "worker_relationships" {
+            ids.insert(row.id(1));
+        }
+    }
+    let mut statement = conn.prepare_cached("SELECT worksite_id FROM workers WHERE id = ?1")?;
+    let mut found = Vec::new();
+    for id in ids {
+        let worksite: Option<String> = statement.query_row([id], |row| row.get(0)).optional()?;
+        if let Some(worksite) = worksite {
+            found.push((id.to_owned(), worksite));
+        }
+    }
+    Ok(found)
 }
 
 /// Adds the recording triggers to a connection that has the current schema. They write only

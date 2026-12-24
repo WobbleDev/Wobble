@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	/**
 	 * Languages as chips, in the same style as Agitations: only the ones this Worker
 	 * speaks, each with a × that removes it, and an Add language menu that offers the
@@ -28,7 +29,7 @@
 		languages: readonly Language[];
 		headingId: string;
 		/** Bound to this Worker by the panel: writes the whole Language list. */
-		onUpdate: (languageIds: string[]) => Promise<void>;
+		onUpdate: (languageIds: string[]) => Promise<EditNumber>;
 		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
 	} = $props();
@@ -46,16 +47,15 @@
 	/** Writes the list with one Language added or taken out. */
 	async function change(language: Language, add: boolean) {
 		if (saving) return;
-		// Read now: the selection can move before the status line's Undo runs.
-		const previous = [...worker.languages];
-		const next = add ? [...previous, language.id] : previous.filter((id) => id !== language.id);
+		const held = worker.languages;
+		const next = add ? [...held, language.id] : held.filter((id) => id !== language.id);
 		const write = onUpdate;
 
 		saving = true;
 		const report = await runSingleEdit({
 			workerId: worker.id,
+			workerName: worker.name,
 			apply: () => write(next),
-			restore: () => write(previous),
 			refresh,
 			summary: m.workers_languages_saved({ name: worker.name }),
 			fallback: m.workers_languages_failed()

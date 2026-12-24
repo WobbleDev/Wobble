@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * One ordinary Attribute in the record panel: its label, the current reading, and
@@ -41,7 +42,7 @@
 		/** `pending` only: the choice the create request will carry. */
 		onPendingChange?: (value: WorkerAttributeValue) => void;
 		/** `saved` only: writes the choice through the Worker Attribute patch. */
-		onUpdate?: (value: WorkerAttributeValue) => Promise<void>;
+		onUpdate?: (value: WorkerAttributeValue) => Promise<EditNumber>;
 	};
 
 	let {
@@ -174,14 +175,13 @@
 
 		saving = true;
 		errorMessage = '';
-		// Snapshot the write: Undo must reach this Worker even after the selection moved.
 		const update = onUpdate;
 		const workerName = worker.name;
 		const field = attribute.name;
 		const report = await runSingleEdit({
 			workerId: worker.id,
+			workerName,
 			apply: () => update(next),
-			restore: () => update(previous),
 			refresh,
 			summary: m.workers_field_saved({ worker: workerName, field }),
 			fallback: m.workers_field_save_fallback({ field })

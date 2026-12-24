@@ -13,7 +13,6 @@ import {
 	deleteWorkerNote,
 	importContacts,
 	removeWorkerRelationship,
-	restoreWorkerNote,
 	unassignWorkerAgitation,
 	updateWorkerField
 } from './worker-writes-api.ts';
@@ -208,14 +207,13 @@ describe('updating one worker field', () => {
 		notes: []
 	};
 
-	it('patches that field and returns the validated worker', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
+	it('patches that field and answers the number the core gave the edit', async () => {
+		const reply = jsonResponse({ worker: storedWorker });
+		reply.headers.set('x-wobble-edit', '7');
+		const fetchMock = vi.fn().mockResolvedValue(reply);
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(updateWorkerField('w1', 'email', 'ada@example.test')).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
+		await expect(updateWorkerField('w1', 'email', 'ada@example.test')).resolves.toBe(7);
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({
@@ -252,14 +250,11 @@ describe('adding and deleting a worker note', () => {
 		]
 	};
 
-	it('patches the note and returns the validated worker', async () => {
+	it('patches the note and answers no edit number when nothing changed', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(addWorkerNote('w1', { text: 'Called back' })).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
+		await expect(addWorkerNote('w1', { text: 'Called back' })).resolves.toBeNull();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({
@@ -279,40 +274,18 @@ describe('adding and deleting a worker note', () => {
 		await expect(addWorkerNote('w1', { text: '  ' })).rejects.toThrow('Nope.');
 	});
 
-	it('deletes one note by id and returns the validated worker', async () => {
+	it('deletes one note by id and answers no edit number when nothing changed', async () => {
 		const fetchMock = vi
 			.fn()
 			.mockResolvedValue(jsonResponse({ worker: { ...storedWorker, notes: [] } }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(deleteWorkerNote('w1', 'n1')).resolves.toEqual({
-			...storedWorker,
-			notes: [],
-			attributes: {}
-		});
+		await expect(deleteWorkerNote('w1', 'n1')).resolves.toBeNull();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({
 				method: 'PATCH',
 				body: JSON.stringify({ field: 'notes', action: 'delete', value: { id: 'n1' } })
-			})
-		);
-	});
-
-	it('sends the whole note back for a restore and returns the validated worker', async () => {
-		const note = storedWorker.notes[0];
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(restoreWorkerNote('w1', note)).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
-		expect(fetchMock).toHaveBeenCalledWith(
-			'/api/workers/w1',
-			expect.objectContaining({
-				method: 'PATCH',
-				body: JSON.stringify({ field: 'notes', action: 'restore', value: note })
 			})
 		);
 	});
@@ -332,14 +305,11 @@ describe('adding and removing a relationship', () => {
 		notes: []
 	};
 
-	it('adds one pair by the other worker id and returns the validated worker', async () => {
+	it('adds one pair by the other worker id and answers no edit number when nothing changed', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(addWorkerRelationship('w1', 'w2')).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
+		await expect(addWorkerRelationship('w1', 'w2')).resolves.toBeNull();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({
@@ -353,14 +323,11 @@ describe('adding and removing a relationship', () => {
 		);
 	});
 
-	it('removes one pair by the other worker id and returns the validated worker', async () => {
+	it('removes one pair by the other worker id and answers no edit number when nothing changed', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(removeWorkerRelationship('w1', 'w2')).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
+		await expect(removeWorkerRelationship('w1', 'w2')).resolves.toBeNull();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({
@@ -389,14 +356,11 @@ describe('assigning and unassigning an agitation', () => {
 		notes: []
 	};
 
-	it('assigns one agitation by id and returns the validated worker', async () => {
+	it('assigns one agitation by id and answers no edit number when nothing changed', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(assignWorkerAgitation('w1', 'g1')).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
+		await expect(assignWorkerAgitation('w1', 'g1')).resolves.toBeNull();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({
@@ -406,14 +370,11 @@ describe('assigning and unassigning an agitation', () => {
 		);
 	});
 
-	it('unassigns one agitation by id and returns the validated worker', async () => {
+	it('unassigns one agitation by id and answers no edit number when nothing changed', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker: storedWorker }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(unassignWorkerAgitation('w1', 'g1')).resolves.toEqual({
-			...storedWorker,
-			attributes: {}
-		});
+		await expect(unassignWorkerAgitation('w1', 'g1')).resolves.toBeNull();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers/w1',
 			expect.objectContaining({

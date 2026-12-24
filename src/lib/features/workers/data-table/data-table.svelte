@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	/**
 	 * The Workers table grid itself: the table, its filter bar, and the record panel (a rail on
 	 * desktop, a sheet below it) opened from a row.
@@ -60,7 +61,6 @@
 		WorkerAttributeValue,
 		WorkerAttributeValues,
 		Worker,
-		WorkerNote,
 		WorkerNoteEdit,
 		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
@@ -78,25 +78,23 @@
 			workerId: string,
 			attributeId: string,
 			value: WorkerAttributeValue
-		) => Promise<void>;
+		) => Promise<EditNumber>;
 		onDeleteWorker: (workerId: string) => Promise<void>;
-		onUpdateLanguages: (workerId: string, languageIds: string[]) => Promise<void>;
+		onUpdateLanguages: (workerId: string, languageIds: string[]) => Promise<EditNumber>;
 		/** Writes one of the Worker's free-text fields from the record panel. */
 		/** Adds a Note from the record panel, answering the stored record. */
-		onAddNote: (workerId: string, note: WorkerNoteInput) => Promise<Worker>;
+		onAddNote: (workerId: string, note: WorkerNoteInput) => Promise<EditNumber>;
 		/** Takes one Note off the Worker by id. */
-		onDeleteNote: (workerId: string, noteId: string) => Promise<void>;
-		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<void>;
-		/** Puts a deleted Note back exactly as it was. */
-		onRestoreNote: (workerId: string, note: WorkerNote) => Promise<void>;
+		onDeleteNote: (workerId: string, noteId: string) => Promise<EditNumber>;
+		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<EditNumber>;
 		/** Adds one Relationship pair from the record panel. */
-		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<void>;
+		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
 		/** Removes one Relationship pair from the record panel. */
-		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<void>;
+		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
 		/** Links one Agitation to a Worker from the record panel. */
-		onAssignAgitation: (workerId: string, agitationId: string) => Promise<void>;
+		onAssignAgitation: (workerId: string, agitationId: string) => Promise<EditNumber>;
 		/** Unlinks one Agitation from a Worker from the record panel. */
-		onUnassignAgitation: (workerId: string, agitationId: string) => Promise<void>;
+		onUnassignAgitation: (workerId: string, agitationId: string) => Promise<EditNumber>;
 		/** Creates a worksite Agitation or returns the existing text match. */
 		onCreateAgitation: (text: string) => Promise<Agitation>;
 		onRefresh: () => Promise<void>;
@@ -119,7 +117,6 @@
 		onAddNote,
 		onDeleteNote,
 		onEditNote,
-		onRestoreNote,
 		onAddRelationship,
 		onRemoveRelationship,
 		onAssignAgitation,
@@ -1031,7 +1028,6 @@
 					{onDeleteNote}
 					{onDeleteWorker}
 					{onEditNote}
-					{onRestoreNote}
 					{onAddRelationship}
 					{onRemoveRelationship}
 					{onAssignAgitation}
@@ -1068,7 +1064,6 @@
 		{onDeleteNote}
 		{onDeleteWorker}
 		{onEditNote}
-		{onRestoreNote}
 		{onAddRelationship}
 		{onRemoveRelationship}
 		{onAssignAgitation}

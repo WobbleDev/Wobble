@@ -29,3 +29,5 @@ mod rotation;
 mod storage_operations;
 #[path = "sync/transport.rs"]
 mod transport;
+#[path = "sync/undo.rs"]
+mod undo;

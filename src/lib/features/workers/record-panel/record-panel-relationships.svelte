@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	/**
 	 * Relationships as chips: the other Worker's Assessment dot and name. The chip
 	 * opens that Worker's record; its inline × takes the pair off both records at
@@ -44,9 +45,9 @@
 		/** Opens this Worker on the Mapping. */
 		onShowOnMapping?: (workerId: string) => void;
 		/** Puts one pair back, which is what a removal's Undo sends. */
-		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<void>;
+		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
 		/** Takes one pair off both records. */
-		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<void>;
+		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
 		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
 	} = $props();
@@ -91,20 +92,21 @@
 		// Both ids and the names are read now, for the same reason as in `remove`.
 		const workerId = worker.id;
 		const otherWorkerId = other.id;
-		const summary = m.workers_relationship_added({ worker: worker.name, other: other.name });
+		const workerName = worker.name;
+		const summary = m.workers_relationship_added({ worker: workerName, other: other.name });
 		const addPair = onAddRelationship;
-		const removePair = onRemoveRelationship;
 
 		saving = true;
 		const report = await runSingleEdit({
 			workerId,
+			workerName,
 			apply: async () => {
-				await addPair(workerId, otherWorkerId);
+				const edit = await addPair(workerId, otherWorkerId);
 				const wsId = page.data.worksite?.id;
 				if (wsId) recentRelationship.publish(wsId, workerId, otherWorkerId);
+				return edit;
 			},
-			restore: async () => {
-				await removePair(workerId, otherWorkerId);
+			onUndone: () => {
 				const wsId = page.data.worksite?.id;
 				if (wsId) recentRelationship.discardPair(wsId, workerId, otherWorkerId);
 			},
@@ -136,13 +138,14 @@
 		removing = otherWorkerId;
 		const report = await runSingleEdit({
 			workerId,
+			workerName: worker.name,
 			apply: async () => {
-				await onRemoveRelationship(workerId, otherWorkerId);
+				const edit = await onRemoveRelationship(workerId, otherWorkerId);
 				const wsId = page.data.worksite?.id;
 				if (wsId) recentRelationship.discardPair(wsId, workerId, otherWorkerId);
+				return edit;
 			},
-			restore: async () => {
-				await onAddRelationship(workerId, otherWorkerId);
+			onUndone: () => {
 				const wsId = page.data.worksite?.id;
 				if (wsId) recentRelationship.publish(wsId, workerId, otherWorkerId);
 			},

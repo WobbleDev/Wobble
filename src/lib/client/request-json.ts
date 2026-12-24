@@ -67,6 +67,22 @@ export async function requestJson<T>(
 	return decode(await parseApiResponse(response, fallbackMessage));
 }
 
+/** The number the core gave a saved edit, which Undo takes; null when nothing changed. */
+export type EditNumber = number | null;
+
+/** Sends a write, and answers its reply body with the edit's number. */
+export async function requestEdit(
+	path: string,
+	init: RequestInit,
+	fallbackMessage: (status: number) => string
+): Promise<{ body: unknown; edit: EditNumber }> {
+	const response = await sendApiRequest(path, withActiveWorksiteHeader(init));
+	const body = await parseApiResponse(response, fallbackMessage);
+	const edit = response.headers.get('x-wobble-edit');
+
+	return { body, edit: edit === null ? null : Number(edit) };
+}
+
 /** Sends a request whose reply body no caller reads, confirming only that it succeeded. */
 export async function requestVoid(
 	path: string,

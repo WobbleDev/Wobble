@@ -5,6 +5,7 @@
  */
 import { getContext, setContext } from 'svelte';
 import { ApiError } from '#lib/client/api-error.ts';
+import type { EditNumber } from '#lib/client/request-json.ts';
 import type { AssessmentOption, Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { assessmentsKept, bulkCopy } from './copy.ts';
@@ -20,11 +21,9 @@ export type WorkerEditsHost = {
 		workerId: string,
 		assessment: AssessmentOption,
 		expected?: AssessmentOption
-	) => Promise<{ previousAssessment: AssessmentOption }>;
+	) => Promise<{ previousAssessment: AssessmentOption; edit: EditNumber }>;
 	/** Saves one of the free-text fields; the core validates it. */
-	writeText: (workerId: string, field: WorkerTextField, value: string) => Promise<unknown>;
-	/** Puts a Phone back as it was, even one that today's format refuses. */
-	restorePhone: (workerId: string, value: string) => Promise<unknown>;
+	writeText: (workerId: string, field: WorkerTextField, value: string) => Promise<EditNumber>;
 	/** Reads the Worksite again. Runs once per edit or batch, after the writes. */
 	refresh: () => Promise<void>;
 };
@@ -38,7 +37,7 @@ export function textFieldLabel(field: WorkerTextField): string {
 export type WorkerEdits = ReturnType<typeof createWorkerEdits>;
 
 export function createWorkerEdits(host: WorkerEditsHost) {
-	/** One Worker's change and its way back, which never writes over a later Assessment. */
+	/** One Worker's part of a bulk change, whose way back never writes over a later Assessment. */
 	function change(workerId: string, assessment: AssessmentOption) {
 		let replaced: AssessmentOption;
 		return {
@@ -65,30 +64,26 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 		): Promise<DataTableEditReport> {
 			const { id, name } = worker;
 			return runSingleEdit({
-				...change(id, assessment),
-				keptMessage: () => m.workers_undo_assessment_kept({ worker: name }),
+				workerId: id,
+				workerName: name,
+				apply: async () => (await host.writeAssessment(id, assessment)).edit,
 				refresh: host.refresh,
 				summary: m.workers_field_saved({ worker: name, field: m.workers_field_assessment() }),
 				fallback: m.workers_assessment_save_failed()
 			});
 		},
 
-		/** Sets one of a Worker's text fields. Its Undo writes back the value the page held. */
+		/** Sets one of a Worker's text fields. */
 		setText(
-			worker: Pick<Worker, 'id' | 'name' | WorkerTextField>,
+			worker: Pick<Worker, 'id' | 'name'>,
 			key: WorkerTextField,
 			value: string
 		): Promise<DataTableEditReport> {
-			const { id, name, [key]: previous } = worker;
+			const { id, name } = worker;
 			const field = textFieldLabel(key);
 			return runSingleEdit({
-				apply: async () => {
-					await host.writeText(id, key, value);
-				},
-				restore: async () => {
-					if (key === 'phone') await host.restorePhone(id, previous);
-					else await host.writeText(id, key, previous);
-				},
+				workerName: name,
+				apply: () => host.writeText(id, key, value),
 				refresh: host.refresh,
 				summary: m.workers_field_saved({ worker: name, field }),
 				fallback: m.workers_field_save_fallback({ field })
@@ -108,7 +103,7 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 				copy,
 				keptMessage: (kept, total) =>
 					total === 1
-						? m.workers_undo_assessment_kept({ worker: workers[0].name })
+						? m.workers_undo_kept({ worker: workers[0].name })
 						: assessmentsKept(kept, total)
 			});
 		}

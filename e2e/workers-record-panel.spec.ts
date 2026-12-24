@@ -529,7 +529,7 @@ test.describe('Attribute Undo after selecting another Worker', () => {
 				await editor(page).getByLabel(pick).check();
 				const sent = page.waitForRequest((sending) => sending.method() === 'PATCH');
 				await editor(page).getByRole('button', { name: 'Save' }).click();
-				const adaUrl = (await sent).url();
+				await sent;
 
 				if (!saveLandsLate) await expect(status).toContainText("Saved Ada Lovelace's");
 				await selectWorker(page, 'Grace Hopper');
@@ -538,9 +538,7 @@ test.describe('Attribute Undo after selecting another Worker', () => {
 				release();
 				await expect(status).toContainText("Saved Ada Lovelace's");
 
-				const undone = page.waitForRequest((sending) => sending.method() === 'PATCH');
 				await status.getByRole('button', { name: 'Undo' }).click();
-				expect((await undone).url()).toBe(adaUrl);
 				await expect(status).toContainText('Undone');
 				await expect(attributeReading(grace, field)).toHaveText(gracesOwn);
 				await selectWorker(page, 'Ada Lovelace');
@@ -737,7 +735,7 @@ test('a commit that changes nothing writes nothing and reports nothing', async (
 /**
  * Phone entry (ticket 01): the field is a digits-only mask that lays the number out
  * `(555) 010-0100`, saves empty or complete, refuses an incomplete one in the UI's
- * own words, and sends the previous stored value back through the restore patch on Undo.
+ * own words. Undo puts the previous stored value back, formatted or not.
  */
 test.describe('Phone entry (ticket 01)', () => {
 	/** Opens Ada's Phone editor. The seeded phone is the legacy, non-number "555-0100". */

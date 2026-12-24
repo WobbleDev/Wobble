@@ -67,7 +67,8 @@ const supported = [
 	'POST /api/languages',
 	'POST /api/configuration/abbreviations',
 	'PATCH /api/workers/{id} attributeId',
-	'PATCH /api/workers/{id} assessment'
+	'PATCH /api/workers/{id} assessment',
+	'POST /api/undo'
 ];
 
 /** Refusals the mock cannot meet: its database is always unlocked and of this version. */
@@ -94,6 +95,13 @@ function recordedAttributes() {
  */
 function arrange(example: ResponseFixture) {
 	const backend = createMockBackend();
+	if (example.path === '/api/undo') {
+		// The core recorded the Undo of the first edit it was asked about.
+		const { worker } = backend.handle('POST', '/api/workers', { name: 'Ada Lovelace' }).body as {
+			worker: { id: string };
+		};
+		backend.handle('PATCH', `/api/workers/${worker.id}`, { field: 'name', value: 'Ada Byron' });
+	}
 	if (example.method !== 'PATCH') return { backend, path: example.path, core: example.body };
 	const { worker: recorded, ...rest } = example.body as { worker: { id: string; name: string } };
 	backend.handle('PUT', '/api/attributes', recordedAttributes());
@@ -130,7 +138,11 @@ describe('the ui suite mock backend', () => {
 		for (const example of edits) {
 			const { backend, path, core } = arrange(example);
 			const reply = backend.handle('PATCH', path, example.requestBody);
-			expect(reply).toEqual({ status: example.status, body: core });
+			expect({ status: reply.status, body: reply.body }).toEqual({
+				status: example.status,
+				body: core
+			});
+			expect(reply.headers).toHaveProperty('x-wobble-edit');
 			const { workers } = backend.handle('GET', '/api/dataset').body as { workers: unknown[] };
 			expect(workers).toEqual([(core as { worker: unknown }).worker]);
 		}
@@ -156,7 +168,12 @@ describe('the ui suite mock backend', () => {
 			compared.push(code);
 			expect(reply, code).toEqual({ status: example.status, body: example.body });
 		}
-		expect(compared).toEqual(['invalid_worker', 'assessment_changed', 'worker_not_found']);
+		expect(compared).toEqual([
+			'invalid_worker',
+			'undo_expired',
+			'assessment_changed',
+			'worker_not_found'
+		]);
 	});
 
 	it('refuses an Attribute edit that also names a field, as the core does', () => {
@@ -167,6 +184,32 @@ describe('the ui suite mock backend', () => {
 			status: 400,
 			body: { code: 'invalid_worker', message: 'Request must include an attribute ID and value.' }
 		});
+	});
+
+	it('puts back what an edit changed, and leaves a newer value, as the core does', () => {
+		const backend = createMockBackend();
+		const { worker } = backend.handle('POST', '/api/workers', { name: 'Ada Lovelace' }).body as {
+			worker: { id: string };
+		};
+		const rename = (value: string) => {
+			const patch = { field: 'name', value };
+			const { headers } = backend.handle('PATCH', `/api/workers/${worker.id}`, patch);
+			return Number(headers?.['x-wobble-edit']);
+		};
+		const names = () => {
+			const { workers } = backend.handle('GET', '/api/dataset').body as {
+				workers: { name: string }[];
+			};
+			return workers.map(({ name }) => name);
+		};
+		const undo = (edit: number) => backend.handle('POST', '/api/undo', { edit }).body;
+
+		const first = rename('Ada First');
+		const second = rename('Ada Second');
+		expect(undo(first)).toEqual({ restored: 0, kept: 1 });
+		expect(names()).toEqual(['Ada Second']);
+		expect(undo(second)).toEqual({ restored: 1, kept: 0 });
+		expect(names()).toEqual(['Ada First']);
 	});
 
 	it('refuses writes it does not model instead of reporting success', () => {

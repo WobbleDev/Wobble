@@ -30,6 +30,8 @@ pub struct Db {
     path: Option<PathBuf>,
     /// The one recent Worker merge Undo can reverse. It lives only in this process.
     merge_snapshot: std::cell::RefCell<Option<crate::worker_merge::MergeSnapshot>>,
+    /// The recent edits Undo can reverse. They live only in this process.
+    history: std::cell::RefCell<crate::edits::History>,
 }
 
 impl Db {
@@ -79,6 +81,7 @@ impl Db {
                 conn,
                 path: None,
                 merge_snapshot: Default::default(),
+                history: Default::default(),
             });
         }
         let live = Path::new(path);
@@ -136,6 +139,7 @@ impl Db {
             conn,
             path: Some(stored_path),
             merge_snapshot: Default::default(),
+            history: Default::default(),
         })
     }
 
@@ -150,6 +154,7 @@ impl Db {
             conn,
             path: Some(std::fs::canonicalize(path).map_err(|e| Error::Message(e.to_string()))?),
             merge_snapshot: Default::default(),
+            history: Default::default(),
         })
     }
 
@@ -164,6 +169,10 @@ impl Db {
 
     pub(crate) fn set_merge_snapshot(&self, snapshot: Option<crate::worker_merge::MergeSnapshot>) {
         *self.merge_snapshot.borrow_mut() = snapshot;
+    }
+
+    pub(crate) fn history(&self) -> &std::cell::RefCell<crate::edits::History> {
+        &self.history
     }
 
     pub fn conn(&self) -> &Connection {
