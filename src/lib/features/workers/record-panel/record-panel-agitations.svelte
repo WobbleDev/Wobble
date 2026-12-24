@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	/**
 	 * Agitations as chips, in the same style as Relationships. A chip's inline ×
 	 * unassigns the Agitation from this Worker only: the worksite's Agitation and
@@ -38,9 +39,9 @@
 		agitations: readonly Agitation[];
 		headingId: string;
 		/** Bound to this Worker by the panel: links one Agitation, which a removal's Undo sends. */
-		onAssignAgitation: (agitationId: string) => Promise<void>;
+		onAssignAgitation: (agitationId: string) => Promise<EditNumber>;
 		/** Bound to this Worker by the panel: unlinks one Agitation. */
-		onUnassignAgitation: (agitationId: string) => Promise<void>;
+		onUnassignAgitation: (agitationId: string) => Promise<EditNumber>;
 		/** Creates a worksite Agitation or returns its matching text. */
 		onCreateAgitation: (text: string) => Promise<Agitation>;
 		refresh: () => Promise<void>;
@@ -110,22 +111,20 @@
 			return true;
 		}
 
-		let agitationId: string | null = existing?.id ?? null;
 		const created = existing === undefined;
 		const assign = onAssignAgitation;
-		const unassign = onUnassignAgitation;
 		const create = onCreateAgitation;
-		const summary = m.workers_agitation_added({ worker: worker.name });
+		const workerName = worker.name;
+		const summary = m.workers_agitation_added({ worker: workerName });
 		saving = true;
 		errorMessage = '';
 		const report = await runSingleEdit({
 			workerId: worker.id,
+			workerName,
 			apply: async () => {
 				const agitation = existing ?? (await create(text));
-				agitationId = agitation.id;
-				if (!worker.agitations.includes(agitation.id)) await assign(agitation.id);
+				if (!worker.agitations.includes(agitation.id)) return assign(agitation.id);
 			},
-			restore: () => (agitationId ? unassign(agitationId) : Promise.resolve()),
 			refresh,
 			summary,
 			fallback: m.workers_agitation_add_failed()
@@ -156,14 +155,13 @@
 		// status line's Undo runs, and that Undo must still name the Worker it started on.
 		const workerName = worker.name;
 		const agitationId = agitation.id;
-		const assign = onAssignAgitation;
 		const unassign = onUnassignAgitation;
 
 		removing = agitationId;
 		const report = await runSingleEdit({
 			workerId: worker.id,
+			workerName,
 			apply: () => unassign(agitationId),
-			restore: () => assign(agitationId),
 			refresh,
 			summary: m.workers_agitation_removed({ worker: workerName }),
 			fallback: m.workers_agitation_remove_failed()

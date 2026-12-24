@@ -7,7 +7,7 @@ use crate::db::Db;
 use crate::handle::{Request, Response};
 use crate::handlers::{
     attributes, auto_backup, backup, configuration, data, datasets, drafts, runtime, settings,
-    views, vocabulary, worker_merge, workers, worksite,
+    undo, views, vocabulary, worker_merge, workers, worksite,
 };
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
@@ -33,6 +33,7 @@ pub(crate) fn dispatch_keyed(
         ("DELETE", "/api/worksite") | ("POST", "/api/restore") | ("POST", "/api/erase")
     ) {
         db.set_merge_snapshot(None);
+        db.history().borrow_mut().clear();
     }
     let handled = match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
@@ -73,6 +74,7 @@ pub(crate) fn dispatch_keyed(
         ("POST", "/api/worker-merge/undo") => worker_merge::post_undo(db, request),
         ("POST", "/api/worker-merge/dismiss") => worker_merge::post_dismiss(db, request),
         ("POST", "/api/workers") => workers::post_worker(db, request, id_source),
+        ("POST", "/api/undo") => undo::post_undo(db, request),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/views") => views::get_views(db, request),
         ("POST", "/api/views") => edits::save(db, request_locale(request), || {

@@ -8,17 +8,17 @@ use wobble_core::router::dispatch;
 
 use crate::peers::{exchange, pair_after, request, Peer};
 
-struct Fixture {
-    a: Peer,
-    b: Peer,
-    worker: String,
-    other: String,
-    agitations: [String; 2],
-    languages: [String; 2],
+pub(crate) struct Fixture {
+    pub a: Peer,
+    pub b: Peer,
+    pub worker: String,
+    pub other: String,
+    pub agitations: [String; 2],
+    pub languages: [String; 2],
 }
 
 /// Two Workers, two Agitations, two Languages and two Attributes, on both devices.
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let (mut worker, mut other) = (String::new(), String::new());
     let (mut agitations, mut languages) = <([String; 2], [String; 2])>::default();
     let (a, b) = pair_after(|a| {
@@ -56,7 +56,7 @@ fn fixture() -> Fixture {
 
 /// One Worker as a device shows them, with every list in an order that does not depend on the
 /// device.
-fn record(peer: &Peer, id: &str) -> Value {
+pub(crate) fn record(peer: &Peer, id: &str) -> Value {
     let dataset = peer.call("GET", "/api/dataset", None);
     let mut worker = dataset["workers"]
         .as_array()
@@ -75,7 +75,7 @@ fn record(peer: &Peer, id: &str) -> Value {
     worker
 }
 
-fn send(peer: &Peer, method: &str, worker: &str, body: Value) -> u16 {
+pub(crate) fn send(peer: &Peer, method: &str, worker: &str, body: Value) -> u16 {
     let path = format!("/api/workers/{worker}");
     dispatch(
         &peer.db,
@@ -85,7 +85,7 @@ fn send(peer: &Peer, method: &str, worker: &str, body: Value) -> u16 {
     .status
 }
 
-fn patch(peer: &Peer, worker: &str, body: Value) {
+pub(crate) fn patch(peer: &Peer, worker: &str, body: Value) {
     assert_eq!(send(peer, "PATCH", worker, body.clone()), 200, "{body}");
 }
 
@@ -102,7 +102,7 @@ fn reaches_b_once(f: &Fixture, what: &str, method: &str, body: Value) {
     assert_eq!(f.b.drain().len(), 0, "{what}: sent back");
 }
 
-fn note(peer: &Peer, worker: &str) -> Value {
+pub(crate) fn note(peer: &Peer, worker: &str) -> Value {
     record(peer, worker)["notes"][0].clone()
 }
 
@@ -136,12 +136,10 @@ fn every_kind_of_change_reaches_the_other_device_in_one_envelope() {
         "an edited note",
         action("notes", "edit", json!({ "id": id, "text": "Asked twice" })),
     );
-    let deleted = note(&f.a, &f.worker);
     patch(
         "a deleted note",
         action("notes", "delete", json!({ "id": id })),
     );
-    patch("a restored note", action("notes", "restore", deleted));
     patch("agitations", field("agitations", json!([pay])));
     patch(
         "an assigned agitation",

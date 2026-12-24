@@ -6,8 +6,7 @@
 	 * or Cancel puts it back. Delete takes the Note off at once and reports it in
 	 * the status line, whose Undo puts the exact Note back. The written time never
 	 * changes; the core marks it edited only when the text really
-	 * changed, and Undo restores the earlier edit time exactly. An open edit is a
-	 * draft, so selecting another Worker saves it.
+	 * changed. An open edit is a draft, so selecting another Worker saves it.
 	 */
 	import { getContext, onMount, tick } from 'svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -21,6 +20,7 @@
 	import { runSingleEdit } from '../data-table/bulk-actions/bulk-actions.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import type { Worker, WorkerNote, WorkerNoteEdit } from '#lib/domain-vocabulary.ts';
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import { getPanelDraft } from './panel-draft-state.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -39,17 +39,14 @@
 		note,
 		onEdit,
 		onDelete,
-		onRestore,
 		onDeleted,
 		refresh,
 		onSaved
 	}: {
 		worker: Worker;
 		note: WorkerNote;
-		onEdit: (edit: WorkerNoteEdit) => Promise<void>;
-		onDelete: (noteId: string) => Promise<void>;
-		/** Puts this Note back exactly as it was, which is what its Undo sends. */
-		onRestore: (note: WorkerNote) => Promise<void>;
+		onEdit: (edit: WorkerNoteEdit) => Promise<EditNumber>;
+		onDelete: (noteId: string) => Promise<EditNumber>;
 		/** Where focus goes once this Note's own control has left the page. */
 		onDeleted?: () => void;
 		refresh: () => Promise<void>;
@@ -97,19 +94,13 @@
 			return false;
 		}
 
-		const before: WorkerNoteEdit = {
-			id: note.id,
-			text: note.text,
-			editedAt: note.editedAt ?? null
-		};
 		saving = true;
 		errorMessage = '';
-		// Snapshot the write: Undo must reach this Worker after the selection moves.
 		const edit = onEdit;
 		const report = await runSingleEdit({
 			workerId: worker.id,
+			workerName: worker.name,
 			apply: () => edit({ id: note.id, text: text.trim() }),
-			restore: () => edit(before),
 			refresh,
 			summary: m.workers_note_saved({ worker: worker.name }),
 			fallback: m.workers_note_save_failed()
@@ -126,23 +117,18 @@
 		return true;
 	}
 
-	/**
-	 * Takes the Note off the record and reports it. Its Undo sends the whole Note
-	 * back — id, written time and edit time included — so the record reads exactly
-	 * as it did before.
-	 */
+	/** Takes the Note off the record and reports it. */
 	async function remove(): Promise<boolean> {
 		if (saving) return false;
 
 		saving = true;
 		errorMessage = '';
 		const takeOff = onDelete;
-		const putBack = onRestore;
-		const removed = note;
+		const removedId = note.id;
 		const report = await runSingleEdit({
 			workerId: worker.id,
-			apply: () => takeOff(removed.id),
-			restore: () => putBack(removed),
+			workerName: worker.name,
+			apply: () => takeOff(removedId),
 			refresh,
 			summary: m.workers_note_deleted({ worker: worker.name }),
 			fallback: m.workers_note_delete_failed()

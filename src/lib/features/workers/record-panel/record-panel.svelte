@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	/**
 	 * The permanent record panel: a glass rail beside the Workers table. It owns
@@ -20,7 +21,6 @@
 		Worker,
 		WorkerAttributeValue,
 		WorkerAttributeValues,
-		WorkerNote,
 		WorkerNoteEdit,
 		WorkerNoteInput
 	} from '#lib/domain-vocabulary.ts';
@@ -72,7 +72,7 @@
 		/** The Worksite's Languages, to pick a Worker's from. */
 		languages?: readonly Language[];
 		/** Writes the Worker's whole Language list. */
-		onUpdateLanguages?: (workerId: string, languageIds: string[]) => Promise<void>;
+		onUpdateLanguages?: (workerId: string, languageIds: string[]) => Promise<EditNumber>;
 		/** Opens the Worker on the Mapping. */
 		onShowOnMapping?: (workerId: string) => void;
 		/** The list the record was opened from: Previous and Next, and the way back. */
@@ -86,24 +86,22 @@
 			workerId: string,
 			attributeId: string,
 			value: WorkerAttributeValue
-		) => Promise<void>;
+		) => Promise<EditNumber>;
 		/** Adds a Note and answers the stored record. */
-		onAddNote: (workerId: string, note: WorkerNoteInput) => Promise<Worker>;
+		onAddNote: (workerId: string, note: WorkerNoteInput) => Promise<EditNumber>;
 		/** Takes one Note off the Worker by id. */
-		onDeleteNote: (workerId: string, noteId: string) => Promise<void>;
+		onDeleteNote: (workerId: string, noteId: string) => Promise<EditNumber>;
 		/** Deletes the Worker and their Relationships. */
 		onDeleteWorker: (workerId: string) => Promise<void>;
-		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<void>;
-		/** Puts a deleted Note back exactly as it was, which is what its Undo sends. */
-		onRestoreNote: (workerId: string, note: WorkerNote) => Promise<void>;
+		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<EditNumber>;
 		/** Adds one Relationship pair. */
-		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<void>;
+		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
 		/** Removes one Relationship pair. */
-		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<void>;
+		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
 		/** Links one Agitation to a Worker. */
-		onAssignAgitation: (workerId: string, agitationId: string) => Promise<void>;
+		onAssignAgitation: (workerId: string, agitationId: string) => Promise<EditNumber>;
 		/** Unlinks one Agitation from a Worker. */
-		onUnassignAgitation: (workerId: string, agitationId: string) => Promise<void>;
+		onUnassignAgitation: (workerId: string, agitationId: string) => Promise<EditNumber>;
 		/** Creates a worksite Agitation or returns the existing text match. */
 		onCreateAgitation: (text: string) => Promise<Agitation>;
 		/** Reloads the Workers table once a panel write has landed. */
@@ -143,7 +141,6 @@
 		onDeleteNote,
 		onDeleteWorker,
 		onEditNote,
-		onRestoreNote,
 		onAddRelationship,
 		onRemoveRelationship,
 		onAssignAgitation,
@@ -492,7 +489,6 @@
 					onAddNote={forWorker(worker.id, onAddNote)}
 					onDeleteNote={forWorker(worker.id, onDeleteNote)}
 					onEditNote={forWorker(worker.id, onEditNote)}
-					onRestoreNote={forWorker(worker.id, onRestoreNote)}
 					refresh={onRefresh}
 					onSaved={onEditSaved}
 				/>

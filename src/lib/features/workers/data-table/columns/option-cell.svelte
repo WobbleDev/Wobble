@@ -8,6 +8,7 @@
 	import { createDataTableActionState } from '../bulk-actions/action-state.svelte.ts';
 	import type { DataTableEditReport } from '../features.ts';
 	import { runSingleEdit } from '../bulk-actions/bulk-actions.ts';
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import type { OptionChoice } from '../../answers.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatList } from '#lib/i18n/format.ts';
@@ -39,11 +40,8 @@
 
 	/** The cell runs the edit itself, from a write and a refresh. */
 	type WriteProps<T> = {
-		/**
-		 * Saves the choice. It may answer its own way back (an edit that restores a
-		 * stored snapshot); without one, Undo re-saves the previous value.
-		 */
-		onUpdate: (value: T) => Promise<void | (() => Promise<void>)>;
+		/** Saves the choice and answers the edit's number. */
+		onUpdate: (value: T) => Promise<EditNumber>;
 		/** Kept apart from `onUpdate` so a reload failure is not a write failure. */
 		refresh: () => Promise<void>;
 		onEdit?: undefined;
@@ -126,16 +124,12 @@
 		else if (!saved) props.onFailed?.(fallbackMessage);
 	}
 
-	function commit(
-		apply: () => Promise<void>,
-		restore: () => Promise<void>,
-		refresh: () => Promise<void>
-	) {
+	function commit(apply: () => Promise<EditNumber>, refresh: () => Promise<void>) {
 		return run(() =>
 			runSingleEdit({
 				workerId: props.workerId,
+				workerName: props.workerName,
 				apply,
-				restore,
 				refresh,
 				summary: savedMessage,
 				fallback: fallbackMessage
@@ -159,35 +153,19 @@
 			return;
 		}
 
-		// Snapshot the write: Undo must reach the Worker this edit started on (ticket 25).
 		const update = props.onUpdate;
-		const previous = props.selected;
-
-		let undo: (() => Promise<void>) | undefined;
-		await commit(
-			async () => {
-				const way = await update(option);
-				if (typeof way === 'function') undo = way;
-			},
-			() => (undo ? undo() : update(previous).then(() => undefined)),
-			props.refresh
-		);
+		await commit(() => update(option), props.refresh);
 	}
 
 	async function updateMulti(option: string, checked: boolean) {
 		if (props.type !== 'multi' || updateState.pending) return;
 
-		const previous = [...props.selected];
 		const update = props.onUpdate;
 		const values = checked
 			? [...props.selected, option]
 			: props.selected.filter((value) => value !== option);
 
-		await commit(
-			() => update(values).then(() => undefined),
-			() => update(previous).then(() => undefined),
-			props.refresh
-		);
+		await commit(() => update(values), props.refresh);
 	}
 </script>
 

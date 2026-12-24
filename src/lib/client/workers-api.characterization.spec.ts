@@ -27,7 +27,7 @@ import {
 	createWorker,
 	deleteWorker,
 	editWorkerNote,
-	restoreWorkerField,
+	undoEdit,
 	updateWorkerAssessment,
 	updateWorkerAttribute,
 	updateWorkerLanguages
@@ -91,12 +91,12 @@ const cases: Case[] = [
 		refused: 'Could not save languages (HTTP 500).'
 	},
 	{
-		name: 'restoreWorkerField',
-		call: () => restoreWorkerField('w1', 'phone', '555-0100'),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'phone', value: '555-0100', action: 'restore' },
-		refused: 'Could not put the phone back (HTTP 500).'
+		name: 'undoEdit',
+		call: () => undoEdit(7),
+		method: 'POST',
+		path: '/api/undo',
+		body: { edit: 7 },
+		refused: 'Could not undo that change (HTTP 500).'
 	},
 	{
 		name: 'editWorkerNote',

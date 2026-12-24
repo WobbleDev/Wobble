@@ -4,30 +4,21 @@
 	import { columnsKey, createColumns } from '#lib/features/workers/data-table/columns/columns.ts';
 	import { createAgitation as createAgitationRequest } from '#lib/client/configuration-api.ts';
 	import {
-		addWorkerNote as addWorkerNoteRequest,
-		addWorkerRelationship as addWorkerRelationshipRequest,
-		assignWorkerAgitation as assignWorkerAgitationRequest,
+		addWorkerNote,
+		addWorkerRelationship,
+		assignWorkerAgitation,
 		createWorker as createWorkerRequest,
 		deleteWorker as deleteWorkerRequest,
-		deleteWorkerNote as deleteWorkerNoteRequest,
-		editWorkerNote as editWorkerNoteRequest,
-		removeWorkerRelationship as removeWorkerRelationshipRequest,
-		restoreWorkerNote as restoreWorkerNoteRequest,
-		unassignWorkerAgitation as unassignWorkerAgitationRequest,
+		deleteWorkerNote,
+		editWorkerNote,
+		removeWorkerRelationship,
+		unassignWorkerAgitation,
 		updateWorkerAssessment,
-		updateWorkerAttribute as updateWorkerAttributeRequest,
-		updateWorkerField as updateWorkerFieldRequest,
-		updateWorkerLanguages as updateWorkerLanguagesRequest,
-		restoreWorkerField
+		updateWorkerAttribute,
+		updateWorkerField,
+		updateWorkerLanguages
 	} from '#lib/client/worker-writes-api.ts';
-	import type {
-		Agitation,
-		WorkerAttributeValue,
-		WorkerAttributeValues,
-		WorkerNote,
-		WorkerNoteEdit,
-		WorkerNoteInput
-	} from '#lib/domain-vocabulary.ts';
+	import type { Agitation, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { createFirstWorkerLink } from '#lib/shared/workers/first-worker-link.svelte.ts';
@@ -44,8 +35,7 @@
 	setWorkerEdits(
 		createWorkerEdits({
 			writeAssessment: updateWorkerAssessment,
-			writeText: updateWorkerFieldRequest,
-			restorePhone: (workerId, phone) => restoreWorkerField(workerId, 'phone', phone),
+			writeText: updateWorkerField,
 			refresh: () => activeWorksite.refresh()
 		})
 	);
@@ -82,30 +72,6 @@
 	// A legacy link's q, sel and worker are ignored and stripped with the filter
 	// normalization; the open record comes from private renderer memory or a user action.
 
-	function updateAttribute(workerId: string, attributeId: string, value: WorkerAttributeValue) {
-		return updateWorkerAttributeRequest(workerId, attributeId, value);
-	}
-
-	function updateLanguages(workerId: string, languageIds: string[]) {
-		return updateWorkerLanguagesRequest(workerId, languageIds);
-	}
-
-	function addNote(workerId: string, note: WorkerNoteInput) {
-		return addWorkerNoteRequest(workerId, note);
-	}
-
-	async function editNote(workerId: string, edit: WorkerNoteEdit) {
-		await editWorkerNoteRequest(workerId, edit);
-	}
-
-	async function deleteNote(workerId: string, noteId: string) {
-		await deleteWorkerNoteRequest(workerId, noteId);
-	}
-
-	async function restoreNote(workerId: string, note: WorkerNote) {
-		await restoreWorkerNoteRequest(workerId, note);
-	}
-
 	function deleteWorker(workerId: string) {
 		return deleteWorkerRequest(workerId);
 	}
@@ -116,22 +82,6 @@
 
 	function createWorker(name: string, attributes: WorkerAttributeValues) {
 		return createWorkerRequest(name, attributes);
-	}
-
-	async function addRelationship(workerId: string, otherWorkerId: string) {
-		await addWorkerRelationshipRequest(workerId, otherWorkerId);
-	}
-
-	async function removeRelationship(workerId: string, otherWorkerId: string) {
-		await removeWorkerRelationshipRequest(workerId, otherWorkerId);
-	}
-
-	async function assignAgitation(workerId: string, agitationId: string) {
-		await assignWorkerAgitationRequest(workerId, agitationId);
-	}
-
-	async function unassignAgitation(workerId: string, agitationId: string) {
-		await unassignWorkerAgitationRequest(workerId, agitationId);
 	}
 </script>
 
@@ -144,16 +94,15 @@
 		languages={data.languages}
 		{initialFilters}
 		{person}
-		onUpdateAttribute={updateAttribute}
-		onUpdateLanguages={updateLanguages}
-		onAddNote={addNote}
-		onDeleteNote={deleteNote}
-		onEditNote={editNote}
-		onRestoreNote={restoreNote}
-		onAddRelationship={addRelationship}
-		onRemoveRelationship={removeRelationship}
-		onAssignAgitation={assignAgitation}
-		onUnassignAgitation={unassignAgitation}
+		onUpdateAttribute={updateWorkerAttribute}
+		onUpdateLanguages={updateWorkerLanguages}
+		onAddNote={addWorkerNote}
+		onDeleteNote={deleteWorkerNote}
+		onEditNote={editWorkerNote}
+		onAddRelationship={addWorkerRelationship}
+		onRemoveRelationship={removeWorkerRelationship}
+		onAssignAgitation={assignWorkerAgitation}
+		onUnassignAgitation={unassignWorkerAgitation}
 		onCreateAgitation={createAgitation}
 		onCreateWorker={createWorker}
 		onDeleteWorker={deleteWorker}

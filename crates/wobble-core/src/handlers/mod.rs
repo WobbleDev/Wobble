@@ -12,6 +12,7 @@ pub(crate) mod diagnostics;
 pub(crate) mod drafts;
 pub(crate) mod runtime;
 pub(crate) mod settings;
+pub(crate) mod undo;
 pub(crate) mod views;
 pub(crate) mod vocabulary;
 pub(crate) mod worker_merge;

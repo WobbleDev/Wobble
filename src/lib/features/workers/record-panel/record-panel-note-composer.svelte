@@ -15,6 +15,7 @@
 	import { runSingleEdit } from '../data-table/bulk-actions/bulk-actions.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import type { Worker, WorkerNoteInput } from '#lib/domain-vocabulary.ts';
+	import type { EditNumber } from '#lib/client/request-json.ts';
 	import { getPanelDraft } from './panel-draft-state.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -25,15 +26,12 @@
 	let {
 		worker,
 		onAdd,
-		onDelete,
 		refresh,
 		onSaved
 	}: {
 		worker: Worker;
-		/** Adds the Note and answers the stored record, so its new id can be found. */
-		onAdd: (note: WorkerNoteInput) => Promise<Worker>;
-		/** Takes one Note off by id; the way back from an add. */
-		onDelete: (noteId: string) => Promise<void>;
+		/** Adds the Note and answers the edit's number. */
+		onAdd: (note: WorkerNoteInput) => Promise<EditNumber>;
 		refresh: () => Promise<void>;
 		onSaved?: (report: DataTableEditReport) => void;
 	} = $props();
@@ -65,21 +63,13 @@
 		if (!typed) return true;
 
 		const note: WorkerNoteInput = { text: text.trim() };
-		// The Notes the record already held, so the added one can be named for Undo.
-		const before = new Set(worker.notes.map((existing) => existing.id));
-		let addedId: string | null = null;
-		// Snapshot the writes: Undo must reach this Worker after the selection moves.
 		const add = onAdd;
-		const takeOff = onDelete;
 
 		saving = true;
 		errorMessage = '';
 		const report = await runSingleEdit({
-			apply: async () => {
-				const stored = await add(note);
-				addedId = stored.notes.find((candidate) => !before.has(candidate.id))?.id ?? null;
-			},
-			restore: () => (addedId === null ? Promise.resolve() : takeOff(addedId)),
+			workerName: worker.name,
+			apply: () => add(note),
 			refresh,
 			summary: m.workers_note_added({ worker: worker.name }),
 			fallback: m.workers_note_add_failed()

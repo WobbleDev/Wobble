@@ -528,6 +528,18 @@
   },
   {
     "method": "POST",
+    "path": "/api/undo",
+    "requestBody": {
+      "edit": 1
+    },
+    "status": 200,
+    "body": {
+      "kept": 0,
+      "restored": 1
+    }
+  },
+  {
+    "method": "POST",
     "path": "/api/erase",
     "requestBody": {
       "confirm": "erase"
@@ -549,6 +561,18 @@
     "body": {
       "code": "invalid_worker",
       "message": "Request must include an attribute ID and value."
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/undo",
+    "requestBody": {
+      "edit": 0
+    },
+    "status": 409,
+    "body": {
+      "code": "undo_expired",
+      "message": "This edit can no longer be undone."
     }
   },
   {

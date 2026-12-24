@@ -197,12 +197,34 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         Some(&worksite_id),
         Some(json!({ "field": "assessment", "value": "Supporter" })),
     );
+    // The edit to undo is setup, not an example. Its number depends on what else the process
+    // has saved, so the fixture names it 1, as a mock's first edit is.
+    let renamed = dispatch(
+        &db,
+        &request(
+            "PATCH",
+            &worker_path,
+            Some(&worksite_id),
+            Some(json!({ "field": "name", "value": "Ada Byron" })),
+        ),
+        &ids,
+    );
+    let edit: u64 = renamed
+        .headers
+        .iter()
+        .find(|(name, _)| name == "x-wobble-edit")
+        .and_then(|(_, id)| id.parse().ok())
+        .expect("the saved edit's number");
+    record("POST", "/api/undo", None, Some(json!({ "edit": edit })));
     record(
         "POST",
         "/api/erase",
         None,
         Some(json!({ "confirm": "erase" })),
     );
+
+    let undone = fixtures.iter_mut().find(|f| f.path == "/api/undo");
+    undone.expect("the Undo example").request_body = json!({ "edit": 1 });
 
     drop(db);
     remove_database(&db_path);
@@ -256,6 +278,11 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     let body = json!({ "field": "attribute", "attributeId": "department", "value": "" });
     let resp = send("PATCH", &worker_path, body.clone());
     keep("PATCH", &worker_path, body, 400, resp);
+
+    // No edit is numbered 0.
+    let body = json!({ "edit": 0 });
+    let resp = send("POST", "/api/undo", body.clone());
+    keep("POST", "/api/undo", body, 409, resp);
 
     let body = json!({ "field": "assessment", "value": "Supporter", "expected": "Leader" });
     let resp = send("PATCH", &worker_path, body.clone());
