@@ -272,6 +272,120 @@ fn an_answer_picked_offline_that_the_other_device_merged_away_ends_on_the_kept_o
     }
 }
 
+/// One save deletes or merges an answer a Worker holds and moves another one they hold away.
+#[test]
+fn a_held_answer_removed_and_another_moved_in_one_save_leave_the_worker_readable() {
+    for merge in [false, true] {
+        let f = fixture();
+        let [ada, ..] = &f.workers;
+        save(
+            &f.a,
+            changed(&f.a, |all| options(all, SKILLS).push(answer("keys"))),
+        );
+        choose(&f.a, ada, SKILLS, json!(["lift", "first", "keys"]));
+        exchange(&f.a, &f.b);
+
+        reaches_b_once(&f, "remove one and move one", |a| {
+            let next = changed(a, |all| {
+                let lift = options(all, SKILLS).remove(0);
+                options(all, AREA).push(lift);
+                if merge {
+                    options(all, SKILLS)[0]["mergedInto"] = json!("keys");
+                } else {
+                    options(all, SKILLS).remove(0);
+                }
+            });
+            let replacement = if merge { json!("keys") } else { Value::Null };
+            reviewed_save(
+                a,
+                next,
+                json!({
+                    "removedAnswers": [{
+                        "attributeId": SKILLS, "answerId": "first",
+                        "holders": [{ "workerId": ada, "replacement": replacement }]
+                    }],
+                    "attributeMoves": [{ "sourceAttributeId": SKILLS, "answerId": "lift" }]
+                }),
+            );
+        });
+        let held = &shown(&f.a)["workers"][0];
+        assert_eq!(held[1][SKILLS], json!(["keys"]), "merge={merge}");
+    }
+}
+
+/// A Single-Select Attribute stores a list only while one of its groups is Multi-Select.
+#[test]
+fn removing_the_last_answer_of_a_multi_select_group_leaves_the_worker_readable() {
+    let f = fixture();
+    let [ada, ..] = &f.workers;
+    save(
+        &f.a,
+        changed(&f.a, |all| options(all, JOB)[2]["mode"] = json!("multi")),
+    );
+    choose(&f.a, ada, JOB, json!(["aisle"]));
+    exchange(&f.a, &f.b);
+
+    reaches_b_once(&f, "remove the last sub-value", |a| {
+        let next = changed(a, |all| {
+            options(all, JOB).retain(|one| one["id"] != "aisle")
+        });
+        reviewed_save(
+            a,
+            next,
+            json!({ "removedAnswers": [{
+                "attributeId": JOB, "answerId": "aisle",
+                "holders": [{ "workerId": ada, "replacement": "floor" }]
+            }] }),
+        );
+    });
+    assert_eq!(shown(&f.a)["workers"][0][1][JOB], "floor");
+}
+
+/// One device merges an answer and moves its sub-answer under the kept one; the other renames
+/// that sub-answer. Sent the other way round, the merge would take the sub-answer's entry with
+/// it, and the rename would be lost.
+#[test]
+fn a_rename_made_offline_survives_a_merge_of_the_answer_above_it() {
+    let f = fixture();
+    let merged = changed(&f.a, |all| {
+        let job = options(all, JOB);
+        job[2]["mergedInto"] = json!("sales");
+        job[3]["parentId"] = json!("sales");
+    });
+    save(&f.a, merged);
+    save(
+        &f.b,
+        changed(&f.b, |all| {
+            options(all, JOB)[3]["value"] = json!("Back aisle")
+        }),
+    );
+    exchange(&f.a, &f.b);
+
+    assert_eq!(shown(&f.b), shown(&f.a));
+    let mut all = attributes(&f.a);
+    let aisle = options(&mut all, JOB)
+        .iter()
+        .find(|one| one["id"] == "aisle")
+        .unwrap();
+    assert_eq!(aisle["value"], "Back aisle");
+    assert_eq!(aisle["parentId"], "sales");
+}
+
+/// The other device generates Short forms under the lists of the language the change was
+/// written in.
+#[test]
+fn an_attribute_save_sends_the_language_it_was_written_in() {
+    let f = fixture();
+    let added = changed(&f.a, |all| options(all, JOB).push(answer("stock")));
+    let mut put = request("PUT", "/api/attributes", &f.a.ws, Some(added));
+    put.headers
+        .push(("x-wobble-locale".to_owned(), "es-419".to_owned()));
+    assert_eq!(dispatch(&f.a.db, &put, &RandomId).status, 200);
+    f.b.receive_all(&f.a.drain());
+
+    assert_eq!(f.b.crdt().extract_raw_state().unwrap().locale, "es-419");
+}
+
 /// The write of an Attribute fails, and telling Sync fails after every row was written.
 #[test]
 fn an_attribute_save_that_fails_leaves_everything_and_sends_nothing() {
