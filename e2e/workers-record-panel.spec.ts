@@ -382,6 +382,9 @@ test('deleting the selected worker empties the panel', async ({ page, request })
 	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(0);
 	await expect(anyInspector(page)).toHaveCount(0);
 	await expect(panel(page)).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(1);
 });
 
 test('switching Worksite empties the panel', async ({ page, request }) => {

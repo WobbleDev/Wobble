@@ -80,7 +80,7 @@
 			attributeId: string,
 			value: WorkerAttributeValue
 		) => Promise<EditNumber>;
-		onDeleteWorker: (workerId: string) => Promise<void>;
+		onDeleteWorker: (workerId: string) => Promise<EditNumber>;
 		onUpdateLanguages: (workerId: string, languageIds: string[]) => Promise<EditNumber>;
 		/** Writes one of the Worker's free-text fields from the record panel. */
 		/** Adds a Note from the record panel, answering the stored record. */

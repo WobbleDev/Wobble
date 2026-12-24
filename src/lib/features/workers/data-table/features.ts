@@ -42,7 +42,7 @@ export type DataTableUndoResult = {
 
 /**
  * A record edit, reported so the table can confirm it and offer Undo. `undo` is absent when
- * nothing was saved or changed, and for a deletion.
+ * nothing was saved or changed.
  */
 export type DataTableEditReport = {
 	message: string;

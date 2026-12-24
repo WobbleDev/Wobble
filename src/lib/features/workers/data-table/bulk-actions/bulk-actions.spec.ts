@@ -252,7 +252,7 @@ describe('the Workers table bulk appliers', () => {
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
-	it('deletes the selection in one write and offers no Undo', async () => {
+	it('deletes the selection in one write, with one Undo', async () => {
 		const { bulk, saveBatch, refresh } = endpoints();
 
 		const report = await createBulkActions(bulk, copy).deleteWorkers(two);
@@ -265,7 +265,8 @@ describe('the Workers table bulk appliers', () => {
 				]
 			]
 		]);
-		expect(report).toEqual({ message: '2 workers deleted' });
+		// The rows are gone, so none is reported as changed until an Undo brings them back.
+		expect(report).toEqual({ message: '2 workers deleted', undo: expect.any(Function) });
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
@@ -404,7 +405,7 @@ describe('a single-Worker edit', () => {
 		expect(onUndone).toHaveBeenCalledTimes(1);
 	});
 
-	it('offers no Undo for a save with no edit number, as with deletion', async () => {
+	it('offers no Undo for a save with no edit number', async () => {
 		const f = fakes({ refreshFails: 1 });
 		const report = await runSingleEdit({
 			...base,

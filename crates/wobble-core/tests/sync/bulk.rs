@@ -188,3 +188,70 @@ fn a_bulk_delete_is_one_envelope() {
         assert_eq!(dataset["workers"], json!([]));
     }
 }
+
+/// Gives both Workers something of every kind, and ties them to each other.
+fn fill(f: &Fixture) {
+    let [pay, _] = &f.agitations;
+    let [tagalog, _] = &f.languages;
+    let changes = [
+        json!({ "field": "assessment", "value": "Leader" }),
+        json!({ "attributeId": "dept", "value": "d-foh" }),
+        json!({ "attributeId": "skills", "value": ["s-bar"] }),
+        json!({ "field": "languages", "value": [tagalog] }),
+        json!({ "field": "agitations", "action": "assign", "value": { "id": pay } }),
+        json!({ "field": "notes", "action": "add", "value": { "text": "Asked about the rota" } }),
+    ];
+    for change in changes {
+        for id in [&f.worker, &f.other] {
+            patch(&f.a, id, change.clone());
+        }
+    }
+    patch(
+        &f.a,
+        &f.worker,
+        json!({ "field": "relationships", "action": "add", "value": { "id": f.other } }),
+    );
+    exchange(&f.a, &f.b);
+}
+
+#[test]
+fn undo_of_a_delete_restores_everything_on_both_devices() {
+    let f = fixture();
+    fill(&f);
+    let before = shows(&f, &f.a);
+
+    let path = format!("/api/workers/{}", f.worker);
+    let response = dispatch(&f.a.db, &request("DELETE", &path, &f.a.ws, None), &RandomId);
+    let number = response.headers.iter().find(|(n, _)| n == "x-wobble-edit");
+    let edit = number.expect("the edit's number").1.parse().unwrap();
+    one_envelope(&f, "delete");
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 0 }));
+    one_envelope(&f, "undo of a delete");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(shows(&f, peer), before);
+    }
+
+    // Both at once, with the Relationship between them.
+    let edit = saved(&f.a, &each(&f, &json!({ "delete": true })));
+    one_envelope(&f, "bulk delete");
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 2, "kept": 0 }));
+    one_envelope(&f, "undo of a bulk delete");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(shows(&f, peer), before);
+    }
+}
+
+#[test]
+fn undo_of_a_delete_keeps_an_edit_the_other_device_had_made() {
+    let f = fixture();
+    fill(&f);
+    f.b.patch(&f.worker, "name", json!("Ada Renamed"));
+
+    let edit = saved(&f.a, &[json!({ "id": f.worker, "delete": true })]);
+    exchange(&f.a, &f.b);
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 0 }));
+    exchange(&f.a, &f.b);
+    for peer in [&f.a, &f.b] {
+        assert_eq!(record(peer, &f.worker)["name"], "Ada Renamed");
+    }
+}
