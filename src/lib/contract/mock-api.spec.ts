@@ -168,12 +168,7 @@ describe('the ui suite mock backend', () => {
 			compared.push(code);
 			expect(reply, code).toEqual({ status: example.status, body: example.body });
 		}
-		expect(compared).toEqual([
-			'invalid_worker',
-			'undo_expired',
-			'assessment_changed',
-			'worker_not_found'
-		]);
+		expect(compared).toEqual(['invalid_worker', 'undo_expired', 'worker_not_found']);
 	});
 
 	it('refuses an Attribute edit that also names a field, as the core does', () => {

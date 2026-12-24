@@ -276,7 +276,7 @@ test('a bulk Undo restores the Workers nobody has assessed again since', async (
 	await undoButton(page).click();
 
 	await expect(statusLine(page)).toContainText(
-		'Undone for 2 of 3 workers. The rest had a newer Assessment, which was left as it is.'
+		'Undone for 2 of 3 workers. The rest were changed again since, and left as they are.'
 	);
 	await expect(undoButton(page)).toHaveCount(0);
 	for (const [index, assessment] of ['Supporter', 'Activist', 'Supporter'].entries()) {

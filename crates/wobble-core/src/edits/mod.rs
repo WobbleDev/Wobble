@@ -1,6 +1,7 @@
 //! The one way an edit is saved. [`save`] opens the transaction, records every row the edit
 //! changes, tells Sync from that record and commits it all together. [`undo`] applies a record
-//! backwards the same way. Changes that arrive from Sync do not come through here, so they are
+//! backwards the same way, one part at a time: a bulk change has a part for each Worker, so a
+//! Worker changed since stays as it is and the others go back. Changes that arrive from Sync do not come through here, so they are
 //! never sent back or undone.
 
 mod feed;
@@ -91,42 +92,54 @@ pub(crate) fn save(
     Ok(response)
 }
 
-/// What [`undo`] did with an edit.
-#[derive(Debug, PartialEq)]
-pub(crate) enum Undone {
-    Restored,
-    /// Something newer is stored, or what the edit replaced no longer fits. Nothing changed.
-    Kept,
-    /// The edit is not remembered.
-    Expired,
+/// Starts a new part of the edit being saved, which [`undo`] restores or keeps on its own.
+pub(crate) fn part(conn: &Connection) -> Result<()> {
+    record::part(conn)
 }
 
-/// Puts back what edit `id` changed, all of it or none, and tells Sync. `locale` is as in
-/// [`save`].
-pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Undone> {
+/// What [`undo`] did with an edit, by part.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Undone {
+    pub(crate) restored: u32,
+    /// Parts left alone: something newer is stored, or what was replaced no longer fits.
+    pub(crate) kept: u32,
+}
+
+/// Puts back what edit `id` changed, each part all or nothing, and tells Sync once. `locale` is
+/// as in [`save`]. `None`: the edit is not remembered.
+pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Option<Undone>> {
     let done = {
         let history = db.history().borrow();
         let Some(edit) = history.get(id) else {
-            return Ok(Undone::Expired);
+            return Ok(None);
         };
-        let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-        record::start(&tx)?;
-        let applied = record::apply_backwards(&tx, edit)?;
-        let rows = record::finish(&tx)?;
-        if applied
-            && record::only_these(&rows, edit)
-            && still_reads(&tx, &rows)?
-            && !feed::takes_a_merged_worker(&tx, &rows)?
-        {
-            feed::tell_sync(&tx, locale, &rows, &[])?;
-            tx.commit()?;
-            Undone::Restored
-        } else {
-            Undone::Kept
+        let mut tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+        let mut done = Undone::default();
+        let mut restored = Vec::new();
+        for part in edit.chunk_by(|a, b| a.part == b.part).rev() {
+            // Dropped without a commit, it takes back what this part wrote.
+            let point = tx.savepoint()?;
+            record::start(&point)?;
+            let applied = record::apply_backwards(&point, part)?;
+            let rows = record::finish(&point)?;
+            if applied
+                && record::only_these(&rows, part)
+                && still_reads(&point, &rows)?
+                && !feed::takes_a_merged_worker(&point, &rows)?
+            {
+                point.commit()?;
+                restored.extend(rows);
+                done.restored += 1;
+            } else {
+                done.kept += 1;
+            }
         }
+        feed::tell_sync(&tx, locale, &restored, &[])?;
+        tx.commit()?;
+        done
     };
     db.history().borrow_mut().forget(id);
-    Ok(done)
+    Ok(Some(done))
 }
 
 /// Whether every Worker the Undo touched still decodes: an answer it put back may be gone.

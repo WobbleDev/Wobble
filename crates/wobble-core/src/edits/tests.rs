@@ -10,6 +10,16 @@ fn rows(db: &Db, sql: &str) -> i64 {
     db.conn().query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
+/// What Undo answers for an edit of one part.
+const PUT_BACK: Option<Undone> = Some(Undone {
+    restored: 1,
+    kept: 0,
+});
+const LEFT: Option<Undone> = Some(Undone {
+    restored: 0,
+    kept: 1,
+});
+
 /// The routes check before they write, so what an edit wrote before refusing is shown here.
 #[test]
 fn an_edit_that_answers_an_error_or_fails_after_writing_leaves_nothing() {
@@ -77,7 +87,7 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
         .execute_batch("INSERT INTO worker_relationships VALUES ('added', 'other')")
         .unwrap();
 
-    assert_eq!(undo(&db, "en", added).unwrap(), Undone::Kept);
+    assert_eq!(undo(&db, "en", added).unwrap(), LEFT);
     assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 2);
     assert_eq!(rows(&db, "SELECT count(*) FROM worker_relationships"), 1);
 }
@@ -95,7 +105,7 @@ fn erase_and_restore_forget_the_edits() {
             &CounterId::new(),
         );
 
-        assert_eq!(undo(&db, "en", added).unwrap(), Undone::Expired, "{path}");
+        assert_eq!(undo(&db, "en", added).unwrap(), None, "{path}");
     }
 }
 
@@ -180,7 +190,7 @@ fn an_undo_of_a_new_worker_leaves_one_whose_name_or_answer_has_changed() {
         // The changed answer still reads, so only the comparison stands in the way.
         db.conn().execute_batch(change).unwrap();
 
-        assert_eq!(undo(&db, "en", added).unwrap(), Undone::Kept, "{change}");
+        assert_eq!(undo(&db, "en", added).unwrap(), LEFT, "{change}");
         assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1, "{change}");
     }
 }
@@ -195,7 +205,7 @@ fn an_undo_of_a_delete_puts_the_worker_back_before_their_answers() {
     let path = format!("/api/workers/{worker}");
     let deleted = dispatch(&db, &request("DELETE", &path, None), &ids);
 
-    assert_eq!(undo(&db, "en", number(&deleted)).unwrap(), Undone::Restored);
+    assert_eq!(undo(&db, "en", number(&deleted)).unwrap(), PUT_BACK);
     assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1);
     assert_eq!(
         rows(&db, "SELECT count(*) FROM worker_attribute_values"),

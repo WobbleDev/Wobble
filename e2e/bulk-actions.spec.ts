@@ -347,62 +347,40 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	);
 });
 
-test('a batch that fails part-way reloads, counts what saved and undoes only that', async ({
-	page,
-	request
-}) => {
+test('a refused bulk change saves nothing for anyone and says so', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
-
-	// The second PATCH is refused; everything else reaches the core.
-	let patches = 0;
-	await page.route('**/api/workers/*', async (route) => {
-		if (route.request().method() !== 'PATCH') return route.continue();
-		patches += 1;
-		if (patches === 2) {
-			return route.fulfill({
-				status: 500,
-				contentType: 'application/json',
-				body: JSON.stringify({ message: 'Injected failure' })
-			});
-		}
-		return route.continue();
+	const workers = async () => {
+		const dataset = (await (await request.get('/api/dataset')).json()) as {
+			workers: { id: string; name: string; assessment: string }[];
+		};
+		return dataset.workers;
+	};
+	const sent: string[] = [];
+	page.on('request', (made) => {
+		if (made.method() !== 'GET') sent.push(`${made.method()} ${new URL(made.url()).pathname}`);
 	});
 
 	const bar = page.getByTestId('bulk-bar');
 	await checkbox(page, 'Ada Lovelace').check();
 	await checkbox(page, 'Grace Hopper').check();
+	// Grace is deleted behind the page, so the core refuses their entry, after Ada's.
+	const grace = (await workers()).find((worker) => worker.name === 'Grace Hopper')!;
+	expect((await request.delete(`/api/workers/${grace.id}`)).ok()).toBeTruthy();
 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Assessment' }).click();
 	await page.getByRole('menuitem', { name: 'Leader' }).click();
 
-	// The count is explicit and the endpoint's own failure stays visible.
-	await expect(page.getByText('Saved Assessment for 1 of 2 workers')).toBeVisible();
-	await expect(page.getByRole('alert')).toContainText('Some changes could not be saved.');
-
-	// The Workers table shows what the core holds, not what the batch hoped for.
-	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Leader');
-	await expect(cell(page, 'assessment', 'Grace Hopper')).toHaveText('Supporter');
-
-	const storedAssessment = async (name: string) => {
-		const dataset = (await (await request.get('/api/dataset')).json()) as {
-			workers: { name: string; assessment: string }[];
-		};
-		return dataset.workers.find((worker) => worker.name === name)?.assessment;
-	};
-
-	expect(await storedAssessment('Ada Lovelace')).toBe('Leader');
-	expect(await storedAssessment('Grace Hopper')).toBe('Supporter');
-
-	await page.getByRole('button', { name: 'Undo' }).click();
-
-	// Undo takes back the one update that saved, and only that one: the report
-	// becomes a restoration announcement and offers no further recovery.
-	await expect(page.getByText('Undone')).toBeVisible();
+	await expect(page.getByTestId('status-line')).toContainText(
+		'Could not set the assessment for 2 workers.'
+	);
+	await expect(page.getByRole('alert')).toContainText('Nothing was saved.');
 	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Supporter');
-	expect(await storedAssessment('Ada Lovelace')).toBe('Supporter');
-	expect(await storedAssessment('Grace Hopper')).toBe('Supporter');
+	expect((await workers()).find((worker) => worker.name === 'Ada Lovelace')?.assessment).toBe(
+		'Supporter'
+	);
+	expect(sent).toEqual(['POST /api/workers/batch']);
 });
 
 test('the record panel reads Notes, Relationships and Agitations in the rail and in the narrow sheet', async ({

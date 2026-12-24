@@ -433,7 +433,8 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 		if (method === 'POST' && path === '/api/undo') {
 			return undo(payload?.edit);
 		}
-		if (path.startsWith('/api/workers/')) {
+		// No `ui` test makes a bulk change, so it is left to the answer for an unrecorded request.
+		if (path.startsWith('/api/workers/') && path !== '/api/workers/batch') {
 			const id = path.slice('/api/workers/'.length);
 			const worker = workers.find((w) => w.id === id);
 			if (!worker) {
@@ -467,18 +468,7 @@ export function createMockBackend(newId: () => string = randomUUID): MockBackend
 			if (method === 'PATCH' && payload) {
 				return remembered(() => {
 					if (payload.field === 'assessment' && typeof payload.value === 'string') {
-						const previousAssessment = worker.assessment;
-						if (payload.expected !== undefined && payload.expected !== previousAssessment) {
-							return {
-								status: 409,
-								body: {
-									message: 'The assessment is not the expected one.',
-									code: 'assessment_changed'
-								}
-							};
-						}
 						worker.assessment = normalizeAssessment(payload.value);
-						return { status: 200, body: { worker, previousAssessment } };
 					} else if (
 						(payload.field === 'name' || payload.field === 'email' || payload.field === 'phone') &&
 						typeof payload.value === 'string'

@@ -100,6 +100,8 @@ pub(super) struct Fold {
 /// One row's net change. `old` is `None` for a new row, `new` for a deleted one.
 pub(super) struct Row {
     table: &'static Table,
+    /// Which [`part`] of the edit changed it. The rows of one part lie together.
+    pub(super) part: u32,
     pub(super) old: Option<Vec<Value>>,
     pub(super) new: Option<Vec<Value>>,
 }
@@ -323,6 +325,16 @@ pub(super) fn start(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Starts a new part of the edit being saved, one that [`super::undo`] can leave alone and
+/// still put the others back. Outside an edit it does nothing.
+pub(super) fn part(conn: &Connection) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO temp.edit_rows (t) SELECT -1 WHERE EXISTS (SELECT 1 FROM temp.edit_open)",
+    )?
+    .execute([])?;
+    Ok(())
+}
+
 /// Says that the edit being saved merges `folded` into `kept`. Outside an edit it does nothing,
 /// as the triggers do.
 pub(crate) fn fold(conn: &Connection, kind: &str, folded: &str, kept: &str) -> Result<()> {
@@ -351,8 +363,8 @@ pub(super) fn take_folds(conn: &Connection) -> Result<Vec<Fold>> {
     Ok(folds)
 }
 
-/// Stops recording and answers one net change per row, in the order the rows were first
-/// touched. A row that ends as it began is left out.
+/// Stops recording and answers one net change per row of each part, in the order the rows were
+/// first touched. A row that ends a part as it began it is left out.
 pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
     let mut net = Net::default();
     {
@@ -360,9 +372,14 @@ pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
             conn.prepare_cached("SELECT t, old, new FROM temp.edit_rows ORDER BY n")?;
         let mut found = statement.query([])?;
         while let Some(row) = found.next()? {
-            let t: u32 = row.get(0)?;
-            let table = TABLES
-                .get(t as usize)
+            let t: i64 = row.get(0)?;
+            if t < 0 {
+                net.next_part();
+                continue;
+            }
+            let table = usize::try_from(t)
+                .ok()
+                .and_then(|t| TABLES.get(t))
                 .ok_or_else(|| Error::Message(format!("Unknown recorded table {t}.")))?;
             let values = |column: usize| -> Result<Option<Vec<Value>>> {
                 let json: Option<String> = row.get(column)?;
@@ -370,6 +387,7 @@ pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
             };
             net.add(Row {
                 table,
+                part: net.part,
                 old: values(1)?,
                 new: values(2)?,
             });
@@ -382,26 +400,34 @@ pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
     Ok(net.rows())
 }
 
-/// Reduces the changes to one per row: what it was at first and what it is at last.
+/// Reduces the changes to one per row and part: what it was at first and what it is at last.
 #[derive(Default)]
 struct Net {
+    part: u32,
     at: HashMap<(&'static str, Vec<String>), usize>,
     rows: Vec<Row>,
 }
 
 impl Net {
+    fn next_part(&mut self) {
+        self.part += 1;
+        self.at.clear();
+    }
+
     fn add(&mut self, row: Row) {
         // An update that changes the key is one row gone and another there.
         if let (Some(old), Some(new)) = (&row.old, &row.new) {
             if old[..row.table.keys] != new[..row.table.keys] {
-                let table = row.table;
+                let (table, part) = (row.table, row.part);
                 self.add(Row {
                     table,
+                    part,
                     old: row.old,
                     new: None,
                 });
                 self.add(Row {
                     table,
+                    part,
                     old: None,
                     new: row.new,
                 });
