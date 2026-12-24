@@ -12,10 +12,13 @@ use crate::record::{fixture, note, patch, record, send, Fixture};
 
 /// Saves one change on `peer` and answers the edit's number, if the save gave one.
 fn edit(peer: &Peer, method: &str, worker: &str, body: Value) -> Option<u64> {
-    let path = format!("/api/workers/{worker}");
+    save(peer, method, &format!("/api/workers/{worker}"), body)
+}
+
+fn save(peer: &Peer, method: &str, path: &str, body: Value) -> Option<u64> {
     let response = dispatch(
         &peer.db,
-        &request(method, &path, &peer.ws, Some(body.clone())),
+        &request(method, path, &peer.ws, Some(body.clone())),
         &RandomId,
     );
     assert_eq!(response.status, 200, "{body}: {}", response.body);
@@ -308,4 +311,35 @@ fn deleting_a_worksite_forgets_the_edits() {
     f.a.call("POST", "/api/worksite", Some(json!({})));
     f.a.call("DELETE", "/api/worksite", None);
     expired(&f.a, id);
+}
+
+/// The goal is a number, which Undo has to bind as one.
+#[test]
+fn a_committee_goal_is_undone_on_both_devices() {
+    let f = fixture();
+    let goal =
+        |peer: &Peer| peer.call("GET", "/api/worksite", None)["worksite"]["committeeGoal"].clone();
+    let set = |peer: &Peer, to: u32| {
+        let body = json!({ "committeeGoal": to });
+        save(peer, "PUT", "/api/worksite", body).expect("a number")
+    };
+    // Unset to a number, then one number to another.
+    for to in [12, 20] {
+        let before = goal(&f.a);
+        let id = set(&f.a, to);
+        exchange(&f.a, &f.b);
+        assert_eq!(goal(&f.b), to);
+
+        assert!(restored(&f.a, id), "{to}");
+        exchange(&f.a, &f.b);
+        assert_eq!(goal(&f.a), before);
+        assert_eq!(goal(&f.b), before);
+        set(&f.a, to);
+        exchange(&f.a, &f.b);
+    }
+
+    let id = set(&f.a, 30);
+    set(&f.a, 40);
+    assert_eq!(undo(&f.a, id).body, json!({ "restored": 0, "kept": 1 }));
+    assert_eq!(goal(&f.a), 40);
 }
