@@ -56,11 +56,19 @@ pub(crate) fn dispatch_keyed(
             configuration::post_configuration_abbreviations(db, request)
         }
         ("GET", "/api/agitations") => vocabulary::get_agitations_route(db, request),
-        ("POST", "/api/agitations") => vocabulary::post_agitation(db, request, id_source),
-        ("PUT", "/api/agitations") => vocabulary::put_agitations(db, request, id_source),
+        ("POST", "/api/agitations") => edits::save(db, request_locale(request), || {
+            vocabulary::post_agitation(db, request, id_source)
+        }),
+        ("PUT", "/api/agitations") => edits::save(db, request_locale(request), || {
+            vocabulary::put_agitations(db, request, id_source)
+        }),
         ("GET", "/api/languages") => vocabulary::get_languages_route(db, request),
-        ("POST", "/api/languages") => vocabulary::post_language(db, request, id_source),
-        ("PUT", "/api/languages") => vocabulary::put_languages(db, request, id_source),
+        ("POST", "/api/languages") => edits::save(db, request_locale(request), || {
+            vocabulary::post_language(db, request, id_source)
+        }),
+        ("PUT", "/api/languages") => edits::save(db, request_locale(request), || {
+            vocabulary::put_languages(db, request, id_source)
+        }),
         ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
         ("POST", "/api/worker-merge") => worker_merge::post_merge(db, request, id_source),
         ("POST", "/api/worker-merge/undo") => worker_merge::post_undo(db, request),

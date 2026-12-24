@@ -16,7 +16,7 @@ use crate::error::Result;
 use crate::handle::Response;
 use crate::schema::Worksite;
 
-pub(crate) use record::install;
+pub(crate) use record::{fold, install};
 
 /// The response header that names a saved edit, for [`undo`].
 const EDIT_HEADER: &str = "x-wobble-edit";
@@ -75,7 +75,8 @@ pub(crate) fn save(
         return Ok(response);
     }
     let rows = record::finish(&tx)?;
-    feed::tell_sync(&tx, &rows)?;
+    let folds = record::take_folds(&tx)?;
+    feed::tell_sync(&tx, &rows, &folds)?;
     tx.commit()?;
     if !rows.is_empty() {
         let id = db.history().borrow_mut().remember(rows);
