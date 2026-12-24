@@ -9,12 +9,14 @@ mod record;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use serde_json::Value;
 
 use crate::db::Db;
 use crate::error::Result;
 use crate::handle::Response;
 use crate::schema::Worksite;
+use crate::sync::capture::merge_target;
 
 pub(crate) use record::{fold, install};
 
@@ -31,30 +33,88 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// The recent edits of one open database, newest last. Never written to disk.
 #[derive(Default)]
-pub(crate) struct History(VecDeque<(u64, Vec<record::Row>)>);
+pub(crate) struct History {
+    edits: VecDeque<(u64, Edit)>,
+    /// Workers that someone was merged into, once for each merge. With Sync off nothing else
+    /// knows: a new Worker who took someone over can be stored just as they were added.
+    took_over: Vec<String>,
+}
+
+struct Edit {
+    rows: Vec<record::Row>,
+    merge: Option<Merge>,
+}
+
+/// A merge of two Workers, as its Undo needs it.
+struct Merge {
+    worksite: String,
+    folded: String,
+    kept: String,
+    /// The rows of the kept Worker as the merge left them.
+    left: Vec<Value>,
+}
+
+impl Merge {
+    fn read(conn: &Connection, fold: &record::Fold) -> Result<Self> {
+        Ok(Self {
+            worksite: feed::worksite_of(conn, &fold.kept)?,
+            folded: fold.folded.clone(),
+            kept: fold.kept.clone(),
+            left: record::of_worker(conn, &fold.kept)?,
+        })
+    }
+
+    /// Whether Undo may still take the merge back: the kept Worker is stored as the merge left
+    /// them and has no unsaved draft, and no other device has merged the other one elsewhere.
+    fn holds(&self, conn: &Connection) -> Result<bool> {
+        let drafted = conn
+            .prepare_cached("SELECT 1 FROM worker_drafts WHERE worker_id = ?1")?
+            .exists([&self.kept])?;
+        let target = merge_target(conn, &self.worksite, &self.folded)?;
+        Ok(!drafted
+            && target.is_none_or(|target| target == self.kept)
+            && record::of_worker(conn, &self.kept)? == self.left)
+    }
+
+    /// Whether both Workers are stored. Another device may have deleted one since.
+    fn both_stored(&self, conn: &Connection) -> Result<bool> {
+        let found: i64 = conn
+            .prepare_cached("SELECT COUNT(*) FROM workers WHERE id IN (?1, ?2)")?
+            .query_row(params![self.kept, self.folded], |row| row.get(0))?;
+        Ok(found == 2)
+    }
+}
 
 impl History {
-    fn remember(&mut self, rows: Vec<record::Row>) -> u64 {
+    fn remember(&mut self, edit: Edit) -> u64 {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        self.0.push_back((id, rows));
-        if self.0.len() > KEPT {
-            self.0.pop_front();
+        self.edits.push_back((id, edit));
+        if self.edits.len() > KEPT {
+            self.edits.pop_front();
         }
         id
     }
 
-    fn get(&self, id: u64) -> Option<&[record::Row]> {
-        let found = self.0.iter().find(|(held, _)| *held == id);
-        found.map(|(_, rows)| rows.as_slice())
+    fn get(&self, id: u64) -> Option<&Edit> {
+        let found = self.edits.iter().find(|(held, _)| *held == id);
+        found.map(|(_, edit)| edit)
     }
 
     fn forget(&mut self, id: u64) {
-        self.0.retain(|(held, _)| *held != id);
+        self.edits.retain(|(held, _)| *held != id);
+    }
+
+    /// Whether these rows remove a Worker who took someone over.
+    fn removes_a_merged_into(&self, rows: &[record::Row]) -> bool {
+        rows.iter()
+            .filter(|row| row.table() == "workers" && row.new.is_none())
+            .any(|row| self.took_over.iter().any(|id| id == row.id(0)))
     }
 
     /// For the data controls, which replace or destroy what the edits changed.
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.edits.clear();
+        self.took_over.clear();
     }
 }
 
@@ -77,13 +137,23 @@ pub(crate) fn save(
     }
     let rows = record::finish(&tx)?;
     let folds = record::take_folds(&tx)?;
-    feed::tell_sync(&tx, locale, &rows, &folds)?;
+    feed::tell_sync(&tx, locale, &rows, &folds, None)?;
+    let merge = match folds.iter().find(|fold| fold.kind == "worker") {
+        Some(fold) => Some(Merge::read(&tx, fold)?),
+        None => None,
+    };
     tx.commit()?;
-    // A merge gets no number: the rows alone cannot take it back on the other devices. Nor does
-    // a change to the Attributes: it also rewrites Worker drafts, which are not recorded.
+    let mut history = db.history().borrow_mut();
+    if let Some(merge) = &merge {
+        history.took_over.push(merge.kept.clone());
+    }
+    // A merge of Agitations, Languages or answers gets no number: the rows alone cannot take it
+    // back on the other devices. Nor does a change to the Attributes: it also rewrites Worker
+    // drafts, which are not recorded.
+    let lists = folds.iter().any(|fold| fold.kind != "worker");
     let attributes = rows.iter().any(|row| row.table() == "worker_attributes");
-    if !rows.is_empty() && folds.is_empty() && !attributes {
-        let id = db.history().borrow_mut().remember(rows);
+    if !rows.is_empty() && !lists && !attributes {
+        let id = history.remember(Edit { rows, merge });
         response
             .headers
             .push((EDIT_HEADER.to_owned(), id.to_string()));
@@ -104,29 +174,55 @@ pub(crate) enum Undone {
 /// Puts back what edit `id` changed, all of it or none, and tells Sync. `locale` is as in
 /// [`save`].
 pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Undone> {
-    let done = {
+    let (done, unmerged) = {
         let history = db.history().borrow();
         let Some(edit) = history.get(id) else {
             return Ok(Undone::Expired);
         };
         let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-        record::start(&tx)?;
-        let applied = record::apply_backwards(&tx, edit)?;
-        let rows = record::finish(&tx)?;
-        if applied
-            && record::only_these(&rows, edit)
-            && still_reads(&tx, &rows)?
-            && !feed::takes_a_merged_worker(&tx, &rows)?
-        {
-            feed::tell_sync(&tx, locale, &rows, &[])?;
+        let merge = edit.merge.as_ref();
+        if put_back(&tx, locale, &history, edit)? {
             tx.commit()?;
-            Undone::Restored
+            (Undone::Restored, merge.map(|merge| merge.kept.clone()))
         } else {
-            Undone::Kept
+            (Undone::Kept, None)
         }
     };
-    db.history().borrow_mut().forget(id);
+    let mut history = db.history().borrow_mut();
+    history.forget(id);
+    if let Some(kept) = unmerged {
+        if let Some(index) = history.took_over.iter().position(|id| *id == kept) {
+            history.took_over.remove(index);
+        }
+    }
     Ok(done)
+}
+
+/// Applies `edit` backwards inside the caller's transaction. `false`: something newer is in the
+/// way, and the caller rolls back.
+fn put_back(conn: &Connection, locale: &str, history: &History, edit: &Edit) -> Result<bool> {
+    if let Some(merge) = &edit.merge {
+        if !merge.holds(conn)? {
+            return Ok(false);
+        }
+    }
+    record::start(conn)?;
+    let applied = record::apply_backwards(conn, &edit.rows)?;
+    let rows = record::finish(conn)?;
+    if !applied
+        || !record::only_these(&rows, &edit.rows)
+        || !still_reads(conn, &rows)?
+        || history.removes_a_merged_into(&rows)
+        || feed::takes_a_merged_worker(conn, &rows)?
+    {
+        return Ok(false);
+    }
+    let unmerged = edit.merge.as_ref().map(|merge| merge.folded.as_str());
+    feed::tell_sync(conn, locale, &rows, &[], unmerged)?;
+    match &edit.merge {
+        Some(merge) => merge.both_stored(conn),
+        None => Ok(true),
+    }
 }
 
 /// Whether every Worker the Undo touched still decodes: an answer it put back may be gone.

@@ -119,7 +119,7 @@ fn a_recorded_column_is_bound_as_what_it_was() {
     assert!(same);
 }
 
-/// Sync has no operation for merging Workers here yet. Saving it anyway would leave the devices
+/// Sync has no operation for merging Worksites. Saving it anyway would leave the devices
 /// apart.
 #[test]
 fn a_change_sync_cannot_send_is_refused() {
@@ -140,7 +140,7 @@ fn a_change_sync_cannot_send_is_refused() {
 
     let refused = save(&db, "en", || {
         conn.execute("UPDATE workers SET name = 'Bea Example'", [])?;
-        fold(conn, "worker", "gone", "w")?;
+        fold(conn, "worksite", "gone", "w")?;
         Ok(json_response(200, json!({})))
     });
 

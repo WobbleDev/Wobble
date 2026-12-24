@@ -215,7 +215,7 @@ pub struct RawWorker {
     pub phone: String,
     pub assessment: String,
     pub deleted: bool,
-    /// Clearable merge pointer (cleared on `worker_merge::undo_merge`).
+    /// Clearable merge pointer: the Undo of a merge clears it.
     pub merged_into: Option<String>,
     pub attributes: BTreeMap<String, String>,
     pub agitations: BTreeSet<String>,
@@ -1067,56 +1067,6 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    /// Emits only what differs between a Worker before and after an edit, so an edit never
-    /// restates fields it did not touch. It never writes `deleted` or `merged_into`.
-    pub fn apply_worker_changes(
-        &self,
-        worker_id: &str,
-        before: &WorkerUpdate,
-        after: &WorkerUpdate,
-    ) -> Result<()> {
-        if self.extract_raw_worker(worker_id).is_none() {
-            return self.upsert_worker(worker_id, after);
-        }
-        let workers = self.doc.get_map(ROOT_WORKERS);
-        let w = get_or_create_submap(&workers, worker_id)?;
-        for (key, old, new) in [
-            ("name", &before.name, &after.name),
-            ("email", &before.email, &after.email),
-            ("phone", &before.phone, &after.phone),
-            ("assessment", &before.assessment, &after.assessment),
-        ] {
-            if old != new {
-                w.insert(key, new.as_str()).map_err(map_err)?;
-            }
-        }
-        if let Some(values) = after.attributes.as_object() {
-            for (attribute_id, value) in values {
-                if before.attributes.get(attribute_id) != Some(value) {
-                    self.set_worker_attribute_value(worker_id, attribute_id, value)?;
-                }
-            }
-        }
-        for (part, old, new) in [
-            ("agitations", &before.agitations, &after.agitations),
-            ("languages", &before.languages, &after.languages),
-        ] {
-            let old: BTreeSet<&String> = old.iter().collect();
-            let new: BTreeSet<&String> = new.iter().collect();
-            if old == new {
-                continue;
-            }
-            let held = get_or_create_submap(&w, part)?;
-            for id in old.difference(&new) {
-                held.insert(id, false).map_err(map_err)?;
-            }
-            for id in new.difference(&old) {
-                held.insert(id, true).map_err(map_err)?;
-            }
-        }
-        self.apply_note_changes(&w, &before.notes, &after.notes)
-    }
-
     fn apply_note_changes(&self, worker: &LoroMap, before: &Value, after: &Value) -> Result<()> {
         let by_id = |notes: &Value| -> BTreeMap<String, [String; 3]> {
             notes
@@ -1245,54 +1195,6 @@ impl WorksiteCrdt {
         let workers = self.doc.get_map(ROOT_WORKERS);
         let w = get_or_create_submap(&workers, worker_id)?;
         w.insert("deleted", true).map_err(map_err)?;
-        Ok(())
-    }
-
-    /// Records a worker merge with a **clearable** `merged_into` pointer on `absorbed_id`
-    /// so `worker_merge::undo_merge` can resurrect `absorbed_id` cleanly.
-    pub fn record_worker_merge(
-        &self,
-        survivor_id: &str,
-        absorbed_id: &str,
-        survivor_before: &WorkerUpdate,
-        survivor_after: &WorkerUpdate,
-        edges_before: &[(String, String)],
-        edges_after: &[(String, String)],
-    ) -> Result<()> {
-        self.apply_worker_changes(survivor_id, survivor_before, survivor_after)?;
-        let workers = self.doc.get_map(ROOT_WORKERS);
-        let absorbed = get_or_create_submap(&workers, absorbed_id)?;
-        absorbed
-            .insert("merged_into", survivor_id)
-            .map_err(map_err)?;
-        self.change_edges(edges_before, edges_after)
-    }
-
-    /// Reverses a worker merge: clears `merged_into` on `absorbed_id` and restores the
-    /// survivor's fields and the relationship edges.
-    pub fn undo_worker_merge(
-        &self,
-        survivor_id: &str,
-        absorbed_id: &str,
-        survivor_before: &WorkerUpdate,
-        survivor_after: &WorkerUpdate,
-        edges_before: &[(String, String)],
-        edges_after: &[(String, String)],
-    ) -> Result<()> {
-        self.apply_worker_changes(survivor_id, survivor_before, survivor_after)?;
-        let workers = self.doc.get_map(ROOT_WORKERS);
-        let absorbed = get_or_create_submap(&workers, absorbed_id)?;
-        absorbed.insert("merged_into", "").map_err(map_err)?;
-        self.change_edges(edges_before, edges_after)
-    }
-
-    fn change_edges(&self, before: &[(String, String)], after: &[(String, String)]) -> Result<()> {
-        for (a, b) in before.iter().filter(|edge| !after.contains(edge)) {
-            self.set_relationship(a, b, false)?;
-        }
-        for (a, b) in after.iter().filter(|edge| !before.contains(edge)) {
-            self.set_relationship(a, b, true)?;
-        }
         Ok(())
     }
 

@@ -28,8 +28,6 @@ pub struct Db {
     conn: Connection,
     /// The path the database was opened with; `:memory:` has none.
     path: Option<PathBuf>,
-    /// The one recent Worker merge Undo can reverse. It lives only in this process.
-    merge_snapshot: std::cell::RefCell<Option<crate::worker_merge::MergeSnapshot>>,
     /// The recent edits Undo can reverse. They live only in this process.
     history: std::cell::RefCell<crate::edits::History>,
 }
@@ -80,7 +78,6 @@ impl Db {
             return Ok(Db {
                 conn,
                 path: None,
-                merge_snapshot: Default::default(),
                 history: Default::default(),
             });
         }
@@ -138,7 +135,6 @@ impl Db {
         Ok(Db {
             conn,
             path: Some(stored_path),
-            merge_snapshot: Default::default(),
             history: Default::default(),
         })
     }
@@ -153,7 +149,6 @@ impl Db {
         Ok(Db {
             conn,
             path: Some(std::fs::canonicalize(path).map_err(|e| Error::Message(e.to_string()))?),
-            merge_snapshot: Default::default(),
             history: Default::default(),
         })
     }
@@ -161,14 +156,6 @@ impl Db {
     pub(crate) fn activate_wal(&self) -> Result<()> {
         self.conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         Ok(())
-    }
-
-    pub(crate) fn merge_snapshot(&self) -> Option<crate::worker_merge::MergeSnapshot> {
-        self.merge_snapshot.borrow().clone()
-    }
-
-    pub(crate) fn set_merge_snapshot(&self, snapshot: Option<crate::worker_merge::MergeSnapshot>) {
-        *self.merge_snapshot.borrow_mut() = snapshot;
     }
 
     pub(crate) fn history(&self) -> &std::cell::RefCell<crate::edits::History> {

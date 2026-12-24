@@ -319,12 +319,6 @@ pub fn apply_remote_data_envelope_on_db(
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
     let outcome = apply_remote_data_envelope(&tx, worksite_id, serialized)?;
     tx.commit()?;
-    if matches!(
-        outcome,
-        ApplyDataOutcome::AppliedIncremental { .. } | ApplyDataOutcome::AppliedFull { .. }
-    ) {
-        db.set_merge_snapshot(None);
-    }
     Ok(outcome)
 }
 
@@ -643,7 +637,6 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
         drain_pending(conn, ws)?;
         Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
     })?;
-    db.set_merge_snapshot(None);
     Ok(outcome)
 }
 

@@ -357,10 +357,9 @@ fn an_unknown_assessment_from_a_peer_is_stored_as_unassessed() {
     exchange(&a, &b);
     assert_eq!(b.worker(&worker, "assessment").unwrap(), "Leader");
 
-    let before: WorkerUpdate = serde_json::from_value(record(&a, &worker)).unwrap();
-    let mut after = before.clone();
-    after.assessment = "Champion".to_owned();
-    a.capture(|crdt| crdt.apply_worker_changes(&worker, &before, &after));
+    let mut update: WorkerUpdate = serde_json::from_value(record(&a, &worker)).unwrap();
+    update.assessment = "Champion".to_owned();
+    a.capture(|crdt| crdt.upsert_worker(&worker, &update));
     exchange(&a, &b);
 
     assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");
