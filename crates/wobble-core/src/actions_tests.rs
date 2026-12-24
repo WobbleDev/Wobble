@@ -32,9 +32,13 @@ fn a_good_call_answers_its_value_and_a_save_answers_an_edit_number_undo_takes() 
     let added = send(&db, &ids, "addLanguage", json!({ "name": "  Welsh " }));
     assert_eq!(added["value"]["name"], json!("Welsh"));
     let edit = added["edit"].as_u64().expect("an edit number");
+    let undone = edits::undo(&db, "en", edit).unwrap();
     assert_eq!(
-        edits::undo(&db, "en", edit).unwrap(),
-        edits::Undone::Restored
+        undone,
+        Some(edits::Undone {
+            restored: 1,
+            kept: 0
+        })
     );
     assert_eq!(languages(&db, &ids), before);
 
@@ -175,7 +179,7 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     );
     assert!(matches!(gone, Reply::Done { .. }));
     let expired = edits::undo(&db, "en", edit.as_u64().unwrap()).unwrap();
-    assert_eq!(expired, edits::Undone::Expired);
+    assert_eq!(expired, None);
 
     // With no Worksite left, a change still runs.
     let made = dispatch(

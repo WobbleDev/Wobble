@@ -1,9 +1,10 @@
 use serde_json::json;
 
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::db::open_seeded;
 use crate::id::CounterId;
-use crate::router::{dispatch, json_response, message_response};
+use crate::router::{json_response, message_response};
 use crate::test_support::request;
 
 fn rows(db: &Db, sql: &str) -> i64 {
