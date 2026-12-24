@@ -26,4 +26,6 @@ TanStack feature in `features.ts` rather than importing it ad hoc.
 - `keyboard/`: keyboard navigation across the grid.
 - `bulk-actions/`: the bulk bar, bulk action rules, action reports and the delete dialog.
 - `rows/`: the row, the virtualizer and its spacer.
+- `record/`: the record card (side panel or sheet) and the list it walks.
+- `shortcut-hints.svelte`: the footer's key hints.
 - `data-table.svelte` renders the grid; `features.ts` registers the TanStack features.
