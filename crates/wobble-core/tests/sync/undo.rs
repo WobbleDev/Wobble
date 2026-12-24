@@ -343,3 +343,34 @@ fn a_committee_goal_is_undone_on_both_devices() {
     assert_eq!(undo(&f.a, id).body, json!({ "restored": 0, "kept": 1 }));
     assert_eq!(goal(&f.a), 40);
 }
+
+/// Putting a merge's rows back would leave the other device still folding the entry.
+#[test]
+fn a_merge_has_no_number() {
+    let f = fixture();
+    let [pay, breaks] = &f.agitations;
+    let [tagalog, french] = &f.languages;
+    for (part, words, kept, folded) in [
+        ("agitations", "text", pay, breaks),
+        ("languages", "name", tagalog, french),
+    ] {
+        let path = format!("/api/{part}");
+        patch(&f.a, &f.worker, field(part, json!([folded])));
+        exchange(&f.a, &f.b);
+        let entry = |id: &str, name: &str| json!({ "id": id, words: name });
+
+        let renamed = json!([entry(kept, "Kept"), entry(folded, "Folded")]);
+        assert!(save(&f.a, "PUT", &path, renamed).is_some(), "{part}");
+
+        let mut merged = entry(folded, "Folded");
+        merged["mergedInto"] = json!(kept);
+        let merge = json!([entry(kept, "Kept"), merged]);
+        assert_eq!(save(&f.a, "PUT", &path, merge), None, "{part}");
+
+        exchange(&f.a, &f.b);
+        assert_eq!(record(&f.a, &f.worker)[part], json!([kept]));
+        assert_eq!(record(&f.b, &f.worker)[part], json!([kept]));
+        let list = |peer: &Peer| peer.call("GET", &path, None);
+        assert_eq!(list(&f.b), list(&f.a), "{part}");
+    }
+}

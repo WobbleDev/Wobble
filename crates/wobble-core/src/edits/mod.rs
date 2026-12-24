@@ -78,7 +78,8 @@ pub(crate) fn save(
     let folds = record::take_folds(&tx)?;
     feed::tell_sync(&tx, &rows, &folds)?;
     tx.commit()?;
-    if !rows.is_empty() {
+    // A merge gets no number: the rows alone cannot take it back on the other devices.
+    if !rows.is_empty() && folds.is_empty() {
         let id = db.history().borrow_mut().remember(rows);
         response
             .headers
@@ -109,7 +110,7 @@ pub(crate) fn undo(db: &Db, id: u64) -> Result<Undone> {
         let applied = record::apply_backwards(&tx, edit)?;
         let rows = record::finish(&tx)?;
         if applied && record::only_these(&rows, edit) && still_reads(&tx, &rows)? {
-            feed::tell_sync(&tx, &rows)?;
+            feed::tell_sync(&tx, &rows, &[])?;
             tx.commit()?;
             Undone::Restored
         } else {
