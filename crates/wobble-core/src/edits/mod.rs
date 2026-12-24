@@ -113,7 +113,11 @@ pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Undone> {
         record::start(&tx)?;
         let applied = record::apply_backwards(&tx, edit)?;
         let rows = record::finish(&tx)?;
-        if applied && record::only_these(&rows, edit) && still_reads(&tx, &rows)? {
+        if applied
+            && record::only_these(&rows, edit)
+            && still_reads(&tx, &rows)?
+            && !feed::takes_a_merged_worker(&tx, &rows)?
+        {
             feed::tell_sync(&tx, locale, &rows, &[])?;
             tx.commit()?;
             Undone::Restored

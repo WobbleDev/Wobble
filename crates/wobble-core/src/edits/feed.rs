@@ -10,7 +10,9 @@ use crate::assembly::{read_worker, read_workers};
 use crate::attribute_migration::{answers_from_json, PositionedWorkerAttributeDefinition};
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
-use crate::sync::capture::{capture_worksite_mutation, project_document, worker_to_update};
+use crate::sync::capture::{
+    capture_worksite_mutation, merged_into, project_document, worker_to_update,
+};
 use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
 
@@ -59,6 +61,17 @@ pub(super) fn tell_sync(
         }
     }
     Ok(())
+}
+
+/// Whether these rows remove a Worker that another device merged someone into. Only the Sync
+/// document knows: a Worker who took nothing over is stored as they were added.
+pub(super) fn takes_a_merged_worker(conn: &Connection, rows: &[Row]) -> Result<bool> {
+    let gone = |row: &&Row| row.table() == "workers" && row.new.is_none();
+    let Some(first) = rows.iter().find(gone) else {
+        return Ok(false);
+    };
+    let kept = merged_into(conn, first.id(1))?;
+    Ok(rows.iter().filter(gone).any(|row| kept.contains(row.id(0))))
 }
 
 /// The changed Attributes go as one configuration before and after. An Attribute the edit did

@@ -211,19 +211,23 @@ fn filled(f: &Fixture) {
 
 #[test]
 fn undo_of_a_delete_brings_back_everything_the_worker_held() {
-    let f = fixture();
-    filled(&f);
-    let held = record(&f.a, &f.worker);
-    let other = record(&f.a, &f.other);
+    // A Relationship is stored once, under whichever id sorts first, and ids are random: deleting
+    // each of the two Workers in turn covers both ends.
+    for delete_ada in [true, false] {
+        let f = fixture();
+        filled(&f);
+        let held = record(&f.a, &f.worker);
+        let other = record(&f.a, &f.other);
 
-    let deleted = delete(&f.a, &f.worker);
-    one_envelope(&f.a, &f.b, "the delete");
-    assert_eq!(undo(&f.a, deleted), restored());
-    one_envelope(&f.a, &f.b, "the Undo");
+        let deleted = delete(&f.a, if delete_ada { &f.worker } else { &f.other });
+        one_envelope(&f.a, &f.b, "the delete");
+        assert_eq!(undo(&f.a, deleted), restored());
+        one_envelope(&f.a, &f.b, "the Undo");
 
-    for peer in [&f.a, &f.b] {
-        assert_eq!(record(peer, &f.worker), held);
-        assert_eq!(record(peer, &f.other), other);
+        for peer in [&f.a, &f.b] {
+            assert_eq!(record(peer, &f.worker), held, "deleted Ada: {delete_ada}");
+            assert_eq!(record(peer, &f.other), other, "deleted Ada: {delete_ada}");
+        }
     }
 }
 
@@ -308,4 +312,24 @@ fn undo_of_an_added_agitation_merged_on_the_other_device_says_it_was_kept() {
 
     assert_eq!(undo(&f.a, added), kept());
     assert_eq!(f.a.drain().len(), 0);
+}
+
+/// Nothing of the older Worker is left but the merge, so the new one is stored as it was added.
+#[test]
+fn undo_of_a_new_worker_is_refused_once_the_other_device_merged_someone_into_them() {
+    let f = fixture();
+    let (ada, added) = create(&f.a, "Ada Example", unanswered());
+    exchange(&f.a, &f.b);
+    let pair = json!({ "survivorId": ada, "absorbedId": f.worker });
+    let preview = f.b.call("POST", "/api/worker-merge/preview", Some(pair));
+    let merge = json!({
+        "survivorId": ada, "absorbedId": f.worker, "readSet": preview["readSet"],
+        "decisions": { "scalars": {}, "attributes": {} },
+    });
+    f.b.call("POST", "/api/worker-merge", Some(merge));
+    exchange(&f.a, &f.b);
+
+    assert_eq!(undo(&f.a, added), kept());
+    assert_eq!(f.a.drain().len(), 0);
+    assert_eq!(names(&f.a), ["Ada Example", "Bea Example"]);
 }
