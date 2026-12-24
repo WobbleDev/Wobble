@@ -1,14 +1,6 @@
 <script lang="ts">
-	import { settleDraftWrites } from '#lib/client/worker-drafts-api.ts';
-	import { resolve } from '$app/paths';
-	import { onMount, setContext, tick, untrack } from 'svelte';
+	import { onMount, setContext, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
-	import {
-		destroyWindow,
-		exitApp,
-		onQuitRequested,
-		onWindowCloseRequested
-	} from '#lib/client/tauri-window.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { createSettingsSync } from '#lib/shell/settings-sync.svelte.ts';
 	import {
@@ -37,135 +29,41 @@
 	import CommitteeColumn from '#lib/features/overview/committee-column.svelte';
 	import OverviewMode from '#lib/features/overview/overview-mode.svelte';
 	import OverviewResetZoom from '#lib/features/overview/overview-reset-zoom.svelte';
-	import { createFirstWorksiteSetup } from '#lib/features/overview/first-worksite.svelte.ts';
 	import {
 		createOverviewEntranceAnimationController,
 		setOverviewEntranceAnimationController
 	} from '#lib/features/overview/overview-entrance-animation.svelte.ts';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import { PanCapability } from '#lib/hooks/pan-capability.svelte.ts';
-	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { cn } from '#lib/utils.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import type { Attachment } from 'svelte/attachments';
 	import { scrollFade } from '#lib/shared/app/scroll-fade.ts';
 	import PageHeader from '#lib/shell/page-header.svelte';
+	import { suppressContextMenu } from '#lib/shell/context-menu.ts';
+	import { createOverviewEffects } from '#lib/shell/overview-effects.svelte.ts';
+	import { createPageMotion } from '#lib/shell/page-motion.svelte.ts';
+	import NoWorksite, { createShellFirstWorksite } from '#lib/shell/no-worksite.svelte';
+	import ShellBanners from '#lib/shell/shell-banners.svelte';
+	import ShellJoinDialog from '#lib/shell/shell-join-dialog.svelte';
+	import { createShellSync } from '#lib/shell/shell-sync.svelte.ts';
+	import { guardUnsavedChanges } from '#lib/shell/unsaved-guards.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { initializeNativeLocale } from '#lib/client/native-shell.ts';
 	import { appliedLocale } from '#lib/i18n/locale.ts';
-	import { destinationLabel, routeTitle } from '#lib/i18n/route-copy.ts';
+	import { routeTitle } from '#lib/i18n/route-copy.ts';
 	import { setEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import type { Snippet } from 'svelte';
 	import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 	import { activeWorksite } from '#lib/shell/active-worksite.ts';
 	import { setActiveWorksiteContext } from '#lib/shared/app/active-worksite.ts';
-	import { createWorksite } from '#lib/client/worksite-api.ts';
-	import { withQuery } from '#lib/shared/app/navigation.ts';
-
-	import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
-	import {
-		createJoinDialogHost,
-		joinDialogHostKey
-	} from '#lib/shared/sync/join-dialog-host.svelte.ts';
-	import JoinWorksiteDialog from '#lib/shared/sync/join-worksite-dialog.svelte';
-	import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
-	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
-	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
-	import { scrollToCurrentHash } from '#lib/shared/sync/scroll-to-section.ts';
 	let { children, data }: { children: Snippet; data: WorksiteDataset } = $props();
-	const sync = createWorksiteSync({
-		active: () => data.worksite?.id ?? '',
-		loaded: () => data.worksite?.id ?? '',
-		listen: listenForSync,
-		status: syncStatus,
-		account: syncAccount,
-		action: syncAction,
-		activate: (id) => activeWorksite.open(id),
-		refresh: () => activeWorksite.refresh()
-	});
 	setActiveWorksiteContext(activeWorksite);
 	afterNavigate(() => void activeWorksite.afterNavigation());
-	setContext(worksiteSyncKey, sync);
-	function restoreJoinFocus(trigger: HTMLElement | null) {
-		void tick().then(() => {
-			if (joinHost.current !== null) return;
-			const active = document.activeElement;
-			if (active && active !== document.body && active.isConnected) return;
-			if (
-				trigger &&
-				trigger.isConnected &&
-				!('disabled' in trigger && Boolean((trigger as HTMLButtonElement).disabled))
-			) {
-				trigger.focus({ preventScroll: true });
-				return;
-			}
-			document.getElementById('main-content')?.focus({ preventScroll: true });
-		});
-	}
-	const joinHost = createJoinDialogHost({
-		activeWorksiteId: () => data.worksite?.id ?? '',
-		progress: sync.joinProgress,
-		restoreFocus: restoreJoinFocus
-	});
-	setContext(joinDialogHostKey, joinHost);
-	$effect(() => {
-		const id = data.worksite?.id ?? '';
-		untrack(() => {
-			joinHost.handleActiveWorksiteChange(id);
-		});
-	});
-	$effect(() => {
-		const id = data.worksite?.id;
-		untrack(() => {
-			if (id !== sync.status?.worksiteId) void sync.load();
-		});
-	});
-	$effect(() => {
-		const pathname = page.url.pathname;
-		const hash = page.url.hash;
-		const activeId = data.worksite?.id;
-		untrack(() => {
-			if (!hash) return;
-			void tick().then(() => {
-				let frames = 0;
-				const attempt = () => {
-					void pathname;
-					void activeId;
-					const id = decodeURIComponent(hash.slice(1));
-					const target = document.getElementById(id);
-					if (!target && frames < 60) {
-						frames += 1;
-						requestAnimationFrame(attempt);
-						return;
-					}
-					if (!target) return;
-					scrollToCurrentHash({
-						reducedMotion: reducedMotion(),
-						highlight: hash === '#sync'
-					});
-				};
-				requestAnimationFrame(attempt);
-			});
-		});
-	});
-	onMount(sync.start);
-	onMount(() => () => joinHost.dispose());
-	/* A desktop app has no browser menu. Fields keep theirs (paste, spell check), and
-	   so does selected text in a selectable element, so Copy still works. */
-	function suppressContextMenu(event: MouseEvent) {
-		const target = event.target instanceof Element ? event.target : null;
-		if (target?.closest('input, textarea, [contenteditable]')) return;
-		const selection = window.getSelection();
-		if (selection && !selection.isCollapsed && selection.toString().trim() !== '') {
-			const anchor = selection.anchorNode;
-			const element = anchor instanceof Element ? anchor : anchor?.parentElement;
-			if (element?.closest('[data-selectable], .prose-value, [role="alert"]')) return;
-		}
-		event.preventDefault();
-	}
+	const { sync, joinHost } = createShellSync(() => data.worksite?.id);
 	const overviewEntranceAnimation = createOverviewEntranceAnimationController(
 		untrack(() => data.worksite?.id ?? null)
 	);
@@ -179,17 +77,7 @@
 	setContext(unsavedChangesContextKey, unsaved);
 	// One report bar for the whole install view, so every edit path reports in it.
 	const editModel = setEditModel();
-	let createdWorksiteId = '';
-	const firstWorksite = createFirstWorksiteSetup({
-		create: async () => {
-			createdWorksiteId = await createWorksite(appliedLocale());
-		},
-		navigate: () =>
-			activeWorksite.open(createdWorksiteId, {
-				goto: withQuery(resolve('/overview'), { setup: '1' })
-			}),
-		createFailedText: () => m.onboarding_create_failed()
-	});
+	const firstWorksite = createShellFirstWorksite();
 	/* /workers is the one route whose panel is the Workers table itself, running
 	   full-bleed to its own edge. It shares every route's page gutter, so the
 	   breadcrumbs, title and content do not shift when switching views. */
@@ -239,87 +127,7 @@
 			.join(' — ')
 	);
 
-	/* A dirty draft cancels the navigation and re-issues it once the reader has
-	   answered. Cancelling rather than merely warning is what makes Stay a real
-	   Stay: the destination is held as the intent's own callback, so nothing has
-	   to remember it, and the resumed navigation is the guard's release — which is
-	   why it cannot raise a second prompt. */
-	beforeNavigate((navigation) => {
-		/* For a link to the address already open, SvelteKit reruns every load, and the root
-		   load answers with the data the owner already has. Ask the owner to read again
-		   instead. Nothing is left, so a draft stays. */
-		if (navigation.type === 'link' && navigation.to?.url.href === location.href) {
-			navigation.cancel();
-			void activeWorksite
-				.refresh()
-				.catch((error) => console.error('Could not read the Worksite again.', error));
-			return;
-		}
-		if (unsaved.released) return;
-		if (!configurationDraft.hasUnsavedChanges) return;
-
-		const to = navigation.to;
-		if (!to) return;
-		// A query or hash change is not leaving the draft behind.
-		if (to.url.pathname === page.url.pathname) return;
-
-		navigation.cancel();
-
-		const destination = destinationLabel(to.url.pathname);
-		void unsaved.request({
-			title: m.unsaved_title(),
-			description: m.unsaved_leave_configuration({ destination }),
-			confirmLabel: m.unsaved_discard_and_leave(),
-			// The destination is the URL the cancelled navigation already resolved,
-			// so there is no route to hand `resolve` here.
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() takes a route path, not the full URL this resumes.
-			run: () => goto(to.url.href)
-		});
-	});
-
-	/* The platform's own unload warning, registered only while there is something
-	   to lose. The copy is the browser's, not ours: a page cannot word it. */
-	$effect(() => {
-		if (!configurationDraft.hasUnsavedChanges) return;
-
-		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-		window.addEventListener('beforeunload', warn);
-		return () => window.removeEventListener('beforeunload', warn);
-	});
-
-	/* WKWebView ignores beforeunload on window close, so under Tauri the close request
-	   itself is held and put to the same prompt. Cmd+Q on macOS quits the app without
-	   a close request, so it still bypasses this. */
-	$effect(() => {
-		if (!configurationDraft.hasUnsavedChanges) return;
-
-		return onWindowCloseRequested((keepOpen) => {
-			keepOpen();
-			void unsaved.request({
-				title: m.unsaved_title(),
-				description: m.unsaved_close(),
-				confirmLabel: m.unsaved_discard_and_close(),
-				run: () => destroyWindow()
-			});
-		});
-	});
-
-	/* Cmd+Q, the app menu's Quit and the Dock all arrive as one quit request. Clean, it
-	   quits once any draft write on the way has landed; dirty, it asks first. Stay leaves
-	   the app running. */
-	$effect(() =>
-		onQuitRequested(() => {
-			void unsaved.request({
-				title: m.unsaved_title(),
-				description: m.unsaved_quit(),
-				confirmLabel: m.unsaved_discard_and_quit(),
-				run: async () => {
-					await settleDraftWrites();
-					await exitApp();
-				}
-			});
-		})
-	);
+	guardUnsavedChanges(unsaved, () => configurationDraft.hasUnsavedChanges);
 
 	const onShortcut = createShortcutHandler({
 		hasWorksite: () => !!data.worksite,
@@ -328,38 +136,13 @@
 		requestNewWorker: () => editModel.requestNewWorker()
 	});
 
-	$effect(() => {
-		const activeWorksiteId = data.worksite?.id ?? null;
-		const generationBefore = overviewEntranceAnimation.generation;
-		overviewEntranceAnimation.observe(activeWorksiteId);
-		if (overviewEntranceAnimation.generation !== generationBefore && activeWorksiteId === null) {
-			overviewEntranceAnimation.settle();
-		}
-	});
-
-	$effect(() => {
-		if (!isOverview && overviewEntranceAnimation.state === 'running')
-			overviewEntranceAnimation.settle();
-		if (
-			isOverview &&
-			panCapability.reducedMotion &&
-			overviewEntranceAnimation.state === 'running'
-		) {
-			overviewEntranceAnimation.settle();
-		}
-	});
-
-	/* Focus returns to rest on every Overview entrance animation, as the zoom does; and when
-	   the chart backdrop goes away mid-focus, so the dashboard never sits slid and inert
-	   where the fitted chart is drawn instead. The generation read subscribes the
-	   reset to entrance animations claimed on this route too: switching Worksites claims a
-	   new generation without a navigation. */
-	$effect(() => {
-		void overviewEntranceAnimation.generation;
-		focus.resetOnEntranceAnimation();
-	});
-	$effect(() => {
-		if (!chartBackdrop.shown) focus.blur();
+	createOverviewEffects({
+		worksiteId: () => data.worksite?.id,
+		isOverview: () => isOverview,
+		overviewEntranceAnimation,
+		panCapability,
+		chartBackdrop,
+		focus
 	});
 
 	/* Created after the Overview's entrance animation effects, as the settings effects were on
@@ -387,31 +170,10 @@
 			stopAutoBackup();
 		};
 	});
-	// The pad fills the scrollport. Enter from just above the resting position
-	// so the translation never adds a scrollbar to an otherwise fitted page.
-	function pageMotion(node: HTMLElement) {
-		let previousPath = untrack(() => page.url.pathname);
-		let previousWorksite = untrack(() => data.worksite?.id);
-		$effect(() => {
-			const path = page.url.pathname;
-			const worksite = data.worksite?.id;
-			const switched = previousWorksite !== worksite;
-			const navigated = previousPath !== path;
-			previousPath = path;
-			previousWorksite = worksite;
-			if ((!switched && !navigated) || reducedMotion()) return;
-			// Overview has its own entrance for a new Worksite.
-			if (path === '/overview' && overviewEntranceAnimation.state === 'running') return;
-			const animation = node.animate(
-				[
-					{ opacity: switched ? 0.4 : 0.68, translate: switched ? '0 0' : '0 -4px' },
-					{ opacity: 1, translate: '0 0' }
-				],
-				{ duration: MOTION_MS.base, easing: 'ease-out' }
-			);
-			return () => animation.cancel();
-		});
-	}
+	const pageMotion = createPageMotion(
+		() => data.worksite?.id,
+		() => overviewEntranceAnimation.state === 'running'
+	);
 </script>
 
 <svelte:window oncontextmenu={suppressContextMenu} onkeydown={onShortcut} />
@@ -460,29 +222,11 @@
 				worksite={data.worksite}
 				class="relative z-[4]"
 			/>
-			{#if sync.notice}
-				<div
-					role="alert"
-					class="relative z-[4] flex items-center justify-between gap-3 border-y border-rule bg-inset px-6 py-2 text-sm font-medium text-state-error"
-				>
-					{sync.notice}
-					<a class="shrink-0 underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
-				</div>
-			{/if}
-			{#if settingsContext.saveError}
-				<p role="alert" class="bg-inset px-4 py-2 text-sm text-state-error lg:px-6">
-					{settingsContext.saveError}
-				</p>
-			{:else if settingsContext.syncError}
-				<p role="status" class="bg-inset px-4 py-2 text-sm text-ink-2 lg:px-6">
-					{m.shell_settings_stale()}
-				</p>
-			{/if}
-			{#if autoBackup.status?.failure && !isSettingsPage}
-				<p role="alert" class="bg-inset px-4 py-2 text-sm text-state-error lg:px-6">
-					{m.shell_auto_backup_failed()}
-				</p>
-			{/if}
+			<ShellBanners
+				syncNotice={sync.notice}
+				settings={settingsContext}
+				backupFailed={!!autoBackup.status?.failure && !isSettingsPage}
+			/>
 
 			<!-- The lead above the page title is chrome a no-scroll surface buys
 		     height back from; layout.css tightens it through --page-header-lead. -->
@@ -572,37 +316,7 @@
 							{#if data.worksite || isSettingsPage}
 								{@render children()}
 							{:else}
-								<!-- Almost the only control on the Overview empty shell, so it has
-							     to re-enable the pointer the bullseye chart backdrop's pass-through
-							     takes away; the page's own controls do the same where they
-							     sit. Without this the button is unhittable on /overview. -->
-								<section
-									class="pointer-events-auto m-auto flex max-w-md flex-col items-center justify-center gap-4 rounded-surface bg-panel p-8 text-center shadow-surface"
-								>
-									<h2 class="text-2xl font-semibold tracking-headline">
-										{m.onboarding_create_title()}
-									</h2>
-									<p class="max-w-md text-sm text-muted-foreground">
-										{m.empty_create_worksite_body()}
-									</p>
-									<Button
-										class="mt-1 min-h-tap min-w-44"
-										onclick={() =>
-											void (firstWorksite.created
-												? firstWorksite.continueSetup()
-												: firstWorksite.create())}
-										disabled={firstWorksite.creating || firstWorksite.navigating}
-									>
-										{firstWorksite.creating
-											? m.onboarding_creating()
-											: firstWorksite.created
-												? m.onboarding_continue_setup()
-												: m.empty_new_worksite()}
-									</Button>
-									{#if firstWorksite.error}
-										<p role="alert" class="text-sm text-state-error">{firstWorksite.error}</p>
-									{/if}
-								</section>
+								<NoWorksite {firstWorksite} />
 							{/if}
 						</Card.Content>
 					</Card.Root>
@@ -631,16 +345,4 @@
 </Tooltip.Provider>
 
 <UnsavedChangesDialog guard={unsaved} />
-{#if joinHost.current}
-	{@const session = joinHost.current}
-	{#key session.id}
-		<JoinWorksiteDialog
-			open={true}
-			replace={session.mode === 'replace'}
-			sessionId={session.id}
-			onOpenChange={(next) => {
-				if (!next) joinHost.close(session.id);
-			}}
-		/>
-	{/key}
-{/if}
+<ShellJoinDialog host={joinHost} />
