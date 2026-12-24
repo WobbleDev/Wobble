@@ -8,6 +8,7 @@ use std::sync::{
 use std::time::Duration;
 use tauri::Emitter;
 use wobble_core::{
+    actions::{action_effect, route_effect, Call, Effect, Reply},
     db::Db,
     handle::{App, Request, Response},
     id::RandomId,
@@ -20,6 +21,9 @@ struct Core {
     handle: Arc<std::sync::OnceLock<tauri::AppHandle>>,
     retrying: Arc<Mutex<std::collections::BTreeSet<String>>>,
     reachable: Arc<Mutex<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+    /// The Worksites the page was told to read delivery again, for tests to see.
+    #[cfg(test)]
+    woken: Arc<Mutex<Vec<String>>>,
 }
 mod actions;
 impl Host for Core {
@@ -40,6 +44,11 @@ impl Host for Core {
         }
     }
     fn delivery_updated(&self, ws: &str) {
+        #[cfg(test)]
+        self.woken
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(ws.to_owned());
         if let Some(app) = self.handle.get() {
             let _ = app.emit(
                 "wobble://sync-delivery",
@@ -106,6 +115,8 @@ impl Desktop {
             handle: Arc::default(),
             retrying: Arc::default(),
             reachable: Arc::default(),
+            #[cfg(test)]
+            woken: Arc::default(),
         };
         // Public application key only. An unconfigured build cannot contact Dropbox.
         let key = option_env!("WOBBLE_DROPBOX_CLIENT_ID").unwrap_or_default();
@@ -140,24 +151,52 @@ impl Desktop {
         request: Request,
         handle: impl FnOnce(&App, &Request) -> Response + Send + 'static,
     ) -> Result<(Response, Option<bool>), &'static str> {
-        let route = (request.method.as_str(), request.path.as_str());
-        let unlock = matches!(route, ("POST", "/api/boot-unlock" | "/api/boot-create"));
-        let destructive = matches!(
-            route,
-            (
-                "POST",
-                "/api/restore" | "/api/boot-change-passphrase" | "/api/erase"
-            ) | ("DELETE", "/api/worksite")
-        );
-        let changed = if !unlock && !destructive && request.method != "GET" {
-            request
-                .headers
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case("x-wobble-worksite"))
-                .map(|(_, v)| v.clone())
-        } else {
-            None
-        };
+        let effect = route_effect(&request.method, &request.path);
+        let worksite = request
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("x-wobble-worksite"))
+            .map(|(_, v)| v.clone());
+        self.with_app(
+            effect,
+            worksite,
+            move |app| handle(app, &request),
+            |response| response.status == 200,
+        )
+        .await
+    }
+
+    /// Runs one action, with the same care for Sync as a route.
+    pub async fn call(&self, call: Call) -> Result<Reply, &'static str> {
+        self.call_with(call, |app, call| app.call(call, &RandomId))
+            .await
+    }
+
+    async fn call_with(
+        &self,
+        call: Call,
+        run: impl FnOnce(&App, Call) -> Reply + Send + 'static,
+    ) -> Result<Reply, &'static str> {
+        let effect = action_effect(&call.action).unwrap_or(Effect::Read);
+        let worksite = call.worksite.clone();
+        let done = |reply: &Reply| matches!(reply, Reply::Done { .. });
+        let (reply, _) = self
+            .with_app(effect, worksite, move |app| run(app, call), done)
+            .await?;
+        Ok(reply)
+    }
+
+    /// Does `work` on the app, around what its effect asks of Sync.
+    async fn with_app<R: Send + 'static>(
+        &self,
+        effect: Effect,
+        worksite: Option<String>,
+        work: impl FnOnce(&App) -> R + Send + 'static,
+        succeeded: impl Fn(&R) -> bool,
+    ) -> Result<(R, Option<bool>), &'static str> {
+        let unlock = effect == Effect::Unlocks;
+        let destructive = effect == Effect::ReplacesData;
+        let changed = worksite.filter(|_| effect == Effect::Save);
         let barrier = if destructive || unlock {
             Some(self.coordinator.quiesce().await)
         } else {
@@ -170,7 +209,7 @@ impl Desktop {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let app = state.as_ref().ok_or("Wobble is closing.")?;
-            let response = handle(app, &request);
+            let response = work(app);
             let preference = if unlock {
                 app.unlocked_window_preference().ok().flatten()
             } else {
@@ -188,12 +227,12 @@ impl Desktop {
         // Re-read active enrollments in either case. Local deletion has no remote action.
         if let Some(guard) = barrier {
             if destructive
-                && matches!(&result,Ok((r,_)) if r.status==200)
+                && matches!(&result,Ok((r,_)) if succeeded(r))
                 && self.coordinator.purge_if_unused().await.is_err()
             {
                 eprintln!("Wobble could not clean up the Direct Sync cache.");
             }
-            let resumed = if unlock && matches!(&result,Ok((r,_)) if r.status==200) {
+            let resumed = if unlock && matches!(&result,Ok((r,_)) if succeeded(r)) {
                 drop(guard);
                 self.coordinator.start_after_unlock().await
             } else {

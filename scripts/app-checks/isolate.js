@@ -43,12 +43,12 @@ export async function page(check, config) {
 	window.addEventListener('error', (event) => errors.push(String(event.message)));
 	window.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)));
 
-	const boot = await api('GET', '/api/boot-status');
+	const boot = await api('bootStatus');
 	const passphrase = config.passphrase;
 
 	async function seed() {
-		await api('POST', '/api/boot-create', { passphrase, confirm: passphrase });
-		const { worksite } = await api('POST', '/api/worksite', {});
+		await api('createData', { passphrase, confirm: passphrase });
+		const { worksite } = await api('createWorksite', {});
 		const definitions = [
 			['department', 'Department', ['Front of House', 'Back of House', 'Dock']],
 			['role', 'Role', ['Lead', 'Crew']]
@@ -58,7 +58,7 @@ export async function page(check, config) {
 			kind: 'category',
 			options: values.map((value) => ({ id: `${id}~${value}`, value }))
 		}));
-		await api('PUT', '/api/attributes', definitions, worksite.id);
+		await api('saveAttributes', definitions, worksite.id);
 		const [department, role] = definitions;
 		const assessments = ['Unassessed', 'Supporter', 'Leader'];
 		const ids = [];
@@ -67,8 +67,7 @@ export async function page(check, config) {
 			// A chain inside each Department, and every fifth Worker tied across two of them.
 			const partners = [index - 3, index % 5 === 4 ? index - 1 : -1].filter((at) => at >= 0);
 			const { worker } = await api(
-				'POST',
-				'/api/workers',
+				'createWorker',
 				{
 					name:
 						index % 7 === 6
@@ -95,9 +94,9 @@ export async function page(check, config) {
 
 	if (boot.state === 'locked') {
 		if (config.step === 'seed') return seed();
-		await api('POST', '/api/boot-unlock', { passphrase });
+		await api('unlock', { passphrase });
 		// Saved before the map loads, so its first frame already follows it.
-		await api('PUT', '/api/settings', { reduceMotion: config.motion });
+		await api('saveSettings', { reduceMotion: config.motion });
 		location.assign('/mapping');
 		return undefined;
 	}

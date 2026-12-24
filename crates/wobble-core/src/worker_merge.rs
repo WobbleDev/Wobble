@@ -1,16 +1,14 @@
-//! The reviewed merge of two Workers in one Worksite, and its session Undo.
+//! The reviewed merge of two Workers in one Worksite.
 //!
-//! A merge is one transaction. Inside it the whole read-set is read again and compared with
-//! the digest the preview carried (both Worker rows and their children, their drafts, every
-//! incident Relationship, the third-party endpoints of surviving Relationships, the
-//! vocabulary the merged values reference, and the Worksite row); any difference refuses the
-//! merge before it writes. The core keeps one recent-merge snapshot in process memory
-//! behind an opaque token. Undo restores the pre-image only when every affected row still
-//! equals what the merge left; nothing is journaled, so process exit clears it.
+//! A merge is one edit, saved through `edits::save`. Before it writes, the whole read-set is
+//! read again and compared with the digest the preview carried (both Worker rows and their
+//! children, their drafts, every incident Relationship, the third-party endpoints of surviving
+//! Relationships, the vocabulary the merged values reference, and the Worksite row); any
+//! difference refuses the merge.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -27,8 +25,7 @@ const SCALAR_FIELDS: [&str; 4] = ["name", "email", "phone", "assessment"];
 const SURVIVOR: &str = "survivor";
 const ABSORBED: &str = "absorbed";
 
-/// One Worker's stored rows exactly as SQLite holds them: raw JSON text stays raw, so a
-/// restored row is byte-identical to the one that was merged away.
+/// One Worker's stored rows exactly as SQLite holds them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 struct WorkerRows {
     worksite_id: String,
@@ -42,8 +39,8 @@ struct WorkerRows {
     languages: BTreeSet<String>,
 }
 
-/// Everything a merge reads or writes. Preview digests it, commit re-reads and compares it,
-/// and the Undo snapshot holds the pre-image and the post-state as two of these.
+/// Everything a merge reads or writes. Preview digests it, and commit reads it again and
+/// compares.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AffectedState {
     worksite: Option<String>,
@@ -66,27 +63,6 @@ impl AffectedState {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect())
-    }
-}
-
-/// The one recent merge the core remembers.
-#[derive(Debug, Clone)]
-pub(crate) struct MergeSnapshot {
-    token: String,
-    worksite_id: String,
-    survivor_id: String,
-    absorbed_id: String,
-    pre: AffectedState,
-    post: AffectedState,
-}
-
-impl MergeSnapshot {
-    pub(crate) fn worksite_id(&self) -> &str {
-        &self.worksite_id
-    }
-
-    pub(crate) fn token(&self) -> &str {
-        &self.token
     }
 }
 
@@ -338,7 +314,7 @@ impl MergeDecisions {
     }
 }
 
-/// How a merge or an Undo ended.
+/// How a merge or its preview ended.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MergeOutcome<T> {
     Done(T),
@@ -350,8 +326,6 @@ pub enum MergeOutcome<T> {
     Stale,
     /// A conflict has no decision, or a decision names no conflict.
     DecisionsRequired,
-    /// The Undo token is unknown, replaced, killed, or a fingerprinted row changed.
-    UndoExpired,
 }
 
 /// The committed merge's reply.
@@ -361,18 +335,8 @@ pub enum MergeOutcome<T> {
 pub struct MergeCommitted {
     pub survivor_id: String,
     pub absorbed_id: String,
-    pub undo_token: String,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub remapped_notes: usize,
-}
-
-/// The restored Workers.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct MergeUndone {
-    pub survivor_id: String,
-    pub absorbed_id: String,
 }
 
 struct Plan {
@@ -533,6 +497,10 @@ fn plan(
         .collect();
     let mut note_collisions = 0;
     for mut note in parse_notes(&absorbed.notes) {
+        // A duplicate that came back still holds what the first merge copied.
+        if notes.contains(&note) {
+            continue;
+        }
         let id = note
             .get("id")
             .and_then(Value::as_str)
@@ -550,6 +518,10 @@ fn plan(
         }
         notes.push(note);
     }
+    // In the order Sync writes Notes. Another order would be rewritten by a change that arrives,
+    // and Undo would take that for an edit.
+    let order = |note: &Value, key: &str| note.get(key).and_then(Value::as_str).map(str::to_owned);
+    notes.sort_by_cached_key(|note| (order(note, "timestamp"), order(note, "id")));
     let note_count = notes.len();
     merged.notes = serde_json::to_string(&notes)?;
 
@@ -679,7 +651,7 @@ fn update_survivor(tx: &Connection, id: &str, rows: &WorkerRows) -> Result<()> {
     Ok(())
 }
 
-/// Commits the merge atomically and returns the snapshot to remember with its reply.
+/// Writes the merge. The caller is `edits::save`, which holds the transaction.
 pub(crate) fn commit_merge(
     conn: &Connection,
     worksite: &Worksite,
@@ -688,163 +660,46 @@ pub(crate) fn commit_merge(
     read_set: &str,
     decisions: &MergeDecisions,
     id_source: &impl IdSource,
-) -> Result<(MergeOutcome<MergeCommitted>, Option<MergeSnapshot>)> {
+) -> Result<MergeOutcome<MergeCommitted>> {
     let ids = [survivor_id, absorbed_id];
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    let pre = capture(&tx, worksite, ids)?;
-    if !is_mergeable_pair(&pre, worksite, ids) {
-        return Ok((MergeOutcome::NotFound, None));
+    let state = capture(conn, worksite, ids)?;
+    if !is_mergeable_pair(&state, worksite, ids) {
+        return Ok(MergeOutcome::NotFound);
     }
-    let unresolved = unresolved_drafts(&pre);
+    let unresolved = unresolved_drafts(&state);
     if !unresolved.is_empty() {
-        return Ok((MergeOutcome::DraftsUnresolved(unresolved), None));
+        return Ok(MergeOutcome::DraftsUnresolved(unresolved));
     }
-    if pre.digest()? != read_set {
-        return Ok((MergeOutcome::Stale, None));
+    if state.digest()? != read_set {
+        return Ok(MergeOutcome::Stale);
     }
-    let attributes = get_worker_attributes(&tx, &Some(worksite.clone()))?;
-    let Some(plan) = plan(&pre, ids, &attributes, Some(decisions), Some(id_source))? else {
-        return Ok((MergeOutcome::DecisionsRequired, None));
+    let attributes = get_worker_attributes(conn, &Some(worksite.clone()))?;
+    let Some(plan) = plan(&state, ids, &attributes, Some(decisions), Some(id_source))? else {
+        return Ok(MergeOutcome::DecisionsRequired);
     };
 
-    let survivor_before = crate::assembly::read_worker(&tx, &Some(worksite.clone()), survivor_id)?;
-    update_survivor(&tx, survivor_id, &plan.survivor)?;
-    write_children(&tx, survivor_id, &plan.survivor)?;
-    delete_incident_edges(&tx, ids)?;
-    tx.execute("DELETE FROM workers WHERE id = ?1", params![absorbed_id])?;
+    update_survivor(conn, survivor_id, &plan.survivor)?;
+    write_children(conn, survivor_id, &plan.survivor)?;
+    delete_incident_edges(conn, ids)?;
+    conn.execute("DELETE FROM workers WHERE id = ?1", params![absorbed_id])?;
     for neighbour in &plan.neighbours {
         let (a, b) = if survivor_id < neighbour.as_str() {
             (survivor_id, neighbour.as_str())
         } else {
             (neighbour.as_str(), survivor_id)
         };
-        tx.execute(
+        conn.execute(
             "INSERT INTO worker_relationships (worker_a_id, worker_b_id) VALUES (?1, ?2)",
             params![a, b],
         )?;
     }
+    // The rows alone would read as a delete of the absorbed Worker.
+    crate::edits::fold(conn, "worker", absorbed_id, survivor_id)?;
 
-    let post = capture(&tx, worksite, ids)?;
-    if let Some(survivor_w) =
-        crate::assembly::read_worker(&tx, &Some(worksite.clone()), survivor_id)?
-    {
-        let survivor_update = crate::sync::capture::worker_to_update(&survivor_w);
-        let survivor_before = survivor_before.as_ref().map_or_else(
-            || survivor_update.clone(),
-            crate::sync::capture::worker_to_update,
-        );
-        let removed_edges: Vec<(String, String)> = pre.edges.iter().cloned().collect();
-        let added_edges: Vec<(String, String)> = post.edges.iter().cloned().collect();
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.record_worker_merge(
-                survivor_id,
-                absorbed_id,
-                &survivor_before,
-                &survivor_update,
-                &removed_edges,
-                &added_edges,
-            )
-        })?;
-    }
-    tx.commit()?;
-
-    let token = id_source.next_id();
-    let committed = MergeCommitted {
+    Ok(MergeOutcome::Done(MergeCommitted {
         survivor_id: survivor_id.to_owned(),
         absorbed_id: absorbed_id.to_owned(),
-        undo_token: token.clone(),
         remapped_notes: plan.note_collisions,
-    };
-    let snapshot = MergeSnapshot {
-        token,
-        worksite_id: worksite.id.clone(),
-        survivor_id: survivor_id.to_owned(),
-        absorbed_id: absorbed_id.to_owned(),
-        pre,
-        post,
-    };
-    Ok((MergeOutcome::Done(committed), Some(snapshot)))
-}
-
-/// Restores the pre-image if the token is the remembered one and every affected row still
-/// equals what the merge left. The caller drops the snapshot whatever this answers.
-pub(crate) fn undo_merge(
-    conn: &Connection,
-    worksite: Option<&Worksite>,
-    snapshot: Option<&MergeSnapshot>,
-    token: &str,
-) -> Result<MergeOutcome<MergeUndone>> {
-    let (Some(snapshot), Some(worksite)) = (snapshot, worksite) else {
-        return Ok(MergeOutcome::UndoExpired);
-    };
-    if snapshot.token != token || snapshot.worksite_id != worksite.id {
-        return Ok(MergeOutcome::UndoExpired);
-    }
-    let ids = [snapshot.survivor_id.as_str(), snapshot.absorbed_id.as_str()];
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    if capture(&tx, worksite, ids)? != snapshot.post {
-        return Ok(MergeOutcome::UndoExpired);
-    }
-
-    let merged = crate::assembly::read_worker(&tx, &Some(worksite.clone()), &snapshot.survivor_id)?;
-    delete_incident_edges(&tx, ids)?;
-    for id in ids {
-        let Some(Some(rows)) = snapshot.pre.workers.get(id) else {
-            return Err(Error::Message("Merge pre-image is incomplete.".to_owned()));
-        };
-        if id == snapshot.survivor_id {
-            update_survivor(&tx, id, rows)?;
-        } else {
-            tx.execute(
-                "INSERT INTO workers (id, worksite_id, name, email, phone, assessment, notes) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    id,
-                    rows.worksite_id,
-                    rows.name,
-                    rows.email,
-                    rows.phone,
-                    rows.assessment,
-                    rows.notes
-                ],
-            )?;
-        }
-        write_children(&tx, id, rows)?;
-    }
-    for (a, b) in &snapshot.pre.edges {
-        tx.execute(
-            "INSERT INTO worker_relationships (worker_a_id, worker_b_id) VALUES (?1, ?2)",
-            params![a, b],
-        )?;
-    }
-    if capture(&tx, worksite, ids)? != snapshot.pre {
-        // Dropping the transaction rolls every write back.
-        return Ok(MergeOutcome::UndoExpired);
-    }
-    if let (Some(merged), Some(restored)) = (
-        merged,
-        crate::assembly::read_worker(&tx, &Some(worksite.clone()), &snapshot.survivor_id)?,
-    ) {
-        let merged = crate::sync::capture::worker_to_update(&merged);
-        let restored = crate::sync::capture::worker_to_update(&restored);
-        let post_edges: Vec<(String, String)> = snapshot.post.edges.iter().cloned().collect();
-        let pre_edges: Vec<(String, String)> = snapshot.pre.edges.iter().cloned().collect();
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.undo_worker_merge(
-                &snapshot.survivor_id,
-                &snapshot.absorbed_id,
-                &merged,
-                &restored,
-                &post_edges,
-                &pre_edges,
-            )
-        })?;
-    }
-    tx.commit()?;
-
-    Ok(MergeOutcome::Done(MergeUndone {
-        survivor_id: snapshot.survivor_id.clone(),
-        absorbed_id: snapshot.absorbed_id.clone(),
     }))
 }
 

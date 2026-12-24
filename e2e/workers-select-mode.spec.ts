@@ -4,6 +4,7 @@ import { expect, test } from './fixtures.ts';
 import { answerId } from './answer-wire.ts';
 import { createWorker, worksiteDataset } from './api.ts';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call } from './calls.ts';
 
 /**
  * ADR 0043 in the record panel: Department is Single-Select at the top level, and its Front
@@ -39,9 +40,7 @@ async function seedDepartment(
 	department: string,
 	workerName: string
 ): Promise<void> {
-	const configured = await request.put('/api/attributes', {
-		data: [departmentAttribute(department)]
-	});
+	const configured = await call(request, 'saveAttributes', [departmentAttribute(department)]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	await createWorker(request, { name: workerName, attributes: { [department]: ['Server'] } });
 }

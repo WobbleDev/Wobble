@@ -1,5 +1,5 @@
 //! Canonical response fixtures for the frontend contract: each route's 2xx reply, then a few
-//! error replies, whose status and code the browser mock must match.
+//! error replies.
 //!
 //! Run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
 //! after intentional response-shape changes to rewrite `contract/fixtures/responses.json`.
@@ -125,18 +125,15 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         Some(json!({ "name": "Ada Lovelace" })),
     );
     record("GET", "/api/worker-drafts/new", Some(&worksite_id), None);
-    record(
-        "POST",
-        "/api/agitations",
-        Some(&worksite_id),
-        Some(json!({ "text": "Scheduling" })),
-    );
-    record(
-        "POST",
-        "/api/languages",
-        Some(&worksite_id),
-        Some(json!({ "name": "Spanish" })),
-    );
+    // Setup, not examples: the Agitations and Languages are actions, which this file does not
+    // record.
+    for (path, body) in [
+        ("/api/agitations", json!({ "text": "Scheduling" })),
+        ("/api/languages", json!({ "name": "Spanish" })),
+    ] {
+        let request = request("POST", path, Some(&worksite_id), Some(body));
+        wobble_core::actions::fixtures::dispatch(&db, &request, &ids);
+    }
     record(
         "POST",
         "/api/configuration/preview",
@@ -198,7 +195,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         Some(json!({ "field": "assessment", "value": "Supporter" })),
     );
     // The edit to undo is setup, not an example. Its number depends on what else the process
-    // has saved, so the fixture names it 1, as a mock's first edit is.
+    // has saved, so the fixture names it 1, as a database's first edit is.
     let renamed = dispatch(
         &db,
         &request(
@@ -216,6 +213,13 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         .and_then(|(_, id)| id.parse().ok())
         .expect("the saved edit's number");
     record("POST", "/api/undo", None, Some(json!({ "edit": edit })));
+    let assess = json!({ "id": added["worker"]["id"], "field": "assessment", "value": "Leader" });
+    record(
+        "POST",
+        "/api/workers/batch",
+        Some(&worksite_id),
+        Some(json!({ "patches": [assess] })),
+    );
     record(
         "POST",
         "/api/erase",
@@ -283,10 +287,6 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     let body = json!({ "edit": 0 });
     let resp = send("POST", "/api/undo", body.clone());
     keep("POST", "/api/undo", body, 409, resp);
-
-    let body = json!({ "field": "assessment", "value": "Supporter", "expected": "Leader" });
-    let resp = send("PATCH", &worker_path, body.clone());
-    keep("PATCH", &worker_path, body, 409, resp);
 
     let path = "/api/workers/no-such-worker";
     let body = json!({ "field": "assessment", "value": "Supporter" });

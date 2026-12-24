@@ -3,13 +3,14 @@ import { appReady } from './page-ready.ts';
 import { expect, test, testId } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { activeWorksiteHeaderName } from './api.ts';
+import { call, failNext, onCall } from './calls.ts';
 
 const deleteWorksiteButton = 'Delete Worksite';
 
 type TestWorksite = { id: string; name: string };
 
 /**
- * DELETE /api/worksite acts on the Active Worksite and re-selects the earliest survivor, so
+ * `deleteWorksite` acts on the Active Worksite and re-selects the earliest survivor, so
  * repeated deletes drain the database. A null `worksite` (or a 409) means the list is empty.
  *
  * The header is cleared first: a write whose `x-wobble-worksite` header names a Worksite that
@@ -19,7 +20,7 @@ type TestWorksite = { id: string; name: string };
 async function removeEveryWorksite(context: BrowserContext): Promise<void> {
 	await context.setExtraHTTPHeaders({});
 	for (let guard = 0; guard < 50; guard += 1) {
-		const response = await context.request.delete('/api/worksite');
+		const response = await call(context.request, 'deleteWorksite');
 		if (response.status() === 409) return;
 		expect(response.status()).toBe(200);
 		if (((await response.json()) as { worksite: unknown }).worksite === null) return;
@@ -29,7 +30,7 @@ async function removeEveryWorksite(context: BrowserContext): Promise<void> {
 }
 
 async function createWorksite(context: BrowserContext): Promise<TestWorksite> {
-	const created = await context.request.post('/api/worksite');
+	const created = await call(context.request, 'createWorksite');
 	expect(created.status()).toBe(201);
 
 	return ((await created.json()) as { worksite: TestWorksite }).worksite;
@@ -40,10 +41,12 @@ async function nameWorksite(
 	worksite: TestWorksite,
 	name: string
 ): Promise<TestWorksite> {
-	const named = await context.request.put('/api/worksite', {
-		headers: { [activeWorksiteHeaderName]: worksite.id },
-		data: { name }
-	});
+	const named = await call(
+		context.request,
+		'changeWorksite',
+		{ name },
+		{ headers: { [activeWorksiteHeaderName]: worksite.id } }
+	);
 	expect(named.ok()).toBeTruthy();
 
 	return { id: worksite.id, name };
@@ -51,7 +54,7 @@ async function nameWorksite(
 
 /** Selects the Worksite on the server, then makes every later request name it. */
 async function activateWorksite(context: BrowserContext, id: string): Promise<void> {
-	const selection = await context.request.put('/api/worksite/active', { data: { id } });
+	const selection = await call(context.request, 'chooseWorksite', { id });
 	expect(selection.ok()).toBeTruthy();
 	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: id });
 }
@@ -67,27 +70,25 @@ async function createSoleWorksite(context: BrowserContext): Promise<TestWorksite
 
 /** Seeds a Worker with a Note through the supported operations, not raw database writes. */
 async function seedWorkerWithNote(context: BrowserContext, name: string): Promise<void> {
-	const attributes = await context.request.put('/api/attributes', { data: wireDefinitions([]) });
+	const attributes = await call(context.request, 'saveAttributes', wireDefinitions([]));
 	expect(attributes.ok()).toBeTruthy();
 
-	const created = await context.request.post('/api/workers', {
-		data: {
-			name,
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: wireWorkerAttributes({}),
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: [
-				{
-					id: `${name}-note`,
-					text: 'Kept until the Worksite is deleted.',
-					timestamp: new Date().toISOString()
-				}
-			]
-		}
+	const created = await call(context.request, 'createWorker', {
+		name,
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: wireWorkerAttributes({}),
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: [
+			{
+				id: `${name}-note`,
+				text: 'Kept until the Worksite is deleted.',
+				timestamp: new Date().toISOString()
+			}
+		]
 	});
 	expect(created.status()).toBe(201);
 }
@@ -171,7 +172,7 @@ test.describe('Worksite deletion', () => {
 		await expect(dialog).toBeHidden();
 
 		await expect(page).toHaveURL(/\/configuration$/);
-		const current = await context.request.get('/api/worksite');
+		const current = await call(context.request, 'readWorksite');
 		expect(((await current.json()) as { worksite: TestWorksite }).worksite.id).toBe(
 			activeWorksite.id
 		);
@@ -281,7 +282,7 @@ test.describe('Worksite deletion', () => {
 		const dialog = await openConfirmation(page, doomed);
 
 		let reads = 0;
-		await page.route('**/api/dataset', (route) =>
+		await onCall(page, 'loadDataset', (route) =>
 			reads++ === 0 ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()
 		);
 		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
@@ -320,10 +321,7 @@ test.describe('Worksite deletion', () => {
 				void prompt.dismiss();
 			});
 			if (failFirstRead) {
-				let reads = 0;
-				await page.route('**/api/dataset', (route) =>
-					reads++ === 0 ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()
-				);
+				await failNext(page, 'loadDataset');
 			}
 
 			await page.getByRole('button', { name: deleteWorksiteButton }).click();
@@ -353,7 +351,7 @@ test.describe('Worksite deletion', () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => (release = resolve));
 		let reads = 0;
-		await page.route('**/api/dataset', async (route) => {
+		await onCall(page, 'loadDataset', async (route) => {
 			if (reads++ === 0) await gate;
 			await route.fallback();
 		});
@@ -388,7 +386,7 @@ test.describe('Worksite deletion', () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => (release = resolve));
 		let reads = 0;
-		await page.route('**/api/dataset', async (route) => {
+		await onCall(page, 'loadDataset', async (route) => {
 			if (reads++ === 0) {
 				await gate;
 				await route.fulfill({ status: 500, body: '{}' });
@@ -414,8 +412,8 @@ test.describe('Worksite deletion', () => {
 		const workers = page.getByRole('link', { name: 'Workers', exact: true }).first();
 		// 1. a refused delete: the Worksite still exists
 		let refuse = true;
-		await page.route('**/api/worksite', (route) =>
-			refuse && route.request().method() === 'DELETE'
+		await onCall(page, 'deleteWorksite', (route) =>
+			refuse
 				? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no"}' })
 				: route.fallback()
 		);
@@ -487,12 +485,7 @@ test.describe('Worksite deletion', () => {
 		const deleteGate = new Promise<void>((resolve) => {
 			releaseDelete = resolve;
 		});
-		await page.route('**/api/worksite', async (route) => {
-			if (route.request().method() !== 'DELETE') {
-				await route.continue();
-				return;
-			}
-
+		await onCall(page, 'deleteWorksite', async (route) => {
 			await deleteGate;
 			await route.continue();
 		});
@@ -517,12 +510,7 @@ test.describe('Worksite deletion', () => {
 		const worksite = await createSoleWorksite(context);
 		await seedWorkerWithNote(context, 'Intact Worker');
 
-		await page.route('**/api/worksite', async (route) => {
-			if (route.request().method() !== 'DELETE') {
-				await route.continue();
-				return;
-			}
-
+		await onCall(page, 'deleteWorksite', async (route) => {
 			await route.fulfill({
 				status: 500,
 				contentType: 'application/json',
@@ -556,15 +544,9 @@ test('empty Worksite switcher can still join a synced Worksite when 0 Worksites 
 }) => {
 	await createSoleWorksite(context);
 	expect(
-		(
-			await context.request.post('/api/sync', {
-				data: { action: 'enable', mode: 'direct_arti' }
-			})
-		).ok()
+		(await call(context.request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()
 	).toBe(true);
-	const invited = await context.request.post('/api/sync', {
-		data: { action: 'invite', target: '' }
-	});
+	const invited = await call(context.request, 'sync', { action: 'invite', target: '' });
 	expect(invited.ok()).toBe(true);
 	const { ticket } = (await invited.json()) as { ticket: string };
 

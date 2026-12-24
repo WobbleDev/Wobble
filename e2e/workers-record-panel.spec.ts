@@ -8,6 +8,7 @@ import { openWorkers } from './pages.ts';
 import { settledBox } from './settled-box.ts';
 import { waitForMapReady } from './map.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
+import { call, isCall, isCoreRequest, nameOf, offCall, onCall, waitForCall } from './calls.ts';
 
 /**
  * The desktop record panel (ticket 01 of workers-record-panel).
@@ -382,6 +383,34 @@ test('deleting the selected worker empties the panel', async ({ page, request })
 	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(0);
 	await expect(anyInspector(page)).toHaveCount(0);
 	await expect(panel(page)).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(1);
+});
+
+test('a deleted worker who cannot be restored is named, with no second Undo', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await selectWorker(page, 'Grace Hopper');
+	await inspector(page, 'Grace Hopper').getByRole('button', { name: 'Delete worker' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+	const status = page.getByTestId('status-line');
+	await expect(status).toContainText('Grace Hopper deleted');
+
+	// An Attribute added since: the deleted Worker has no answer to it.
+	const { attributes } = await (await call(request, 'loadDataset')).json();
+	const later = { id: crypto.randomUUID(), name: 'Later', kind: 'tag', options: [] };
+	const added = await call(request, 'saveAttributes', [...attributes, later]);
+	expect(added.ok(), await added.text()).toBeTruthy();
+
+	await status.getByRole('button', { name: 'Undo' }).click();
+	await expect(status).toContainText(
+		"Grace Hopper couldn't be restored because of a later change."
+	);
+	await expect(status.getByRole('button', { name: /undo/i })).toHaveCount(0);
+	await expect(page.getByRole('row', { name: /Grace Hopper/ })).toHaveCount(0);
 });
 
 test('switching Worksite empties the panel', async ({ page, request }) => {
@@ -389,7 +418,7 @@ test('switching Worksite empties the panel', async ({ page, request }) => {
 	await selectWorker(page, 'Ada Lovelace');
 	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();
 
-	const created = await request.post('/api/worksite');
+	const created = await call(request, 'createWorksite');
 	expect(created.status(), await created.text()).toBe(201);
 	const other = ((await created.json()) as { worksite: { id: string; name: string } }).worksite;
 	await page.reload();
@@ -514,8 +543,8 @@ test.describe('Attribute Undo after selecting another Worker', () => {
 				let release = () => {};
 				const held = new Promise<void>((resolve) => (release = resolve));
 				if (saveLandsLate) {
-					await page.route('**/api/workers/*', async (route) => {
-						if (route.request().method() === 'PATCH') await held;
+					await onCall(page, 'editWorker', async (route) => {
+						await held;
 						await route.continue();
 					});
 				}
@@ -571,7 +600,7 @@ test('editing Email saves it, offers Undo, and Undo puts the old address back', 
 	await expect(ada).toContainText('ada.king@example.test');
 	await expect(page.getByTestId('status-line')).toContainText("Saved Ada Lovelace's Email");
 
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; email: string }[];
 	};
 	expect(stored.workers.find((worker) => worker.name === 'Ada Lovelace')?.email).toBe(
@@ -616,7 +645,7 @@ test('a refused Email keeps the editor open with what was typed, and writes noth
 	await expect(input).toBeFocused();
 	await expect(page.getByTestId('status-line')).not.toContainText('Saved');
 
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; email: string }[];
 	};
 	expect(stored.workers.find((worker) => worker.name === 'Ada Lovelace')?.email).toBe(
@@ -663,7 +692,7 @@ test('Escape puts the Phone back and returns focus to its value button', async (
 	await expect(ada).not.toContainText('555-9999');
 	await expect(page.getByTestId('status-line')).not.toContainText('Saved');
 
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; phone: string }[];
 	};
 	expect(stored.workers.find((worker) => worker.name === 'Ada Lovelace')?.phone).toBe('555-0100');
@@ -763,14 +792,14 @@ test.describe('Phone entry (ticket 01)', () => {
 
 	/** Ada's stored Phone, read through the same dataset route the app reads. */
 	async function storedPhone(request: APIRequestContext): Promise<string> {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { name: string; phone: string }[];
 		};
 		return body.workers.find((worker) => worker.name === 'Ada Lovelace')?.phone ?? '';
 	}
 
 	async function adaId(request: APIRequestContext): Promise<string> {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { id: string; name: string }[];
 		};
 		return body.workers.find((worker) => worker.name === 'Ada Lovelace')!.id;
@@ -988,7 +1017,7 @@ test.describe('Phone entry (ticket 01)', () => {
 			.poll(
 				async () =>
 					(
-						(await (await request.get(`/api/worker-drafts/${id}`)).json()) as {
+						(await (await call(request, 'readDraft', undefined, { id })).json()) as {
 							draft: { update: { phone: string } } | null;
 						}
 					).draft?.update.phone
@@ -1007,8 +1036,7 @@ test.describe('Phone entry (ticket 01)', () => {
 		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
 		let release = () => {};
 		const held = new Promise<void>((resolve) => (release = resolve));
-		await page.route('**/api/worker-drafts/*', async (route) => {
-			if (route.request().method() !== 'PUT') return route.continue();
+		await onCall(page, 'saveDraft', async (route) => {
 			await held;
 			await route.continue();
 		});
@@ -1039,7 +1067,7 @@ test.describe('Phone entry (ticket 01)', () => {
 			.poll(
 				async () =>
 					(
-						(await (await request.get(`/api/worker-drafts/${id}`)).json()) as {
+						(await (await call(request, 'readDraft', undefined, { id })).json()) as {
 							draft: { update: { phone: string } } | null;
 						}
 					).draft?.update.phone
@@ -1305,7 +1333,7 @@ test('the inspector reads the whole record and the page never overflows sideways
 test.describe('ordinary Attribute editing in the record panel (ticket 05)', () => {
 	/** The id of the configured Attribute with this name. */
 	async function attributeIdFor(request: APIRequestContext, name: string): Promise<string> {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			attributes: { id: string; name: string }[];
 		};
 		const attribute = body.attributes.find((candidate) => candidate.name === name);
@@ -1328,7 +1356,7 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 		workerName: string,
 		attributeId: string
 	) {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { name: string; attributes: Record<string, string | string[]> }[];
 		};
 		return body.workers.find((worker) => worker.name === workerName)?.attributes[attributeId];
@@ -1441,8 +1469,7 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 		const departmentId = await attributeIdFor(request, 'Department');
 		const before = await storedAttribute(request, 'Ada Lovelace', departmentId);
 
-		await page.route('**/api/workers/*', async (route) => {
-			if (route.request().method() !== 'PATCH') return route.continue();
+		await onCall(page, 'editWorker', async (route) => {
 			return route.fulfill({
 				status: 500,
 				contentType: 'application/json',
@@ -1466,7 +1493,7 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 		expect(await storedAttribute(request, 'Ada Lovelace', departmentId)).toBe(before);
 
 		// A retry writes it and closes the editor.
-		await page.unroute('**/api/workers/*');
+		await offCall(page, 'editWorker');
 		await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(row.locator('dd')).toContainText('Back of House');
 		expect(await storedAttribute(request, 'Ada Lovelace', departmentId)).toBe(
@@ -1488,35 +1515,33 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 			southLeaf: 'answer-south-leaf',
 			ops: 'answer-ops'
 		};
-		const configured = await request.put('/api/attributes', {
-			data: [
-				{
-					id: locationId,
-					name: 'Location',
-					kind: 'tag',
-					options: [
-						{ id: answers.north, value: 'North' },
-						{ id: answers.northCentral, value: 'Central', parentId: answers.north },
-						{
-							id: answers.northLeaf,
-							value: 'Packing',
-							parentId: answers.northCentral
-						},
-						{ id: answers.south, value: 'South' },
-						{ id: answers.southLeaf, value: 'Packing', parentId: answers.south }
-					]
-				},
-				{
-					id: departmentId,
-					name: 'Department',
-					kind: 'category',
-					options: [
-						{ id: answers.ops, value: 'Operations' },
-						{ id: answers.ops + '-sales', value: 'Sales' }
-					]
-				}
-			]
-		});
+		const configured = await call(request, 'saveAttributes', [
+			{
+				id: locationId,
+				name: 'Location',
+				kind: 'tag',
+				options: [
+					{ id: answers.north, value: 'North' },
+					{ id: answers.northCentral, value: 'Central', parentId: answers.north },
+					{
+						id: answers.northLeaf,
+						value: 'Packing',
+						parentId: answers.northCentral
+					},
+					{ id: answers.south, value: 'South' },
+					{ id: answers.southLeaf, value: 'Packing', parentId: answers.south }
+				]
+			},
+			{
+				id: departmentId,
+				name: 'Department',
+				kind: 'category',
+				options: [
+					{ id: answers.ops, value: 'Operations' },
+					{ id: answers.ops + '-sales', value: 'Sales' }
+				]
+			}
+		]);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 
 		/** Ada holds two same-named leaves; Bea holds no Location and one Department. */
@@ -1531,18 +1556,16 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 			}
 		];
 		for (const person of people) {
-			const created = await request.post('/api/workers', {
-				data: {
-					name: person.name,
-					email: '',
-					phone: '',
-					assessment: 'Unassessed',
-					attributes: person.attributes,
-					agitations: [],
-					languages: [],
-					relationships: [],
-					notes: []
-				}
+			const created = await call(request, 'createWorker', {
+				name: person.name,
+				email: '',
+				phone: '',
+				assessment: 'Unassessed',
+				attributes: person.attributes,
+				agitations: [],
+				languages: [],
+				relationships: [],
+				notes: []
 			});
 			expect(created.status(), await created.text()).toBe(201);
 		}
@@ -1593,16 +1616,19 @@ test('a Relationship chip names the Assessment and selects that worker', async (
 	request
 }) => {
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	const grace = await (await request.get('/api/dataset')).json();
+	const grace = await (await call(request, 'loadDataset')).json();
 	const graceId = (grace.workers as { id: string; name: string }[]).find(
 		(worker) => worker.name === 'Grace Hopper'
 	)!.id;
 	const ada = (grace.workers as { id: string; name: string }[]).find(
 		(worker) => worker.name === 'Ada Lovelace'
 	)!;
-	const put = await request.put(`/api/workers/${ada.id}`, {
-		data: { ...workerUpdateFrom(ada), relationships: [graceId] }
-	});
+	const put = await call(
+		request,
+		'saveWorker',
+		{ ...workerUpdateFrom(ada), relationships: [graceId] },
+		{ id: ada.id }
+	);
 	expect(put.ok(), await put.text()).toBeTruthy();
 	await page.reload();
 	await appReady(page);
@@ -1627,13 +1653,16 @@ test('removing a Relationship takes it off both workers, and Undo puts it back',
 	request
 }) => {
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	const dataset = await (await request.get('/api/dataset')).json();
+	const dataset = await (await call(request, 'loadDataset')).json();
 	const workers = dataset.workers as { id: string; name: string }[];
 	const graceId = workers.find((worker) => worker.name === 'Grace Hopper')!.id;
 	const adaRecord = workers.find((worker) => worker.name === 'Ada Lovelace')!;
-	const put = await request.put(`/api/workers/${adaRecord.id}`, {
-		data: { ...workerUpdateFrom(adaRecord), relationships: [graceId] }
-	});
+	const put = await call(
+		request,
+		'saveWorker',
+		{ ...workerUpdateFrom(adaRecord), relationships: [graceId] },
+		{ id: adaRecord.id }
+	);
 	expect(put.ok(), await put.text()).toBeTruthy();
 	await page.reload();
 	await appReady(page);
@@ -1768,7 +1797,7 @@ test('typing a Note and clicking another worker saves it on the first', async ({
 	await selectWorker(page, 'Grace Hopper');
 	await expect(inspector(page, 'Grace Hopper')).toBeVisible();
 
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; notes: { text: string }[] }[];
 	};
 	const ada = stored.workers.find((worker) => worker.name === 'Ada Lovelace');
@@ -1789,7 +1818,7 @@ test('Undo after adding a Note takes it back off the record', async ({ page, req
 	await page.getByTestId('status-line').getByRole('button', { name: 'Undo' }).click();
 	await expect(ada).not.toContainText('Temporary observation');
 
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; notes: { text: string }[] }[];
 	};
 	expect(
@@ -1883,7 +1912,7 @@ async function withNote(page: Page, request: APIRequestContext, text: string) {
 
 /** The stored Note on Ada Lovelace whose text matches. */
 async function storedNote(request: APIRequestContext, text: RegExp) {
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; notes: { text: string; timestamp: string; editedAt?: string }[] }[];
 	};
 	return stored.workers
@@ -2008,7 +2037,7 @@ test.describe('Undo reaches the Worker the edit started on (ticket 25)', () => {
 
 	/** The stored Notes and Email of one Worker. */
 	async function stored(request: APIRequestContext, name: string) {
-		const dataset = (await (await request.get('/api/dataset')).json()) as {
+		const dataset = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { name: string; email: string; notes: { text: string }[] }[];
 		};
 		return dataset.workers.find((worker) => worker.name === name)!;
@@ -2086,19 +2115,17 @@ test.describe('Undo reaches the Worker the edit started on (ticket 25)', () => {
 		request
 	}) => {
 		const phones = async () => {
-			const dataset = (await (await request.get('/api/dataset')).json()) as {
+			const dataset = (await (await call(request, 'loadDataset')).json()) as {
 				workers: { name: string; phone: string }[];
 			};
 			return Object.fromEntries(dataset.workers.map((worker) => [worker.name, worker.phone]));
 		};
 		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-		const { workers } = (await (await request.get('/api/dataset')).json()) as {
+		const { workers } = (await (await call(request, 'loadDataset')).json()) as {
 			workers: { id: string; name: string }[];
 		};
 		const grace = workers.find((worker) => worker.name === 'Grace Hopper')!.id;
-		await request.patch(`/api/workers/${grace}`, {
-			data: { field: 'phone', value: '(555) 010-0177' }
-		});
+		await call(request, 'editWorker', { field: 'phone', value: '(555) 010-0177' }, { id: grace });
 		await page.reload();
 		const before = await phones();
 		await selectWorker(page, 'Ada Lovelace');
@@ -2134,7 +2161,7 @@ test.describe('Undo reaches the Worker the edit started on (ticket 25)', () => {
 
 		const assessmentOf = async (name: string) =>
 			(
-				(await (await request.get('/api/dataset')).json()) as {
+				(await (await call(request, 'loadDataset')).json()) as {
 					workers: { name: string; assessment: string }[];
 				}
 			).workers.find((worker) => worker.name === name)?.assessment;
@@ -2244,7 +2271,7 @@ test('the add list leaves out the worker and their relationships, filters by nam
 const seedWithHoursAndSundays = async (request: APIRequestContext) => {
 	await seedInspectorWorkers(request);
 	for (const text of ['Hours', 'Sundays off']) {
-		const created = await request.post('/api/agitations', { data: { text } });
+		const created = await call(request, 'addAgitation', { text });
 		expect(created.ok(), await created.text()).toBeTruthy();
 	}
 };
@@ -2323,7 +2350,7 @@ test('choosing the top row creates the Agitation once, assigns it, and closes th
 	await openWorkersTable(page, request, { seed: seedWithHoursAndSundays });
 	await selectWorker(page, 'Ada Lovelace');
 	const ada = inspector(page, 'Ada Lovelace');
-	const countBefore = (await (await request.get('/api/dataset')).json()).agitations.length;
+	const countBefore = (await (await call(request, 'loadDataset')).json()).agitations.length;
 
 	await ada.getByRole('button', { name: 'Add agitation' }).click();
 	await editor(page).getByRole('searchbox', { name: 'Agitation' }).fill('Quiet hours');
@@ -2334,7 +2361,7 @@ test('choosing the top row creates the Agitation once, assigns it, and closes th
 	await expect(ada.getByRole('button', { name: 'Add agitation' })).toBeFocused();
 	await expect(ada.getByText("Added to the worksite's agitations").first()).toBeVisible();
 	await expect(page.getByTestId('status-line')).toContainText('Added agitation for Ada Lovelace');
-	const dataset = await (await request.get('/api/dataset')).json();
+	const dataset = await (await call(request, 'loadDataset')).json();
 	expect(dataset.agitations).toHaveLength(countBefore + 1);
 });
 
@@ -2348,8 +2375,7 @@ test('a refused create keeps the panel open with the retry message and the typed
 
 	await ada.getByRole('button', { name: 'Add agitation' }).click();
 	await editor(page).getByRole('searchbox', { name: 'Agitation' }).fill('Quiet hours');
-	await page.route('**/api/agitations', async (route) => {
-		if (route.request().method() !== 'POST') return route.continue();
+	await onCall(page, 'addAgitation', async (route) => {
 		await route.fulfill({ status: 500, json: { message: 'Synthetic agitation create failure.' } });
 	});
 	await editor(page).getByRole('button', { name: 'Add "Quiet hours" as a new agitation' }).click();
@@ -2361,7 +2387,7 @@ test('a refused create keeps the panel open with the retry message and the typed
 		'Quiet hours'
 	);
 	await expect(ada.getByRole('button', { name: 'Remove agitation Quiet hours' })).toHaveCount(0);
-	await page.unroute('**/api/agitations');
+	await offCall(page, 'addAgitation');
 });
 
 /**
@@ -2374,13 +2400,16 @@ test('typing an existing Agitation assigns it without changing Configuration', a
 	request
 }) => {
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	const dataset = await (await request.get('/api/dataset')).json();
+	const dataset = await (await call(request, 'loadDataset')).json();
 	const adaRecord = (dataset.workers as { id: string; [key: string]: unknown }[]).find(
 		(worker) => worker.name === 'Ada Lovelace'
 	)!;
-	const updated = await request.put(`/api/workers/${adaRecord.id}`, {
-		data: { ...workerUpdateFrom(adaRecord), agitations: [] }
-	});
+	const updated = await call(
+		request,
+		'saveWorker',
+		{ ...workerUpdateFrom(adaRecord), agitations: [] },
+		{ id: adaRecord.id }
+	);
 	expect(updated.ok(), await updated.text()).toBeTruthy();
 	await page.reload();
 	await appReady(page);
@@ -2402,7 +2431,7 @@ test('typing an existing Agitation assigns it without changing Configuration', a
 	await expect(ada.getByRole('button', { name: 'Remove agitation Pay' })).toBeVisible();
 	await expect(input).toBeHidden();
 	await expect(page.getByTestId('status-line')).toContainText('Added agitation for Ada Lovelace');
-	expect((await (await request.get('/api/dataset')).json()).agitations).toHaveLength(countBefore);
+	expect((await (await call(request, 'loadDataset')).json()).agitations).toHaveLength(countBefore);
 });
 
 test('typing a new Agitation creates it once, reports shared vocabulary, and Undo only unassigns it', async ({
@@ -2432,7 +2461,7 @@ test('typing a new Agitation creates it once, reports shared vocabulary, and Und
 	await expect(ada.getByRole('button', { name: 'Remove agitation Closed on Sundays' })).toHaveCount(
 		0
 	);
-	await expect((await (await request.get('/api/dataset')).json()).agitations).toHaveLength(2);
+	await expect((await (await call(request, 'loadDataset')).json()).agitations).toHaveLength(2);
 	await expect(configuration.getByText('Closed on Sundays', { exact: true })).toBeVisible();
 	await configuration.close();
 });
@@ -2455,7 +2484,7 @@ test('removing an Agitation leaves other workers alone, and Undo assigns it agai
 	await selectWorker(page, 'Grace Hopper');
 	const grace = inspector(page, 'Grace Hopper');
 	await expect(grace.getByRole('button', { name: 'Remove agitation Pay' })).toBeVisible();
-	const dataset = await (await request.get('/api/dataset')).json();
+	const dataset = await (await call(request, 'loadDataset')).json();
 	expect(dataset.agitations).toHaveLength(1);
 
 	// Undo with Grace selected still puts the Agitation back on Ada (ticket 25).
@@ -2483,7 +2512,7 @@ test('New Worker creates a named Worker in name order and keeps it selected', as
 	request
 }) => {
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		attributes: { id: string; name: string }[];
 	};
 	const department = dataset.attributes.find((attribute) => attribute.name === 'Department')!.id;
@@ -2524,7 +2553,7 @@ test('New Worker creates a named Worker in name order and keeps it selected', as
 	]);
 
 	// The create request carried the chosen answers as their ids.
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: {
 			name: string;
 			assessment: string;
@@ -2592,7 +2621,7 @@ test('Escape on New Worker removes the placeholder and selects the previous Work
 	await expect(page.getByTestId('new-worker-row')).toHaveCount(0);
 	await expect(inspector(page, 'Grace Hopper')).toBeVisible();
 	await expect(workerRow(page, 'Grace Hopper')).toHaveAttribute('aria-current', 'true');
-	const stored = (await (await request.get('/api/dataset')).json()) as { workers: unknown[] };
+	const stored = (await (await call(request, 'loadDataset')).json()) as { workers: unknown[] };
 	expect(stored.workers).toHaveLength(3);
 });
 
@@ -2608,7 +2637,7 @@ test('Undo after New Worker deletes the created Worker', async ({ page, request 
 	await page.getByTestId('status-line').getByRole('button', { name: 'Undo' }).click();
 
 	await expect(workerRow(page, 'Ada Test')).toHaveCount(0);
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string }[];
 	};
 	expect(stored.workers.some((worker) => worker.name === 'Ada Test')).toBe(false);
@@ -2628,7 +2657,7 @@ test('a malformed Email is refused in the panel and the stored address stays', a
 		"That doesn't look like an email address. Check it, then save."
 	);
 	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue('not-an-email');
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; email: string }[];
 	};
 	expect(stored.workers.find((worker) => worker.name === 'Ada Lovelace')?.email).toBe(
@@ -2764,14 +2793,12 @@ test('saving for a Worker deleted elsewhere says so and keeps the typing', async
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
 	await selectWorker(page, 'Ada Lovelace');
 	const ada = inspector(page, 'Ada Lovelace');
-	await page.route('**/api/workers/*', (route) =>
-		route.request().method() === 'PATCH'
-			? route.fulfill({
-					status: 404,
-					contentType: 'application/json',
-					body: JSON.stringify({ message: 'Worker not found.', code: 'worker_not_found' })
-				})
-			: route.continue()
+	await onCall(page, 'editWorker', (route) =>
+		route.fulfill({
+			status: 404,
+			contentType: 'application/json',
+			body: JSON.stringify({ message: 'Worker not found.', code: 'worker_not_found' })
+		})
 	);
 	await ada.getByRole('button', { name: 'Edit email' }).click();
 	await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
@@ -3129,13 +3156,15 @@ test.describe('E6 folds product-gap-10 Languages card', () => {
 		await expect(record(page)).toContainText('English, Spanish');
 
 		// Rename the whole Language set through the normal save shape, ids unchanged.
-		const listed = await request.get('/api/languages');
+		const listed = await call(request, 'listLanguages');
 		const current = (await listed.json()) as { languages: { id: string; name: string }[] };
-		const renamed = await request.put('/api/languages', {
-			data: current.languages.map((language) =>
+		const renamed = await call(
+			request,
+			'saveLanguages',
+			current.languages.map((language) =>
 				language.id === seeded.languages.Spanish ? { ...language, name: 'Español' } : language
 			)
-		});
+		);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 
 		await page.reload();
@@ -3160,9 +3189,8 @@ test.describe('E6 folds product-gap-10 Languages card', () => {
 		await seedFixture(request);
 		const mutations: string[] = [];
 		page.on('request', (mutation) => {
-			const method = mutation.method();
-			if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && mutation.url().includes('/api/')) {
-				mutations.push(`${method} ${mutation.url()}`);
+			if (isCoreRequest(mutation) && mutation.method() !== 'GET') {
+				mutations.push(nameOf(mutation));
 			}
 		});
 
@@ -3179,27 +3207,24 @@ test('a late draft save does not reopen a saved Email', async ({ page, request }
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route('**/api/worker-drafts/*', async (route) => {
-		if (route.request().method() !== 'PUT') return route.continue();
+	await onCall(page, 'saveDraft', async (route) => {
 		await held;
 		await route.continue();
 	});
-	const isDraft = (method: string) => (r: { method(): string; url(): string }) =>
-		r.method() === method && r.url().includes('/api/worker-drafts/');
 	await selectWorker(page, 'Ada Lovelace');
 	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit email' }).click();
-	const sent = page.waitForRequest(isDraft('PUT'));
+	const sent = page.waitForRequest((r) => isCall(r, 'saveDraft'));
 	await inlineField(page).getByLabel('Email', { exact: true }).fill('ada.flush@example.test');
 	await sent;
 	await selectWorker(page, 'Grace Hopper');
 	await expect(page.getByTestId('status-line')).toContainText("Saved Ada Lovelace's Email");
-	const deleted = page.waitForResponse((r) => isDraft('DELETE')(r.request()));
+	const deleted = waitForCall(page, 'deleteDraft');
 	release();
 	await deleted;
 	await page.reload();
 	await appReady(page);
 	// The record shows the saved value first. A stored draft reopens the editor only once read.
-	const read = page.waitForResponse((r) => isDraft('GET')(r.request()));
+	const read = waitForCall(page, 'readDraft');
 	await selectWorker(page, 'Ada Lovelace');
 	await (await read).finished();
 	await page.evaluate(
@@ -3217,8 +3242,8 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 	let saves = 0;
-	await page.route('**/api/worker-drafts/*', async (route) => {
-		if (route.request().method() !== 'PUT' || saves++ > 0) return route.continue();
+	await onCall(page, 'saveDraft', async (route) => {
+		if (saves++ > 0) return route.continue();
 		// The core has this save at once; only its reply is late.
 		const response = await route.fetch();
 		await held;

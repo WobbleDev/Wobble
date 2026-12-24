@@ -431,6 +431,20 @@ fn no_key_persistent_constructors_never_bootstrap_or_serve_plaintext() {
         before
     );
 }
+#[test]
+fn a_locked_app_refuses_every_action() {
+    let files = Files::new();
+    let path = files.path();
+    let key = crate::key::Secret::from_passphrase("synthetic").unwrap();
+    drop(App::open_keyed(&path, Some(&key)));
+    let app = App::locked(&path);
+    for action in ["listLanguages", "addLanguage", "noSuchAction"] {
+        let call = json!({ "action": action, "input": { "name": "Welsh" } });
+        let reply = app.call_json(&call.to_string(), &CounterId::new());
+        assert_eq!(reply["code"], json!("database_locked"), "{action}");
+    }
+}
+
 /// The diagnostics log holds events, routes, statuses, codes and ids, and nothing a person
 /// typed. Every request below carries a synthetic name, email, phone number, note and path;
 /// none of them may appear anywhere in the log folder, and every line has the fixed shape.
@@ -517,6 +531,24 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
                 );
             }
         }
+    }
+
+    app.handle(&req("POST", "/api/worksite"), &ids);
+    for (action, input) in [
+        ("addLanguage", json!({ "name": "Zed Testname" })),
+        ("addLanguage", json!({ "name": "Zed Testname", "x": 1 })),
+        ("Zed Testname", person.clone()),
+    ] {
+        let call = json!({ "action": action, "input": input, "worksite": null });
+        app.call_json(&call.to_string(), &ids);
+    }
+    let logged = std::fs::read_to_string(logs.join("wobble.log")).unwrap();
+    for line in [
+        "action name=addLanguage\n",
+        "action name=addLanguage code=invalid_input\n",
+        "action name=unknown code=unknown_action\n",
+    ] {
+        assert!(logged.contains(line), "{line} is not in the log:\n{logged}");
     }
 
     // Something was logged (the log works), and the reader sees it through the route.
@@ -741,7 +773,7 @@ fn an_unchanged_assessment_is_answered_and_queues_nothing() {
 #[test]
 fn an_invalid_assessment_is_refused_and_nothing_is_written() {
     let invalid = "Invalid assessment value.";
-    let shape = "Assessment patch must contain only the field, value and expected.";
+    let shape = "Assessment patch must contain only the field and value.";
     let assessed = Assessed::new(true);
     let before = assessed.stored();
 

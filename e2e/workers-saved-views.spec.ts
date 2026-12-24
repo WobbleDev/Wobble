@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.ts';
 import { openWorkers } from './pages.ts';
 import { answerId } from './answer-wire.ts';
 import { addAttributes, addWorkers } from './worksite-builder.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 19: saved Workers views. A view opens as an editable copy; only Save as, Update,
@@ -20,7 +21,7 @@ type StoredView = {
 };
 
 async function stored(request: APIRequestContext): Promise<StoredView[]> {
-	const reply = await request.get('/api/views');
+	const reply = await call(request, 'listViews');
 	expect(reply.ok()).toBeTruthy();
 	return ((await reply.json()) as { views: StoredView[] }).views;
 }
@@ -113,11 +114,9 @@ test('a view naming something gone opens as Needs review, dropping one reference
 	request
 }) => {
 	const { role, steward } = await seed(request);
-	const created = await request.post('/api/views', {
-		data: {
-			name: 'Old view',
-			snapshot: workersSnapshot({ [role]: [steward], 'attribute-gone': ['answer-gone'] })
-		}
+	const created = await call(request, 'createView', {
+		name: 'Old view',
+		snapshot: workersSnapshot({ [role]: [steward], 'attribute-gone': ['answer-gone'] })
 	});
 	expect(created.status()).toBe(201);
 
@@ -156,15 +155,13 @@ test('reload keeps filters from the address and resets sort, columns and order t
 	request
 }) => {
 	const { role, steward } = await seed(request);
-	const created = await request.post('/api/views', {
-		data: {
-			name: 'Reverse names',
-			snapshot: {
-				...workersSnapshot({ [role]: [steward] }),
-				workers: {
-					...workersSnapshot({ [role]: [steward] }).workers,
-					sort: [{ column: 'name', descending: true }]
-				}
+	const created = await call(request, 'createView', {
+		name: 'Reverse names',
+		snapshot: {
+			...workersSnapshot({ [role]: [steward] }),
+			workers: {
+				...workersSnapshot({ [role]: [steward] }).workers,
+				sort: [{ column: 'name', descending: true }]
 			}
 		}
 	});

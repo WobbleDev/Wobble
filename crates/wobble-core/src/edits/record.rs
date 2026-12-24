@@ -17,6 +17,8 @@ struct Table {
     /// How many of the leading columns are the primary key.
     keys: usize,
     columns: &'static [&'static str],
+    /// The columns that name the Worker a row is part of; none if it is part of no Worker.
+    worker: &'static [&'static str],
 }
 
 /// The recorded tables, with every column each one has. Parents come before their children.
@@ -25,11 +27,13 @@ const TABLES: [Table; 10] = [
         name: "worksites",
         keys: 1,
         columns: &["id", "name", "committee_goal"],
+        worker: &[],
     },
     Table {
         name: "worker_attributes",
         keys: 1,
         columns: &["id", "worksite_id", "name", "kind", "options", "position"],
+        worker: &[],
     },
     Table {
         name: "saved_views",
@@ -43,16 +47,19 @@ const TABLES: [Table; 10] = [
             "created_at",
             "updated_at",
         ],
+        worker: &[],
     },
     Table {
         name: "agitations",
         keys: 1,
         columns: &["id", "worksite_id", "text"],
+        worker: &[],
     },
     Table {
         name: "languages",
         keys: 1,
         columns: &["id", "worksite_id", "name"],
+        worker: &[],
     },
     Table {
         name: "workers",
@@ -66,32 +73,37 @@ const TABLES: [Table; 10] = [
             "assessment",
             "notes",
         ],
+        worker: &["id"],
     },
     Table {
         name: "worker_attribute_values",
         keys: 2,
         columns: &["worker_id", "attribute_id", "value"],
+        worker: &["worker_id"],
     },
     Table {
         name: "worker_agitations",
         keys: 2,
         columns: &["worker_id", "agitation_id"],
+        worker: &["worker_id"],
     },
     Table {
         name: "worker_languages",
         keys: 2,
         columns: &["worker_id", "language_id"],
+        worker: &["worker_id"],
     },
     Table {
         name: "worker_relationships",
         keys: 2,
         columns: &["worker_a_id", "worker_b_id"],
+        worker: &["worker_a_id", "worker_b_id"],
     },
 ];
 
 /// An entry merged into another. The rows alone cannot tell this from a delete.
 pub(super) struct Fold {
-    /// What the entry is: `"agitation"`, `"language"` or `"answer"`.
+    /// What the entry is: `"worker"`, `"agitation"`, `"language"` or `"answer"`.
     pub(super) kind: String,
     pub(super) folded: String,
     pub(super) kept: String,
@@ -100,6 +112,8 @@ pub(super) struct Fold {
 /// One row's net change. `old` is `None` for a new row, `new` for a deleted one.
 pub(super) struct Row {
     table: &'static Table,
+    /// Which [`part`] of the edit changed it. The rows of one part lie together.
+    pub(super) part: u32,
     pub(super) old: Option<Vec<Value>>,
     pub(super) new: Option<Vec<Value>>,
 }
@@ -139,6 +153,7 @@ impl Row {
             name,
             keys,
             columns,
+            ..
         } = self.table;
         let mut values = Vec::new();
         let mut is = |column: &str, value: &Value| {
@@ -207,6 +222,7 @@ impl Row {
             name,
             keys,
             columns,
+            ..
         } = self.table;
         let is: Vec<String> = (0..*keys)
             .map(|n| format!("{} = ?{}", columns[n], n + 1))
@@ -231,9 +247,17 @@ pub(super) fn sql(value: &Value) -> Sql {
 }
 
 /// Applies an edit's rows backwards, last first. `false` as soon as one cannot go back; the
-/// caller then rolls back.
-pub(super) fn apply_backwards(conn: &Connection, rows: &[Row]) -> Result<bool> {
+/// caller then rolls back. A Relationship with one of the `lost` Workers stays gone.
+pub(super) fn apply_backwards(
+    conn: &Connection,
+    rows: &[Row],
+    lost: &HashSet<&str>,
+) -> Result<bool> {
     for row in rows.iter().rev() {
+        let tie = row.table() == "worker_relationships";
+        if tie && (lost.contains(row.id(0)) || lost.contains(row.id(1))) {
+            continue;
+        }
         if !row.put_back(conn)? {
             return Ok(false);
         }
@@ -246,6 +270,31 @@ pub(super) fn apply_backwards(conn: &Connection, rows: &[Row]) -> Result<bool> {
 pub(super) fn only_these(done: &[Row], edit: &[Row]) -> bool {
     let known: HashSet<_> = edit.iter().map(Row::key).collect();
     done.iter().all(|row| known.contains(&row.key()))
+}
+
+/// Every recorded row that is part of one Worker, as stored now. Answers and Notes are read as
+/// JSON, so that the same value written another way is equal.
+pub(super) fn of_worker(conn: &Connection, id: &str) -> Result<Vec<Value>> {
+    let mut found = Vec::new();
+    for table in TABLES.iter().filter(|table| !table.worker.is_empty()) {
+        let Table { name, columns, .. } = table;
+        let is: Vec<String> = table.worker.iter().map(|c| format!("{c} = ?1")).collect();
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT json_array({}) FROM {name} WHERE {} ORDER BY 1",
+            columns.join(", "),
+            is.join(" OR ")
+        ))?;
+        for row in statement.query_map([id], |row| row.get::<_, String>(0))? {
+            let mut values: Vec<Value> = serde_json::from_str(&row?)?;
+            for (column, value) in columns.iter().zip(&mut values) {
+                if matches!(*column, "value" | "notes") {
+                    *value = serde_json::from_str(value.as_str().unwrap_or_default())?;
+                }
+            }
+            found.push(Value::Array(values));
+        }
+    }
+    Ok(found)
 }
 
 /// The Workers these rows belong to that are still there, each with its Worksite.
@@ -323,6 +372,16 @@ pub(super) fn start(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Starts a new part of the edit being saved, one that [`super::undo`] can leave alone and
+/// still put the others back. Outside an edit it does nothing.
+pub(super) fn part(conn: &Connection) -> Result<()> {
+    conn.prepare_cached(
+        "INSERT INTO temp.edit_rows (t) SELECT -1 WHERE EXISTS (SELECT 1 FROM temp.edit_open)",
+    )?
+    .execute([])?;
+    Ok(())
+}
+
 /// Says that the edit being saved merges `folded` into `kept`. Outside an edit it does nothing,
 /// as the triggers do.
 pub(crate) fn fold(conn: &Connection, kind: &str, folded: &str, kept: &str) -> Result<()> {
@@ -351,8 +410,8 @@ pub(super) fn take_folds(conn: &Connection) -> Result<Vec<Fold>> {
     Ok(folds)
 }
 
-/// Stops recording and answers one net change per row, in the order the rows were first
-/// touched. A row that ends as it began is left out.
+/// Stops recording and answers one net change per row of each part, in the order the rows were
+/// first touched. A row that ends a part as it began it is left out.
 pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
     let mut net = Net::default();
     {
@@ -360,9 +419,14 @@ pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
             conn.prepare_cached("SELECT t, old, new FROM temp.edit_rows ORDER BY n")?;
         let mut found = statement.query([])?;
         while let Some(row) = found.next()? {
-            let t: u32 = row.get(0)?;
-            let table = TABLES
-                .get(t as usize)
+            let t: i64 = row.get(0)?;
+            if t < 0 {
+                net.next_part();
+                continue;
+            }
+            let table = usize::try_from(t)
+                .ok()
+                .and_then(|t| TABLES.get(t))
                 .ok_or_else(|| Error::Message(format!("Unknown recorded table {t}.")))?;
             let values = |column: usize| -> Result<Option<Vec<Value>>> {
                 let json: Option<String> = row.get(column)?;
@@ -370,6 +434,7 @@ pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
             };
             net.add(Row {
                 table,
+                part: net.part,
                 old: values(1)?,
                 new: values(2)?,
             });
@@ -382,26 +447,34 @@ pub(super) fn finish(conn: &Connection) -> Result<Vec<Row>> {
     Ok(net.rows())
 }
 
-/// Reduces the changes to one per row: what it was at first and what it is at last.
+/// Reduces the changes to one per row and part: what it was at first and what it is at last.
 #[derive(Default)]
 struct Net {
+    part: u32,
     at: HashMap<(&'static str, Vec<String>), usize>,
     rows: Vec<Row>,
 }
 
 impl Net {
+    fn next_part(&mut self) {
+        self.part += 1;
+        self.at.clear();
+    }
+
     fn add(&mut self, row: Row) {
         // An update that changes the key is one row gone and another there.
         if let (Some(old), Some(new)) = (&row.old, &row.new) {
             if old[..row.table.keys] != new[..row.table.keys] {
-                let table = row.table;
+                let (table, part) = (row.table, row.part);
                 self.add(Row {
                     table,
+                    part,
                     old: row.old,
                     new: None,
                 });
                 self.add(Row {
                     table,
+                    part,
                     old: None,
                     new: row.new,
                 });

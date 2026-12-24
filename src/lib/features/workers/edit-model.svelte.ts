@@ -193,8 +193,7 @@ export class EditModel {
 
 	/**
 	 * Shows a finished edit as the table reports it. The report's undo may
-	 * stop part-way; that surfaces as a failed Undo, and pressing it again
-	 * retries what is left.
+	 * fail; that surfaces as a failed Undo, and pressing it again retries.
 	 */
 	report(report: DataTableEditReport) {
 		const { undo, changedWorkerIds } = report;
@@ -216,7 +215,7 @@ export class EditModel {
 		}
 
 		this.error = report.error
-			? m.workers_status_partial_save()
+			? m.workers_status_not_saved()
 			: report.refreshError
 				? m.workers_status_refresh_failed()
 				: '';

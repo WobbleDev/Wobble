@@ -4,6 +4,7 @@ import { waitForMapReady } from './map.ts';
 import { selectOnMap } from './person.ts';
 import { openWorkers } from './pages.ts';
 import { answerId } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 21: Mapping filters its Workers through the same ordinary Attribute
@@ -72,53 +73,51 @@ async function seed(request: APIRequestContext): Promise<Seeded> {
 		teamA: answerId(team, 'Team A'),
 		teamB: answerId(team, 'Team B')
 	};
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: territory,
-				name: 'Territory',
-				kind: 'tag',
-				options: [
-					{ id: answers.downtown, value: 'Downtown' },
-					{ id: answers.storeA, value: 'Store A', parentId: answers.downtown },
-					{ id: answers.storeB, value: 'Store B', parentId: answers.downtown },
-					{ id: answerId(territory, 'Uptown'), value: 'Uptown' },
-					{
-						id: answers.northStore,
-						value: 'North Store',
-						parentId: answerId(territory, 'Uptown')
-					}
-				]
-			},
-			{
-				id: position,
-				name: 'Position',
-				kind: 'tag',
-				options: [
-					{ id: answers.cashier, value: 'Cashier' },
-					{ id: answers.stocker, value: 'Stocker' }
-				]
-			},
-			{
-				id: shift,
-				name: 'Shift',
-				kind: 'tag',
-				options: [
-					{ id: answers.days, value: 'Days' },
-					{ id: answers.nights, value: 'Nights' }
-				]
-			},
-			{
-				id: team,
-				name: 'Team',
-				kind: 'category',
-				options: [
-					{ id: answers.teamA, value: 'Team A' },
-					{ id: answers.teamB, value: 'Team B' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: territory,
+			name: 'Territory',
+			kind: 'tag',
+			options: [
+				{ id: answers.downtown, value: 'Downtown' },
+				{ id: answers.storeA, value: 'Store A', parentId: answers.downtown },
+				{ id: answers.storeB, value: 'Store B', parentId: answers.downtown },
+				{ id: answerId(territory, 'Uptown'), value: 'Uptown' },
+				{
+					id: answers.northStore,
+					value: 'North Store',
+					parentId: answerId(territory, 'Uptown')
+				}
+			]
+		},
+		{
+			id: position,
+			name: 'Position',
+			kind: 'tag',
+			options: [
+				{ id: answers.cashier, value: 'Cashier' },
+				{ id: answers.stocker, value: 'Stocker' }
+			]
+		},
+		{
+			id: shift,
+			name: 'Shift',
+			kind: 'tag',
+			options: [
+				{ id: answers.days, value: 'Days' },
+				{ id: answers.nights, value: 'Nights' }
+			]
+		},
+		{
+			id: team,
+			name: 'Team',
+			kind: 'category',
+			options: [
+				{ id: answers.teamA, value: 'Team A' },
+				{ id: answers.teamB, value: 'Team B' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const people = [
@@ -197,33 +196,31 @@ async function seed(request: APIRequestContext): Promise<Seeded> {
 	] as const;
 	const workers = {} as Seeded['workers'];
 	for (const person of people) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: person.attributes,
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: person.attributes,
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workers[person.key] = ((await created.json()) as { worker: { id: string } }).worker.id;
 	}
 
 	async function relate(first: string, second: string) {
-		const related = await request.patch(
-			'/api/workers/' + workers[first as keyof Seeded['workers']],
+		const related = await call(
+			request,
+			'editWorker',
 			{
-				data: {
-					field: 'relationships',
-					action: 'add',
-					value: { id: workers[second as keyof Seeded['workers']] }
-				}
-			}
+				field: 'relationships',
+				action: 'add',
+				value: { id: workers[second as keyof Seeded['workers']] }
+			},
+			{ id: workers[first as keyof Seeded['workers']] }
 		);
 		expect(related.ok(), await related.text()).toBeTruthy();
 	}
@@ -504,57 +501,55 @@ test('@ticket-21 a renamed answer keeps membership by id and updates the reading
 	const chip = page.getByTestId('context-filter-chip').first();
 	await expect(chip).toContainText('Store B');
 
-	const renamed = await request.put('/api/attributes', {
-		data: [
-			{
-				id: seeded.ids.territory,
-				name: 'Territory',
-				kind: 'tag',
-				options: [
-					{ id: seeded.answers.downtown, value: 'Downtown' },
-					{ id: seeded.answers.storeA, value: 'Store A', parentId: seeded.answers.downtown },
-					{
-						id: seeded.answers.storeB,
-						value: 'Store B Renamed',
-						parentId: seeded.answers.downtown
-					},
-					{ id: answerId(seeded.ids.territory, 'Uptown'), value: 'Uptown' },
-					{
-						id: seeded.answers.northStore,
-						value: 'North Store',
-						parentId: answerId(seeded.ids.territory, 'Uptown')
-					}
-				]
-			},
-			{
-				id: seeded.ids.position,
-				name: 'Position',
-				kind: 'tag',
-				options: [
-					{ id: seeded.answers.cashier, value: 'Cashier' },
-					{ id: seeded.answers.stocker, value: 'Stocker' }
-				]
-			},
-			{
-				id: seeded.ids.shift,
-				name: 'Shift',
-				kind: 'tag',
-				options: [
-					{ id: seeded.answers.days, value: 'Days' },
-					{ id: seeded.answers.nights, value: 'Nights' }
-				]
-			},
-			{
-				id: seeded.ids.team,
-				name: 'Team',
-				kind: 'category',
-				options: [
-					{ id: seeded.answers.teamA, value: 'Team A' },
-					{ id: seeded.answers.teamB, value: 'Team B' }
-				]
-			}
-		]
-	});
+	const renamed = await call(request, 'saveAttributes', [
+		{
+			id: seeded.ids.territory,
+			name: 'Territory',
+			kind: 'tag',
+			options: [
+				{ id: seeded.answers.downtown, value: 'Downtown' },
+				{ id: seeded.answers.storeA, value: 'Store A', parentId: seeded.answers.downtown },
+				{
+					id: seeded.answers.storeB,
+					value: 'Store B Renamed',
+					parentId: seeded.answers.downtown
+				},
+				{ id: answerId(seeded.ids.territory, 'Uptown'), value: 'Uptown' },
+				{
+					id: seeded.answers.northStore,
+					value: 'North Store',
+					parentId: answerId(seeded.ids.territory, 'Uptown')
+				}
+			]
+		},
+		{
+			id: seeded.ids.position,
+			name: 'Position',
+			kind: 'tag',
+			options: [
+				{ id: seeded.answers.cashier, value: 'Cashier' },
+				{ id: seeded.answers.stocker, value: 'Stocker' }
+			]
+		},
+		{
+			id: seeded.ids.shift,
+			name: 'Shift',
+			kind: 'tag',
+			options: [
+				{ id: seeded.answers.days, value: 'Days' },
+				{ id: seeded.answers.nights, value: 'Nights' }
+			]
+		},
+		{
+			id: seeded.ids.team,
+			name: 'Team',
+			kind: 'category',
+			options: [
+				{ id: seeded.answers.teamA, value: 'Team A' },
+				{ id: seeded.answers.teamB, value: 'Team B' }
+			]
+		}
+	]);
 	expect(renamed.ok(), await renamed.text()).toBeTruthy();
 
 	await page.reload();

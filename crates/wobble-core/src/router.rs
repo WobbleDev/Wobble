@@ -7,7 +7,7 @@ use crate::db::Db;
 use crate::handle::{Request, Response};
 use crate::handlers::{
     attributes, auto_backup, backup, configuration, data, datasets, drafts, runtime, settings,
-    undo, views, vocabulary, worker_merge, workers, worksite,
+    undo, views, worker_merge, workers, worksite,
 };
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
@@ -27,12 +27,11 @@ pub(crate) fn dispatch_keyed(
     id_source: &impl IdSource,
     secret: Option<&crate::key::Secret>,
 ) -> Response {
-    // The data controls destroy the pre-image an Undo would restore, so they end it first.
+    // The data controls replace or destroy what Undo would put back, so they end it first.
     if matches!(
         (request.method.as_str(), request.path.as_str()),
         ("DELETE", "/api/worksite") | ("POST", "/api/restore") | ("POST", "/api/erase")
     ) {
-        db.set_merge_snapshot(None);
         db.history().borrow_mut().clear();
     }
     let handled = match (request.method.as_str(), request.path.as_str()) {
@@ -57,26 +56,15 @@ pub(crate) fn dispatch_keyed(
         ("POST", "/api/configuration/abbreviations") => {
             configuration::post_configuration_abbreviations(db, request)
         }
-        ("GET", "/api/agitations") => vocabulary::get_agitations_route(db, request),
-        ("POST", "/api/agitations") => edits::save(db, request_locale(request), || {
-            vocabulary::post_agitation(db, request, id_source)
-        }),
-        ("PUT", "/api/agitations") => edits::save(db, request_locale(request), || {
-            vocabulary::put_agitations(db, request, id_source)
-        }),
-        ("GET", "/api/languages") => vocabulary::get_languages_route(db, request),
-        ("POST", "/api/languages") => edits::save(db, request_locale(request), || {
-            vocabulary::post_language(db, request, id_source)
-        }),
-        ("PUT", "/api/languages") => edits::save(db, request_locale(request), || {
-            vocabulary::put_languages(db, request, id_source)
-        }),
         ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
-        ("POST", "/api/worker-merge") => worker_merge::post_merge(db, request, id_source),
-        ("POST", "/api/worker-merge/undo") => worker_merge::post_undo(db, request),
-        ("POST", "/api/worker-merge/dismiss") => worker_merge::post_dismiss(db, request),
+        ("POST", "/api/worker-merge") => edits::save(db, request_locale(request), || {
+            worker_merge::post_merge(db, request, id_source)
+        }),
         ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
             workers::post_worker(db, request, id_source)
+        }),
+        ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
+            workers::post_batch(db, request, id_source)
         }),
         ("POST", "/api/undo") => undo::post_undo(db, request),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),

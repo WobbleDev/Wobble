@@ -3,13 +3,14 @@ import { ownedShim } from './owned-shim.ts';
 import { appReady } from './page-ready.ts';
 import { seedWorkers } from './workers-table-grid.ts';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call, isCall, isCoreRequest, nameOf } from './calls.ts';
 
 test('editing an Assessment reloads the dataset once', async ({ page, request }) => {
 	await openWorkersTable(page, request, { rows: 8 });
 
 	let datasetRequests = 0;
 	page.on('request', (sent) => {
-		if (new URL(sent.url()).pathname === '/api/dataset') datasetRequests += 1;
+		if (isCall(sent, 'loadDataset')) datasetRequests += 1;
 	});
 
 	const ada = page.locator('tbody tr[data-worker-id]').filter({ hasText: 'Ada Lovelace' });
@@ -32,10 +33,9 @@ test('saving an Email or a Phone sends the save, one dataset read and one status
 
 	let sent: string[] = [];
 	page.on('request', (made) => {
-		const { pathname } = new URL(made.url());
+		const name = nameOf(made);
 		// The panel reads its draft and the settings on its own clock; a save asks for neither.
-		if (/^\/api\/(?!settings|worker-drafts)/.test(pathname))
-			sent.push(`${made.method()} ${pathname.replace(/workers\/.+/, 'workers/:id')}`);
+		if (isCoreRequest(made) && !/(Draft|Settings)$/.test(name)) sent.push(name);
 	});
 
 	for (const [button, label, value] of [
@@ -47,9 +47,7 @@ test('saving an Email or a Phone sends the save, one dataset read and one status
 		await panel.getByLabel(label, { exact: true }).fill(value);
 		await panel.getByLabel(label, { exact: true }).press('Enter');
 		await expect(page.getByTestId('status-line')).toContainText(`Saved Ada Lovelace's ${label}`);
-		await expect
-			.poll(() => [...sent].sort())
-			.toEqual(['GET /api/boot-status', 'GET /api/dataset', 'PATCH /api/workers/:id']);
+		await expect.poll(() => [...sent].sort()).toEqual(['bootStatus', 'editWorker', 'loadDataset']);
 	}
 });
 
@@ -58,14 +56,14 @@ test('an inline Attribute edit and a bulk Attribute edit each reload the dataset
 	request
 }) => {
 	await openWorkersTable(page, request, { rows: 8 });
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		attributes: { id: string; name: string }[];
 	};
 	const department = dataset.attributes.find((attribute) => attribute.name === 'Department')!.id;
 
 	let datasetRequests = 0;
 	page.on('request', (sent) => {
-		if (new URL(sent.url()).pathname === '/api/dataset') datasetRequests += 1;
+		if (isCall(sent, 'loadDataset')) datasetRequests += 1;
 	});
 
 	const ada = page.locator('tbody tr[data-worker-id]').filter({ hasText: 'Ada Lovelace' });

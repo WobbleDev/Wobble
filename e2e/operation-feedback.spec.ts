@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts';
 import { answerId } from './answer-wire.ts';
+import { call, failNext, onCall } from './calls.ts';
 
 /**
  * The Workers status line: one footer message per saved change, with Undo while
@@ -27,7 +28,7 @@ function undoButton(page: Page) {
 }
 
 async function storedAssessment(request: APIRequestContext, name: string) {
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string; assessment: string }[];
 	};
 	return dataset.workers.find((worker) => worker.name === name)?.assessment;
@@ -35,7 +36,7 @@ async function storedAssessment(request: APIRequestContext, name: string) {
 
 /** The Department answer one Worker holds, as the answer id the seed gave its text. */
 async function storedDepartment(request: APIRequestContext, name: string) {
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		attributes: { id: string; name: string }[];
 		workers: { name: string; attributes: Record<string, string | string[]> }[];
 	};
@@ -48,13 +49,16 @@ async function storedDepartment(request: APIRequestContext, name: string) {
 
 /** A co-organizer's edit: it reaches the core, and the open page does not hear of it. */
 async function assessBehindThePage(request: APIRequestContext, name: string, assessment: string) {
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const { id } = dataset.workers.find((worker) => worker.name === name)!;
-	const saved = await request.patch(`/api/workers/${id}`, {
-		data: { field: 'assessment', value: assessment }
-	});
+	const saved = await call(
+		request,
+		'editWorker',
+		{ field: 'assessment', value: assessment },
+		{ id }
+	);
 	expect(saved.ok(), await saved.text()).toBeTruthy();
 }
 
@@ -139,8 +143,7 @@ test('a failed write keeps the cell value and says so in plain words', async ({
 	request
 }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
-	await page.route('**/api/workers/*', async (route) => {
-		if (route.request().method() !== 'PATCH') return route.continue();
+	await onCall(page, 'editWorker', async (route) => {
 		return route.fulfill({
 			status: 500,
 			contentType: 'application/json',
@@ -189,20 +192,12 @@ test('a failed Undo says so and can be tried again', async ({ page, request }) =
 	await setAssessmentInCell(page, 'Ada Lovelace', 'Leader');
 	await expect(statusLine(page)).toContainText("Saved Ada Lovelace's Assessment");
 
-	const undoRoute = '**/api/undo';
-	await page.route(undoRoute, async (route) => {
-		return route.fulfill({
-			status: 500,
-			contentType: 'application/json',
-			body: JSON.stringify({ message: 'Injected undo failure' })
-		});
-	});
+	await failNext(page, 'undo');
 	await undoButton(page).click();
 
 	await expect(statusLine(page).getByRole('alert')).toContainText('Could not undo that change.');
 	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Leader');
 
-	await page.unroute(undoRoute);
 	await statusLine(page).getByRole('button', { name: 'Try undo again' }).click();
 
 	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Supporter');
@@ -276,7 +271,7 @@ test('a bulk Undo restores the Workers nobody has assessed again since', async (
 	await undoButton(page).click();
 
 	await expect(statusLine(page)).toContainText(
-		'Undone for 2 of 3 workers. The rest had a newer Assessment, which was left as it is.'
+		'Undone for 2 of 3 workers. The rest were changed again since, and left as they are.'
 	);
 	await expect(undoButton(page)).toHaveCount(0);
 	for (const [index, assessment] of ['Supporter', 'Activist', 'Supporter'].entries()) {
@@ -285,14 +280,14 @@ test('a bulk Undo restores the Workers nobody has assessed again since', async (
 	}
 });
 
-test('a bulk Delete reports completion with no Undo', async ({ page, request }) => {
+test('a bulk Delete reports completion and offers Undo', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 	await checkbox(page, 'Ada Lovelace').check();
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Delete' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
 
 	await expect(statusLine(page)).toContainText('1 worker deleted');
-	await expect(undoButton(page)).toHaveCount(0);
+	await expect(undoButton(page)).toHaveCount(1);
 });
 
 test('a submenu closed and reopened keeps the parent in place and takes input', async ({
@@ -346,13 +341,16 @@ test('Undo of a Note leaves a newer Note in place and says so', async ({ page, r
 	await expect(undoButton(page)).toBeVisible();
 
 	// Another Note arrives behind the page, so the stored Notes are no longer what Undo expects.
-	const { workers } = (await (await request.get('/api/dataset')).json()) as {
+	const { workers } = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const ada = workers.find((worker) => worker.name === 'Ada Lovelace')!;
-	const added = await request.patch(`/api/workers/${ada.id}`, {
-		data: { field: 'notes', action: 'add', value: { text: 'Called back' } }
-	});
+	const added = await call(
+		request,
+		'editWorker',
+		{ field: 'notes', action: 'add', value: { text: 'Called back' } },
+		{ id: ada.id }
+	);
 	expect(added.ok()).toBeTruthy();
 	await undoButton(page).click();
 

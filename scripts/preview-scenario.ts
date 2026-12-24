@@ -1,8 +1,7 @@
 // `npm run preview:scenario -- <name> [--check]`: opens one prepared screen from
-// e2e/scenarios/ on Vite with hot reload. Enter resets the data and reloads the screen.
-// Most scenarios have every `/api` request answered by the browser mock (no Rust core, no
-// database). One with `shimEnv` needs the real core: it builds wobble-dev-shim and runs it on a
-// temporary database that is removed on exit, and Enter also rebuilds it after a Rust edit.
+// e2e/scenarios/ on Vite with hot reload. It builds wobble-dev-shim and runs it with a database
+// in memory, or for a scenario with `shimEnv` on a temporary file that is removed on exit. Enter
+// resets the data, reloads the screen and picks up a Rust edit.
 // `--check` does it without a window: open, reset once, time a stylesheet edit, exit 0 or 1.
 // `--density`, `--language`, `--theme` and `--reduced-motion` save that app setting with the
 // scenario's data; `--viewport 1024x640` sizes the page.
@@ -34,8 +33,6 @@ import {
 } from '@playwright/test';
 import { createServer, type Plugin, type ProxyOptions } from 'vite';
 import { activateWorksite, followActiveWorksite } from '../e2e/api.ts';
-import { createMockBackend, createMockRequest } from '../e2e/mock-api.ts';
-import { installMockRoutes } from '../e2e/mock-routes.ts';
 import { ownedShim, type CoreScenario } from '../e2e/owned-shim.ts';
 import type { Scenario } from '../e2e/scenarios/workers-filtered.ts';
 import {
@@ -45,6 +42,7 @@ import {
 	themePreferences,
 	type AppSettings
 } from '../src/lib/shared/app/app-settings.ts';
+import { call } from '../e2e/calls.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const scenarioDir = new URL('../e2e/scenarios/', import.meta.url);
@@ -100,66 +98,9 @@ async function seed(scenario: Scenario, request: APIRequestContext, options: Scr
 	// One setting per write, as the core accepts them.
 	for (const { option, setting } of settingFlags) {
 		if (options[option] === undefined) continue;
-		const saved = await request.put('/api/settings', { data: { [setting]: options[option] } });
+		const saved = await call(request, 'saveSettings', { [setting]: options[option] });
 		if (!saved.ok()) throw new Error(`Could not save ${setting}: ${await saved.text()}`);
 	}
-}
-
-/** What answers `/api` for one open preview. */
-type Source = {
-	proxy: ProxyOptions;
-	/** Puts the browser in front of the data, once, before the first screen. */
-	connect(context: BrowserContext): Promise<void>;
-	/** Anything a reset needs that can fail, done while the old screen still works. */
-	prepare(): Promise<void>;
-	/** Starts the data over. The page is blank meanwhile. */
-	reset(context: BrowserContext): Promise<void>;
-	/** A copy of everything it holds. */
-	dataset(): unknown;
-	/** The real core's process and files, when there is one. */
-	core(): { url: string; database: string; directory: string; pid: number } | undefined;
-	misses: Set<string>;
-	close(): Promise<void>;
-};
-
-/** The browser mock. Ids count up, so every build is identical. */
-async function mockSource(scenario: Scenario, options: ScreenOptions): Promise<Source> {
-	const seeded = async () => {
-		let count = 0;
-		const backend = createMockBackend(() => `preview-${++count}`);
-		await seed(scenario, createMockRequest(backend), options);
-		return backend;
-	};
-	let backend = await seeded();
-	const misses = new Set<string>();
-	return {
-		// Only the window has the mock. A request from anywhere else, such as this server's
-		// link opened in another browser, gets a 404 and never reaches a running core.
-		proxy: {
-			target: `http://127.0.0.1:${process.env.WOBBLE_SHIM_PORT ?? 4173}`,
-			bypass: () => false
-		},
-		async connect(context) {
-			await activateWorksite(context, backend.worksite.id);
-			await installMockRoutes(
-				context,
-				{
-					worksite: backend.worksite,
-					handle: (...args) => backend.handle(...args)
-				},
-				misses,
-				(miss) => console.error(`599 ${miss}: the mock does not know this request`)
-			);
-		},
-		async prepare() {},
-		async reset() {
-			backend = await seeded();
-		},
-		dataset: () => backend.handle('GET', '/api/dataset').body,
-		core: () => undefined,
-		misses,
-		async close() {}
-	};
 }
 
 /** Builds the dev shim, unless a test runner has already built the one to use. */
@@ -176,7 +117,7 @@ async function buildShim(): Promise<void> {
 }
 
 /** A real core of this preview's own: its own process, port and temporary database. */
-async function coreSource(scenario: CoreScenario, options: ScreenOptions): Promise<Source> {
+async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOptions) {
 	const named = process.env.WOBBLE_DB_PATH;
 	if (named && existsSync(named)) {
 		throw new Error(
@@ -187,7 +128,12 @@ async function coreSource(scenario: CoreScenario, options: ScreenOptions): Promi
 	await buildShim();
 
 	const start = async () => {
-		const app = await ownedShim(playwrightRequest, undefined, scenario.shimEnv);
+		// Ids count up, so every reset gives back the same ones and the map lays out the same way.
+		const app = await ownedShim(playwrightRequest, undefined, {
+			WOBBLE_TEST_COUNTER_IDS: '1',
+			// Only a scenario with `shimEnv` needs a database file, which takes seconds to unlock.
+			...('shimEnv' in scenario ? scenario.shimEnv : { WOBBLE_DB_PATH: ':memory:' })
+		});
 		// Ctrl+C ends the process without `close()`.
 		process.once('exit', app.disposeSync);
 		const dispose = async () => {
@@ -210,35 +156,35 @@ async function coreSource(scenario: CoreScenario, options: ScreenOptions): Promi
 
 	let core = await start();
 	let proxy: ProxyOptions | undefined;
-	const connect = (context: BrowserContext) => activateWorksite(context, core.worksite.id);
+	const connect = (context: BrowserContext) =>
+		activateWorksite(context, core.worksite.id, core.app.headers);
 	return {
 		proxy: {
 			target: core.app.url,
 			changeOrigin: true,
 			// Kept, because a reset starts a shim on another port.
-			configure: (_server, live) => {
+			configure: (_server: unknown, live: ProxyOptions) => {
 				proxy = live;
 			}
-		},
-		async connect(context) {
+		} satisfies ProxyOptions,
+		async connect(context: BrowserContext) {
 			await connect(context);
-			await followActiveWorksite(context);
+			await followActiveWorksite(context, core.app.headers);
 		},
 		prepare: buildShim,
-		async reset(context) {
+		async reset(context: BrowserContext) {
 			await core.dispose();
 			core = await start();
 			proxy!.target = core.app.url;
 			await connect(context);
 		},
-		dataset: async () => (await core.app.request.get('/api/dataset')).json(),
+		dataset: async () => (await call(core.app.request, 'loadDataset')).json(),
 		core: () => ({
 			url: core.app.url,
 			database: core.app.database,
 			directory: core.app.directory,
 			pid: core.app.pid!
 		}),
-		misses: new Set(),
 		close: () => core.dispose()
 	};
 }
@@ -288,10 +234,7 @@ export async function openScenario(
 	scenario: Scenario | CoreScenario,
 	{ headless, ...options }: ScreenOptions & { headless: boolean }
 ) {
-	const source =
-		'shimEnv' in scenario
-			? await coreSource(scenario, options)
-			: await mockSource(scenario, options);
+	const source = await coreSource(scenario, options);
 	const closers: (() => unknown)[] = [() => source.close()];
 	/** Stops whatever has started, last first. */
 	const close = async () => {
@@ -341,7 +284,6 @@ export async function openScenario(
 			url,
 			page,
 			probe: probe.file,
-			misses: source.misses,
 			open,
 			dataset: source.dataset,
 			core: source.core,
@@ -409,7 +351,6 @@ export async function runCheck(
 		await preview.reset();
 		const took = await timeStylesheetEdit(preview.page, preview.probe);
 		console.log(`Stylesheet edit reached the open page in ${took} ms, without a reload.`);
-		if (preview.misses.size > 0) return 1;
 		console.log('The screen opened and reset.');
 		return 0;
 	} catch (error) {
@@ -432,10 +373,7 @@ async function runWindow(scenario: Scenario, options: ScreenOptions): Promise<0>
 	// A screen that does not show stays open: hot reload is how it gets fixed.
 	const report = (error: Error) => console.error(error.message);
 	await preview.open().catch(report);
-	const rebuilds = 'shimEnv' in scenario ? ' and rebuild the core' : '';
-	console.log(
-		`${preview.url}${scenario.path}\nPress Enter to reset the data${rebuilds}. Ctrl+C to stop.`
-	);
+	console.log(`${preview.url}${scenario.path}\nPress Enter to reset the data. Ctrl+C to stop.`);
 
 	let resetting = false;
 	const input = createInterface({ input: process.stdin });

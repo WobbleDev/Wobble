@@ -10,6 +10,7 @@ import {
 	openAttributeEditor,
 	workerColumn
 } from './configuration-outline.ts';
+import { call, isCall, onCall } from './calls.ts';
 
 test('the Configuration tab speaks Attributes', async ({ page }) => {
 	await page.goto('/configuration');
@@ -121,26 +122,16 @@ test('partial configuration saves retry only unsaved sections', async ({ page })
 	let attributeWrites = 0;
 	let agitationWrites = 0;
 
-	await page.route('**/api/attributes', async (route) => {
-		if (route.request().method() === 'PUT') {
-			attributeWrites += 1;
-			await route.fulfill({ status: 200, json: { attributes: [] } });
-			return;
-		}
-
-		await route.continue();
+	await onCall(page, 'saveAttributes', async (route) => {
+		attributeWrites += 1;
+		await route.fulfill({ status: 200, json: { attributes: [] } });
 	});
-	await page.route('**/api/agitations', async (route) => {
-		if (route.request().method() === 'PUT') {
-			agitationWrites += 1;
-			await route.fulfill({
-				status: 500,
-				json: { message: 'Synthetic agitation save failure.' }
-			});
-			return;
-		}
-
-		await route.continue();
+	await onCall(page, 'saveAgitations', async (route) => {
+		agitationWrites += 1;
+		await route.fulfill({
+			status: 500,
+			json: { message: 'Synthetic agitation save failure.' }
+		});
 	});
 
 	await page.goto('/configuration');
@@ -155,10 +146,7 @@ test('partial configuration saves retry only unsaved sections', async ({ page })
 
 	const waitForAgitationFailure = () =>
 		page.waitForResponse(
-			(response) =>
-				response.url().endsWith('/api/agitations') &&
-				response.request().method() === 'PUT' &&
-				response.status() === 500
+			(response) => isCall(response.request(), 'saveAgitations') && response.status() === 500
 		);
 
 	const firstFailure = waitForAgitationFailure();
@@ -199,12 +187,7 @@ test('attribute edits made while saving remain unsaved', async ({ page }) => {
 		releaseResponse = resolve;
 	});
 
-	await page.route('**/api/attributes', async (route) => {
-		if (route.request().method() !== 'PUT') {
-			await route.continue();
-			return;
-		}
-
+	await onCall(page, 'saveAttributes', async (route) => {
 		attributeWrites += 1;
 		if (attributeWrites === 1) {
 			signalRequestStarted();
@@ -219,10 +202,7 @@ test('attribute edits made while saving remain unsaved', async ({ page }) => {
 
 	const waitForAttributeWrite = () =>
 		page.waitForResponse(
-			(response) =>
-				response.url().endsWith('/api/attributes') &&
-				response.request().method() === 'PUT' &&
-				response.status() === 200
+			(response) => isCall(response.request(), 'saveAttributes') && response.status() === 200
 		);
 
 	const firstWrite = waitForAttributeWrite();
@@ -251,30 +231,28 @@ test('an Attribute name edits inline, cancels with Escape, and commits on Enter 
 }) => {
 	const departmentId = `department-${randomUUID()}`;
 	const locationId = `location-${randomUUID()}`;
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: departmentId,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: `${departmentId}~front`, value: 'Front' },
-					{ id: `${departmentId}~packing`, value: 'Packing' },
-					{ id: `${departmentId}~shipping`, value: 'Shipping' }
-				]
-			},
-			{
-				id: locationId,
-				name: 'Location',
-				kind: 'category',
-				options: [
-					{ id: `${locationId}~store`, value: 'Store' },
-					{ id: `${locationId}~warehouse`, value: 'Warehouse' },
-					{ id: `${locationId}~office`, value: 'Office' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: departmentId,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: `${departmentId}~front`, value: 'Front' },
+				{ id: `${departmentId}~packing`, value: 'Packing' },
+				{ id: `${departmentId}~shipping`, value: 'Shipping' }
+			]
+		},
+		{
+			id: locationId,
+			name: 'Location',
+			kind: 'category',
+			options: [
+				{ id: `${locationId}~store`, value: 'Store' },
+				{ id: `${locationId}~warehouse`, value: 'Warehouse' },
+				{ id: `${locationId}~office`, value: 'Office' }
+			]
+		}
+	]);
 	expect(configured.ok()).toBeTruthy();
 	await page.goto('/configuration');
 	await appReady(page);

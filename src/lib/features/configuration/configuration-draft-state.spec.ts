@@ -123,7 +123,7 @@ describe('ConfigurationDraftState', () => {
 	it('retries a failed Agitation save with the same Agitations, new one included', async () => {
 		let attempts = 0;
 		const { calls } = scriptFetch({
-			'PUT /api/agitations': () => {
+			'CALL saveAgitations': () => {
 				attempts += 1;
 				if (attempts === 1) throw new Error('offline');
 				return {};
@@ -138,10 +138,12 @@ describe('ConfigurationDraftState', () => {
 
 		const [first, second] = calls;
 		expect(second).toEqual(first);
-		expect(first.body).toEqual([
-			{ id: 'ag-1', text: 'Parking fees' },
-			{ id: expect.any(String), text: 'Short breaks' }
-		]);
+		expect(first.body).toEqual({
+			agitations: [
+				{ id: 'ag-1', text: 'Parking fees' },
+				{ id: expect.any(String), text: 'Short breaks' }
+			]
+		});
 		expect(draft.hasUnsavedDraft).toBe(false);
 	});
 
@@ -629,7 +631,7 @@ describe('ConfigurationDraftState refresh after a save', () => {
 	it('asks for one refresh after a save of several parts', async () => {
 		scriptFetch({
 			'PUT /api/worksite': () => ({}),
-			'PUT /api/agitations': () => ({})
+			'CALL saveAgitations': () => ({})
 		});
 		const refresh = vi.fn(async () => {});
 		const draft = openDraft(refresh);
@@ -646,7 +648,7 @@ describe('ConfigurationDraftState refresh after a save', () => {
 	it('also refreshes when only part of a save succeeds', async () => {
 		scriptFetch({
 			'PUT /api/worksite': () => ({}),
-			'PUT /api/agitations': () => {
+			'CALL saveAgitations': () => {
 				throw new Error('disk full');
 			}
 		});

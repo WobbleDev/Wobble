@@ -4,6 +4,7 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::actions;
 use crate::db::Db;
 use crate::id::IdSource;
 use crate::Error;
@@ -396,6 +397,55 @@ impl App {
         }
     }
 
+    /// Runs one action. The log names the action and the failure's code, never the input.
+    pub fn call(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {
+        let name = actions::listed_name(&call.action);
+        let effect = actions::action_effect(&call.action);
+        let saves = effect.is_some_and(|effect| effect != actions::Effect::Read);
+        let reply = self.run_action(call, id_source);
+        if let Some(log) = &self.log {
+            crate::handlers::diagnostics::log_action(log, name, saves, &reply);
+        }
+        reply
+    }
+
+    /// [`Self::call`] for a host that holds the call as JSON text, and answers in JSON.
+    pub fn call_json(&self, call: &str, id_source: &dyn IdSource) -> Value {
+        let reply = match serde_json::from_str(call) {
+            Ok(call) => self.call(call, id_source),
+            Err(_) => actions::Reply::Failed(actions::Failure::new(
+                "invalid_input",
+                "The request is not valid.",
+            )),
+        };
+        serde_json::to_value(reply).expect("a reply serializes")
+    }
+
+    fn run_action(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {
+        let failed = |code, message| actions::Reply::Failed(actions::Failure::new(code, message));
+        let recovery = || {
+            failed(
+                "database_recovery_required",
+                "Database recovery is required.",
+            )
+        };
+        match &*self.state.borrow() {
+            AppState::Unavailable(crate::key::BootState::Locked { .. }) => {
+                let (_, code, message) = crate::key::locked_rejection();
+                failed(code, message)
+            }
+            AppState::Unavailable(_) => recovery(),
+            AppState::Legacy(Err(error)) => {
+                failed(error.code().unwrap_or("unexpected"), &error.to_string())
+            }
+            AppState::Legacy(Ok(db)) => actions::call(db, call, id_source),
+            AppState::Encrypted(opened) => match opened.db() {
+                Ok(db) => actions::call(db, call, id_source),
+                Err(_) => recovery(),
+            },
+        }
+    }
+
     pub fn handle(&self, request: &Request, id_source: &impl IdSource) -> Response {
         if request.method == "GET" && request.path == "/api/logs" {
             return self.recent_log(request);
@@ -478,10 +528,9 @@ impl App {
                             source_secret.as_ref(),
                             payload.legacy,
                         );
-                        // Whatever the restore did, a remembered merge or edit no longer describes
+                        // Whatever the restore did, a remembered edit no longer describes
                         // the data.
                         if let Ok(db) = opened.db() {
-                            db.set_merge_snapshot(None);
                             db.history().borrow_mut().clear();
                         }
                         let recovery = restored?;

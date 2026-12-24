@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { waitForCall } from './calls.ts';
 
 /** The switcher's border must paint the strong control rule, resolved to a real colour. */
 async function switcherBorderColour(page: Page) {
@@ -95,7 +96,7 @@ test('Configuration stays in the navigation rail footer on desktop and mobile', 
 	// The Configuration page asks for Abbreviation suggestions as it opens. Waiting for that
 	// call makes it happen, and be recorded, in every run rather than only when the page
 	// outlives the test.
-	const suggested = page.waitForResponse('**/api/configuration/abbreviations');
+	const suggested = waitForCall(page, 'suggestAbbreviations');
 	await configurationLink.click();
 	await expect(page).toHaveURL('/configuration');
 	await suggested;
@@ -124,7 +125,7 @@ test('Configuration stays in the navigation rail footer on desktop and mobile', 
 		mobileGroups.nth(1).getByRole('link', { name: 'Settings', exact: true })
 	).toBeVisible();
 	await expect(mobileConfigurationLink).toBeVisible();
-	const suggestedOnMobile = page.waitForResponse('**/api/configuration/abbreviations');
+	const suggestedOnMobile = waitForCall(page, 'suggestAbbreviations');
 	await mobileConfigurationLink.click();
 	await expect(page).toHaveURL('/configuration');
 	await suggestedOnMobile;

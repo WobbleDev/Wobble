@@ -35,15 +35,15 @@ const PARTS = [
 /** Runs in the web view, so it can use nothing from outside its own body. */
 export async function page(check, config) {
 	const { api, click, firstFrame, frame, requests, requireVisible, sleep, waitFor } = check;
-	const boot = await api('GET', '/api/boot-status');
+	const boot = await api('bootStatus');
 	const passphrase = config.passphrase;
 
 	async function seed() {
-		await api('POST', '/api/boot-create', { passphrase, confirm: passphrase });
-		const { worksite } = await api('POST', '/api/worksite', {});
-		const add = (path, body) => api('POST', path, body, worksite.id);
-		const { language } = await add('/api/languages', { name: 'Spanish' });
-		const { agitation } = await add('/api/agitations', { text: 'Pay' });
+		await api('createData', { passphrase, confirm: passphrase });
+		const { worksite } = await api('createWorksite', {});
+		const add = (name, input) => api(name, input, worksite.id);
+		const language = await add('addLanguage', { name: 'Spanish' });
+		const agitation = await add('addAgitation', { text: 'Pay' });
 		const definitions = [
 			['department', 'Department', 'category', ['Front of House', 'Back of House']],
 			['shifts', 'Shifts', 'tag', ['Dinner', 'Brunch', 'Lunch']],
@@ -54,7 +54,7 @@ export async function page(check, config) {
 			kind,
 			options: values.map((value) => ({ id: `${id}~${value}`, value }))
 		}));
-		await api('PUT', '/api/attributes', definitions, worksite.id);
+		await api('saveAttributes', definitions, worksite.id);
 		const assessments = ['Unassessed', 'Supporter', 'Leader'];
 		for (let index = 0; index < config.workers; index += 1) {
 			const number = String(index + 1).padStart(4, '0');
@@ -63,7 +63,7 @@ export async function page(check, config) {
 				const answer = options[index % options.length].id;
 				answers[id] = kind === 'category' ? answer : [answer];
 			}
-			await add('/api/workers', {
+			await add('createWorker', {
 				name: `Synthetic Worker ${number}`,
 				email: `worker${number}@example.test`,
 				phone: '',
@@ -80,7 +80,7 @@ export async function page(check, config) {
 
 	if (boot.state === 'locked') {
 		if (config.step === 'seed') return seed();
-		await api('POST', '/api/boot-unlock', { passphrase });
+		await api('unlock', { passphrase });
 		location.assign('/workers');
 		return undefined;
 	}
@@ -131,8 +131,8 @@ export async function page(check, config) {
 		const end = await firstFrame('the edit to appear', () => shown() === after);
 
 		const sent = requests.filter((request) => request.sent >= start);
-		const save = sent.find((request) => request.method === 'PATCH');
-		const reload = sent.find((request) => request.path === '/api/dataset');
+		const save = sent.find((request) => request.name === 'editWorker');
+		const reload = sent.find((request) => request.name === 'loadDataset');
 		if (!save?.replied || !reload?.replied) {
 			throw new Error('The edit appeared without the two requests this check times.');
 		}

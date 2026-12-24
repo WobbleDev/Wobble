@@ -3,8 +3,8 @@
 
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::id::RandomId;
-use wobble_core::router::dispatch;
 
 use crate::peers::{exchange, pair_after, request, Peer};
 
@@ -254,12 +254,6 @@ fn a_refused_change_saves_and_sends_nothing() {
             "PATCH",
             &"nobody".to_owned(),
             json!({ "field": "name", "value": "New" }),
-        ),
-        (
-            409,
-            "PATCH",
-            &f.worker,
-            json!({ "field": "assessment", "value": "Leader", "expected": "Hostile" }),
         ),
         (
             400,

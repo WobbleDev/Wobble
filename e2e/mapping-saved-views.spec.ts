@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.ts';
 import { openMapping } from './pages.ts';
 import { answerId } from './answer-wire.ts';
 import { addAttributes, addWorkers } from './worksite-builder.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 19: saved Mapping views keep the map's question (grouping, population, visibility,
@@ -30,7 +31,7 @@ test('a Mapping view reopens its grouping and leaves person state out', async ({
 	await page.getByTestId('view-save-as').click();
 	await expect(views(page).getByTestId('view-row')).toHaveCount(1);
 
-	const reply = await request.get('/api/views');
+	const reply = await call(request, 'listViews');
 	const [stored] = (
 		(await reply.json()) as {
 			views: { snapshot: { mapping: Record<string, unknown> } & Record<string, unknown> }[];

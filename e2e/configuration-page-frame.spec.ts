@@ -21,6 +21,7 @@ import {
 	workerColumn,
 	worksiteCard
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 04: Configuration is one scrolling page of four parts. The Worksite card holds
@@ -104,11 +105,11 @@ test('opening Configuration selects the first Attribute inside a hairline-divide
 	});
 	await page.setViewportSize({ width: 1280, height: 900 });
 	const id = `first-attribute-${randomUUID().slice(0, 8)}`;
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
-			{ id, name: 'Department', kind: 'category', options: ['Central', 'Packing'] }
-		])
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([{ id, name: 'Department', kind: 'category', options: ['Central', 'Packing'] }])
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	await openConfiguration(page);
@@ -321,12 +322,14 @@ async function seedCardinalities(request: APIRequestContext) {
 	const departmentId = `department-${suffix}`;
 	const rolesId = `roles-${suffix}`;
 
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: departmentId, name: 'Department', kind: 'category', options: ['Packing', 'Delivery'] },
 			{ id: rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const workers = [
@@ -335,21 +338,19 @@ async function seedCardinalities(request: APIRequestContext) {
 		{ name: 'Casey', department: '', roles: [] }
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({
-					[departmentId]: worker.department,
-					[rolesId]: worker.roles
-				}),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({
+				[departmentId]: worker.department,
+				[rolesId]: worker.roles
+			}),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

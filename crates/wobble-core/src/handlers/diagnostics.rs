@@ -1,6 +1,7 @@
 //! What the app writes to the diagnostics log about a request: its method, the route it
 //! matched, the status it got and the error code, and nothing else. See [`crate::event_log`].
 
+use crate::actions::Reply;
 use crate::event_log::{method_word, route_of, EventLog, Field, Level};
 use crate::handle::{Request, Response};
 
@@ -54,4 +55,26 @@ pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Respons
     {
         log.record(Level::Warn, "auto_backup_failed", &[]);
     }
+}
+
+/// Logs one action: every save, and anything else only when it failed. `name` is the list's own
+/// spelling, so an unknown name is never echoed.
+pub(crate) fn log_action(log: &EventLog, name: Option<&'static str>, saves: bool, reply: &Reply) {
+    let code = match reply {
+        Reply::Done { .. } => None,
+        Reply::Failed(failure) => Some(failure.code),
+    };
+    if code == Some("database_locked") || (code.is_none() && !saves) {
+        return;
+    }
+    let level = if code.is_some() {
+        Level::Warn
+    } else {
+        Level::Info
+    };
+    let mut fields = vec![Field::word("name", name.unwrap_or("unknown"))];
+    if let Some(code) = code {
+        fields.push(Field::code("code", code));
+    }
+    log.record(level, "action", &fields);
 }

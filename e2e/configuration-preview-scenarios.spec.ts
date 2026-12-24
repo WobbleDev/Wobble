@@ -8,6 +8,7 @@ import { expect, test } from './fixtures.ts';
 import { scenario as hierarchy } from './scenarios/configuration-hierarchy.ts';
 import { scenario as syncReview } from './scenarios/sync-review.ts';
 import { openScenario } from '../scripts/preview-scenario.ts';
+import { callInPage } from './calls.ts';
 
 /**
  * The preview scenarios that run on a real core, each on a throwaway shim of its own. The
@@ -106,11 +107,8 @@ test('a reset moves the open page to a fresh shim and removes the old one', asyn
 	try {
 		await opened.open();
 		const before = opened.core()!;
-		const added = await opened.page.evaluate(
-			async () =>
-				(await fetch('/api/workers', { method: 'POST', body: '{"name":"Added by hand"}' })).status
-		);
-		expect(added).toBe(201);
+		const added = await callInPage(opened.page, 'createWorker', { name: 'Added by hand' });
+		expect(added.status).toBe(201);
 
 		await opened.reset();
 		const after = opened.core()!;
@@ -118,9 +116,7 @@ test('a reset moves the open page to a fresh shim and removes the old one', asyn
 		expect(running(before.pid)).toBe(false);
 		expect(existsSync(before.directory)).toBe(false);
 		// Asked through the page, so it is the new shim that answers there.
-		const { workers } = await opened.page.evaluate(
-			async () => (await (await fetch('/api/dataset')).json()) as Workers
-		);
+		const { workers } = (await callInPage<Workers>(opened.page, 'loadDataset')).body;
 		expect(workers.map((worker) => worker.name)).not.toContain('Added by hand');
 		expect(workers).toHaveLength(3);
 	} finally {

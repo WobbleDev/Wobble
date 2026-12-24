@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures.ts';
 import { settled, waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -16,25 +17,33 @@ const base = {
 
 test('dragging a dot moves only that dot, not its neighbours', async ({ page, request }) => {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	const attributes = wireWorkerAttributes({ [deptId]: 'Front of House' });
 	const names = ['Ada', 'Bo', 'Cy', 'Fio', 'Gus', 'Hana'];
 	const ids: string[] = [];
 	for (const name of names) {
-		const created = await request.post('/api/workers', {
-			data: { ...base, attributes, name, relationships: [] }
+		const created = await call(request, 'createWorker', {
+			...base,
+			attributes,
+			name,
+			relationships: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		ids.push((await created.json()).worker.id);
 	}
-	const related = await request.put(`/api/workers/${ids[0]}`, {
-		data: { ...base, attributes, name: 'Ada', relationships: [ids[1], ids[2]] }
-	});
+	const related = await call(
+		request,
+		'saveWorker',
+		{ ...base, attributes, name: 'Ada', relationships: [ids[1], ids[2]] },
+		{ id: ids[0] }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 
 	await page.setViewportSize({ width: 1400, height: 800 });

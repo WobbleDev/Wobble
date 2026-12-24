@@ -4,6 +4,7 @@ import { type APIRequestContext } from '@playwright/test';
 import { clippedContent, expect, scrollableOverflow, test } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { seedManyCategories } from './workers-table-grid.ts';
+import { call } from './calls.ts';
 
 // The floor is 1024×640: the smallest viewport a browser window realistically
 // leaves. Every height here must fit without scrolling and without clipping.
@@ -18,34 +19,36 @@ const sizes = [
 /** Two Workers in one Category, one relationship between them. */
 async function seedMappedWorkers(request: APIRequestContext) {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const ids: string[] = [];
 	for (const name of ['Ada', 'Grace']) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [deptId]: 'Front of House' }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({ [deptId]: 'Front of House' }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		ids.push((await created.json()).worker.id);
 	}
 
-	const related = await request.put(`/api/workers/${ids[0]}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			name: 'Ada',
 			email: '',
 			phone: '',
@@ -55,8 +58,9 @@ async function seedMappedWorkers(request: APIRequestContext) {
 			languages: [],
 			relationships: [ids[1]],
 			notes: []
-		}
-	});
+		},
+		{ id: ids[0] }
+	);
 	expect(related.ok()).toBeTruthy();
 }
 

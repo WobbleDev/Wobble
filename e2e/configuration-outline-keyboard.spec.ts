@@ -10,6 +10,7 @@ import {
 	workerColumn,
 	workerCountCell
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 03: the outline is a tree for keyboard and assistive-technology users — one
@@ -48,28 +49,26 @@ function ids(): Ids {
 }
 
 async function seed(request: APIRequestContext, settings: Ids): Promise<void> {
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: settings.location,
-				name: 'Location',
-				kind: 'category',
-				options: [
-					{ id: settings.downtown, value: 'Downtown' },
-					{ id: settings.mainStreet, value: 'Main Street', parentId: settings.downtown },
-					{ id: settings.harbor, value: 'Harbor', parentId: settings.downtown },
-					{ id: settings.uptown, value: 'Uptown' },
-					{ id: settings.longAnswer, value: longName }
-				]
-			},
-			{
-				id: settings.crew,
-				name: 'Crew',
-				kind: 'tag',
-				options: [{ id: settings.central, value: 'Central' }]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: settings.location,
+			name: 'Location',
+			kind: 'category',
+			options: [
+				{ id: settings.downtown, value: 'Downtown' },
+				{ id: settings.mainStreet, value: 'Main Street', parentId: settings.downtown },
+				{ id: settings.harbor, value: 'Harbor', parentId: settings.downtown },
+				{ id: settings.uptown, value: 'Uptown' },
+				{ id: settings.longAnswer, value: longName }
+			]
+		},
+		{
+			id: settings.crew,
+			name: 'Crew',
+			kind: 'tag',
+			options: [{ id: settings.central, value: 'Central' }]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const workers: [string, string][] = [
@@ -78,18 +77,16 @@ async function seed(request: APIRequestContext, settings: Ids): Promise<void> {
 		['Alan Turing', settings.harbor]
 	];
 	for (const [name, answer] of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: { [settings.location]: answer, [settings.crew]: [] },
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: { [settings.location]: answer, [settings.crew]: [] },
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

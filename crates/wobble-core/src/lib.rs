@@ -4,6 +4,7 @@
 //! no unsafe; no async; no macros beyond derive.
 
 pub mod abbreviation;
+pub mod actions;
 pub mod app_settings;
 pub mod assembly;
 pub mod configuration_preview;

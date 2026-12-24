@@ -5,6 +5,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call, isCall } from './calls.ts';
 
 /**
  * The Overview entrance animation on the dashboard (ticket 04): the existing controller
@@ -44,11 +45,13 @@ async function generation(page: Page): Promise<number> {
 async function seedOneLeader(request: APIRequestContext) {
 	// A worker update names every defined Attribute, so the seed defines one first.
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 	await createWorker(request, {
 		name: 'Ana',
@@ -95,9 +98,7 @@ test('replays exactly one entrance animation when switching Worksites', async ({
 	await ranToCompletion(page);
 	const firstGeneration = await generation(page);
 
-	const created = page.waitForResponse(
-		(response) => response.url().endsWith('/api/worksite') && response.request().method() === 'POST'
-	);
+	const created = page.waitForResponse((response) => isCall(response.request(), 'createWorksite'));
 	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
 	await created;
@@ -155,9 +156,7 @@ test('resets focus to rest on every new entrance animation', async ({
 	// A Worksite switch claims a new entrance animation on this route: focus returns to rest.
 	await edge(page).click();
 	await expect(dashboardRoot(page)).toHaveAttribute('data-focused', 'true');
-	const created = page.waitForResponse(
-		(response) => response.url().endsWith('/api/worksite') && response.request().method() === 'POST'
-	);
+	const created = page.waitForResponse((response) => isCall(response.request(), 'createWorksite'));
 	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
 	await created;

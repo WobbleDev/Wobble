@@ -3,9 +3,4 @@
 /**
  * The committed merge's reply.
  */
-export type MergeCommitted = {
-	survivorId: string;
-	absorbedId: string;
-	undoToken: string;
-	remappedNotes: number;
-};
+export type MergeCommitted = { survivorId: string; absorbedId: string; remappedNotes: number };

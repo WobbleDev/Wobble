@@ -59,7 +59,7 @@ pub struct CanonicalLanguage {
     pub name: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CanonicalWorker {
     pub id: String,
     pub name: String,
@@ -160,8 +160,12 @@ fn resolve_merge_chains(
 ///
 /// Breaks concurrent merge cycles (`A <- B` and `B <- A`) deterministically by picking the
 /// lexicographically smallest worker ID in any cycle as the survivor and clearing its
-/// `merged_into` pointer so neither worker vanishes.
-fn resolve_worker_merges(workers: &[RawWorker]) -> HashMap<String, String> {
+/// `merged_into` pointer so neither worker vanishes. Any other merge that no longer `holds` is
+/// left out.
+fn resolve_worker_merges(
+    workers: &[RawWorker],
+    holds: impl Fn(&RawWorker) -> bool,
+) -> HashMap<String, String> {
     let known: HashSet<&str> = workers
         .iter()
         .filter(|w| !w.id.trim().is_empty())
@@ -182,6 +186,7 @@ fn resolve_worker_merges(workers: &[RawWorker]) -> HashMap<String, String> {
 
     // Break any cycles deterministically: the lexicographically smallest ID in a cycle survives.
     let all_ids: Vec<String> = merge_target.keys().cloned().collect();
+    let mut mutual: HashSet<String> = HashSet::new();
     for start in all_ids {
         let mut path: Vec<String> = Vec::new();
         let mut index_in_path: HashMap<String, usize> = HashMap::new();
@@ -189,6 +194,7 @@ fn resolve_worker_merges(workers: &[RawWorker]) -> HashMap<String, String> {
         loop {
             if let Some(&cycle_start) = index_in_path.get(&cur) {
                 let cycle = &path[cycle_start..];
+                mutual.extend(cycle.iter().cloned());
                 if let Some(survivor) = cycle.iter().min().cloned() {
                     merge_target.remove(&survivor);
                 }
@@ -200,6 +206,14 @@ fn resolve_worker_merges(workers: &[RawWorker]) -> HashMap<String, String> {
             index_in_path.insert(cur.clone(), path.len());
             path.push(cur);
             cur = next;
+        }
+    }
+
+    // Two devices that merged the same Workers into each other agree that they are one person,
+    // so only a one-way merge is given up for an edit made beside it.
+    for w in workers {
+        if merge_target.contains_key(&w.id) && !mutual.contains(&w.id) && !holds(w) {
+            merge_target.remove(&w.id);
         }
     }
 
@@ -820,7 +834,60 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
     };
 
     // 5. Workers, reversible merges, merge cycles, assessment guard, attribute reconciliation, notes.
-    let worker_merge_map = resolve_worker_merges(&raw.workers);
+    let canonical = |w: &RawWorker| {
+        let assessment = if ASSESSMENT_OPTIONS.contains(&w.assessment.as_str()) {
+            w.assessment.clone()
+        } else {
+            "Unassessed".to_owned()
+        };
+        let worker_attrs =
+            canonicalize_worker_attributes(&w.attributes, &attributes, &answer_merge_map);
+        let worker_ags: Vec<String> = w
+            .agitations
+            .iter()
+            .map(|id| vocabulary.agitations.get(id).unwrap_or(id))
+            .filter(|id| valid_agitation_ids.contains(id.as_str()))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let worker_langs: Vec<String> = w
+            .languages
+            .iter()
+            .map(|id| vocabulary.languages.get(id).unwrap_or(id))
+            .filter(|id| valid_language_ids.contains(id.as_str()))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let notes = canonicalize_notes(&w.notes);
+
+        CanonicalWorker {
+            id: w.id.clone(),
+            name: w.name.clone(),
+            email: w.email.clone(),
+            phone: w.phone.clone(),
+            assessment,
+            attributes: worker_attrs,
+            agitations: worker_ags,
+            languages: worker_langs,
+            notes,
+        }
+    };
+    // A merge holds while the Worker reads as one of the merging devices knew it, both read by
+    // the same rules. An edit from a device that had not heard of the merge brings the Worker
+    // back with that edit.
+    let holds = |w: &RawWorker| {
+        let copies = w.merged_as.iter();
+        let mut known = copies
+            .filter_map(|copy| serde_json::from_str::<RawWorker>(copy).ok())
+            .peekable();
+        known.peek().is_none() || {
+            let now = canonical(w);
+            known.any(|copy| canonical(&copy) == now)
+        }
+    };
+    let worker_merge_map = resolve_worker_merges(&raw.workers, holds);
     let mut surviving_raw_workers: Vec<&RawWorker> = raw
         .workers
         .iter()
@@ -867,45 +934,8 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
                 w.agitations.extend(other.agitations.iter().cloned());
             }
         }
-        let assessment = if ASSESSMENT_OPTIONS.contains(&w.assessment.as_str()) {
-            w.assessment.clone()
-        } else {
-            "Unassessed".to_owned()
-        };
-        let worker_attrs =
-            canonicalize_worker_attributes(&w.attributes, &attributes, &answer_merge_map);
-        let worker_ags: Vec<String> = w
-            .agitations
-            .iter()
-            .map(|id| vocabulary.agitations.get(id).unwrap_or(id))
-            .filter(|id| valid_agitation_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let worker_langs: Vec<String> = w
-            .languages
-            .iter()
-            .map(|id| vocabulary.languages.get(id).unwrap_or(id))
-            .filter(|id| valid_language_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let notes = canonicalize_notes(&w.notes);
-
         surviving_worker_ids.insert(w.id.clone());
-        workers.push(CanonicalWorker {
-            id: w.id.clone(),
-            name: w.name.clone(),
-            email: w.email.clone(),
-            phone: w.phone.clone(),
-            assessment,
-            attributes: worker_attrs,
-            agitations: worker_ags,
-            languages: worker_langs,
-            notes,
-        });
+        workers.push(canonical(&w));
     }
 
     // 6. Relationships: remap absorbed endpoints to their survivors, prune self-loops & dangling edges.

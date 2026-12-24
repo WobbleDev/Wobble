@@ -2,6 +2,7 @@ import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test, testId } from './fixtures.ts';
 import { waitForMapReady } from './map.ts';
 import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /** Opens the Group popover unless it is already open. */
 async function openGroupMenu(page: Page) {
@@ -15,8 +16,10 @@ test.use({ reducedMotion: 'reduce' });
 async function seedWorksite(request: APIRequestContext) {
 	const deptId = testId();
 	const roleId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -25,7 +28,7 @@ async function seedWorksite(request: APIRequestContext) {
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Server', 'Cook'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	for (const worker of [
@@ -34,18 +37,16 @@ async function seedWorksite(request: APIRequestContext) {
 		{ name: 'Lin', dept: 'Back of House', role: 'Server' },
 		{ name: 'Noor', dept: 'Back of House', role: '' }
 	]) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({ [deptId]: worker.dept, [roleId]: worker.role }),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({ [deptId]: worker.dept, [roleId]: worker.role }),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 	}
@@ -259,22 +260,22 @@ test('truncated map labels show the whole name on hover and keyboard focus', asy
 }) => {
 	const name = 'An exceptionally long Department name '.repeat(8).trim();
 	const id = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([{ id, name: 'Department', kind: 'category', options: [name] }])
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([{ id, name: 'Department', kind: 'category', options: [name] }])
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
-	const created = await request.post('/api/workers', {
-		data: {
-			name: 'Ada',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: wireWorkerAttributes({ [id]: name }),
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const created = await call(request, 'createWorker', {
+		name: 'Ada',
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: wireWorkerAttributes({ [id]: name }),
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(created.ok(), await created.text()).toBeTruthy();
 	await page.goto(`/mapping?group=${id}`);
@@ -359,48 +360,46 @@ async function seedPaired(request: APIRequestContext, keys = pairedPeople.map(({
 		back: answer(ids.dept, 'Back of House')
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: ids.loc,
-				name: 'Location',
-				kind: 'tag',
-				options: [
-					{ id: answers.central, value: 'Central' },
-					{ id: answers.storeA, value: 'Store A', parentId: answers.central },
-					{ id: answers.storeB, value: 'Store B', parentId: answers.central }
-				]
-			},
-			{
-				id: ids.job,
-				name: 'Job',
-				kind: 'tag',
-				options: [
-					{ id: answers.cashier, value: 'Cashier' },
-					{ id: answers.stocker, value: 'Stocker' },
-					{ id: answers.unknownJob, value: 'Unknown Job' }
-				]
-			},
-			{
-				id: ids.shift,
-				name: 'Shift',
-				kind: 'tag',
-				options: [
-					{ id: answers.days, value: 'Days' },
-					{ id: answers.nights, value: 'Nights' }
-				]
-			},
-			{
-				id: ids.dept,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: answers.front, value: 'Front of House' },
-					{ id: answers.back, value: 'Back of House' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: ids.loc,
+			name: 'Location',
+			kind: 'tag',
+			options: [
+				{ id: answers.central, value: 'Central' },
+				{ id: answers.storeA, value: 'Store A', parentId: answers.central },
+				{ id: answers.storeB, value: 'Store B', parentId: answers.central }
+			]
+		},
+		{
+			id: ids.job,
+			name: 'Job',
+			kind: 'tag',
+			options: [
+				{ id: answers.cashier, value: 'Cashier' },
+				{ id: answers.stocker, value: 'Stocker' },
+				{ id: answers.unknownJob, value: 'Unknown Job' }
+			]
+		},
+		{
+			id: ids.shift,
+			name: 'Shift',
+			kind: 'tag',
+			options: [
+				{ id: answers.days, value: 'Days' },
+				{ id: answers.nights, value: 'Nights' }
+			]
+		},
+		{
+			id: ids.dept,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: answers.front, value: 'Front of House' },
+				{ id: answers.back, value: 'Back of House' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	const heldLoc = (text: string) =>
@@ -415,32 +414,33 @@ async function seedPaired(request: APIRequestContext, keys = pairedPeople.map(({
 
 	const workers: Record<string, string> = {};
 	for (const person of pairedPeople.filter(({ key }) => keys.includes(key))) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: {
-					[ids.dept]: person.dept === 'Front' ? answers.front : answers.back,
-					[ids.loc]: person.loc.map(heldLoc),
-					[ids.job]: person.job.map(heldJob),
-					[ids.shift]: person.shift.map(heldShift)
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: {
+				[ids.dept]: person.dept === 'Front' ? answers.front : answers.back,
+				[ids.loc]: person.loc.map(heldLoc),
+				[ids.job]: person.job.map(heldJob),
+				[ids.shift]: person.shift.map(heldShift)
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workers[person.key] = ((await created.json()) as { worker: { id: string } }).worker.id;
 	}
 
 	if (workers.alex && workers.blair) {
-		await request.patch('/api/workers/' + workers.alex, {
-			data: { field: 'relationships', action: 'add', value: { id: workers.blair } }
-		});
+		await call(
+			request,
+			'editWorker',
+			{ field: 'relationships', action: 'add', value: { id: workers.blair } },
+			{ id: workers.alex }
+		);
 	}
 
 	return { ids, answers, workers };

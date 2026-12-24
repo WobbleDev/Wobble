@@ -1,72 +1,51 @@
 /**
- * The Workers table's bulk appliers: one change, one call per selected Worker through
- * the same endpoints the Workers table cells use, and one report whose undo puts every
- * previous value back.
+ * The Workers table's edit reports: one write, one reload and one Undo, which the core runs by
+ * the edit's number. A bulk change is one write for the whole selection, saved for every Worker
+ * or for none.
  *
  * The endpoints are injected rather than imported so this module can be tested
  * without a browser or a running core; `bulk-bar.svelte` wires them
  * to `#lib/client/worker-writes-api.ts` and the Active Worksite's `refresh`.
- *
- * A previous value never comes from the reloaded table, which replaces the Worker
- * objects handed in once the batch lands. It is the value those objects held, or, for
- * the Assessment, the one the core's reply to the write named.
- *
- * A batch is sequential, not atomic: a rejected call stops the loop, never runs
- * the calls behind it, and is reported as a partial result. The one reload after
- * the loop runs either way, and an Undo carries what it could not yet restore so
- * a retry never reruns a restoration that already landed.
  */
 import type { Language, Worker } from '#lib/domain-vocabulary.ts';
-import type { WorkerAttributeDefinition, WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
+import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { pickAnswer } from '#lib/shared/workers/select-mode.ts';
-import { heldCategoryAnswerId, heldTagAnswerIds } from '../../answers.ts';
+import { heldTagAnswerIds } from '../../answers.ts';
 import { ApiError } from '#lib/client/api-error.ts';
 import type { EditNumber } from '#lib/client/request-json.ts';
-import { undoEdit } from '#lib/client/worker-writes-api.ts';
+import { undoEdit, type WorkerBatchEntry } from '#lib/client/worker-writes-api.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { DataTableEditReport, DataTableUndoResult } from '../features.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
 
 export type BulkEndpoints = {
-	updateLanguages: (workerId: string, languageIds: string[]) => Promise<unknown>;
-	updateAttribute: (
-		workerId: string,
-		attributeId: string,
-		value: WorkerAttributeValue
-	) => Promise<unknown>;
-	/** Removes a Worker outright. There is no restore endpoint to pair with it. */
-	deleteWorker: (workerId: string) => Promise<void>;
-	/** Reloads the Workers table once a batch has landed, rather than once per Worker. */
+	/** Changes several Workers in one edit, all of them or none. */
+	saveBatch: (patches: WorkerBatchEntry[]) => Promise<EditNumber | void>;
+	/** Reloads the Workers table once the write has landed. */
 	refresh: () => Promise<void>;
 };
 
-/**
- * Takes one change back. Answering `'kept'` says that a later edit was found and left in place,
- * which settles that Worker: it is not a failure, and a retry does not try it again.
- */
-type Restore = () => Promise<unknown>;
-
-/** The one direction of a change and the call that takes it back. */
-type Step = {
-	workerId: string;
-	apply: () => Promise<unknown>;
-	restore: Restore;
+/** One write and the reload after it. Its Undo is the core's, by edit number. */
+type Edit = {
+	/** The Workers it changes, so their rows can be confirmed after the write and an Undo. */
+	workerIds: readonly string[];
+	/** A deletion: the rows are gone after the write and back after its Undo. */
+	removes?: boolean;
+	/** Saves, and answers the edit's number; nothing when the change cannot be taken back. */
+	apply: () => Promise<EditNumber | void>;
+	/** Reloads the Workers table. Run after the write, never as part of it. */
+	refresh: () => Promise<void>;
+	/** The report's message once the write has landed. */
+	summary: string;
+	/** The message when the write fails, and the error text when it throws no Error. */
+	fallback: string;
+	/** What an Undo says when it left `kept` Workers as they are for something newer. */
+	keptMessage?: (restored: number, kept: number) => string;
+	/** Runs after an Undo that put everything back. */
+	onUndone?: () => void;
+	/** Reloads after a refusal too: one Worker who is gone refuses the whole selection. */
+	reloadIfRefused?: boolean;
 };
-
-/** What a finished Undo says when it left `kept` of `total` Workers alone. */
-type KeptMessage = (kept: number, total: number) => string;
-
-/** Deduplicates worker IDs while preserving original order. */
-function uniqueIds(ids: readonly string[]): string[] {
-	const seen = new Set<string>();
-	const result: string[] = [];
-	for (const id of ids) {
-		if (!id || seen.has(id)) continue;
-		seen.add(id);
-		result.push(id);
-	}
-	return result;
-}
 
 /** How a set of Workers stands on one value: every one holds it, some do, or none does. */
 export function bulkValueState(
@@ -89,19 +68,7 @@ function errorCodeOf(error: unknown): string | undefined {
 	return error instanceof ApiError ? error.code : undefined;
 }
 
-/** The whole-batch summary when everything saved, and an explicit count when it did not. */
-function appliedMessage(
-	attribute: string,
-	applied: number,
-	requested: number,
-	copy: BulkCopy
-): string {
-	return applied === requested
-		? copy.saved(attribute, requested)
-		: copy.savedPartial(attribute, applied, requested);
-}
-
-/** The one reload a batch does, kept separate so its failure cannot replace the apply's. */
+/** The reload, kept separate so its failure cannot replace the write's. */
 async function reload(refresh: () => Promise<void>, fallback: string): Promise<string | null> {
 	try {
 		await refresh();
@@ -112,148 +79,69 @@ async function reload(refresh: () => Promise<void>, fallback: string): Promise<s
 }
 
 /**
- * Runs the applies in order and stops at the first rejection. The reload still
- * runs, because a partial batch is exactly when the Workers table most needs to be
- * authoritative again.
- *
- * Applies alone, not steps: a deletion has no restoration to pair with them.
+ * The Undo of one saved edit. It reloads the Workers table whether or not the change went
+ * back, and says so when something newer was left as it is.
  */
-async function runApplies(
-	applies: readonly (() => Promise<unknown>)[],
-	refresh: () => Promise<void>,
-	fallback: string
-): Promise<{ applied: number; applyError: string | null; refreshError: string | null }> {
-	let applied = 0;
-	let applyError: string | null = null;
-
-	for (const apply of applies) {
-		try {
-			await apply();
-		} catch (error) {
-			applyError = messageOf(error, fallback);
-			break;
-		}
-		// Counted only after the response, so Undo never covers an unexecuted step.
-		applied += 1;
-	}
-
-	return { applied, applyError, refreshError: await reload(refresh, fallback) };
-}
-
-/**
- * Builds an Undo over items whose restorations may fail part-way. It is
- * resumable: each call keeps the items it has not restored yet, so pressing
- * Undo again retries only those.
- */
-function resumableUndo<T>(
-	items: readonly T[],
-	restore: (item: T) => Promise<unknown>,
-	refresh: () => Promise<void>,
-	fallback: string,
-	workerIdOf?: (item: T) => string | undefined,
-	keptMessage?: KeptMessage
+function editUndo(
+	number: number,
+	edit: Pick<Edit, 'workerIds' | 'refresh' | 'fallback' | 'keptMessage' | 'onUndone'>
 ): () => Promise<DataTableUndoResult> {
-	const remaining = [...items];
-	const total = items.length;
-	let kept = 0;
+	/** Set once the core has answered, so pressing Undo again only reloads. */
+	let answer: { total: number; keptMessage?: string } | undefined;
 
 	return async () => {
 		let restored = 0;
 		let error: string | null = null;
-		const restoredIds: string[] = [];
+		let restoredWorkerIds: readonly string[] | undefined;
 
-		while (remaining.length > 0) {
-			const item = remaining[0];
-			let outcome: unknown;
+		if (!answer) {
 			try {
-				outcome = await restore(item);
+				const done = await undoEdit(number);
+				restored = done.restored;
+				answer = { total: done.restored + done.kept };
+				if (done.kept > 0) {
+					answer.keptMessage = edit.keptMessage?.(done.restored, done.kept);
+				} else {
+					// The core counts the Workers but does not name them, so rows are
+					// confirmed only when every one went back.
+					restoredWorkerIds = edit.workerIds;
+					edit.onUndone?.();
+				}
 			} catch (cause) {
-				error = messageOf(cause, fallback);
-				break;
+				// The core no longer remembers the edit, so trying again could not work.
+				if (errorCodeOf(cause) === 'undo_expired') {
+					answer = { total: 1, keptMessage: m.workers_change_undo_expired() };
+				} else {
+					error = messageOf(cause, edit.fallback);
+				}
 			}
-			remaining.shift();
-			if (outcome === 'kept') {
-				kept += 1;
-				continue;
-			}
-			restored += 1;
-			const workerId = workerIdOf?.(item);
-			if (workerId) restoredIds.push(workerId);
 		}
 
-		// Refreshed even when a restore failed: the Workers table must show what is true now.
-		const refreshError = await reload(refresh, fallback);
-		const uniqueRestoredIds = uniqueIds(restoredIds);
+		// Refreshed even when the Undo failed: the Workers table must show what is true now.
+		const refreshError = await reload(edit.refresh, edit.fallback);
 		return {
 			restored,
-			total,
-			remaining: remaining.length,
+			total: answer?.total ?? 1,
+			remaining: answer ? 0 : 1,
 			error,
 			refreshError,
-			...(kept > 0 && keptMessage ? { keptMessage: keptMessage(kept, total) } : {}),
-			...(uniqueRestoredIds.length > 0 ? { restoredWorkerIds: uniqueRestoredIds } : {})
+			...(answer?.keptMessage ? { keptMessage: answer.keptMessage } : {}),
+			...(restoredWorkerIds?.length ? { restoredWorkerIds } : {})
 		};
 	};
 }
 
-/** One Worker's change: the write and the reload. Its Undo is the core's, by edit number. */
-export type SingleEdit = {
-	/** Optional worker ID so post-refresh highlights and Undo returns can target the exact row. */
-	workerId?: string;
-	/** Names the Worker when an Undo finds a newer value and leaves it. */
-	workerName: string;
-	/** Saves, and answers the edit's number; nothing when the change cannot be taken back. */
-	apply: () => Promise<EditNumber | void>;
-	/** Runs after an Undo that put the change back. */
-	onUndone?: () => void;
-	/** Reloads the Workers table. Run after the write, never as part of it. */
-	refresh: () => Promise<void>;
-	/** The report's message once the write has landed. */
-	summary: string;
-	/** The error text when the write rejects with something that is not an Error. */
-	fallback: string;
-};
-
 /**
- * The Undo of one saved edit. It reloads the Workers table whether or not the change went
- * back, and says so when something newer was left as it is.
+ * Runs one edit and reports it. Whether it persisted is decided by the write alone: a reload
+ * that fails afterwards is reported as a reload failure, with a retry that only reloads, and
+ * the Undo for what landed.
  */
-export function singleEditUndo(
-	number: number,
-	edit: Pick<SingleEdit, 'workerId' | 'workerName' | 'onUndone' | 'refresh' | 'fallback'>
-): () => Promise<DataTableUndoResult> {
-	const { refresh, workerId, workerName, onUndone } = edit;
-	// The core no longer remembers the edit, so trying again could not work.
-	let expired = false;
-	return resumableUndo(
-		[number],
-		async (saved) => {
-			try {
-				if ((await undoEdit(saved)).kept > 0) return 'kept';
-			} catch (error) {
-				if (errorCodeOf(error) !== 'undo_expired') throw error;
-				expired = true;
-				return 'kept';
-			}
-			onUndone?.();
-		},
-		refresh,
-		edit.fallback,
-		workerId ? () => workerId : undefined,
-		() => (expired ? m.workers_change_undo_expired() : m.workers_undo_kept({ worker: workerName }))
-	);
-}
-
-/**
- * Runs one Worker's change and reports it. Whether it persisted is decided by
- * the write alone: a reload that fails afterwards is reported as a reload
- * failure, with a retry that only reloads, and the Undo for what landed.
- */
-export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditReport> {
+async function runEdit(edit: Edit): Promise<DataTableEditReport> {
 	let number: EditNumber | void;
 	try {
 		number = await edit.apply();
 	} catch (error) {
+		if (edit.reloadIfRefused) await reload(edit.refresh, edit.fallback);
 		return {
 			message: edit.fallback,
 			error: messageOf(error, edit.fallback),
@@ -262,12 +150,12 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 	}
 
 	const refreshError = await reload(edit.refresh, edit.fallback);
-	const { refresh, workerId } = edit;
-	const undo = typeof number === 'number' ? singleEditUndo(number, edit) : undefined;
+	const { refresh, workerIds } = edit;
+	const undo = typeof number === 'number' ? editUndo(number, edit) : undefined;
 
 	return {
 		message: edit.summary,
-		...(workerId ? { changedWorkerIds: [workerId] } : {}),
+		...(workerIds.length > 0 && !edit.removes ? { changedWorkerIds: workerIds } : {}),
 		...(refreshError ? { refreshError, retryRefresh: () => refresh() } : {}),
 		...(undo
 			? {
@@ -281,64 +169,78 @@ export async function runSingleEdit(edit: SingleEdit): Promise<DataTableEditRepo
 	};
 }
 
-/**
- * Runs one change for every Worker and hands back the report for it. Both
- * directions are built before the first call. What a restore puts back is the
- * value the Workers table held when the operator pressed the control, or, for the
- * Assessment, the one the core's reply to the write named.
- */
-export async function runBatchEdit(
+/** One Worker's change. */
+export type SingleEdit = Pick<
+	Edit,
+	'apply' | 'refresh' | 'summary' | 'fallback' | 'onUndone' | 'removes'
+> & {
+	/** Optional worker ID so post-refresh highlights and Undo returns can target the exact row. */
+	workerId?: string;
+	/** Names the Worker when an Undo finds a newer value and leaves it. */
+	workerName: string;
+};
+
+function forOneWorker({
+	workerId,
+	workerName,
+	removes
+}: Pick<SingleEdit, 'workerId' | 'workerName' | 'removes'>) {
+	return {
+		workerIds: workerId ? [workerId] : [],
+		keptMessage: () =>
+			removes
+				? m.workers_undo_delete_kept({ worker: workerName })
+				: m.workers_undo_kept({ worker: workerName })
+	};
+}
+
+/** The Undo of a saved edit that was reported some other way, as a new Worker is. */
+export function singleEditUndo(
+	number: number,
+	edit: Pick<SingleEdit, 'workerId' | 'workerName' | 'refresh' | 'fallback' | 'onUndone'>
+): () => Promise<DataTableUndoResult> {
+	return editUndo(number, { ...edit, ...forOneWorker(edit) });
+}
+
+/** Runs one Worker's change and reports it. */
+export function runSingleEdit(edit: SingleEdit): Promise<DataTableEditReport> {
+	return runEdit({ ...edit, ...forOneWorker(edit) });
+}
+
+/** Runs one change for every Worker, as one edit, and reports it. */
+export function runBulkEdit(
 	workers: readonly Worker[],
-	change: (worker: Worker) => Step,
+	change: (worker: Worker) => WorkerBatchEntry,
 	options: {
 		field: string;
 		fallback: string;
+		saveBatch: BulkEndpoints['saveBatch'];
 		refresh: () => Promise<void>;
 		copy: BulkCopy;
-		/** Required when a `restore` can answer `'kept'`. */
-		keptMessage?: KeptMessage;
 	}
 ): Promise<DataTableEditReport> {
-	const { field, fallback, refresh, copy, keptMessage } = options;
-	const steps = workers.map(change);
-	const { applied, applyError, refreshError } = await runApplies(
-		steps.map((step) => step.apply),
+	const { field, fallback, saveBatch, refresh, copy } = options;
+	return runEdit({
+		workerIds: workers.map((worker) => worker.id),
+		apply: () => saveBatch(workers.map(change)),
 		refresh,
-		fallback
-	);
-	// Only the steps that ran have a previous value worth putting back.
-	const done = steps.slice(0, applied);
-	const changedWorkerIds = uniqueIds(done.map((step) => step.workerId));
-
-	return {
-		...(applyError ? { error: applyError } : {}),
-		...(refreshError ? { refreshError, retryRefresh: () => refresh() } : {}),
-		...(changedWorkerIds.length > 0 ? { changedWorkerIds } : {}),
-		message:
-			applied === 0 && applyError ? fallback : appliedMessage(field, applied, workers.length, copy),
-		// Nothing landed, so there is nothing to take back.
-		...(done.length > 0
-			? {
-					undo: resumableUndo(
-						done,
-						(step) => step.restore(),
-						refresh,
-						fallback,
-						(step) => step.workerId,
-						keptMessage
-					)
-				}
-			: {})
-	};
+		reloadIfRefused: true,
+		summary: copy.saved(field, workers.length),
+		fallback,
+		keptMessage: (restored, kept) =>
+			workers.length === 1
+				? m.workers_undo_kept({ worker: workers[0].name })
+				: copy.changesKept(restored, kept)
+	});
 }
 
 export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 	const batch = (
 		workers: readonly Worker[],
-		change: (worker: Worker) => Step,
+		change: (worker: Worker) => WorkerBatchEntry,
 		field: string,
 		fallback: string
-	) => runBatchEdit(workers, change, { field, fallback, refresh: endpoints.refresh, copy });
+	) => runBulkEdit(workers, change, { ...endpoints, field, fallback, copy });
 
 	return {
 		/** Adds one Language to every selected Worker. */
@@ -346,10 +248,9 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
-					workerId: worker.id,
-					apply: () =>
-						endpoints.updateLanguages(worker.id, [...new Set([...worker.languages, language.id])]),
-					restore: () => endpoints.updateLanguages(worker.id, [...worker.languages])
+					id: worker.id,
+					field: 'languages',
+					value: [...new Set([...worker.languages, language.id])]
 				}),
 				copy.languagesField,
 				copy.languagesFailed(workers.length)
@@ -361,13 +262,9 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
-					workerId: worker.id,
-					apply: () =>
-						endpoints.updateLanguages(
-							worker.id,
-							worker.languages.filter((id) => id !== language.id)
-						),
-					restore: () => endpoints.updateLanguages(worker.id, [...worker.languages])
+					id: worker.id,
+					field: 'languages',
+					value: worker.languages.filter((id) => id !== language.id)
 				}),
 				copy.languagesField,
 				copy.languagesFailed(workers.length)
@@ -382,16 +279,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		): Promise<DataTableEditReport> {
 			return batch(
 				workers,
-				(worker) => ({
-					workerId: worker.id,
-					apply: () => endpoints.updateAttribute(worker.id, attribute.id, answerId),
-					restore: () =>
-						endpoints.updateAttribute(
-							worker.id,
-							attribute.id,
-							heldCategoryAnswerId(worker, attribute)
-						)
-				}),
+				(worker) => ({ id: worker.id, attributeId: attribute.id, value: answerId }),
 				attribute.name,
 				copy.setFailed(attribute.name, workers.length)
 			);
@@ -405,19 +293,14 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		): Promise<DataTableEditReport> {
 			return batch(
 				workers,
-				(worker) => ({
-					workerId: worker.id,
-					apply: () => {
-						const held = heldTagAnswerIds(worker, attribute);
-						return endpoints.updateAttribute(
-							worker.id,
-							attribute.id,
-							held.includes(answerId) ? held : pickAnswer(attribute, held, answerId)
-						);
-					},
-					restore: () =>
-						endpoints.updateAttribute(worker.id, attribute.id, heldTagAnswerIds(worker, attribute))
-				}),
+				(worker) => {
+					const held = heldTagAnswerIds(worker, attribute);
+					return {
+						id: worker.id,
+						attributeId: attribute.id,
+						value: held.includes(answerId) ? held : pickAnswer(attribute, held, answerId)
+					};
+				},
 				attribute.name,
 				copy.changeFailed(attribute.name, workers.length)
 			);
@@ -430,12 +313,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		): Promise<DataTableEditReport> {
 			return batch(
 				workers,
-				(worker) => ({
-					workerId: worker.id,
-					apply: () => endpoints.updateAttribute(worker.id, attribute.id, []),
-					restore: () =>
-						endpoints.updateAttribute(worker.id, attribute.id, heldTagAnswerIds(worker, attribute))
-				}),
+				(worker) => ({ id: worker.id, attributeId: attribute.id, value: [] }),
 				attribute.name,
 				copy.changeFailed(attribute.name, workers.length)
 			);
@@ -450,46 +328,31 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
-					workerId: worker.id,
-					apply: () =>
-						endpoints.updateAttribute(
-							worker.id,
-							attribute.id,
-							heldTagAnswerIds(worker, attribute).filter((id) => id !== answerId)
-						),
-					restore: () =>
-						endpoints.updateAttribute(worker.id, attribute.id, heldTagAnswerIds(worker, attribute))
+					id: worker.id,
+					attributeId: attribute.id,
+					value: heldTagAnswerIds(worker, attribute).filter((id) => id !== answerId)
 				}),
 				attribute.name,
 				copy.changeFailed(attribute.name, workers.length)
 			);
 		},
 
-		/**
-		 * Deletes the selection and reports it as done. There is deliberately no
-		 * Undo: the core has no restore endpoint, and recreating a Worker would not
-		 * put it back — a delete loses the id, and with it every Relationship that
-		 * pointed at it, whether or not the other end survived.
-		 *
-		 * A batch that stops part-way is reported the same way, with the count of
-		 * what actually went; the records it deleted are not offered for recovery.
-		 */
-		async deleteWorkers(workers: readonly Worker[]): Promise<DataTableEditReport> {
-			const fallback = copy.deleteFailed(workers.length);
-			const { applied, applyError, refreshError } = await runApplies(
-				workers.map((worker) => () => endpoints.deleteWorker(worker.id)),
-				endpoints.refresh,
-				fallback
-			);
-
-			return {
-				message:
-					applied === workers.length
-						? copy.deleted(workers.length)
-						: copy.deletedPartial(applied, workers.length),
-				...(applyError ? { error: applyError } : {}),
-				...(refreshError ? { refreshError, retryRefresh: () => endpoints.refresh() } : {})
-			};
+		/** Deletes the selection, all of it or none. */
+		deleteWorkers(workers: readonly Worker[]): Promise<DataTableEditReport> {
+			return runEdit({
+				workerIds: workers.map((worker) => worker.id),
+				removes: true,
+				apply: () =>
+					endpoints.saveBatch(workers.map((worker) => ({ id: worker.id, delete: true }))),
+				refresh: endpoints.refresh,
+				reloadIfRefused: true,
+				summary: copy.deleted(workers.length),
+				fallback: copy.deleteFailed(workers.length),
+				keptMessage: (restored, kept) =>
+					workers.length === 1
+						? m.workers_undo_delete_kept({ worker: workers[0].name })
+						: m.workers_undo_deletes_kept({ restored, total: restored + kept })
+			});
 		}
 	};
 }

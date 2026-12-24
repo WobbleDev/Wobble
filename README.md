@@ -90,7 +90,7 @@ Taking over unfinished work? Start with `npm run handoff`, which shows where the
 | The backend (database, requests, migrations)           | `crates/wobble-core/src/` (`crates/wobble-dev-shim` serves it over HTTP)                                         |
 | The desktop shell                                      | `src-tauri/`                                                                                                     |
 | The contract between the app and the core              | `contract/` (see its README)                                                                                     |
-| Browser end-to-end tests and their recordings          | `e2e/` (replay recordings in `e2e/recordings/`)                                                                  |
+| Browser end-to-end tests                               | `e2e/`                                                                                                           |
 | Repo checks and helper scripts                         | `scripts/`                                                                                                       |
 | How to add a field, a column, a setting                | `docs/MAINTAINING.md` (step-by-step recipes)                                                                     |
 

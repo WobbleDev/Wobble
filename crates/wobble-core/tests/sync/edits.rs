@@ -6,9 +6,9 @@
 use rusqlite::params;
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::open_seeded;
 use wobble_core::id::{CounterId, RandomId};
-use wobble_core::router::dispatch;
 use wobble_core::service::WorkerUpdate;
 use wobble_core::sync::crypto::DeviceIdentity;
 
@@ -357,10 +357,9 @@ fn an_unknown_assessment_from_a_peer_is_stored_as_unassessed() {
     exchange(&a, &b);
     assert_eq!(b.worker(&worker, "assessment").unwrap(), "Leader");
 
-    let before: WorkerUpdate = serde_json::from_value(record(&a, &worker)).unwrap();
-    let mut after = before.clone();
-    after.assessment = "Champion".to_owned();
-    a.capture(|crdt| crdt.apply_worker_changes(&worker, &before, &after));
+    let mut update: WorkerUpdate = serde_json::from_value(record(&a, &worker)).unwrap();
+    update.assessment = "Champion".to_owned();
+    a.capture(|crdt| crdt.upsert_worker(&worker, &update));
     exchange(&a, &b);
 
     assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");

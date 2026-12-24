@@ -1,12 +1,11 @@
 import type { AbbreviationsReply } from '#lib/client/generated/AbbreviationsReply.ts';
-import type { AgitationCreatedReply } from '#lib/client/generated/AgitationCreatedReply.ts';
+import type { AgitationWrite } from '#lib/client/generated/AgitationWrite.ts';
+import type { LanguageWrite } from '#lib/client/generated/LanguageWrite.ts';
 import type {
-	Agitation,
 	AttributeAnswer,
 	ConfigurationPreview,
 	ConfigurationPreviewAbbreviation,
-	ConfigurationResolutions,
-	Language
+	ConfigurationResolutions
 } from '#lib/domain-vocabulary.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { jsonInit, localizedJsonInit, requestJson, requestVoid } from './request-json.ts';
@@ -64,12 +63,6 @@ export async function saveConfigurationAttributes(save: ConfigurationAttributeSa
 	);
 }
 
-/** An Agitation in a Save payload; `mergedInto` folds it into the surviving Agitation's id. */
-export type AgitationWrite = Agitation & { mergedInto?: string };
-
-/** A Language in a Save payload; `mergedInto` folds it into the surviving Language's id. */
-export type LanguageWrite = Language & { mergedInto?: string };
-
 /**
  * The three proposed sets the Configuration preview reconciles, in the Save shapes and
  * with the current merge markers. All three are required; the core refuses a missing one.
@@ -110,22 +103,6 @@ export function suggestAbbreviations(
 	);
 }
 
-export async function saveAgitations(agitations: AgitationWrite[]): Promise<void> {
-	await requestVoid(
-		'/api/agitations',
-		jsonInit('PUT', agitations),
-		(status) => `Could not save agitations (HTTP ${status}).`
-	);
-}
-
-export async function saveLanguages(languages: LanguageWrite[]): Promise<void> {
-	await requestVoid(
-		'/api/languages',
-		jsonInit('PUT', languages),
-		(status) => `Could not save languages (HTTP ${status}).`
-	);
-}
-
 export async function deleteWorksite(): Promise<void> {
 	await requestVoid(
 		'/api/worksite',
@@ -147,15 +124,5 @@ export async function saveWorksiteCommitteeGoal(committeeGoal: number): Promise<
 		'/api/worksite',
 		jsonInit('PUT', { committeeGoal }),
 		(status) => `Could not save the committee coverage goal (HTTP ${status}).`
-	);
-}
-
-/** Creates the agitation, or returns the worksite's existing agitation with the same text. */
-export function createAgitation(text: string): Promise<Agitation> {
-	return requestJson(
-		'/api/agitations',
-		jsonInit('POST', { text }),
-		(status) => `Could not add the Agitation (HTTP ${status}).`,
-		(value) => (value as AgitationCreatedReply).agitation
 	);
 }

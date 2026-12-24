@@ -2,7 +2,7 @@
 //!
 //! Covers:
 //! 1. Concurrent offline edits (attribute delete/move, Single<->Multi flip, colliding
-//!    agitation/language names, concurrent `worker_merge` cycles + `undo_merge`, active
+//!    agitation/language names, concurrent `worker_merge` cycles and their Undo, active
 //!    `worker_drafts` preservation) merging cleanly and passing `GET /api/dataset` without 500.
 //! 2. Streaming zstd zip-bomb rejection, selective sealed-box stripping rejection, benign
 //!    concurrent rotation merge (`n + 2` ordered by `signer_device_id`), mutual/cross-branch
@@ -19,12 +19,12 @@ use std::time::Instant;
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Request;
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::key::Secret;
 use wobble_core::open_database::OpenDatabase;
-use wobble_core::router::dispatch;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
     apply_peer_ack, apply_remote_data_envelope_on_db, apply_remote_key_rotation,
@@ -783,20 +783,27 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         save_draft_resp.body
     );
 
-    // Verify reversible `worker_merge::undo_merge` resurrects an absorbed worker across peers!
-    let undo_a = dispatch(
-        &db_a,
-        &req(
-            "POST",
-            "/api/worker-merge/undo",
-            &worksite_id,
-            Some(json!({ "token": commit_a2.body["undoToken"] })),
-        ),
-        &ids_a,
-    );
-    // Note: commit_a2's undo token was invalidated on Peer A when apply_remote_data_envelope_on_db ran
-    // (preserving session safety). Demonstrate a fresh merge + undo sync cleanly:
-    assert_eq!(undo_a.status, 409);
+    // Verify that the Undo of a merge resurrects an absorbed worker across peers!
+    let undo_merge_of = |merged: &wobble_core::handle::Response| {
+        let edit = merged
+            .headers
+            .iter()
+            .find(|(name, _)| name == "x-wobble-edit");
+        let edit: u64 = edit.expect("an edit number").1.parse().unwrap();
+        dispatch(
+            &db_a,
+            &req(
+                "POST",
+                "/api/undo",
+                &worksite_id,
+                Some(json!({ "edit": edit })),
+            ),
+            &ids_a,
+        )
+    };
+    // Peer B's side of the cycle and the Attribute save have since changed w3, so the Undo of
+    // that merge is refused. Demonstrate a fresh merge + undo sync cleanly:
+    assert_eq!(undo_merge_of(&commit_a2).body["kept"], 1);
 
     let extra_w = dispatch(
         &db_a,
@@ -854,17 +861,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         &ids_a,
     );
     assert_eq!(merged_for_undo.status, 200, "{:?}", merged_for_undo.body);
-    let undo_ok = dispatch(
-        &db_a,
-        &req(
-            "POST",
-            "/api/worker-merge/undo",
-            &worksite_id,
-            Some(json!({ "token": merged_for_undo.body["undoToken"] })),
-        ),
-        &ids_a,
-    );
-    assert_eq!(undo_ok.status, 200, "{:?}", undo_ok.body);
+    let undo_ok = undo_merge_of(&merged_for_undo);
+    assert_eq!(undo_ok.body["restored"], 1, "{:?}", undo_ok.body);
 
     for env in drain_outbox(&db_a, &worksite_id) {
         apply_remote_data_envelope_on_db(&db_b, &worksite_id, &env).unwrap();
@@ -881,7 +879,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
             .unwrap()
             .iter()
             .any(|w| w["id"] == extra_w.as_str()),
-        "undo_merge must resurrect absorbed worker on remote peer"
+        "the Undo must resurrect the absorbed worker on the remote peer"
     );
 }
 

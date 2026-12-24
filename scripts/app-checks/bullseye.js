@@ -11,18 +11,17 @@ const PASSPHRASE = 'synthetic check passphrase';
 export async function page(check, config) {
 	const { api, click, firstFrame, frame, requireVisible, waitFor } = check;
 	const { passphrase, motion } = config;
-	const boot = await api('GET', '/api/boot-status');
+	const boot = await api('bootStatus');
 
 	async function seed() {
-		await api('POST', '/api/boot-create', { passphrase, confirm: passphrase });
-		const { worksite } = await api('POST', '/api/worksite', {});
-		await api('PUT', '/api/attributes', [], worksite.id);
+		await api('createData', { passphrase, confirm: passphrase });
+		const { worksite } = await api('createWorksite', {});
+		await api('saveAttributes', [], worksite.id);
 		// One Worker per ring, in the chart's inside-out focus order.
 		const ids = [];
 		for (const assessment of ['Leader', 'Activist', 'Supporter']) {
 			const { worker } = await api(
-				'POST',
-				'/api/workers',
+				'createWorker',
 				{
 					name: `Synthetic Worker ${ids.length + 1}`,
 					email: '',
@@ -43,8 +42,8 @@ export async function page(check, config) {
 
 	if (boot.state === 'locked') {
 		if (config.step === 'seed') return seed();
-		await api('POST', '/api/boot-unlock', { passphrase });
-		await api('PUT', '/api/settings', { reduceMotion: motion });
+		await api('unlock', { passphrase });
+		await api('saveSettings', { reduceMotion: motion });
 		location.assign('/overview');
 		return undefined;
 	}

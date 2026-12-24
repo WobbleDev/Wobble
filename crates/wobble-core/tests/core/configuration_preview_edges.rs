@@ -6,10 +6,10 @@
 //! shared sets.
 
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::{Request, Response};
 use wobble_core::id::{CounterId, IdSource};
-use wobble_core::router::dispatch;
 use wobble_core::worksite_persistence::resolve_active_worksite;
 
 const HEADER: &str = "x-wobble-worksite";

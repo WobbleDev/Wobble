@@ -10,9 +10,7 @@ import {
 	attributeWrites,
 	deleteWorksite,
 	previewConfiguration,
-	saveAgitations,
 	saveAttributes,
-	saveLanguages,
 	saveWorksiteName,
 	suggestAbbreviations
 } from './configuration-api.ts';
@@ -22,12 +20,13 @@ import {
 	getWorkerDraft,
 	saveWorkerDraft
 } from './worker-drafts-api.ts';
-import { mergeWorkers, previewWorkerMerge, undoWorkerMerge } from './worker-merge-api.ts';
+import { mergeWorkers, previewWorkerMerge } from './worker-merge-api.ts';
 import {
 	createWorker,
 	deleteWorker,
 	editWorkerNote,
 	undoEdit,
+	saveWorkerBatch,
 	updateWorkerAssessment,
 	updateWorkerAttribute,
 	updateWorkerLanguages
@@ -75,12 +74,12 @@ const cases: Case[] = [
 		refused: 'Could not save assessment (HTTP 500).'
 	},
 	{
-		name: 'updateWorkerAssessment with the value an Undo expects',
-		call: () => updateWorkerAssessment('w1', 'Unassessed', 'Leader'),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'assessment', value: 'Unassessed', expected: 'Leader' },
-		refused: 'Could not save assessment (HTTP 500).'
+		name: 'saveWorkerBatch',
+		call: () => saveWorkerBatch([{ id: 'w1', delete: true }]),
+		method: 'POST',
+		path: '/api/workers/batch',
+		body: { patches: [{ id: 'w1', delete: true }] },
+		refused: 'Could not save the change (HTTP 500).'
 	},
 	{
 		name: 'updateWorkerLanguages',
@@ -180,22 +179,6 @@ const cases: Case[] = [
 		refused: 'Could not save attributes (HTTP 500).'
 	},
 	{
-		name: 'saveAgitations',
-		call: () => saveAgitations([{ id: 'pay', text: 'Pay', mergedInto: 'wages' }]),
-		method: 'PUT',
-		path: '/api/agitations',
-		body: [{ id: 'pay', text: 'Pay', mergedInto: 'wages' }],
-		refused: 'Could not save agitations (HTTP 500).'
-	},
-	{
-		name: 'saveLanguages',
-		call: () => saveLanguages([{ id: 'greek', name: 'Greek' }]),
-		method: 'PUT',
-		path: '/api/languages',
-		body: [{ id: 'greek', name: 'Greek' }],
-		refused: 'Could not save languages (HTTP 500).'
-	},
-	{
 		name: 'deleteWorksite',
 		call: () => deleteWorksite(),
 		method: 'DELETE',
@@ -248,14 +231,6 @@ const cases: Case[] = [
 			decisions: { scalars: { email: 'absorbed' }, attributes: {} }
 		},
 		refused: 'Could not merge the workers (HTTP 500).'
-	},
-	{
-		name: 'undoWorkerMerge',
-		call: () => undoWorkerMerge('token-1'),
-		method: 'POST',
-		path: '/api/worker-merge/undo',
-		body: { token: 'token-1' },
-		refused: 'Could not undo the merge (HTTP 500).'
 	}
 ];
 
@@ -338,11 +313,11 @@ describe('attributeWrites', () => {
 });
 
 describe('merge replies', () => {
-	it('hands back the core reply as it came, undecoded', async () => {
-		const reply = { survivorId: 'w1', token: 'undo-1' };
+	it('hands back the core reply as it came, undecoded, with the edit number', async () => {
+		const reply = { survivorId: 'w1' };
 		scriptFetch({ 'POST /api/worker-merge': () => ({ body: reply }) });
 		await expect(
 			mergeWorkers('w1', 'w2', 'digest', { scalars: {}, attributes: {} })
-		).resolves.toEqual(reply);
+		).resolves.toEqual({ ...reply, edit: null });
 	});
 });

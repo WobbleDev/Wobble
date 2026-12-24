@@ -2,6 +2,7 @@
  * The live Configuration draft for the current visit. It owns the unsaved edits, so
  * the navigation rail can warn before you switch Worksite.
  */
+import { core } from '#lib/client/generated/core.ts';
 import { onDestroy, tick, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { m } from '#lib/paraglide/messages.js';
@@ -14,10 +15,8 @@ import type {
 } from '#lib/domain-vocabulary.ts';
 import {
 	attributeWrites,
-	saveAgitations,
 	saveAttributes,
 	saveConfigurationAttributes,
-	saveLanguages,
 	saveWorksiteCommitteeGoal,
 	saveWorksiteName
 } from '#lib/client/configuration-api.ts';
@@ -397,7 +396,7 @@ export class ConfigurationDraftState {
 			if (plan.agitations.dirty) {
 				const nextAgitations = plan.agitations.snapshot;
 				saves.push(
-					saveAgitations(nextAgitations).then(() => {
+					core.saveAgitations({ agitations: nextAgitations }).then(() => {
 						savedAny = true;
 						this.savedAgitations = visibleValues(nextAgitations).map(({ id, text }) => ({
 							id,
@@ -410,7 +409,7 @@ export class ConfigurationDraftState {
 			if (plan.languages.dirty) {
 				const nextLanguages = plan.languages.snapshot;
 				saves.push(
-					saveLanguages(nextLanguages).then(() => {
+					core.saveLanguages({ languages: nextLanguages }).then(() => {
 						savedAny = true;
 						this.savedLanguages = visibleValues(nextLanguages).map(({ id, name }) => ({
 							id,

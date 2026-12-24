@@ -5,6 +5,7 @@ import { readDataset } from './api.ts';
 import { openConfiguration } from './pages.ts';
 import { closeAttributeEditor, openAttributeEditor } from './configuration-outline.ts';
 import { appReady } from './page-ready.ts';
+import { call, callInPage, isCall } from './calls.ts';
 
 /**
  * Editing Agitations and Languages in place: rename, cancel, blank, merge (cancel and
@@ -26,7 +27,7 @@ const kinds: ValueKind[] = [
 		addLabel: 'Add an agitation',
 		workerField: 'agitations',
 		create: async (request, text) => {
-			const response = await request.post('/api/agitations', { data: { text } });
+			const response = await call(request, 'addAgitation', { text });
 			expect(response.ok(), await response.text()).toBeTruthy();
 			return ((await response.json()) as { agitation: { id: string } }).agitation.id;
 		}
@@ -37,7 +38,7 @@ const kinds: ValueKind[] = [
 		addLabel: 'Add a language',
 		workerField: 'languages',
 		create: async (request, name) => {
-			const response = await request.post('/api/languages', { data: { name } });
+			const response = await call(request, 'addLanguage', { name });
 			expect(response.ok(), await response.text()).toBeTruthy();
 			return ((await response.json()) as { language: { id: string } }).language.id;
 		}
@@ -46,7 +47,7 @@ const kinds: ValueKind[] = [
 
 /** Clears the seeded Attributes so a worker can be created with no answers. */
 async function clearAttributes(request: APIRequestContext) {
-	const cleared = await request.put('/api/attributes', { data: [] });
+	const cleared = await call(request, 'saveAttributes', []);
 	expect(cleared.ok()).toBeTruthy();
 }
 
@@ -57,18 +58,16 @@ async function createWorker(
 	name: string,
 	ids: string[]
 ) {
-	const created = await request.post('/api/workers', {
-		data: {
-			name,
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: {},
-			agitations: kind.workerField === 'agitations' ? ids : [],
-			languages: kind.workerField === 'languages' ? ids : [],
-			relationships: [],
-			notes: []
-		}
+	const created = await call(request, 'createWorker', {
+		name,
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: {},
+		agitations: kind.workerField === 'agitations' ? ids : [],
+		languages: kind.workerField === 'languages' ? ids : [],
+		relationships: [],
+		notes: []
 	});
 	expect(created.status(), await created.text()).toBe(201);
 }
@@ -339,17 +338,10 @@ for (const kind of kinds) {
 			await kind.create(request, text);
 
 			await openConfiguration(page);
-			const target = await page.evaluate(async () => {
-				const response = await fetch('/api/worksite', { method: 'POST' });
-				return (await response.json()).worksite as { id: string; name: string };
-			});
-			await page.evaluate(async (id) => {
-				await fetch('/api/worksite/active', {
-					method: 'PUT',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ id })
-				});
-			}, activeWorksite.id);
+			const target = (
+				await callInPage<{ worksite: { id: string; name: string } }>(page, 'createWorksite')
+			).body.worksite;
+			await callInPage(page, 'chooseWorksite', { id: activeWorksite.id });
 			await openConfiguration(page);
 
 			await page.getByRole('button', { name: `Edit ${text}` }).click();
@@ -424,45 +416,39 @@ async function gap12SeedFixture(request: APIRequestContext): Promise<Gap12Fixtur
 		steward: `pg12-steward-${suffix}`
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: fixture.department,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: fixture.packing, value: 'Packing' },
-					{ id: fixture.delivery, value: 'Delivery' },
-					{ id: fixture.noDepartment, value: 'No Department' }
-				]
-			},
-			{
-				id: fixture.roles,
-				name: 'Roles',
-				kind: 'tag',
-				options: [
-					{ id: fixture.trainer, value: 'Trainer' },
-					{ id: fixture.steward, value: 'Steward' }
-				]
-			},
-			{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: fixture.department,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: fixture.packing, value: 'Packing' },
+				{ id: fixture.delivery, value: 'Delivery' },
+				{ id: fixture.noDepartment, value: 'No Department' }
+			]
+		},
+		{
+			id: fixture.roles,
+			name: 'Roles',
+			kind: 'tag',
+			options: [
+				{ id: fixture.trainer, value: 'Trainer' },
+				{ id: fixture.steward, value: 'Steward' }
+			]
+		},
+		{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitations = await request.put('/api/agitations', {
-		data: [
-			{ id: `pg12-equipment-${suffix}`, text: 'Equipment' },
-			{ id: `pg12-schedule-${suffix}`, text: 'Schedule' }
-		]
-	});
+	const agitations = await call(request, 'saveAgitations', [
+		{ id: `pg12-equipment-${suffix}`, text: 'Equipment' },
+		{ id: `pg12-schedule-${suffix}`, text: 'Schedule' }
+	]);
 	expect(agitations.ok(), await agitations.text()).toBeTruthy();
-	const languages = await request.put('/api/languages', {
-		data: [
-			{ id: `pg12-english-${suffix}`, name: 'English' },
-			{ id: `pg12-spanish-${suffix}`, name: 'Spanish' }
-		]
-	});
+	const languages = await call(request, 'saveLanguages', [
+		{ id: `pg12-english-${suffix}`, name: 'English' },
+		{ id: `pg12-spanish-${suffix}`, name: 'Spanish' }
+	]);
 	expect(languages.ok(), await languages.text()).toBeTruthy();
 
 	const workers: { name: string; assessment: string; department: string; roles: string[] }[] = [
@@ -482,22 +468,20 @@ async function gap12SeedFixture(request: APIRequestContext): Promise<Gap12Fixtur
 		}
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: {
-					[fixture.department]: worker.department,
-					[fixture.roles]: worker.roles,
-					[fixture.shifts]: []
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: {
+				[fixture.department]: worker.department,
+				[fixture.roles]: worker.roles,
+				[fixture.shifts]: []
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -522,45 +506,39 @@ async function gap13SeedFixture(request: APIRequestContext): Promise<Gap13Fixtur
 		spanish: `pg13-spanish-${suffix}`
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: fixture.department,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: fixture.packing, value: 'Packing' },
-					{ id: fixture.delivery, value: 'Delivery' },
-					{ id: fixture.noDepartment, value: 'No Department' }
-				]
-			},
-			{
-				id: fixture.roles,
-				name: 'Roles',
-				kind: 'tag',
-				options: [
-					{ id: fixture.trainer, value: 'Trainer' },
-					{ id: fixture.steward, value: 'Steward' }
-				]
-			},
-			{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: fixture.department,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: fixture.packing, value: 'Packing' },
+				{ id: fixture.delivery, value: 'Delivery' },
+				{ id: fixture.noDepartment, value: 'No Department' }
+			]
+		},
+		{
+			id: fixture.roles,
+			name: 'Roles',
+			kind: 'tag',
+			options: [
+				{ id: fixture.trainer, value: 'Trainer' },
+				{ id: fixture.steward, value: 'Steward' }
+			]
+		},
+		{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitations = await request.put('/api/agitations', {
-		data: [
-			{ id: fixture.equipment, text: 'Equipment' },
-			{ id: fixture.schedule, text: 'Schedule' }
-		]
-	});
+	const agitations = await call(request, 'saveAgitations', [
+		{ id: fixture.equipment, text: 'Equipment' },
+		{ id: fixture.schedule, text: 'Schedule' }
+	]);
 	expect(agitations.ok(), await agitations.text()).toBeTruthy();
-	const languages = await request.put('/api/languages', {
-		data: [
-			{ id: fixture.english, name: 'English' },
-			{ id: fixture.spanish, name: 'Spanish' }
-		]
-	});
+	const languages = await call(request, 'saveLanguages', [
+		{ id: fixture.english, name: 'English' },
+		{ id: fixture.spanish, name: 'Spanish' }
+	]);
 	expect(languages.ok(), await languages.text()).toBeTruthy();
 
 	const workers = [
@@ -598,22 +576,20 @@ async function gap13SeedFixture(request: APIRequestContext): Promise<Gap13Fixtur
 		}
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: {
-					[fixture.department]: worker.department,
-					[fixture.roles]: worker.roles,
-					[fixture.shifts]: []
-				},
-				agitations: worker.agitations,
-				languages: worker.languages,
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: {
+				[fixture.department]: worker.department,
+				[fixture.roles]: worker.roles,
+				[fixture.shifts]: []
+			},
+			agitations: worker.agitations,
+			languages: worker.languages,
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -648,7 +624,7 @@ test('[folded from product-gap-12] a harmless rename saves without a preview or 
 
 	let previewRequests = 0;
 	page.on('request', (candidate) => {
-		if (candidate.url().endsWith('/api/configuration/preview')) previewRequests += 1;
+		if (isCall(candidate, 'previewConfiguration')) previewRequests += 1;
 	});
 
 	await gapSaveAll(page).click();
@@ -675,7 +651,7 @@ test('[folded from product-gap-13] a shared rename saves without a preview and k
 
 	let previewRequests = 0;
 	page.on('request', (candidate) => {
-		if (candidate.url().endsWith('/api/configuration/preview')) previewRequests += 1;
+		if (isCall(candidate, 'previewConfiguration')) previewRequests += 1;
 	});
 
 	await gapSaveAll(page).click();

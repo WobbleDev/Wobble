@@ -2,7 +2,7 @@
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import DataTable from '#lib/features/workers/data-table/data-table.svelte';
 	import { columnsKey, createColumns } from '#lib/features/workers/data-table/columns/columns.ts';
-	import { createAgitation as createAgitationRequest } from '#lib/client/configuration-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import {
 		addWorkerNote,
 		addWorkerRelationship,
@@ -12,6 +12,7 @@
 		deleteWorkerNote,
 		editWorkerNote,
 		removeWorkerRelationship,
+		saveWorkerBatch,
 		unassignWorkerAgitation,
 		updateWorkerAssessment,
 		updateWorkerAttribute,
@@ -36,6 +37,7 @@
 		createWorkerEdits({
 			writeAssessment: updateWorkerAssessment,
 			writeText: updateWorkerField,
+			writeBatch: saveWorkerBatch,
 			refresh: () => activeWorksite.refresh()
 		})
 	);
@@ -76,8 +78,8 @@
 		return deleteWorkerRequest(workerId);
 	}
 
-	function createAgitation(text: string): Promise<Agitation> {
-		return createAgitationRequest(text);
+	async function createAgitation(text: string): Promise<Agitation> {
+		return (await core.addAgitation({ text })).value;
 	}
 
 	function createWorker(name: string, attributes: WorkerAttributeValues) {

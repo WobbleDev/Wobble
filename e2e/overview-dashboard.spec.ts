@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { clippedContent, expect, scrollableOverflow, test, testId } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 /**
  * The Overview dashboard over the faded bullseye floor (ticket 01): four
@@ -15,8 +16,10 @@ type DashboardSeed = { deptId: string; roleId: string };
 async function seedDashboard(request: APIRequestContext): Promise<DashboardSeed> {
 	const deptId = testId();
 	const roleId = testId();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: deptId,
 				name: 'Department',
@@ -25,16 +28,16 @@ async function seedDashboard(request: APIRequestContext): Promise<DashboardSeed>
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Cook', 'Server'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
-	const hours = await request.post('/api/agitations', { data: { text: 'Hours' } });
+	const hours = await call(request, 'addAgitation', { text: 'Hours' });
 	expect(hours.ok()).toBeTruthy();
 	const hoursId = (await hours.json()).agitation.id as string;
-	const snacks = await request.post('/api/agitations', { data: { text: 'Snacks' } });
+	const snacks = await call(request, 'addAgitation', { text: 'Snacks' });
 	expect(snacks.ok()).toBeTruthy();
 	const snacksId = (await snacks.json()).agitation.id as string;
 
@@ -458,13 +461,15 @@ test.describe('in Spanish', () => {
 
 	test('reads the dashboard labels in Spanish', async ({ page, request }) => {
 		const deptId = testId();
-		const configured = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const configured = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{ id: deptId, name: 'Department', kind: 'category', options: ['Front of House'] }
 			])
-		});
+		);
 		expect(configured.ok()).toBeTruthy();
-		const pay = await request.post('/api/agitations', { data: { text: 'Pago' } });
+		const pay = await call(request, 'addAgitation', { text: 'Pago' });
 		const payId = (await pay.json()).agitation.id as string;
 		await createWorker(request, {
 			name: 'Ana',
@@ -509,8 +514,10 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 		const departmentId = `department-${suffix}`;
 		const rolesId = `roles-${suffix}`;
 
-		const configured = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const configured = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: departmentId,
 					name: 'Department',
@@ -519,7 +526,7 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 				},
 				{ id: rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 
 		const people = [
@@ -536,21 +543,19 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 
 		const workerIds: Record<string, string> = {};
 		for (const person of people) {
-			const created = await request.post('/api/workers', {
-				data: {
-					name: person.name,
-					email: '',
-					phone: '',
-					assessment: person.assessment,
-					attributes: wireWorkerAttributes({
-						[departmentId]: person.department,
-						[rolesId]: person.roles
-					}),
-					agitations: [],
-					languages: [],
-					relationships: [],
-					notes: []
-				}
+			const created = await call(request, 'createWorker', {
+				name: person.name,
+				email: '',
+				phone: '',
+				assessment: person.assessment,
+				attributes: wireWorkerAttributes({
+					[departmentId]: person.department,
+					[rolesId]: person.roles
+				}),
+				agitations: [],
+				languages: [],
+				relationships: [],
+				notes: []
 			});
 			expect(created.status(), await created.text()).toBe(201);
 			workerIds[person.name] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -587,8 +592,10 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 			relationships: string[];
 		}
 	): Promise<void> {
-		const updated = await request.put(`/api/workers/${id}`, {
-			data: {
+		const updated = await call(
+			request,
+			'saveWorker',
+			{
 				name: worker.name,
 				email: '',
 				phone: '',
@@ -598,8 +605,9 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 				languages: [],
 				relationships: worker.relationships,
 				notes: []
-			}
-		});
+			},
+			{ id }
+		);
 		expect(updated.ok(), await updated.text()).toBeTruthy();
 	}
 
@@ -610,8 +618,10 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 		seeded: Seeded,
 		path: string
 	): Promise<void> {
-		const renamed = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const renamed = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{
 					id: seeded.departmentId,
 					name: 'Team',
@@ -620,7 +630,7 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 				},
 				{ id: seeded.rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(renamed.ok(), await renamed.text()).toBeTruthy();
 		await page.goto(path);
 		await appReady(page);
@@ -647,11 +657,13 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 		await expect(page.getByRole('region', { name: 'By Team' })).toBeVisible();
 
 		// A Multi-Select Attribute alone offers no grouping: the card says so plainly.
-		const onlyMulti = await request.put('/api/attributes', {
-			data: wireDefinitions([
+		const onlyMulti = await call(
+			request,
+			'saveAttributes',
+			wireDefinitions([
 				{ id: seeded.rolesId, name: 'Roles', kind: 'tag', options: ['Trainer', 'Steward'] }
 			])
-		});
+		);
 		expect(onlyMulti.ok(), await onlyMulti.text()).toBeTruthy();
 		await page.reload();
 		await appReady(page);
@@ -662,7 +674,7 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 		await expect(byCard.locator('ul li a[title]')).toHaveCount(0);
 
 		// With no configured Attribute there is still nothing available to group by.
-		const none = await request.put('/api/attributes', { data: [] });
+		const none = await call(request, 'saveAttributes', []);
 		expect(none.ok(), await none.text()).toBeTruthy();
 		await page.reload();
 		await appReady(page);

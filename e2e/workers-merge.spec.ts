@@ -1,11 +1,10 @@
 import { expect, test } from './fixtures.ts';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call } from './calls.ts';
 
 const rows = (page: import('@playwright/test').Page) => page.locator('tbody tr[data-worker-id]');
 
-// The merge Undo snapshot lives on the server, one per database, and a merge replaces it.
-// The regular suite runs two workers, so these two tests would clobber each other's snapshot
-// and one Undo would answer merge_undo_expired (#105). Run them one at a time.
+// Both tests seed and merge the same Workers on the one server, so run them one at a time.
 test.describe.configure({ mode: 'serial' });
 
 test('Merge is offered for exactly two selected workers and works from the keyboard, then Undo restores both', async ({
@@ -67,7 +66,7 @@ test('Merge is offered for exactly two selected workers and works from the keybo
 	await expect(page.getByRole('checkbox', { name: 'Select Grace Hopper' })).toBeVisible();
 });
 
-test('an edit to the merged worker expires Undo and leaves the merge in place', async ({
+test('an edit to the merged worker stops Undo, says so and leaves the merge in place', async ({
 	page,
 	request
 }) => {
@@ -86,16 +85,19 @@ test('an edit to the merged worker expires Undo and leaves the merge in place', 
 	await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
 	await expect(rows(page)).toHaveCount(7);
 
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const survivor = dataset.workers.find((worker) => worker.name === 'Ada Lovelace')!;
-	const edited = await request.patch(`/api/workers/${survivor.id}`, {
-		data: { field: 'email', value: 'ada@example.org' }
-	});
+	const edited = await call(
+		request,
+		'editWorker',
+		{ field: 'email', value: 'ada@example.org' },
+		{ id: survivor.id }
+	);
 	expect(edited.ok(), await edited.text()).toBeTruthy();
 
 	await page.getByRole('button', { name: 'Undo' }).click();
-	await expect(page.getByText('Could not undo that change.')).toBeVisible();
+	await expect(page.getByText('Ada Lovelace was changed again since')).toBeVisible();
 	await expect(rows(page)).toHaveCount(7);
 });

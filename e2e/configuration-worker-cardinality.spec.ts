@@ -6,6 +6,7 @@ import { createWorkerWithIds, observeWrites, readDataset } from './api.ts';
 import { openConfiguration } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import { closeAttributeEditor, openAttributeEditor } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 04 (Configuration's part of AC9): a Multi-Select to Single-Select change needs an
@@ -74,7 +75,7 @@ function singleSelectConfiguration(id: Ids) {
 }
 
 async function configure(request: APIRequestContext, attributes: unknown[]) {
-	const response = await request.put('/api/attributes', { data: attributes });
+	const response = await call(request, 'saveAttributes', attributes);
 	expect(response.ok(), await response.text()).toBeTruthy();
 }
 
@@ -83,12 +84,12 @@ async function saveWorkerDraft(
 	workerId: string,
 	body: Record<string, unknown>
 ) {
-	const response = await request.put('/api/worker-drafts/' + workerId, { data: body });
+	const response = await call(request, 'saveDraft', body, { id: workerId });
 	expect(response.status(), await response.text()).toBe(200);
 }
 
 async function workerDraft(request: APIRequestContext, workerId: string) {
-	const response = await request.get('/api/worker-drafts/' + workerId);
+	const response = await call(request, 'readDraft', undefined, { id: workerId });
 	expect(response.ok(), await response.text()).toBeTruthy();
 	return (await response.json()).draft;
 }
@@ -521,9 +522,12 @@ test('@ticket-15 a Worker value change after the preview is refused as stale', a
 	await expect(confirmButton(page)).toBeEnabled();
 
 	// A Worker value edit lands between the preview and the confirmation.
-	const changed = await request.patch('/api/workers/' + alexId, {
-		data: { attributeId: id.shift, value: [id.trainer] }
-	});
+	const changed = await call(
+		request,
+		'editWorker',
+		{ attributeId: id.shift, value: [id.trainer] },
+		{ id: alexId }
+	);
 	expect(changed.status(), await changed.text()).toBe(200);
 	const before = await dataset(request);
 
@@ -564,45 +568,39 @@ async function gap12SeedFixture(request: APIRequestContext): Promise<Gap12Fixtur
 		steward: `pg12-steward-${suffix}`
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: fixture.department,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: fixture.packing, value: 'Packing' },
-					{ id: fixture.delivery, value: 'Delivery' },
-					{ id: fixture.noDepartment, value: 'No Department' }
-				]
-			},
-			{
-				id: fixture.roles,
-				name: 'Roles',
-				kind: 'tag',
-				options: [
-					{ id: fixture.trainer, value: 'Trainer' },
-					{ id: fixture.steward, value: 'Steward' }
-				]
-			},
-			{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: fixture.department,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: fixture.packing, value: 'Packing' },
+				{ id: fixture.delivery, value: 'Delivery' },
+				{ id: fixture.noDepartment, value: 'No Department' }
+			]
+		},
+		{
+			id: fixture.roles,
+			name: 'Roles',
+			kind: 'tag',
+			options: [
+				{ id: fixture.trainer, value: 'Trainer' },
+				{ id: fixture.steward, value: 'Steward' }
+			]
+		},
+		{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitations = await request.put('/api/agitations', {
-		data: [
-			{ id: `pg12-equipment-${suffix}`, text: 'Equipment' },
-			{ id: `pg12-schedule-${suffix}`, text: 'Schedule' }
-		]
-	});
+	const agitations = await call(request, 'saveAgitations', [
+		{ id: `pg12-equipment-${suffix}`, text: 'Equipment' },
+		{ id: `pg12-schedule-${suffix}`, text: 'Schedule' }
+	]);
 	expect(agitations.ok(), await agitations.text()).toBeTruthy();
-	const languages = await request.put('/api/languages', {
-		data: [
-			{ id: `pg12-english-${suffix}`, name: 'English' },
-			{ id: `pg12-spanish-${suffix}`, name: 'Spanish' }
-		]
-	});
+	const languages = await call(request, 'saveLanguages', [
+		{ id: `pg12-english-${suffix}`, name: 'English' },
+		{ id: `pg12-spanish-${suffix}`, name: 'Spanish' }
+	]);
 	expect(languages.ok(), await languages.text()).toBeTruthy();
 
 	const workers: { name: string; assessment: string; department: string; roles: string[] }[] = [
@@ -622,22 +620,20 @@ async function gap12SeedFixture(request: APIRequestContext): Promise<Gap12Fixtur
 		}
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: {
-					[fixture.department]: worker.department,
-					[fixture.roles]: worker.roles,
-					[fixture.shifts]: []
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: {
+				[fixture.department]: worker.department,
+				[fixture.roles]: worker.roles,
+				[fixture.shifts]: []
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
