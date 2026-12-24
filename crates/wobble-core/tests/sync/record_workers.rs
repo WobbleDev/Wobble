@@ -211,30 +211,29 @@ fn filled(f: &Fixture) {
 
 #[test]
 fn undo_of_a_delete_brings_back_everything_the_worker_held() {
-    // A Relationship is stored once, under whichever id sorts first, and ids are random: deleting
-    // each of the two Workers in turn covers both ends.
-    for delete_ada in [true, false] {
-        let f = fixture();
-        filled(&f);
-        let held = record(&f.a, &f.worker);
-        let other = record(&f.a, &f.other);
+    let f = fixture();
+    filled(&f);
+    let held = record(&f.a, &f.worker);
+    let other = record(&f.a, &f.other);
 
-        let deleted = delete(&f.a, if delete_ada { &f.worker } else { &f.other });
-        one_envelope(&f.a, &f.b, "the delete");
-        assert_eq!(undo(&f.a, deleted), restored());
-        one_envelope(&f.a, &f.b, "the Undo");
+    let deleted = delete(&f.a, &f.worker);
+    one_envelope(&f.a, &f.b, "the delete");
+    assert_eq!(undo(&f.a, deleted), restored());
+    one_envelope(&f.a, &f.b, "the Undo");
 
-        for peer in [&f.a, &f.b] {
-            assert_eq!(record(peer, &f.worker), held, "deleted Ada: {delete_ada}");
-            assert_eq!(record(peer, &f.other), other, "deleted Ada: {delete_ada}");
-        }
+    for peer in [&f.a, &f.b] {
+        assert_eq!(record(peer, &f.worker), held);
+        assert_eq!(record(peer, &f.other), other);
     }
 }
 
 #[test]
 fn undo_of_a_delete_keeps_an_edit_the_deleting_device_never_saw() {
-    // B's edit arrives at A either before the Undo or after it.
-    for before_the_undo in [true, false] {
+    // B's edit arrives at A either before the Undo or after it. A Relationship is stored once,
+    // under whichever id sorts first, and ids are random: deleting each of its two Workers in
+    // turn, picked by that order, covers both ends every time.
+    let cases = [(true, 0), (true, 1), (false, 0), (false, 1)];
+    for (before_the_undo, end) in cases {
         let f = fixture();
         filled(&f);
 
@@ -259,9 +258,12 @@ fn undo_of_a_delete_keeps_an_edit_the_deleting_device_never_saw() {
             json!({ "field": "relationships", "action": "remove", "value": { "id": f.other } }),
         );
         let held = record(&f.b, &f.worker);
+        let other = record(&f.b, &f.other);
         let from_b = f.b.drain();
 
-        let deleted = delete(&f.a, &f.worker);
+        let mut ends = [&f.worker, &f.other];
+        ends.sort();
+        let deleted = delete(&f.a, ends[end]);
         let delete_sent = f.a.drain();
         if before_the_undo {
             f.a.receive_all(&from_b);
@@ -274,7 +276,9 @@ fn undo_of_a_delete_keeps_an_edit_the_deleting_device_never_saw() {
         exchange(&f.a, &f.b);
 
         for peer in [&f.a, &f.b] {
-            assert_eq!(record(peer, &f.worker), held, "{before_the_undo}");
+            let case = (before_the_undo, end);
+            assert_eq!(record(peer, &f.worker), held, "{case:?}");
+            assert_eq!(record(peer, &f.other), other, "{case:?}");
         }
     }
 }
