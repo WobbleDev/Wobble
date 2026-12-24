@@ -93,6 +93,12 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 		expect(check(dir, range).output).toContain('FAILED. 2 hit(s).');
 	});
 
+	it('fails on a name stuck to other text in a commit message', () => {
+		const { dir, commit, range } = base();
+		commit('b.txt', 'b\n', `${listed}s`);
+		expect(check(dir, range).output).toContain('FAILED. 1 hit(s).');
+	});
+
 	it('reads a file over 2 MB', () => {
 		const { dir, commit, range } = base();
 		commit('big.txt', `${'nobody here\n'.repeat(200_000)}${listed}\n`);
@@ -204,6 +210,12 @@ describe('the CI denylist check', { timeout: 60_000 }, () => {
 		expect(status, output).toBe(1);
 		expect(output).toContain('FAILED. 1 hit(s).');
 		expect(output.toLowerCase()).not.toContain('zyxa');
+	});
+
+	it('fails on a name stuck to other text in a comment', async () => {
+		const answers = { ...pullRequest, 'issues/7/comments': [comment(`${listed}s`)] };
+		const { status, output } = await withPullRequest(answers);
+		expect(status, output).toBe(1);
 	});
 
 	it("does not read a stranger's comment", async () => {

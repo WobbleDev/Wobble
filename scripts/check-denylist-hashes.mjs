@@ -89,6 +89,8 @@ function canaryCaught(secret) {
 	// The secret was made by an earlier copy of the hashing. If the hashing changes, the secret matches
 	// nothing, and the planted name, hashed by the new copy, would not show it.
 	if (entriesForPattern(FIXED_NAME).join() !== FIXED_ENTRIES) return false;
+	const fixed = buildMatcher(FIXED_ENTRIES.replace(',', '\n'));
+	if (!fixed.lineMatches(FIXED_NAME)) return false;
 
 	const back = process.cwd();
 	// A Git hook's GIT_* variables would point these commands at the real repository.
@@ -127,7 +129,7 @@ function canaryCaught(secret) {
 		commit('add', { 'kept.txt': `${name}\n`, 'gone.txt': `x\n${first}${last}@example.test\n` });
 		rmSync(join(dir, 'gone.txt'));
 		commit('remove', { [`${first}-${last}.txt`]: 'nothing\n' });
-		commit(`about\n\nwrapped after ${first}\n${last}`);
+		commit(`about\n\nwrapped after x${first}\n${last}s`);
 		commit('author', {}, { GIT_AUTHOR_NAME: name });
 		commit('committer', {}, { GIT_COMMITTER_EMAIL: `${first}.${last}@example.test` });
 		// Glued to what is around it, as in a database file, and only in a merge's own changes.
@@ -135,11 +137,12 @@ function canaryCaught(secret) {
 			.toString()
 			.trim();
 		run(['merge', '--quiet', '--no-commit', '-s', 'ours', side]);
-		commit('merge', { 'merged.bin': `\0id${first} ${last}2026\0` });
+		const padding = ' '.repeat(3_000_000);
+		commit('merge', { 'merged.bin': `\0${padding}id${first} ${last}2026\0` });
 		rmSync(join(dir, 'merged.bin'));
 		commit('remove again');
 		process.chdir(dir);
-		const { counts } = scan(matcher, `${base}..HEAD`, [`A description\nnaming ${name}.`]);
+		const { counts } = scan(matcher, `${base}..HEAD`, [`A description\nnaming x${name}s.`]);
 		// The old, kept, removed and merged files, the file name, three commits and the one text.
 		return counts.join() === '4,1,3,1';
 	} finally {
