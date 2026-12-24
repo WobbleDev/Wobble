@@ -5,7 +5,7 @@ use crate::db::{open_seeded, Db};
 use crate::domain::assessment::AssessmentOption;
 use crate::id::{counter_id, CounterId};
 use crate::language_persistence::{create_language, get_languages};
-use crate::operations::workers::edit::{edit_worker, WorkerEdit, WorkerEditResult};
+use crate::operations::workers::edit::{edit_worker, WorkerEdit};
 use crate::router::dispatch;
 use crate::test_support::request;
 use crate::worksite_persistence::{create_worksite, resolve_active_worksite};
@@ -601,44 +601,23 @@ fn updates_the_assessment_or_reports_nothing_for_an_unknown_worker() {
         .unwrap(),
     );
 
-    let supporter = |expected| WorkerEdit::Assessment {
-        value: AssessmentOption::Supporter,
-        expected,
-    };
+    let supporter = WorkerEdit::Assessment(AssessmentOption::Supporter);
+    let after = edit_worker(db.conn(), &worksite, &worker.id, &supporter).unwrap();
+    assert_eq!(after.expect("saves").assessment, "Supporter");
 
-    let WorkerEditResult::Saved { before, after } =
-        edit_worker(db.conn(), &worksite, &worker.id, &supporter(None)).unwrap()
-    else {
-        panic!("saves");
-    };
-    assert_eq!(before.assessment, worker.assessment);
-    assert_eq!(after.assessment, "Supporter");
-
-    // Strict: refused even when the stored value already equals the one to write.
-    let stale = supporter(Some(AssessmentOption::Leader));
-    assert_eq!(
-        edit_worker(db.conn(), &worksite, &worker.id, &stale).unwrap(),
-        WorkerEditResult::Changed
-    );
-
-    // A missing Worker, and a Worker of another Worksite, are not found before `expected`
-    // is looked at. With no Worksite there is nothing to edit, which the dispatch answers.
+    // A missing Worker, and a Worker of another Worksite, are not found. With no Worksite
+    // there is nothing to edit, which the dispatch answers.
     let other = create_worksite(db.conn(), &ids).unwrap();
-    for expected in [None, Some("Leader")] {
-        let mut patch = json!({ "field": "assessment", "value": "Hostile" });
-        if let Some(expected) = expected {
-            patch["expected"] = json!(expected);
-        }
-        for (worksite, id) in [
-            (Some(&worksite), "nobody"),
-            (Some(&other), worker.id.as_str()),
-            (None, worker.id.as_str()),
-        ] {
-            assert!(matches!(
-                patch_worker_from_payload(db.conn(), worksite, id, &patch, &ids).unwrap(),
-                PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
-            ));
-        }
+    let patch = json!({ "field": "assessment", "value": "Hostile" });
+    for (worksite, id) in [
+        (Some(&worksite), "nobody"),
+        (Some(&other), worker.id.as_str()),
+        (None, worker.id.as_str()),
+    ] {
+        assert!(matches!(
+            patch_worker_from_payload(db.conn(), worksite, id, &patch, &ids).unwrap(),
+            PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+        ));
     }
     let stored = get_workers(db.conn(), Some(&worksite)).unwrap();
     assert_eq!(stored[0].assessment, "Supporter");

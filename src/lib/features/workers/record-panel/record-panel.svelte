@@ -92,7 +92,7 @@
 		/** Takes one Note off the Worker by id. */
 		onDeleteNote: (workerId: string, noteId: string) => Promise<EditNumber>;
 		/** Deletes the Worker and their Relationships. */
-		onDeleteWorker: (workerId: string) => Promise<void>;
+		onDeleteWorker: (workerId: string) => Promise<EditNumber>;
 		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<EditNumber>;
 		/** Adds one Relationship pair. */
 		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;

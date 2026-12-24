@@ -3,6 +3,8 @@
 #[path = "common/mod.rs"]
 mod common;
 
+#[path = "sync/bulk.rs"]
+mod bulk;
 #[path = "sync/convergence.rs"]
 mod convergence;
 #[path = "sync/crdt.rs"]
