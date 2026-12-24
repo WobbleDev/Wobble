@@ -825,3 +825,37 @@ fn a_failed_sync_capture_refuses_the_assessment_only_where_the_worksite_is_synce
         }
     }
 }
+
+#[test]
+fn a_restore_forgets_the_edits_made_before_it() {
+    let files = Files::new();
+    let path = files.path();
+    let backup = files.0.join("backup.sqlite");
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    let app = App::open_keyed(&path, Some(&key));
+    let worksite = new_worksite(&app, &ids);
+    let body = json!({ "name": "Ada Example" });
+    let added = app.handle(&in_worksite("POST", "/api/workers", &worksite, body), &ids);
+    let (_, edit) = added
+        .headers
+        .iter()
+        .find(|(name, _)| name == "x-wobble-edit")
+        .unwrap();
+    let edit: u64 = edit.parse().unwrap();
+    for (path, body) in [
+        ("/api/backup", json!({ "path": backup })),
+        (
+            "/api/restore",
+            json!({ "path": backup, "sourcePassphrase": "installation" }),
+        ),
+    ] {
+        let response = app.handle(&post(path, body), &ids);
+        assert_eq!(response.status, 200, "{path}: {}", response.body);
+    }
+
+    let body = json!({ "edit": edit });
+    let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);
+
+    assert_eq!(response.body["code"], json!("undo_expired"));
+}

@@ -27,6 +27,7 @@
 	import DataTableFilterBar from './filters/filter-bar.svelte';
 	import DataTableVirtualSpacer from './rows/virtual-spacer.svelte';
 	import DataTableBulkBar from './bulk-actions/bulk-bar.svelte';
+	import { singleEditUndo } from './bulk-actions/bulk-actions.ts';
 	import { createWorkersSelection } from './selection/selection.svelte.ts';
 	import { createWorkersColumnOrder } from './columns/order-state.svelte.ts';
 	import { createColumnResize, measureColumns } from './columns/column-resize.svelte.ts';
@@ -99,7 +100,10 @@
 		onCreateAgitation: (text: string) => Promise<Agitation>;
 		onRefresh: () => Promise<void>;
 		/** Creates a Worker with the Attributes chosen in the New Worker panel. */
-		onCreateWorker: (name: string, attributes: WorkerAttributeValues) => Promise<Worker>;
+		onCreateWorker: (
+			name: string,
+			attributes: WorkerAttributeValues
+		) => Promise<{ worker: Worker; edit: EditNumber }>;
 		initialFilters?: { id: string; value: unknown }[];
 		/** The private person-specific partition of the active Worksite: the open record lives here. */
 		person: PersonPartition;
@@ -475,13 +479,17 @@
 			record.capture(null);
 			panel.setSheet(mobileViewport.current);
 		},
-		reportAdded: (name, refreshed, created) => {
-			// Undo is bound to this Worker by value (ticket 25).
+		reportAdded: (name, refreshed, edit) => {
 			const added = refreshed ? m.workers_added({ name }) : m.workers_added_not_refreshed({ name });
-			editModel.setStatus(added, async () => {
-				await onDeleteWorker(created.id);
-				await onRefresh();
-			});
+			const undo =
+				edit === null
+					? undefined
+					: singleEditUndo(edit, {
+							workerName: name,
+							refresh: () => onRefresh(),
+							fallback: m.workers_status_undo_failed()
+						});
+			editModel.report({ message: added, ...(undo ? { undo } : {}) });
 		},
 		reveal: () => scrollViewport?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' }),
 		focusTrigger: () =>
