@@ -43,6 +43,8 @@ type Edit = {
 	keptMessage?: (restored: number, kept: number) => string;
 	/** Runs after an Undo that put everything back. */
 	onUndone?: () => void;
+	/** Reloads after a refusal too: one Worker who is gone refuses the whole selection. */
+	reloadIfRefused?: boolean;
 };
 
 /** How a set of Workers stands on one value: every one holds it, some do, or none does. */
@@ -139,6 +141,7 @@ async function runEdit(edit: Edit): Promise<DataTableEditReport> {
 	try {
 		number = await edit.apply();
 	} catch (error) {
+		if (edit.reloadIfRefused) await reload(edit.refresh, edit.fallback);
 		return {
 			message: edit.fallback,
 			error: messageOf(error, edit.fallback),
@@ -221,6 +224,7 @@ export function runBulkEdit(
 		workerIds: workers.map((worker) => worker.id),
 		apply: () => saveBatch(workers.map(change)),
 		refresh,
+		reloadIfRefused: true,
 		summary: copy.saved(field, workers.length),
 		fallback,
 		keptMessage: (restored, kept) =>
@@ -341,6 +345,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 				apply: () =>
 					endpoints.saveBatch(workers.map((worker) => ({ id: worker.id, delete: true }))),
 				refresh: endpoints.refresh,
+				reloadIfRefused: true,
 				summary: copy.deleted(workers.length),
 				fallback: copy.deleteFailed(workers.length),
 				keptMessage: (restored, kept) =>

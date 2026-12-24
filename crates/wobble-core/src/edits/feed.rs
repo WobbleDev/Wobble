@@ -17,12 +17,14 @@ use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
 
 /// Tells Sync what `rows` changed and `folds` merged, in the caller's transaction: one capture
-/// per Worksite. An edit belongs to one Worksite, so its merges do too.
+/// per Worksite. An edit belongs to one Worksite, so its merges do too. `unmerged` is the Worker
+/// whose merge an Undo takes back.
 pub(super) fn tell_sync(
     conn: &Connection,
     locale: &str,
     rows: &[Row],
     folds: &[Fold],
+    unmerged: Option<&str>,
 ) -> Result<()> {
     // A deleted Worker can no longer say which Worksite its links belonged to.
     let gone: BTreeMap<&str, &str> = rows
@@ -51,11 +53,11 @@ pub(super) fn tell_sync(
             // Before the folds: a merged answer is taken out of its Attribute first.
             tell_attributes(crdt, locale, &rows)?;
             tell_folds(crdt, folds)?;
-            brought_back = tell(conn, crdt, &worksite, &rows)?;
+            brought_back = tell(conn, crdt, &worksite, &rows, folds, unmerged)?;
             Ok(())
         })?;
-        // Another device may have edited a Worker while it was deleted here, so what is
-        // stored becomes what the document holds, not what the Undo wrote.
+        // Another device may have edited a Worker while it was deleted or merged away here, so
+        // what is stored becomes what the document holds, not what the Undo wrote.
         if brought_back {
             project_document(conn, &worksite)?;
         }
@@ -112,6 +114,7 @@ fn definitions<'a>(
 fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     for fold in folds {
         match fold.kind.as_str() {
+            "worker" => crdt.set_worker_field(&fold.folded, "merged_into", &fold.kept)?,
             "agitation" => crdt.record_fold("agitation_merges", &fold.folded, &fold.kept)?,
             "language" => crdt.record_fold("language_merges", &fold.folded, &fold.kept)?,
             "answer" => crdt.delete_answer(&fold.folded, Some(&fold.kept))?,
@@ -121,18 +124,34 @@ fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     Ok(())
 }
 
-/// Answers whether this brought back a Worker the document held as deleted.
-fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -> Result<bool> {
+/// Answers whether this brought back a Worker the document held as deleted or merged away.
+fn tell(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    rows: &[&Row],
+    folds: &[Fold],
+    unmerged: Option<&str>,
+) -> Result<bool> {
     let (mut edited, mut added) = (BTreeSet::new(), BTreeSet::new());
-    // The Workers whose links stay as the document holds them: a deleted one keeps them
-    // there, and one that comes back may have had them changed by another device since.
+    // The Workers whose values and lists stay as the document holds them: a deleted or merged
+    // one keeps them there, and one that comes back may have had them changed by another device
+    // since.
     let mut as_held = BTreeSet::new();
+    // Those of them whose Relationships stay too. A merge moves them, so it sends them.
+    let mut links_held = BTreeSet::new();
     for row in rows {
         if belongs_to_worker(row.table())? {
             edited.insert(row.id(0));
         }
         if row.table() == "workers" && row.new.is_none() {
-            crdt.delete_worker(row.id(0))?;
+            let merged = folds
+                .iter()
+                .any(|fold| fold.kind == "worker" && fold.folded == row.id(0));
+            if !merged {
+                crdt.delete_worker(row.id(0))?;
+                links_held.insert(row.id(0));
+            }
             as_held.insert(row.id(0));
         } else if row.table() == "workers" && row.old.is_none() {
             added.insert(row.id(0));
@@ -148,9 +167,14 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
         }
         if crdt.extract_raw_worker(id).is_none() {
             sent_whole.insert(id);
+        } else if unmerged == Some(id) {
+            crdt.set_worker_field(id, "merged_into", "")?;
+            as_held.insert(id);
+            brought_back = true;
         } else if added.contains(id) {
             crdt.restore_worker(id)?;
             as_held.insert(id);
+            links_held.insert(id);
             brought_back = true;
         }
     }
@@ -170,7 +194,7 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             "worksites" => tell_worksite(crdt, row)?,
             "saved_views" => tell_saved_view(conn, crdt, worksite, row)?,
             "worker_relationships" => {
-                if !as_held.contains(row.id(0)) && !as_held.contains(row.id(1)) {
+                if !links_held.contains(row.id(0)) && !links_held.contains(row.id(1)) {
                     crdt.set_relationship(row.id(0), row.id(1), present)?
                 }
             }
@@ -310,7 +334,7 @@ fn tell_attribute_value(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
     crdt.set_worker_attribute_value(row.id(0), row.id(1), &value)
 }
 
-fn worksite_of(conn: &Connection, worker_id: &str) -> Result<String> {
+pub(super) fn worksite_of(conn: &Connection, worker_id: &str) -> Result<String> {
     Ok(conn
         .prepare_cached("SELECT worksite_id FROM workers WHERE id = ?1")?
         .query_row([worker_id], |row| row.get(0))?)

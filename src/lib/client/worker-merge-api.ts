@@ -2,10 +2,9 @@ import type { MergeChoice } from '#lib/client/generated/MergeChoice.ts';
 import type { MergeCommitted } from '#lib/client/generated/MergeCommitted.ts';
 import type { MergeDecisions } from '#lib/client/generated/MergeDecisions.ts';
 import type { MergePreview } from '#lib/client/generated/MergePreview.ts';
-import type { MergeUndone } from '#lib/client/generated/MergeUndone.ts';
-import { jsonInit, requestJson } from './request-json.ts';
+import { jsonInit, requestEdit, requestJson, type EditNumber } from './request-json.ts';
 
-export type { MergeChoice, MergeCommitted, MergeDecisions, MergePreview, MergeUndone };
+export type { MergeChoice, MergeCommitted, MergeDecisions, MergePreview };
 
 const mergeRoute = '/api/worker-merge';
 
@@ -20,29 +19,20 @@ export function previewWorkerMerge(survivorId: string, absorbedId: string): Prom
 }
 
 /**
- * Merges the second Worker into the first in one core transaction. `readSet` is the
- * preview's opaque digest; the core refuses (`merge_stale`) when the Workers changed since.
+ * Merges the second Worker into the first in one core transaction, and answers the reply with
+ * the edit's number, which Undo takes. `readSet` is the preview's opaque digest; the core
+ * refuses (`merge_stale`) when the Workers changed since.
  */
-export function mergeWorkers(
+export async function mergeWorkers(
 	survivorId: string,
 	absorbedId: string,
 	readSet: string,
 	decisions: MergeDecisions
-): Promise<MergeCommitted> {
-	return requestJson(
+): Promise<MergeCommitted & { edit: EditNumber }> {
+	const { body, edit } = await requestEdit(
 		mergeRoute,
 		jsonInit('POST', { survivorId, absorbedId, readSet, decisions }),
-		(status) => `Could not merge the workers (HTTP ${status}).`,
-		(value) => value as MergeCommitted
+		(status) => `Could not merge the workers (HTTP ${status}).`
 	);
-}
-
-/** Takes the remembered merge back, or refuses with `merge_undo_expired`. */
-export function undoWorkerMerge(token: string): Promise<MergeUndone> {
-	return requestJson(
-		`${mergeRoute}/undo`,
-		jsonInit('POST', { token }),
-		(status) => `Could not undo the merge (HTTP ${status}).`,
-		(value) => value as MergeUndone
-	);
+	return { ...(body as MergeCommitted), edit };
 }
