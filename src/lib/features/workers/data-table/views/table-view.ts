@@ -3,7 +3,9 @@
  * translation between a view and the table's filters, sort, columns and order; this is the
  * table port it runs against, so the grid only names what the table can read and set.
  */
-import type { SavedViewSnapshot } from '#lib/domain-vocabulary.ts';
+import type { Table as DataTableModel } from '@tanstack/svelte-table';
+import type { SavedViewSnapshot, Worker } from '#lib/domain-vocabulary.ts';
+import type { DataTableFeatures } from '../features.ts';
 import {
 	captureWorkersView,
 	workersViewToTable,
@@ -51,4 +53,21 @@ export function applyTableView(
 	port.setSorting(target.sorting);
 	port.setColumnVisibility(target.columnVisibility);
 	port.setColumnOrder(target.columnOrder);
+}
+
+/** The table as a saved view reads and sets it: built per call, so it reads the state now. */
+export function tableViewPort(
+	table: DataTableModel<DataTableFeatures, Worker>
+): WorkersTableViewPort {
+	const state = table.store.get();
+	return {
+		filterValue: (columnId) => table.getColumn(columnId)?.getFilterValue(),
+		sorting: state.sorting ?? [],
+		columnVisibility: state.columnVisibility ?? {},
+		columnOrder: state.columnOrder ?? [],
+		setColumnFilters: (filters) => table.setColumnFilters(filters),
+		setSorting: (sorting) => table.setSorting(sorting),
+		setColumnVisibility: (visibility) => table.setColumnVisibility(visibility),
+		setColumnOrder: (order) => table.setColumnOrder(order)
+	};
 }

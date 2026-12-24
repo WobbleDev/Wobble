@@ -5,15 +5,12 @@
 	 * desktop, a sheet below it) opened from a row.
 	 */
 	import { tick, untrack } from 'svelte';
-	import { fly } from 'svelte/transition';
 	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
-	import { type ColumnDef, createTable, FlexRender } from '@tanstack/svelte-table';
+	import { type ColumnDef, createTable } from '@tanstack/svelte-table';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { columnStyle, pinClass, workersRowClass } from './columns/columns.ts';
 	import { features, type DataTableEditReport, type DataTableFeatures } from './features.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -23,7 +20,12 @@
 	import { filterParamsKey } from './filters/url-filters.svelte.ts';
 	import DataTableRow from './rows/row.svelte';
 	import { createNewWorker } from './rows/new-worker.svelte.ts';
-	import RecordPanel from '../record-panel/record-panel.svelte';
+	import RecordCard, { type RecordActions } from './record/record-card.svelte';
+	import HeaderRow from './columns/header-row.svelte';
+	import EmptyState from './rows/empty-state.svelte';
+	import NewWorkerRow from './rows/new-worker-row.svelte';
+	import ShortcutHints from './shortcut-hints.svelte';
+	import { createConfirmEdits } from './rows/confirm-edits.ts';
 	import DataTableFilterBar from './filters/filter-bar.svelte';
 	import DataTableVirtualSpacer from './rows/virtual-spacer.svelte';
 	import DataTableBulkBar from './bulk-actions/bulk-bar.svelte';
@@ -36,8 +38,6 @@
 	import { createWorkersKeyboard } from './keyboard/keyboard.svelte.ts';
 	import { createCohortRebuild } from './record/cohort-rebuild.svelte.ts';
 	import { createGridFocusReturn } from './keyboard/grid-focus-return.ts';
-	import { selectShortcutHints } from './shortcut-hints.ts';
-	import { confirmWorkerRows } from '#lib/shared/ui/confirm-change.ts';
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { createRecordOrigin } from '../record-panel/record-origin.svelte.ts';
 	import StatusLine from '#lib/features/workers/status-line.svelte';
@@ -51,54 +51,22 @@
 	import { createView, deleteView, listViews, updateView } from '#lib/client/views-api.ts';
 	import { createSavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 	import SavedViewReviewDialog from '#lib/features/saved-views/saved-view-review-dialog.svelte';
-	import {
-		applyTableView,
-		captureTableView,
-		type WorkersTableViewPort
-	} from './views/table-view.ts';
+	import { applyTableView, captureTableView, tableViewPort } from './views/table-view.ts';
 	import type {
 		Agitation,
 		Language,
-		WorkerAttributeValue,
 		WorkerAttributeValues,
 		Worker,
-		WorkerNoteEdit,
-		WorkerNoteInput
+		WorkerAttributeDefinition
 	} from '#lib/domain-vocabulary.ts';
-	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { formatList } from '#lib/i18n/format.ts';
 
-	type DataTableProps = {
+	type DataTableProps = RecordActions & {
 		columns: ColumnDef<DataTableFeatures, Worker>[];
 		data: Worker[];
 		attributes: readonly WorkerAttributeDefinition[];
 		agitations: readonly Agitation[];
 		languages: readonly Language[];
-		onUpdateAttribute: (
-			workerId: string,
-			attributeId: string,
-			value: WorkerAttributeValue
-		) => Promise<EditNumber>;
-		onDeleteWorker: (workerId: string) => Promise<EditNumber>;
-		onUpdateLanguages: (workerId: string, languageIds: string[]) => Promise<EditNumber>;
-		/** Writes one of the Worker's free-text fields from the record panel. */
-		/** Adds a Note from the record panel, answering the stored record. */
-		onAddNote: (workerId: string, note: WorkerNoteInput) => Promise<EditNumber>;
-		/** Takes one Note off the Worker by id. */
-		onDeleteNote: (workerId: string, noteId: string) => Promise<EditNumber>;
-		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<EditNumber>;
-		/** Adds one Relationship pair from the record panel. */
-		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
-		/** Removes one Relationship pair from the record panel. */
-		onRemoveRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;
-		/** Links one Agitation to a Worker from the record panel. */
-		onAssignAgitation: (workerId: string, agitationId: string) => Promise<EditNumber>;
-		/** Unlinks one Agitation from a Worker from the record panel. */
-		onUnassignAgitation: (workerId: string, agitationId: string) => Promise<EditNumber>;
-		/** Creates a worksite Agitation or returns the existing text match. */
-		onCreateAgitation: (text: string) => Promise<Agitation>;
-		onRefresh: () => Promise<void>;
 		/** Creates a Worker with the Attributes chosen in the New Worker panel. */
 		onCreateWorker: (
 			name: string,
@@ -115,21 +83,10 @@
 		attributes,
 		agitations,
 		languages,
-		onUpdateAttribute,
-		onDeleteWorker,
-		onUpdateLanguages,
-		onAddNote,
-		onDeleteNote,
-		onEditNote,
-		onAddRelationship,
-		onRemoveRelationship,
-		onAssignAgitation,
-		onUnassignAgitation,
-		onCreateAgitation,
-		onRefresh,
 		onCreateWorker,
 		initialFilters = [],
-		person
+		person,
+		...recordActions
 	}: DataTableProps = $props();
 	let scrollViewport = $state<HTMLElement | null>(null);
 	/** Pending bulk batch failure surfaced in the table footer so the toolbar never shifts. */
@@ -144,116 +101,11 @@
 		editModel.report(report);
 	}
 
-	// 4.20 / 11.13: confirm visible changed or restored rows once after a successful refresh.
-	$effect(() => {
-		return editModel.setWorkersConfirmedHandler((workerIds) => {
-			const visibleIds = new Set(rows.map((row) => row.original.id));
-			let outsideFiltersCount = 0;
-			let firstOffscreenId: string | null = null;
-			const toFlash: string[] = [];
-
-			for (const id of workerIds) {
-				if (!visibleIds.has(id)) {
-					outsideFiltersCount += 1;
-					continue;
-				}
-				const mounted = scrollViewport?.querySelector<HTMLElement>(
-					`tr[data-worker-id="${CSS.escape(id)}"]`
-				);
-				if (mounted) {
-					toFlash.push(id);
-				} else if (firstOffscreenId === null) {
-					firstOffscreenId = id;
-				}
-			}
-
-			if (toFlash.length > 0) {
-				void tick().then(() => confirmWorkerRows(scrollViewport, toFlash));
-			}
-
-			const targetId = firstOffscreenId;
-			const showEditedWorker = targetId
-				? () => {
-						const index = rows.findIndex((row) => row.original.id === targetId);
-						if (index < 0) return;
-						virtualization.scrollToIndex(index);
-						void keyboard.focusCell(targetId, effectiveActive?.columnId ?? 'name');
-					}
-				: null;
-
-			return { outsideFiltersCount, showEditedWorker };
-		});
-	});
-
-	// 4.10: track focus context for the footer shortcut hints without intercepting keys.
-	let hintFocus = $state<{
-		modalOrComposing: boolean;
-		resizeHandleFocused: boolean;
-		headerFocused: boolean;
-		gridFocused: boolean;
-	}>({
-		modalOrComposing: false,
-		resizeHandleFocused: false,
-		headerFocused: false,
-		gridFocused: false
-	});
-
-	const platformModifier =
-		typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent) ? '⌘' : 'Ctrl';
-
-	function updateHintFocus(target: EventTarget | null) {
-		const el = target instanceof Element ? target : null;
-		const composing = Boolean(
-			el && el.closest('input, textarea, select, [contenteditable="true"], [role="combobox"]')
-		);
-		const modal = Boolean(el && el.closest('[role="dialog"], [role="alertdialog"]'));
-		hintFocus = {
-			modalOrComposing: modal || composing,
-			resizeHandleFocused: Boolean(el?.closest('.resize-handle')),
-			headerFocused: Boolean(el?.closest('thead th')),
-			gridFocused: Boolean(el?.closest('tbody td[data-column-id]'))
-		};
-	}
-
-	$effect(() => {
-		const onFocusIn = (event: FocusEvent) => updateHintFocus(event.target);
-		const onFocusOut = () => {
-			void tick().then(() => updateHintFocus(document.activeElement));
-		};
-		document.addEventListener('focusin', onFocusIn);
-		document.addEventListener('focusout', onFocusOut);
-		return () => {
-			document.removeEventListener('focusin', onFocusIn);
-			document.removeEventListener('focusout', onFocusOut);
-		};
-	});
-
 	// The header checkbox governs the rows the filters match, so the selection
 	// follows the filtered row model — not the data prop, and not the mounted rows.
 	const selection = createWorkersSelection(
 		() => data,
 		() => editModel.flushDrafts()
-	);
-
-	const activeShortcutHints = $derived(
-		selectShortcutHints(
-			{
-				...hintFocus,
-				hasSelection: selection.count > 0
-			},
-			{
-				clearSelection: m.workers_clear_selection(),
-				resize: m.workers_shortcut_resize(),
-				resetWidth: m.workers_shortcut_reset_width(),
-				moveColumn: m.workers_shortcut_move_column(),
-				move: m.workers_shortcut_move(),
-				select: m.workers_shortcut_select(),
-				extend: m.workers_shortcut_extend(),
-				find: m.workers_search_name(),
-				newWorker: m.workers_new_worker()
-			},
-			platformModifier
-		)
 	);
 
 	const table = createTable({
@@ -267,12 +119,12 @@
 		},
 		get meta() {
 			return {
-				updateAttribute: onUpdateAttribute,
+				updateAttribute: recordActions.onUpdateAttribute,
 				setAssessment: edits.setAssessment,
-				updateLanguages: onUpdateLanguages,
+				updateLanguages: recordActions.onUpdateLanguages,
 				reportEdit,
 				reportFailure: (message: string) => editModel.fail(message),
-				refresh: onRefresh,
+				refresh: recordActions.onRefresh,
 				selection
 			};
 		},
@@ -337,21 +189,6 @@
 	 * through the filter state below, while sort, columns and order are set here directly
 	 * and so reset to the table's defaults on reload. The Name search is never part of one.
 	 */
-	/** The table as a saved view reads and sets it: built per call, so it reads the state now. */
-	function tableViewPort(): WorkersTableViewPort {
-		const state = table.store.get();
-		return {
-			filterValue: (columnId) => table.getColumn(columnId)?.getFilterValue(),
-			sorting: state.sorting ?? [],
-			columnVisibility: state.columnVisibility ?? {},
-			columnOrder: state.columnOrder ?? [],
-			setColumnFilters: (filters) => table.setColumnFilters(filters),
-			setSorting: (sorting) => table.setSorting(sorting),
-			setColumnVisibility: (visibility) => table.setColumnVisibility(visibility),
-			setColumnOrder: (order) => table.setColumnOrder(order)
-		};
-	}
-
 	const savedViews = createSavedViews({
 		kind: 'workers',
 		api: {
@@ -361,9 +198,9 @@
 			remove: deleteView
 		},
 		vocabulary: () => ({ attributes, languages, agitations }),
-		capture: () => captureTableView(tableViewPort(), { attributes, languages, agitations }),
+		capture: () => captureTableView(tableViewPort(table), { attributes, languages, agitations }),
 		apply: (snapshot) =>
-			applyTableView(tableViewPort(), snapshot, { attributes, languages, agitations })
+			applyTableView(tableViewPort(table), snapshot, { attributes, languages, agitations })
 	});
 
 	/** Arrow movement, focus and Shift ranges across the rows. */
@@ -471,7 +308,7 @@
 	const newWorker = createNewWorker({
 		flushDrafts: () => editModel.flushDrafts(),
 		create: (name, attributes) => onCreateWorker(name, attributes),
-		refresh: () => onRefresh(),
+		refresh: () => recordActions.onRefresh(),
 		rememberCreated: (worker) => record.rememberCreated(worker),
 		openCreated: async (worker) => {
 			await tick();
@@ -486,7 +323,7 @@
 					? undefined
 					: singleEditUndo(edit, {
 							workerName: name,
-							refresh: () => onRefresh(),
+							refresh: () => recordActions.onRefresh(),
 							fallback: m.workers_status_undo_failed()
 						});
 			editModel.report({ message: added, ...(undo ? { undo } : {}) });
@@ -497,6 +334,7 @@
 				document.querySelector<HTMLElement>('[data-new-worker-trigger]')?.focus()
 			)
 	});
+	const creatingProps = { onCreate: newWorker.create, onCancel: newWorker.cancel };
 	/** Opening and closing the record: the sheet below `lg`, focus, and what is announced. */
 	const panel = createPanelNavigation({
 		person: () => person,
@@ -555,14 +393,12 @@
 	let heldCard = $state<{
 		worker: (typeof rows)[number]['original'] | null;
 		creating: boolean;
-		checkedCount: number;
-	}>({ worker: null, creating: false, checkedCount: 0 });
+	}>({ worker: null, creating: false });
 	$effect.pre(() => {
 		if (cardOpen) {
 			heldCard = {
 				worker: newWorker.open ? null : (record.selectedWorker ?? null),
-				creating: newWorker.open,
-				checkedCount: 0
+				creating: newWorker.open
 			};
 		}
 	});
@@ -643,6 +479,19 @@
 			)
 	);
 
+	$effect(() =>
+		editModel.setWorkersConfirmedHandler(
+			createConfirmEdits({
+				rowIds: () => rows.map((row) => row.original.id),
+				viewport: () => scrollViewport,
+				showRow: (index, workerId) => {
+					virtualization.scrollToIndex(index);
+					void keyboard.focusCell(workerId, effectiveActive?.columnId ?? 'name');
+				}
+			})
+		)
+	);
+
 	/** The filterable columns, in the order the filter bar presents them. */
 	const filterColumnIds = $derived([
 		'name',
@@ -676,38 +525,14 @@
 </script>
 
 {#snippet workersEmptyState()}
-	<div class="mx-auto flex max-w-prose flex-col items-center gap-1 text-center">
-		{#if data.length === 0}
-			<p class="text-sm font-medium">{m.workers_empty_title()}</p>
-			<p class="text-sm text-muted-foreground">{m.workers_empty_body()}</p>
-			<Button
-				class="mt-2 min-h-tap lg:min-h-8"
-				data-add-first-worker
-				onclick={() => editModel.requestNewWorker()}
-			>
-				{m.workers_add_first_worker()}
-			</Button>
-		{:else}
-			<p class="text-sm font-medium">
-				{m.workers_no_match({
-					filters: formatList(urlFilters.activeFilterNames)
-				})}
-			</p>
-			<p class="text-sm text-muted-foreground">
-				{m.workers_clear_filters_hint({ count: data.length })}
-			</p>
-			<div class="mt-2 flex flex-wrap justify-center gap-2">
-				{#if nameSearchActive}
-					<Button variant="outline" class="min-h-tap lg:min-h-8" onclick={clearSearch}>
-						{m.workers_clear_search()}
-					</Button>
-				{/if}
-				<Button variant="outline" class="min-h-tap lg:min-h-8" onclick={clearFilters}>
-					{m.workers_clear_filters()}
-				</Button>
-			</div>
-		{/if}
-	</div>
+	<EmptyState
+		workerCount={data.length}
+		activeFilterNames={urlFilters.activeFilterNames}
+		{nameSearchActive}
+		onAddFirst={() => editModel.requestNewWorker()}
+		onClearSearch={clearSearch}
+		onClearFilters={clearFilters}
+	/>
 {/snippet}
 
 <!-- Padding leaves room for the panel's ring and shadow; nothing above this clips overflow.
@@ -798,120 +623,10 @@
 							columnFit.shrinking) ||
 							undefined}
 					>
-						<Table.Header class="sticky top-0 z-20 bg-panel">
-							{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
-								<Table.Row aria-rowindex={mobileViewport.current ? undefined : 1}>
-									{#each headerGroup.headers as header (header.id)}
-										{@const sorted = header.column.getIsSorted()}
-										{@const id = header.column.id}
-										{@const width = resize.sizes?.widths[id]}
-										{@const meta = header.column.columnDef.meta}
-										<Table.Head
-											colspan={header.colSpan}
-											data-column-id={id}
-											data-resize-min={meta?.minWidth}
-											data-workers-mobile-width={meta?.mobileWidth ? '' : undefined}
-											draggable={!resize.active && columnOrder.isMovableColumn(header.column.id)
-												? 'true'
-												: undefined}
-											data-dragging={columnOrder.draggingColumnId === header.column.id || undefined}
-											data-drop-target={columnOrder.dropTargetColumnId === header.column.id ||
-												undefined}
-											ondragstart={(event: DragEvent) =>
-												columnOrder.onHeaderDragStart(event, header.column.id)}
-											ondragover={(event: DragEvent) =>
-												columnOrder.onHeaderDragOver(event, header.column.id)}
-											ondragleave={() => columnOrder.onHeaderDragLeave(header.column.id)}
-											ondrop={(event: DragEvent) =>
-												columnOrder.onHeaderDrop(event, header.column.id)}
-											ondragend={columnOrder.clearColumnDrag}
-											onkeydown={(event: KeyboardEvent) =>
-												columnOrder.onHeaderKeydown(event, header.column.id)}
-											data-pin={meta?.pin}
-											style={width
-												? `${columnStyle(meta) ?? ''}width:${width}px;`
-												: columnStyle(meta)}
-											aria-sort={!header.column.getCanSort()
-												? undefined
-												: sorted === 'asc'
-													? 'ascending'
-													: sorted === 'desc'
-														? 'descending'
-														: 'none'}
-											class={cn(
-												// A column header is a column label, so it takes the
-												// label role's step. The vendored head reaches for
-												// `text-2xs`, one step down, which would leave a fixed
-												// header smaller than the sortable one beside it.
-												'label',
-												!meta?.pin && 'relative',
-												meta?.widthClass,
-												pinClass(meta),
-												header.column.id === 'selection' && 'py-1 lg:py-2',
-												header.column.id === 'name' && 'overflow-hidden',
-												header.column.id === 'assessment' && 'whitespace-normal',
-												columnOrder.draggingColumnId === header.column.id && 'opacity-50',
-												columnOrder.dropTargetColumnId === header.column.id &&
-													'shadow-[inset_2px_0_0_var(--action)]'
-											)}
-										>
-											{#if !header.isPlaceholder}
-												<FlexRender {header} />
-											{/if}
-											{#if !mobileViewport.current && id !== 'selection'}
-												<!-- Kept raw: this narrow handle lives inside the heading's trailing padding. -->
-												<button
-													type="button"
-													class="resize-handle"
-													tabindex={id === 'name' ? 0 : -1}
-													aria-label={m.workers_resize_column({ column: meta?.label ?? id })}
-													title={m.workers_resize_hint()}
-													aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home"
-													data-resizing={resize.active === id}
-													onpointerdown={(event) => {
-														if (event.button !== 0 || !event.isPrimary) return;
-														event.preventDefault();
-														event.currentTarget.focus({ preventScroll: true });
-														event.currentTarget.setPointerCapture(event.pointerId);
-														resize.begin(id, event.clientX);
-													}}
-													onpointermove={(event) => {
-														if (resize.active === id) resize.move(event.clientX);
-													}}
-													onpointerup={() => resize.finish()}
-													onpointercancel={() => resize.finish(true)}
-													onlostpointercapture={() => resize.finish(true)}
-													onkeydown={(event) => resize.keydown(event, id)}
-													onclick={(event) => {
-														if (event.detail === 0 || event.detail === 2) resize.reset();
-													}}
-												></button>
-											{/if}
-										</Table.Head>
-									{/each}
-								</Table.Row>
-							{/each}
-						</Table.Header>
+						<HeaderRow {table} {columnOrder} {resize} isMobile={mobileViewport.current} />
 						<Table.Body>
 							{#if newWorker.open}
-								<Table.Row data-testid="new-worker-row" aria-current="true" class={workersRowClass}>
-									{#each table.getVisibleLeafColumns() as column (column.id)}
-										{@const meta = column.columnDef.meta}
-										<Table.Cell
-											data-column-id={column.id}
-											data-workers-mobile-width={meta?.mobileWidth ? '' : undefined}
-											data-pin={meta?.pin}
-											style={columnStyle(meta)}
-											class={cn(meta?.widthClass, pinClass(meta))}
-										>
-											{#if column.id === 'name'}
-												<span class="block leading-tight wrap-anywhere whitespace-normal text-ink-3"
-													>{m.workers_unnamed_worker()}</span
-												>
-											{/if}
-										</Table.Cell>
-									{/each}
-								</Table.Row>
+								<NewWorkerRow columns={table.getVisibleLeafColumns()} />
 							{/if}
 							{#if rows.length === 0 && !newWorker.open && !mobileViewport.current}
 								<Table.Row>
@@ -986,21 +701,7 @@
 			</div>
 			<!-- Reserve the normal shortcut footer slot with the Escape summary while rows are selected. -->
 			<div class="relative flex shrink-0 flex-col lg:min-h-12">
-				{#if activeShortcutHints.length > 0}
-					<p
-						data-testid="shortcut-hint"
-						class="hidden h-12 max-h-12 flex-1 items-center gap-x-4 overflow-hidden border-t border-rule px-4 py-1 text-xs whitespace-nowrap text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
-					>
-						{#each activeShortcutHints as hint (hint.id)}
-							<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
-								><kbd
-									class="inline-flex h-5 items-center rounded-sm border border-rule bg-inset px-1 font-mono text-[0.6875rem] leading-none text-ink"
-									>{hint.keys}</kbd
-								><span>{hint.label}</span></span
-							>
-						{/each}
-					</p>
-				{/if}
+				<ShortcutHints hasSelection={selection.count > 0} />
 				{#if bulkErrorMessage}
 					<p class="border-t border-rule bg-inset px-3 py-1.5 text-xs lg:px-4" role="alert">
 						<SaveStatus state="failed">{bulkErrorMessage}</SaveStatus>
@@ -1009,108 +710,37 @@
 				<StatusLine />
 			</div>
 		</div>
-		{#if !mobileViewport.current && cardOpen}
-			<div
-				class="absolute -top-2.5 right-0 -bottom-2.5 z-30 flex min-h-0"
-				data-testid="record-card"
-				transition:fly={cardMotion}
-			>
-				<RecordPanel
-					onClose={panel.closeRecordPanel}
-					worker={heldCard.worker}
-					origin={recordOrigin.current}
-					creating={heldCard.creating
-						? { onCreate: newWorker.create, onCancel: newWorker.cancel }
-						: null}
-					checkedCount={heldCard.checkedCount}
-					workers={data}
-					{attributes}
-					{agitations}
-					{languages}
-					{onUpdateLanguages}
-					{onShowOnMapping}
-					{onSelectWorker}
-					cohort={record.cohort}
-					{onUpdateAttribute}
-					{onAddNote}
-					{onDeleteNote}
-					{onDeleteWorker}
-					{onEditNote}
-					{onAddRelationship}
-					{onRemoveRelationship}
-					{onAssignAgitation}
-					{onUnassignAgitation}
-					{onCreateAgitation}
-					{onRefresh}
-					onEditSaved={reportEdit}
-					onBeforeDelete={gridFocus.noteRemoval}
-					onAfterDelete={gridFocus.afterRemoval}
-				/>
-			</div>
-		{/if}
+		<RecordCard
+			actions={recordActions}
+			isMobile={mobileViewport.current}
+			open={cardOpen}
+			motion={cardMotion}
+			railWorker={heldCard.worker}
+			railCreating={heldCard.creating ? creatingProps : null}
+			onCloseRail={panel.closeRecordPanel}
+			sheetWorker={newWorker.open || !panel.sheetRequested || panel.summaryMode
+				? null
+				: (record.selectedWorker ?? null)}
+			sheetCreating={newWorker.open ? creatingProps : null}
+			sheetCheckedCount={panel.summaryMode ? selection.count : 0}
+			summaryOpen={panel.summaryMode && panel.sheetRequested && !newWorker.open}
+			onCloseSheet={panel.closeSheet}
+			origin={recordOrigin.current}
+			workers={data}
+			{attributes}
+			{agitations}
+			{languages}
+			cohort={record.cohort}
+			{onShowOnMapping}
+			{onSelectWorker}
+			onEditSaved={reportEdit}
+			onBeforeDelete={gridFocus.noteRemoval}
+			onAfterDelete={gridFocus.afterRemoval}
+		/>
 	</div>
 </div>
-{#if mobileViewport.current}
-	<RecordPanel
-		presentation="sheet"
-		worker={newWorker.open || !panel.sheetRequested || panel.summaryMode
-			? null
-			: (record.selectedWorker ?? null)}
-		checkedCount={panel.summaryMode ? selection.count : 0}
-		summaryOpen={panel.summaryMode && panel.sheetRequested && !newWorker.open}
-		creating={newWorker.open ? { onCreate: newWorker.create, onCancel: newWorker.cancel } : null}
-		workers={data}
-		{attributes}
-		{agitations}
-		{languages}
-		{onUpdateLanguages}
-		{onShowOnMapping}
-		{onSelectWorker}
-		cohort={record.cohort}
-		{onUpdateAttribute}
-		{onAddNote}
-		{onDeleteNote}
-		{onDeleteWorker}
-		{onEditNote}
-		{onAddRelationship}
-		{onRemoveRelationship}
-		{onAssignAgitation}
-		{onUnassignAgitation}
-		{onCreateAgitation}
-		{onRefresh}
-		onEditSaved={reportEdit}
-		onBeforeDelete={gridFocus.noteRemoval}
-		onAfterDelete={gridFocus.afterRemoval}
-		onClose={panel.closeSheet}
-	/>
-{/if}
 
 <style>
-	.resize-handle {
-		position: absolute;
-		inset-block: 0;
-		inset-inline-end: 0;
-		width: 0.5rem;
-		cursor: col-resize;
-		touch-action: none;
-	}
-	.resize-handle::after {
-		content: '';
-		position: absolute;
-		inset: 24% 0 24% auto;
-		width: 1px;
-		background: var(--rule);
-		transition: background-color var(--motion-fast);
-	}
-	.resize-handle:is(:hover, :focus-visible, [data-resizing='true'])::after {
-		background: var(--ink);
-		width: 2px;
-	}
-	.resize-handle:focus-visible {
-		outline: 2px solid var(--ring);
-		outline-offset: -2px;
-	}
-
 	.grid-frame :global(tr[aria-current='true']:not([aria-selected='true']) > td) {
 		background-color: color-mix(in oklab, var(--action) 7%, var(--panel));
 	}
@@ -1139,15 +769,6 @@
 	.grid-frame :global(td:has([aria-expanded='true'])) {
 		outline: 1px solid var(--rule-strong);
 		outline-offset: -2px;
-	}
-	[data-testid='shortcut-hint'] {
-		animation: actions-in var(--motion-base) var(--ease-out);
-	}
-	@keyframes actions-in {
-		from {
-			translate: 0 -3px;
-			opacity: 0.45;
-		}
 	}
 
 	.grid-frame {
