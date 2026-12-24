@@ -114,12 +114,41 @@ fn definitions<'a>(
 fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     for fold in folds {
         match fold.kind.as_str() {
-            "worker" => crdt.set_worker_field(&fold.folded, "merged_into", &fold.kept)?,
+            "worker" => {
+                // Merging into a Worker that came back settles that they stay.
+                keep_apart(crdt, &fold.kept)?;
+                crdt.record_merge_copy(&fold.folded)?;
+                crdt.set_worker_field(&fold.folded, "merged_into", &fold.kept)?
+            }
             "agitation" => crdt.record_fold("agitation_merges", &fold.folded, &fold.kept)?,
             "language" => crdt.record_fold("language_merges", &fold.folded, &fold.kept)?,
             "answer" => crdt.delete_answer(&fold.folded, Some(&fold.kept))?,
             kind => return Err(not_sent(kind)),
         }
+    }
+    Ok(())
+}
+
+/// Clears the pointer of a Worker that came back from a merge. It would otherwise hide them
+/// again if an edit made them read as they were merged, or join them by mistake to a Worker
+/// merged into them. Two Workers merged into each other keep theirs, which is what joins them.
+fn keep_apart(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
+    let target = |id: &str| {
+        crdt.extract_raw_worker(id)
+            .and_then(|held| held.merged_into)
+    };
+    let Some(mut next) = target(id) else {
+        return Ok(());
+    };
+    let mut seen = BTreeSet::new();
+    while next != id && seen.insert(next.clone()) {
+        match target(&next) {
+            Some(further) => next = further,
+            None => break,
+        }
+    }
+    if next != id {
+        crdt.set_worker_field(id, "merged_into", "")?;
     }
     Ok(())
 }
@@ -165,9 +194,11 @@ fn tell(
         if as_held.contains(id) {
             continue;
         }
-        if crdt.extract_raw_worker(id).is_none() {
+        let Some(held) = crdt.extract_raw_worker(id) else {
             sent_whole.insert(id);
-        } else if unmerged == Some(id) {
+            continue;
+        };
+        if unmerged == Some(id) {
             crdt.set_worker_field(id, "merged_into", "")?;
             as_held.insert(id);
             brought_back = true;
@@ -176,6 +207,9 @@ fn tell(
             as_held.insert(id);
             links_held.insert(id);
             brought_back = true;
+        } else if held.merged_into.is_some() {
+            // Shown here, so it came back.
+            keep_apart(crdt, id)?;
         }
     }
     send_whole(conn, crdt, worksite, &sent_whole)?;

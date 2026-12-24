@@ -58,20 +58,33 @@ fn duplicates() -> Duplicates {
 /// Merges `fold` into `keep`, taking the kept Worker's side of every conflict, and answers the
 /// edit's number.
 fn merge(peer: &Peer, keep: &str, fold: &str) -> u64 {
+    merge_taking(peer, keep, fold, "")
+}
+
+/// The same, taking the duplicate's side of the `absorbed` field.
+fn merge_taking(peer: &Peer, keep: &str, fold: &str, absorbed: &str) -> u64 {
     let pair = json!({ "survivorId": keep, "absorbedId": fold });
     let preview = peer.call("POST", "/api/worker-merge/preview", Some(pair));
-    let survivor = |conflicts: &Value, key: &str| -> Value {
+    let sides = |conflicts: &Value, key: &str| -> Value {
         let conflicts = conflicts.as_array().unwrap().iter();
         conflicts
-            .map(|c| (c[key].as_str().unwrap().to_owned(), json!("survivor")))
+            .map(|c| c[key].as_str().unwrap().to_owned())
+            .map(|name| {
+                let side = if name == absorbed {
+                    "absorbed"
+                } else {
+                    "survivor"
+                };
+                (name, json!(side))
+            })
             .collect::<serde_json::Map<_, _>>()
             .into()
     };
     let body = json!({
         "survivorId": keep, "absorbedId": fold, "readSet": preview["readSet"],
         "decisions": {
-            "scalars": survivor(&preview["scalarConflicts"], "field"),
-            "attributes": survivor(&preview["attributeConflicts"], "attributeId"),
+            "scalars": sides(&preview["scalarConflicts"], "field"),
+            "attributes": sides(&preview["attributeConflicts"], "attributeId"),
         },
     });
     number(&call(peer, "POST", "/api/worker-merge", Some(body)))
@@ -116,6 +129,86 @@ fn a_merge_and_its_undo_each_reach_the_other_device_in_one_envelope() {
     one_envelope(&d.a, &d.b, "its Undo");
     assert_eq!(shown(&d.a), before);
     assert_eq!(shown(&d.b), before);
+}
+
+/// The document still names the duplicate, so a tie left on them there would come back.
+#[test]
+fn a_relationship_that_came_with_the_duplicate_stays_removed() {
+    let d = duplicates();
+    merge(&d.a, &d.keep, &d.fold);
+    let tie = json!({ "field": "relationships", "action": "remove", "value": { "id": d.third } });
+    patch(&d.a, &d.keep, tie);
+    exchange(&d.a, &d.b);
+    // A new Worker makes the whole Worksite be stored again from the document.
+    d.b.add_worker("Di Example");
+    settle(&d.a, &d.b);
+
+    for peer in [&d.a, &d.b] {
+        assert_eq!(record(peer, &d.keep)["relationships"], json!([]));
+    }
+}
+
+/// The other device has not heard of the merge when it edits the duplicate, so the merging
+/// device could not copy that edit. The duplicate comes back with it, to be merged again.
+#[test]
+fn an_edit_to_the_duplicate_that_the_merging_device_never_saw_brings_it_back() {
+    for change in [
+        "notes",
+        "agitations",
+        "languages",
+        "phone",
+        "email",
+        "assessment",
+        "answer",
+    ] {
+        for merger_hears_first in [true, false] {
+            let d = duplicates();
+            let case = format!("{change}, merging device hears first: {merger_hears_first}");
+            let merged = merge(&d.a, &d.keep, &d.fold);
+            edit_duplicate(&d, change);
+            let edited = record(&d.b, &d.fold);
+            if merger_hears_first {
+                settle(&d.b, &d.a);
+            } else {
+                settle(&d.a, &d.b);
+            }
+
+            assert_eq!(shown(&d.a), shown(&d.b), "{case}");
+            assert_eq!(shown(&d.a).len(), 3, "{case}");
+            let back = record(&d.a, &d.fold);
+            for (field, value) in edited.as_object().unwrap() {
+                // The merge moved the Relationships to the kept Worker.
+                if field != "relationships" {
+                    assert_eq!(&back[field], value, "{case}: {field}");
+                }
+            }
+            assert_eq!(undo(&d.a, merged), kept(), "{case}");
+        }
+    }
+}
+
+/// One edit to the duplicate, on the device that has not merged it.
+fn edit_duplicate(d: &Duplicates, change: &str) {
+    let (b, fold) = (&d.b, d.fold.as_str());
+    let dataset = b.call("GET", "/api/dataset", None);
+    let other = |list: &str| -> Value {
+        let held = record(b, fold)[list].clone();
+        let mut entries = dataset[list].as_array().unwrap().iter();
+        let entry = entries.find(|entry| !held.as_array().unwrap().contains(&entry["id"]));
+        entry.unwrap()["id"].clone()
+    };
+    let body = match change {
+        "notes" => json!({ "field": "notes", "action": "add", "value": { "text": "Offline" } }),
+        "agitations" => json!({
+            "field": "agitations", "action": "assign", "value": { "id": other("agitations") },
+        }),
+        "languages" => json!({ "field": "languages", "value": [other("languages")] }),
+        "phone" => json!({ "field": "phone", "value": "555-010-0199" }),
+        "email" => json!({ "field": "email", "value": "dup@example.test" }),
+        "assessment" => json!({ "field": "assessment", "value": "Leader" }),
+        _ => json!({ "attributeId": "skills", "value": ["s-bar"] }),
+    };
+    patch(b, fold, body);
 }
 
 #[test]
@@ -183,19 +276,6 @@ fn undo_is_refused_once_the_other_device_changed_either_worker() {
 }
 
 #[test]
-fn undo_keeps_an_edit_to_the_duplicate_that_the_merging_device_never_saw() {
-    let d = duplicates();
-    let merged = merge(&d.a, &d.keep, &d.fold);
-    d.b.patch(&d.fold, "email", json!("dup@example.test"));
-    settle(&d.a, &d.b);
-
-    assert_eq!(undo(&d.a, merged), restored());
-    settle(&d.a, &d.b);
-    assert_eq!(shown(&d.a), shown(&d.b));
-    assert_eq!(record(&d.a, &d.fold)["email"], "dup@example.test");
-}
-
-#[test]
 fn undo_after_both_devices_merged_the_same_two_workers_leaves_the_devices_agreeing() {
     for opposite in [false, true] {
         let d = duplicates();
@@ -218,6 +298,153 @@ fn undo_after_both_devices_merged_the_same_two_workers_leaves_the_devices_agreei
             assert_eq!(workers, 3, "opposite: {opposite}");
         } else {
             assert!(workers >= 2, "opposite: {opposite}");
+        }
+    }
+}
+
+#[test]
+fn merging_a_duplicate_that_came_back_keeps_the_picked_edits_on_both_devices() {
+    let d = duplicates();
+    merge(&d.a, &d.keep, &d.fold);
+    edit_duplicate(&d, "phone");
+    edit_duplicate(&d, "notes");
+    settle(&d.a, &d.b);
+
+    merge_taking(&d.a, &d.keep, &d.fold, "phone");
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    assert_eq!(shown(&d.a).len(), 2);
+    let both = record(&d.b, &d.keep);
+    assert_eq!(both["phone"], "(555) 010-0199");
+    let notes = both["notes"].as_array().unwrap().iter();
+    let mut texts: Vec<&str> = notes.map(|note| note["text"].as_str().unwrap()).collect();
+    texts.sort_unstable();
+    // What the first merge copied is not copied a second time.
+    assert_eq!(texts, ["First", "Offline", "Second"]);
+}
+
+/// Saves the Agitation or Language list with `change` made to the first entry.
+fn change_list(peer: &Peer, list: &str, ids: &[String; 2], change: &str) {
+    let mut entries = peer.call("GET", "/api/dataset", None)[list]
+        .as_array()
+        .unwrap()
+        .clone();
+    let words = if list == "agitations" { "text" } else { "name" };
+    let at = entries.iter().position(|one| one["id"] == ids[0]).unwrap();
+    match change {
+        "rename" => entries[at][words] = json!("Renamed"),
+        "merge" => entries[at]["mergedInto"] = json!(ids[1]),
+        _ => {
+            entries.remove(at);
+        }
+    }
+    peer.call("PUT", &format!("/api/{list}"), Some(json!(entries)));
+}
+
+/// Saves the Attributes with `change` made to the answer the duplicate holds.
+fn change_answer(peer: &Peer, change: &str) {
+    let mut attributes = peer.call("GET", "/api/dataset", None)["attributes"].clone();
+    let skills = attributes.as_array_mut().unwrap().iter_mut();
+    let skills = skills
+        .into_iter()
+        .find(|one| one["id"] == "skills")
+        .unwrap();
+    let answers = skills["options"].as_array_mut().unwrap();
+    let at = answers
+        .iter()
+        .position(|one| one["id"] == "s-grill")
+        .unwrap();
+    match change {
+        "rename" => answers[at]["value"] = json!("Griddle"),
+        "merge" => answers[at]["mergedInto"] = json!("s-bar"),
+        _ => {
+            answers.remove(at);
+        }
+    }
+    peer.call("PUT", "/api/attributes", Some(attributes));
+}
+
+#[test]
+fn a_duplicate_nobody_edited_stays_merged_when_what_they_held_changes() {
+    for change in ["rename", "merge", "delete"] {
+        let d = duplicates();
+        merge(&d.a, &d.keep, &d.fold);
+        for list in ["agitations", "languages"] {
+            let dataset = d.b.call("GET", "/api/dataset", None);
+            let held = record(&d.b, &d.fold)[list][0].as_str().unwrap().to_owned();
+            let mut all = dataset[list].as_array().unwrap().iter();
+            let other = all.find(|one| one["id"] != held.as_str()).unwrap();
+            let ids = [held, other["id"].as_str().unwrap().to_owned()];
+            change_list(&d.b, list, &ids, change);
+        }
+        change_answer(&d.b, change);
+        settle(&d.a, &d.b);
+
+        assert_eq!(shown(&d.a), shown(&d.b), "{change}");
+        assert_eq!(shown(&d.a).len(), 2, "{change}");
+    }
+}
+
+#[test]
+fn a_duplicate_that_came_back_stays_when_the_edit_is_taken_out_again() {
+    let d = duplicates();
+    let phone = record(&d.a, &d.fold)["phone"].clone();
+    merge(&d.a, &d.keep, &d.fold);
+    edit_duplicate(&d, "phone");
+    settle(&d.a, &d.b);
+    d.a.patch(&d.fold, "phone", phone);
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    assert_eq!(shown(&d.a).len(), 3);
+}
+
+/// A pointer left on the one who came back would make the two look merged into each other.
+#[test]
+fn the_kept_worker_can_be_merged_into_a_duplicate_that_came_back() {
+    let d = duplicates();
+    // Of two Workers merged into each other the smaller id is shown, so take the larger.
+    let (small, large) = if d.keep < d.fold {
+        (&d.keep, &d.fold)
+    } else {
+        (&d.fold, &d.keep)
+    };
+    merge(&d.a, small, large);
+    d.b.patch(large, "email", json!("dup@example.test"));
+    settle(&d.a, &d.b);
+
+    merge(&d.a, large, small);
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    assert_eq!(shown(&d.a).len(), 2);
+    assert_eq!(record(&d.b, large)["email"], "dup@example.test");
+}
+
+#[test]
+fn two_devices_that_merge_the_same_pair_end_with_one_worker() {
+    for opposite in [false, true] {
+        for edited in [false, true] {
+            let d = duplicates();
+            let case = format!("opposite: {opposite}, edited first: {edited}");
+            if edited {
+                edit_duplicate(&d, "phone");
+            }
+            // Later by the document's clock, so this device's copy would win a single slot.
+            for name in ["Cy One", "Cy Two", "Cy Three", "Cy Four", "Cy Five"] {
+                d.a.patch(&d.third, "name", json!(name));
+            }
+            merge(&d.a, &d.keep, &d.fold);
+            if opposite {
+                merge(&d.b, &d.fold, &d.keep);
+            } else {
+                merge(&d.b, &d.keep, &d.fold);
+            }
+            settle(&d.a, &d.b);
+
+            assert_eq!(shown(&d.a), shown(&d.b), "{case}");
+            assert_eq!(shown(&d.a).len(), 2, "{case}");
         }
     }
 }
