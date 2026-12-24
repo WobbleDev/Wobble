@@ -20,7 +20,7 @@ import {
 	getWorkerDraft,
 	saveWorkerDraft
 } from './worker-drafts-api.ts';
-import { mergeWorkers, previewWorkerMerge, undoWorkerMerge } from './worker-merge-api.ts';
+import { mergeWorkers, previewWorkerMerge } from './worker-merge-api.ts';
 import {
 	createWorker,
 	deleteWorker,
@@ -230,14 +230,6 @@ const cases: Case[] = [
 			decisions: { scalars: { email: 'absorbed' }, attributes: {} }
 		},
 		refused: 'Could not merge the workers (HTTP 500).'
-	},
-	{
-		name: 'undoWorkerMerge',
-		call: () => undoWorkerMerge('token-1'),
-		method: 'POST',
-		path: '/api/worker-merge/undo',
-		body: { token: 'token-1' },
-		refused: 'Could not undo the merge (HTTP 500).'
 	}
 ];
 
@@ -320,11 +312,11 @@ describe('attributeWrites', () => {
 });
 
 describe('merge replies', () => {
-	it('hands back the core reply as it came, undecoded', async () => {
-		const reply = { survivorId: 'w1', token: 'undo-1' };
+	it('hands back the core reply as it came, undecoded, with the edit number', async () => {
+		const reply = { survivorId: 'w1' };
 		scriptFetch({ 'POST /api/worker-merge': () => ({ body: reply }) });
 		await expect(
 			mergeWorkers('w1', 'w2', 'digest', { scalars: {}, attributes: {} })
-		).resolves.toEqual(reply);
+		).resolves.toEqual({ ...reply, edit: null });
 	});
 });

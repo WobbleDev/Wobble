@@ -310,7 +310,6 @@ impl Actions for Dispatch<'_> {
     fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>) {
         if name == self.call.action {
             // What an Undo would restore is about to go.
-            self.db.set_merge_snapshot(None);
             self.db.history().borrow_mut().clear();
             self.reply = Some(self.write(run));
         }

@@ -528,10 +528,9 @@ impl App {
                             source_secret.as_ref(),
                             payload.legacy,
                         );
-                        // Whatever the restore did, a remembered merge or edit no longer describes
+                        // Whatever the restore did, a remembered edit no longer describes
                         // the data.
                         if let Ok(db) = opened.db() {
-                            db.set_merge_snapshot(None);
                             db.history().borrow_mut().clear();
                         }
                         let recovery = restored?;
