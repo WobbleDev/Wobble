@@ -195,8 +195,11 @@ async fn exchange<H: Host, S: Rendezvous + ?Sized>(
                     DataEnvelopeKind::Snapshot => apply_remote_snapshot_on_db(db, ws, &bytes),
                     _ => apply_remote_data_envelope_on_db(db, ws, &bytes),
                 })?;
-                if !matches!(result, ApplyDataOutcome::Duplicate) {
-                    host.sync_updated(ws);
+                match result {
+                    ApplyDataOutcome::Duplicate => {}
+                    // Nothing changed, and an older Wobble is sent the same thing every round.
+                    ApplyDataOutcome::Deferred { .. } => host.delivery_updated(ws),
+                    _ => host.sync_updated(ws),
                 }
             }
             send(s, &host.with_db(|db| seal_peer_ack(db.conn(), ws))?).await?;

@@ -29,6 +29,8 @@ function guidance(error: unknown, context: 'general' | 'rename' = 'general') {
 			return m.sync_mismatch();
 		case 'sync_missing_account':
 			return m.sync_relink();
+		case 'sync_unsupported_schema_version':
+			return m.sync_update_needed();
 		case 'sync_invite_revoked':
 			return m.sync_withdrawn();
 		case 'sync_invalid_device_name':
