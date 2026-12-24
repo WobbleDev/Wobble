@@ -467,8 +467,9 @@ pub(crate) fn read_attribute_migration_inputs(
 }
 
 /// `replaceWorkerAttributes`: rejects a foreign id, then reconciles the Worksite's
-/// attributes and their values with `definitions` in one deferred transaction, and
-/// returns the stored configuration the replace left behind.
+/// attributes and their values with `definitions`, and returns the stored configuration the
+/// replace left behind. The caller holds the transaction: the route runs this in
+/// `edits::save`.
 pub fn replace_worker_attributes(
     conn: &Connection,
     worksite: &Worksite,
@@ -486,18 +487,13 @@ pub fn replace_worker_attributes_in(
     definitions: &[WorkerAttributeDefinition],
     id_source: &impl IdSource,
 ) -> Result<Vec<WorkerAttributeDefinition>> {
-    // The foreign-id check sits outside the transaction: it rejects before any write.
     reject_foreign_attribute_ids(conn, worksite, definitions)?;
 
-    // Deferred, unlike create_worksite's Immediate: `db.transaction()` in the TS is
-    // deferred by default. `new_unchecked` keeps the `&Connection` signature.
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    let existing = get_stored_worker_attributes(&tx, &Some(worksite.clone()))?;
-    let (worker_ids, existing_values) = read_attribute_migration_inputs(&tx, worksite)?;
+    let existing = get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
+    let (worker_ids, existing_values) = read_attribute_migration_inputs(conn, worksite)?;
 
     validate_attribute_changes(
-        &tx,
+        conn,
         worksite,
         &existing,
         definitions,
@@ -506,7 +502,7 @@ pub fn replace_worker_attributes_in(
     )?;
     // A bundled lists revision newer than the Worksite's stored one regenerates
     // every still-generated Short form once (ADR 0046, ticket 05); the revision is
-    // recorded after the plan below commits.
+    // recorded once the plan below is applied.
     let lists_current = crate::abbreviation_revision::lists_current(conn, &worksite.id)?;
     let plan = compute_attribute_migration_plan_in(
         locale,
@@ -516,34 +512,25 @@ pub fn replace_worker_attributes_in(
         definitions,
         lists_current,
     )?;
-    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
-    apply_attribute_migration_plan(&tx, worksite, &plan, id_source)?;
+    apply_attribute_migration_plan(conn, worksite, &plan, id_source)?;
+    name_merged_answers(conn, definitions)?;
     strip_moved_worker_drafts(
-        &tx,
+        conn,
         worksite,
         &detect_attribute_moves(&existing, definitions),
     )?;
     crate::configuration_resolution::rewrite_worker_drafts_for_kind_changes(
-        &tx,
+        conn,
         worksite,
         &existing,
         definitions,
     )?;
     crate::configuration_resolution::rewrite_worker_drafts_for_modes(
-        &tx,
+        conn,
         worksite,
         &existing,
         definitions,
     )?;
-    crate::sync::capture::capture_attributes_save(
-        locale,
-        &tx,
-        worksite,
-        &existing,
-        definitions,
-        &workers_before,
-    )?;
-    tx.commit()?;
     // Only the save that observes a stale revision records the new one, so a steady-state
     // save writes nothing it does not have to (a no-op UPDATE would still count as a write).
     if !lists_current {
@@ -551,6 +538,23 @@ pub fn replace_worker_attributes_in(
     }
 
     get_worker_attributes(conn, &Some(worksite.clone()))
+}
+
+/// Tells the edit being saved which answers it merges into another. The stored rows alone
+/// cannot tell a merge from a removal, and Sync needs the difference.
+pub(crate) fn name_merged_answers(
+    conn: &Connection,
+    definitions: &[WorkerAttributeDefinition],
+) -> Result<()> {
+    for answer in definitions
+        .iter()
+        .flat_map(|definition| &definition.options)
+    {
+        if let Some(kept) = &answer.merged_into {
+            crate::edits::fold(conn, "answer", &answer.id, kept)?;
+        }
+    }
+    Ok(())
 }
 
 /// `saveWorkerAttributeValues`: the worker's rows go, then the whole object is written
@@ -609,7 +613,7 @@ pub fn save_worker_attribute_value(
 }
 
 /// `applyAttributeMigrationPlan`: deletes, blanks the renamed survivors, upserts the
-/// definitions, then upserts the values — in that order, in one transaction.
+/// definitions, then upserts the values — in that order, in the caller's transaction.
 pub(crate) fn apply_attribute_migration_plan(
     conn: &Connection,
     worksite: &Worksite,

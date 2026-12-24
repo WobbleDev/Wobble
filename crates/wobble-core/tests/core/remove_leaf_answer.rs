@@ -6,6 +6,7 @@
 //! incomplete plan is refused before any write.
 
 use crate::common::http::{request, NoIds};
+use crate::common::stored_rows;
 use serde_json::{json, Value};
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Response;
@@ -369,7 +370,7 @@ fn every_affected_holder_needs_its_own_resolution_before_anything_changes() {
     let Seeded { fixture, alex, .. } = seeded();
     let preview = fixture.preview(attributes_without_cashier());
     let base = preview.body["base"].as_str().expect("a preview base");
-    let before = fixture.total_changes();
+    let before = stored_rows(fixture.db.conn());
 
     let holders = json!([{ "workerId": alex, "replacement": SALES }]);
     let refused = fixture.send(
@@ -379,7 +380,11 @@ fn every_affected_holder_needs_its_own_resolution_before_anything_changes() {
     );
     assert_eq!(refused.status, 409, "{:?}", refused.body);
     assert_eq!(refused.body["code"], "configuration_resolution_required");
-    assert_eq!(fixture.total_changes(), before, "nothing was written");
+    assert_eq!(
+        stored_rows(fixture.db.conn()),
+        before,
+        "nothing was written"
+    );
 }
 
 #[test]
