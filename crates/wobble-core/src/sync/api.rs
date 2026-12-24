@@ -185,6 +185,8 @@ pub struct SyncStatus {
     uploaded_at: Option<f64>,
     review: Option<String>,
     needs_setup: bool,
+    /// A newer Wobble sent changes this one is holding until it is updated.
+    needs_update: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -345,18 +347,20 @@ fn status(db: &Db, ws: String) -> Result<SyncStatus> {
         uploaded_at: None,
         review: None,
         needs_setup: false,
+        needs_update: false,
     };
     if !mode.is_enabled() || matches!(life, Life::Revoked | Life::DisconnectedAfterRestore) {
         return Ok(s);
     }
     let (_, head, _, registry) = load_current_epoch_material(c, &ws)?;
     s.confirmed = confirmed_devices(c, &ws)?;
-    (s.queued,s.missing_history,s.confirmed_at,s.uploaded_at,s.needs_setup)=c.query_row(
+    let held = held_state(c, &ws)?;
+    (s.needs_update, s.missing_history) = (held.needs_update, held.missing_history);
+    (s.queued,s.confirmed_at,s.uploaded_at,s.needs_setup)=c.query_row(
     "SELECT (SELECT count(*) FROM sync_outbox WHERE worksite_id=?1),
-    EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id=?1),
     d.confirmed_at,d.uploaded_at,w.sync_mode='always_available_dropbox' AND w.dropbox_shared_folder_id IS NULL
     FROM sync_worksite_state w LEFT JOIN sync_delivery d USING(worksite_id) WHERE w.worksite_id=?1",
-    [&ws],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+    [&ws],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let identity = load_device_identity(c)?;
     s.device_id = identity.as_ref().map(|d| d.device_id.clone());
     s.device_name = identity.as_ref().map(display_identity_name);

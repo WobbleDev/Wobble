@@ -21,6 +21,8 @@ mod rotation;
 pub use rotation::*;
 mod delivery;
 pub use delivery::*;
+#[cfg(test)]
+mod newer_tests;
 
 use std::collections::BTreeMap;
 

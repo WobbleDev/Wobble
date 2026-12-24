@@ -736,3 +736,38 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	await expect(joinDialog).toBeHidden();
 	await expect(switcher).toBeFocused();
 });
+
+for (const { locale, notice } of [
+	{ locale: 'en-US', notice: 'Update Wobble on this device to get new changes.' },
+	{
+		locale: 'es-MX',
+		notice: 'Actualiza Wobble en este dispositivo para recibir los cambios nuevos.'
+	}
+]) {
+	test.describe(`a device behind a newer Wobble, ${locale}`, () => {
+		test.use({ locale });
+
+		test('is told to update, in light and dark', async ({ page }, testInfo) => {
+			await page.route('**/api/sync/status', async (route) => {
+				const reply = await route.fetch();
+				const status = await reply.json();
+				await route.fulfill({
+					response: reply,
+					json: { ...status, mode: 'direct_arti', needsUpdate: true }
+				});
+			});
+			for (const colorScheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+				await page.goto('/configuration#sync');
+				await appReady(page);
+				await expect(page.locator('html.dark')).toHaveCount(colorScheme === 'dark' ? 1 : 0);
+				await expect(page.getByRole('alert').filter({ hasText: notice })).toBeVisible();
+				await testInfo.attach(`${locale}-${colorScheme}`, {
+					// Every surface eases into its colour; finish that before the picture.
+					body: await page.screenshot({ animations: 'disabled' }),
+					contentType: 'image/png'
+				});
+			}
+		});
+	});
+}
