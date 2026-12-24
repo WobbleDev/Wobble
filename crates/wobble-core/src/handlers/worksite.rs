@@ -1,7 +1,6 @@
 //! The worksite routes: read, create, delete, rename or retarget the Active Worksite, and
 //! switch which Worksite is active.
 
-use rusqlite::{Transaction, TransactionBehavior};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -226,26 +225,14 @@ pub(crate) fn put_worksite(db: &Db, request: &Request) -> Result<Response> {
         None => None,
     };
 
-    // Name and goal are written together or not at all: a failure on the second must not leave
-    // the first saved behind a 500.
-    let transaction = Transaction::new_unchecked(db.conn(), TransactionBehavior::Deferred)?;
-    let mut updated = active.clone();
+    // Name and goal are written together or not at all: `edits::save` rolls back both.
+    let mut updated = active;
     if has_name {
-        updated = save_worksite_name(&transaction, &updated, name)?;
+        updated = save_worksite_name(db.conn(), &updated, name)?;
     }
     if let Some(target) = target {
-        updated = save_worksite_committee_goal(&transaction, &updated, target)?;
+        updated = save_worksite_committee_goal(db.conn(), &updated, target)?;
     }
-    crate::sync::capture::capture_worksite_mutation(&transaction, &updated.id, |crdt| {
-        if updated.name != active.name {
-            crdt.set_worksite_name(&updated.name)?;
-        }
-        if updated.committee_goal != active.committee_goal {
-            crdt.set_committee_goal(updated.committee_goal)?;
-        }
-        Ok(())
-    })?;
-    transaction.commit()?;
 
     Ok(json_response(
         200,

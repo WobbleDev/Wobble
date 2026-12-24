@@ -17,6 +17,8 @@ mod lifecycle;
 mod peers;
 #[path = "sync/record.rs"]
 mod record;
+#[path = "sync/record_worksite.rs"]
+mod record_worksite;
 #[path = "sync/rotation.rs"]
 mod rotation;
 #[path = "sync/storage_operations.rs"]

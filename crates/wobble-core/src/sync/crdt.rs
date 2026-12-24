@@ -1163,23 +1163,10 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    /// Emits only the changed fields of an edited saved view.
-    pub fn apply_view_changes(&self, before: &StoredView, after: &StoredView) -> Result<()> {
-        let views = self.doc.get_map(ROOT_SAVED_VIEWS);
-        let entry = get_or_create_submap(&views, &after.id)?;
-        if before.name != after.name {
-            entry.insert("name", after.name.as_str()).map_err(map_err)?;
-        }
-        if before.snapshot != after.snapshot {
-            entry
-                .insert("snapshot_json", serde_json::to_string(&after.snapshot)?)
-                .map_err(map_err)?;
-        }
-        if before.updated_at != after.updated_at {
-            entry
-                .insert("updated_at", after.updated_at.as_str())
-                .map_err(map_err)?;
-        }
+    /// Writes one field of a saved view's record: its name, snapshot or time of change.
+    pub(crate) fn set_saved_view_field(&self, view_id: &str, key: &str, value: &str) -> Result<()> {
+        let entry = get_or_create_submap(&self.doc.get_map(ROOT_SAVED_VIEWS), view_id)?;
+        entry.insert(key, value).map_err(map_err)?;
         Ok(())
     }
 

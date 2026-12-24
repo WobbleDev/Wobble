@@ -1,5 +1,5 @@
 //! What one edit changed: each row before and after. Temporary triggers write every change to a
-//! Worker table into a temporary table, only while an edit is open.
+//! recorded table into a temporary table, only while an edit is open.
 //!
 //! The record holds names and notes, and the database file is encrypted, so the temporary table
 //! is kept in memory.
@@ -19,7 +19,7 @@ struct Table {
 }
 
 /// The recorded tables, with every column each one has.
-const TABLES: [Table; 5] = [
+const TABLES: [Table; 7] = [
     Table {
         name: "workers",
         keys: 1,
@@ -52,6 +52,24 @@ const TABLES: [Table; 5] = [
         name: "worker_relationships",
         keys: 2,
         columns: &["worker_a_id", "worker_b_id"],
+    },
+    Table {
+        name: "worksites",
+        keys: 1,
+        columns: &["id", "name", "committee_goal"],
+    },
+    Table {
+        name: "saved_views",
+        keys: 1,
+        columns: &[
+            "id",
+            "worksite_id",
+            "name",
+            "kind",
+            "snapshot",
+            "created_at",
+            "updated_at",
+        ],
     },
 ];
 
