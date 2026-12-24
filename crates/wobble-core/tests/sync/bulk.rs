@@ -255,3 +255,41 @@ fn undo_of_a_delete_keeps_an_edit_the_other_device_had_made() {
         assert_eq!(record(peer, &f.worker)["name"], "Ada Renamed");
     }
 }
+
+/// Only the Worker who cannot come back stays deleted, whichever of the two was deleted first.
+#[test]
+fn a_worker_tied_to_one_who_cannot_be_restored_still_comes_back() {
+    for blocked_first in [true, false] {
+        let f = fixture();
+        fill(&f);
+        let [_, breaks] = &f.agitations;
+        patch(
+            &f.a,
+            &f.other,
+            json!({ "field": "agitations", "action": "assign", "value": { "id": breaks } }),
+        );
+        let mut patches = each(&f, &json!({ "delete": true }));
+        if blocked_first {
+            patches.reverse();
+        }
+        let edit = saved(&f.a, &patches);
+        exchange(&f.a, &f.b);
+        // The Agitation that only the other Worker held leaves the Worksite.
+        let mut left = f.b.call("GET", "/api/dataset", None)["agitations"].clone();
+        left.as_array_mut()
+            .unwrap()
+            .retain(|entry| entry["id"] != json!(breaks));
+        f.b.call("PUT", "/api/agitations", Some(left));
+        exchange(&f.a, &f.b);
+
+        assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 1 }));
+        one_envelope(&f, "undo");
+        for peer in [&f.a, &f.b] {
+            let back = record(peer, &f.worker);
+            assert_eq!(back["assessment"], "Leader");
+            assert_eq!(back["relationships"], json!([]));
+            let dataset = peer.call("GET", "/api/dataset", None);
+            assert_eq!(dataset["workers"].as_array().unwrap().len(), 1);
+        }
+    }
+}

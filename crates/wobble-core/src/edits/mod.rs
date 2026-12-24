@@ -7,7 +7,7 @@
 mod feed;
 mod record;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -116,11 +116,14 @@ pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Option<Undone>> {
         let mut tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
         let mut done = Undone::default();
         let mut restored = Vec::new();
+        // The Workers this Undo could not bring back. Someone tied to one comes back without that
+        // Relationship, as after any other delete.
+        let mut lost = HashSet::new();
         for part in edit.chunk_by(|a, b| a.part == b.part).rev() {
             // Dropped without a commit, it takes back what this part wrote.
             let point = tx.savepoint()?;
             record::start(&point)?;
-            let applied = record::apply_backwards(&point, part)?;
+            let applied = record::apply_backwards(&point, part, &lost)?;
             let rows = record::finish(&point)?;
             if applied
                 && record::only_these(&rows, part)
@@ -132,6 +135,8 @@ pub(crate) fn undo(db: &Db, locale: &str, id: u64) -> Result<Option<Undone>> {
                 done.restored += 1;
             } else {
                 done.kept += 1;
+                let deleted = |row: &&record::Row| row.table() == "workers" && row.new.is_none();
+                lost.extend(part.iter().filter(deleted).map(|row| row.id(0)));
             }
         }
         feed::tell_sync(&tx, locale, &restored, &[])?;

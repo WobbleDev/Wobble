@@ -233,9 +233,17 @@ pub(super) fn sql(value: &Value) -> Sql {
 }
 
 /// Applies an edit's rows backwards, last first. `false` as soon as one cannot go back; the
-/// caller then rolls back.
-pub(super) fn apply_backwards(conn: &Connection, rows: &[Row]) -> Result<bool> {
+/// caller then rolls back. A Relationship with one of the `lost` Workers stays gone.
+pub(super) fn apply_backwards(
+    conn: &Connection,
+    rows: &[Row],
+    lost: &HashSet<&str>,
+) -> Result<bool> {
     for row in rows.iter().rev() {
+        let tie = row.table() == "worker_relationships";
+        if tie && (lost.contains(row.id(0)) || lost.contains(row.id(1))) {
+            continue;
+        }
         if !row.put_back(conn)? {
             return Ok(false);
         }
