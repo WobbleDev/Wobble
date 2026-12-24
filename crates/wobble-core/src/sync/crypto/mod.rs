@@ -21,11 +21,27 @@ use crate::error::{Error, Result};
 pub const ENVELOPE_FORMAT_VERSION: u8 = 2;
 pub const SYNC_SCHEMA_VERSION: u32 = 1;
 
+/// Whether only a later Wobble than this one can read data of `version`.
+pub(crate) fn is_newer(version: u32) -> bool {
+    // This crate's own tests stand in for an older or a later build. The app has no such switch.
+    #[cfg(test)]
+    let known = TEST_KNOWN_VERSION.get().unwrap_or(SYNC_SCHEMA_VERSION);
+    #[cfg(not(test))]
+    let known = SYNC_SCHEMA_VERSION;
+    version > known
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_KNOWN_VERSION: std::cell::Cell<Option<u32>> =
+        const { std::cell::Cell::new(None) };
+}
+
 pub(super) fn check_schema(version: u32) -> Result<()> {
-    if version > SYNC_SCHEMA_VERSION {
+    if is_newer(version) {
         return Err(Error::coded(
             "sync_unsupported_schema_version",
-            "Upgrade Wobble to receive this data.",
+            "Update Wobble on this device to get new changes.",
         ));
     }
     Ok(())

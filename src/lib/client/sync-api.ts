@@ -75,6 +75,7 @@ export function decodeSyncStatus(v: unknown): SyncStatus {
 		typeof v.missingHistory !== 'boolean' ||
 		!nullable(v.review) ||
 		typeof v.needsSetup !== 'boolean' ||
+		typeof v.needsUpdate !== 'boolean' ||
 		!optionalNumber(v.uploadedAt) ||
 		!optionalNumber(v.confirmedAt) ||
 		!nullable(v.deviceId) ||

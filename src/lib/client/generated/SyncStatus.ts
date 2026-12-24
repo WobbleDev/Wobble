@@ -27,4 +27,8 @@ export type SyncStatus = {
 	uploadedAt: number | null;
 	review: string | null;
 	needsSetup: boolean;
+	/**
+	 * A newer Wobble sent changes this one is holding until it is updated.
+	 */
+	needsUpdate: boolean;
 };

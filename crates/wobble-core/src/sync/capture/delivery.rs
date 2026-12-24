@@ -1,5 +1,6 @@
 //! Remote envelope/snapshot application, peer acknowledgments, and F_ack compaction.
 use super::*;
+use crate::sync::crypto::is_newer;
 
 /// Outcome of applying a remote `DataEnvelope` to a Worksite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,7 +13,8 @@ pub enum ApplyDataOutcome {
     AppliedFull {
         envelope_id: [u8; 32],
     },
-    /// Held until what it follows arrives; offered again by the retry after each apply.
+    /// Held until what it follows arrives, or until Wobble is updated to read it; offered
+    /// again by the retry after each apply and after an unlock.
     Deferred {
         envelope_id: [u8; 32],
     },
@@ -75,6 +77,74 @@ fn drop_held(conn: &Connection, worksite_id: &str, envelope_id: &[u8]) -> Result
     Ok(())
 }
 
+/// Keeps an envelope only a newer Wobble can read. A Dropbox file is fetched once, so each is
+/// kept. A Direct peer sends everything unconfirmed again, in new bytes every round, so only its
+/// latest is kept.
+fn hold_newer(
+    conn: &Connection,
+    worksite_id: &str,
+    envelope_id: [u8; 32],
+    epoch: u64,
+    author: &str,
+    serialized: &[u8],
+) -> Result<ApplyDataOutcome> {
+    let mut slot = envelope_id;
+    if crate::sync::lifecycle::worksite_sync_status(conn, worksite_id)?.0 == SyncMode::DirectArti {
+        slot = blake3::derive_key("Wobble newer Direct envelope v1", author.as_bytes());
+        conn.execute(
+            "DELETE FROM sync_pending_envelopes \
+             WHERE worksite_id = ?1 AND envelope_id = ?2 AND envelope_bytes != ?3",
+            params![worksite_id, slot.as_slice(), serialized],
+        )?;
+    }
+    hold_envelope(conn, worksite_id, slot, epoch, serialized)
+}
+
+/// What the held envelopes wait for, worked out by reading them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HeldState {
+    /// A later Wobble has to read at least one of them.
+    pub needs_update: bool,
+    /// None needs an update, so what is held waits for changes that have not arrived.
+    pub missing_history: bool,
+}
+
+pub fn held_state(conn: &Connection, worksite_id: &str) -> Result<HeldState> {
+    let held: Vec<Vec<u8>> = conn
+        .prepare("SELECT envelope_bytes FROM sync_pending_envelopes WHERE worksite_id = ?1")?
+        .query_map(params![worksite_id], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut state = HeldState::default();
+    if held.is_empty() {
+        return Ok(state);
+    }
+    let store = load_key_store(conn, worksite_id)?;
+    state.needs_update = held.iter().any(|bytes| {
+        let Ok(envelope) = DataEnvelope::decode(bytes) else {
+            return false;
+        };
+        let header = envelope.header;
+        // One from an epoch whose key has not arrived cannot be read yet.
+        store
+            .epochs
+            .get(&header.epoch)
+            .filter(|entry| entry.epoch_id == header.epoch_id)
+            .is_some_and(|entry| {
+                DataEnvelope::open_any_version(
+                    bytes,
+                    worksite_id,
+                    header.epoch,
+                    &entry.epoch_id,
+                    &EpochKey::from_bytes(*entry.epoch_key),
+                    &entry.registry,
+                )
+                .is_ok_and(|(_, body, _)| is_newer(body.sync_schema_version))
+            })
+    });
+    state.missing_history = !state.needs_update;
+    Ok(state)
+}
+
 /// Errors that mean the envelope itself can never be accepted.
 fn rejects_envelope(error: &Error) -> bool {
     matches!(
@@ -88,15 +158,16 @@ fn rejects_envelope(error: &Error) -> bool {
                 | "sync_worksite_mismatch"
                 | "sync_zip_bomb"
                 | "sync_payload_too_large"
-                | "sync_unsupported_schema_version"
                 | "sync_unexpected_snapshot"
         )
     )
 }
 
-/// Retries held deltas until a pass applies none. Those that turn out to be unacceptable,
-/// such as from a revoked device or an epoch this device never held, are dropped.
-pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> {
+/// Retries held envelopes until a pass applies none, and says whether any was applied. Those
+/// that turn out to be unacceptable, such as from a revoked device or an epoch this device never
+/// held, are dropped.
+pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool> {
+    let mut applied = false;
     loop {
         let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
         let held: Vec<(Vec<u8>, i64, Vec<u8>)> = conn
@@ -111,10 +182,18 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> 
         let mut progressed = false;
         for (envelope_id, epoch, bytes) in held {
             if epoch <= current as i64 {
-                match atomically(conn, |conn| apply_one(conn, worksite_id, &bytes)) {
+                let retried = atomically(conn, |conn| {
+                    if DataEnvelope::decode(&bytes)?.header.kind == DataEnvelopeKind::Snapshot {
+                        apply_snapshot(conn, worksite_id, &bytes, true)
+                    } else {
+                        apply_one(conn, worksite_id, &bytes)
+                    }
+                });
+                match retried {
                     Ok(ApplyDataOutcome::Deferred { .. }) => {}
-                    Ok(_) => {
+                    Ok(outcome) => {
                         drop_held(conn, worksite_id, &envelope_id)?;
+                        applied |= outcome != ApplyDataOutcome::Duplicate;
                         progressed = true;
                     }
                     Err(error) if rejects_envelope(&error) => {
@@ -126,9 +205,26 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<()> 
             }
         }
         if !progressed {
-            return Ok(());
+            return Ok(applied);
         }
     }
+}
+
+/// The retry after an unlock: an update may have taught this Wobble to read what an earlier
+/// one had to hold. Says whether anything was applied.
+pub fn retry_held_envelopes_on_db(db: &Db, worksite_id: &str) -> Result<bool> {
+    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    let holds: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
+        [worksite_id],
+        |r| r.get(0),
+    )?;
+    let applied = holds && drain_pending(&tx, worksite_id)?;
+    tx.commit()?;
+    if applied {
+        db.set_merge_snapshot(None);
+    }
+    Ok(applied)
 }
 
 /// Verifies, decrypts, imports, canonicalizes, and atomically projects a remote `DataEnvelope`
@@ -174,7 +270,7 @@ fn open_earlier(
                 "DataEnvelope belongs to an epoch this device does not hold.",
             )
         })?;
-    let opened = DataEnvelope::open(
+    let opened = DataEnvelope::open_any_version(
         serialized,
         worksite_id,
         claimed.epoch,
@@ -182,7 +278,10 @@ fn open_earlier(
         &EpochKey::from_bytes(*entry.epoch_key),
         &entry.registry,
     )?;
-    if current.active_peer(&opened.1.author_device_id).is_none() {
+    // What a newer Wobble wrote is judged against the cutoff once this one can read it.
+    if !is_newer(opened.1.sync_schema_version)
+        && current.active_peer(&opened.1.author_device_id).is_none()
+    {
         let cutoff = current
             .cutoffs
             .get(&opened.1.author_device_id)
@@ -244,7 +343,7 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
     let (header, body, verified_id) = if claimed.epoch < epoch {
         open_earlier(conn, worksite_id, serialized, &claimed, &registry)?
     } else {
-        DataEnvelope::open(
+        DataEnvelope::open_any_version(
             serialized,
             worksite_id,
             epoch,
@@ -259,6 +358,16 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
             "sync_unexpected_snapshot",
             "Only a delta can be applied as a delta.",
         ));
+    }
+    if is_newer(body.sync_schema_version) {
+        return hold_newer(
+            conn,
+            worksite_id,
+            envelope_id,
+            header.epoch,
+            &body.author_device_id,
+            serialized,
+        );
     }
 
     let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
@@ -609,42 +718,65 @@ pub(super) fn covers_vv(a: &VersionVector, b: &VersionVector) -> bool {
 }
 pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<ApplyDataOutcome> {
     let outcome = atomically(db.conn(), |conn| {
-        require_active(conn, ws)?;
-        let hash = *blake3::hash(bytes).as_bytes();
-        if envelope_seen(conn, ws, &hash)? {
-            note_snapshot(conn, ws, &hash)?;
-            return Ok(ApplyDataOutcome::Duplicate);
+        let outcome = apply_snapshot(conn, ws, bytes, false)?;
+        if matches!(outcome, ApplyDataOutcome::AppliedFull { .. }) {
+            drain_pending(conn, ws)?;
         }
-        let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
-        let (header, body, _) = DataEnvelope::open(bytes, ws, epoch, &id, &key, &registry)?;
-        let author = body.author_device_id.clone();
-        let incoming = snapshot(&body, header.kind)?;
-        let local = load_crdt(conn, ws)?;
-        let ours = local.oplog_vv();
-        let theirs = incoming.oplog_vv();
-        if !covers_vv(&ours, &theirs) {
-            // Preserve concurrent offline edits. Refuse replacement if shallow history
-            // makes it impossible to prove the result covers both replicas.
-            if !covers_vv(&theirs, &ours) {
-                incoming.import_bytes(&local.export_delta_since(&theirs)?)?;
-                if !covers_vv(&incoming.oplog_vv(), &ours) {
-                    return Err(Error::coded("sync_needs_snapshot", "Unmerged local edits."));
-                }
-            }
-            project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?))?;
-            conn.execute(
-                "UPDATE sync_worksite_state SET crdt_doc_blob=?2 WHERE worksite_id=?1",
-                params![ws, incoming.export_full_snapshot()?],
-            )?;
-        }
-        record_seen(conn, ws, &hash)?;
-        note_snapshot(conn, ws, &hash)?;
-        record_peer_activity(conn, ws, &author)?;
-        drain_pending(conn, ws)?;
-        Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
+        Ok(outcome)
     })?;
-    db.set_merge_snapshot(None);
+    if matches!(outcome, ApplyDataOutcome::AppliedFull { .. }) {
+        db.set_merge_snapshot(None);
+    }
     Ok(outcome)
+}
+
+/// Merges one snapshot. A `held` one may have been overtaken by a rotation while it waited.
+fn apply_snapshot(
+    conn: &Connection,
+    ws: &str,
+    bytes: &[u8],
+    held: bool,
+) -> Result<ApplyDataOutcome> {
+    require_active(conn, ws)?;
+    let hash = *blake3::hash(bytes).as_bytes();
+    if envelope_seen(conn, ws, &hash)? {
+        note_snapshot(conn, ws, &hash)?;
+        return Ok(ApplyDataOutcome::Duplicate);
+    }
+    let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
+    let claimed = DataEnvelope::decode(bytes)?.header;
+    let (header, body, _) = if held && claimed.epoch < epoch {
+        open_earlier(conn, ws, bytes, &claimed, &registry)?
+    } else {
+        DataEnvelope::open_any_version(bytes, ws, epoch, &id, &key, &registry)?
+    };
+    let author = body.author_device_id.clone();
+    if header.kind == DataEnvelopeKind::Snapshot && is_newer(body.sync_schema_version) {
+        return hold_newer(conn, ws, hash, header.epoch, &author, bytes);
+    }
+    let incoming = snapshot(&body, header.kind)?;
+    let local = load_crdt(conn, ws)?;
+    let ours = local.oplog_vv();
+    let theirs = incoming.oplog_vv();
+    if !covers_vv(&ours, &theirs) {
+        // Preserve concurrent offline edits. Refuse replacement if shallow history
+        // makes it impossible to prove the result covers both replicas.
+        if !covers_vv(&theirs, &ours) {
+            incoming.import_bytes(&local.export_delta_since(&theirs)?)?;
+            if !covers_vv(&incoming.oplog_vv(), &ours) {
+                return Err(Error::coded("sync_needs_snapshot", "Unmerged local edits."));
+            }
+        }
+        project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?))?;
+        conn.execute(
+            "UPDATE sync_worksite_state SET crdt_doc_blob=?2 WHERE worksite_id=?1",
+            params![ws, incoming.export_full_snapshot()?],
+        )?;
+    }
+    record_seen(conn, ws, &hash)?;
+    note_snapshot(conn, ws, &hash)?;
+    record_peer_activity(conn, ws, &author)?;
+    Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
 }
 
 pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
@@ -680,6 +812,15 @@ pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
 pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<Vec<u8>>> {
     atomically(conn, |conn| {
         if has_outbox(conn, ws)? {
+            return Ok(None);
+        }
+        // What is held may build on history that compaction would drop.
+        let holds: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
+            [ws],
+            |r| r.get(0),
+        )?;
+        if holds {
             return Ok(None);
         }
         let Some(f) = compute_f_ack(conn, ws)? else {
