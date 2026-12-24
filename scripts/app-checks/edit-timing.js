@@ -42,8 +42,8 @@ export async function page(check, config) {
 		await api('createData', { passphrase, confirm: passphrase });
 		const { worksite } = await api('createWorksite', {});
 		const add = (name, input) => api(name, input, worksite.id);
-		const { language } = await add('addLanguage', { name: 'Spanish' });
-		const { agitation } = await add('addAgitation', { text: 'Pay' });
+		const language = await add('addLanguage', { name: 'Spanish' });
+		const agitation = await add('addAgitation', { text: 'Pay' });
 		const definitions = [
 			['department', 'Department', 'category', ['Front of House', 'Back of House']],
 			['shifts', 'Shifts', 'tag', ['Dinner', 'Brunch', 'Lunch']],

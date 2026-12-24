@@ -6,12 +6,12 @@
 import type { APIRequestContext, APIResponse, BrowserContext, Page, Route } from '@playwright/test';
 
 export const calls = {
-	listLanguages: 'GET /api/languages',
-	addLanguage: 'POST /api/languages',
-	saveLanguages: 'PUT /api/languages',
-	listAgitations: 'GET /api/agitations',
-	addAgitation: 'POST /api/agitations',
-	saveAgitations: 'PUT /api/agitations',
+	listLanguages: 'POST /call',
+	addLanguage: 'POST /call',
+	saveLanguages: 'POST /call',
+	listAgitations: 'POST /call',
+	addAgitation: 'POST /call',
+	saveAgitations: 'POST /call',
 
 	createWorker: 'POST /api/workers',
 	// The same address as `createWorker`, sent a list.
@@ -71,6 +71,39 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
+/** What the tests call the list or the record that a moved action takes and answers. */
+const moved: Partial<Record<CallName, string>> = {
+	listLanguages: 'languages',
+	addLanguage: 'language',
+	saveLanguages: 'languages',
+	listAgitations: 'agitations',
+	addAgitation: 'agitation',
+	saveAgitations: 'agitations'
+};
+
+/** The body of a request for this action. */
+function bodyOf(name: CallName, input: unknown): unknown {
+	const key = moved[name];
+	if (!key) return input;
+	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
+}
+
+/** A moved action's answer as the tests read it: a status, and the value under its key. */
+function answerOf(
+	name: CallName,
+	status: number,
+	body: unknown
+): { status: number; body: unknown } {
+	const reply = body as { value?: unknown; code?: string; message?: string };
+	const key = moved[name];
+	if (!key || status !== 200) return { status, body };
+	if ('value' in reply) return { status, body: { [key]: reply.value } };
+	return {
+		status: reply.code === 'no_active_worksite' ? 409 : 400,
+		body: { message: reply.message }
+	};
+}
+
 /** `id` fills the address's `:id`; `query` is what follows its `?`. */
 export type CallOptions = { id?: string; query?: string; headers?: Record<string, string> };
 
@@ -94,16 +127,19 @@ function pattern(names: readonly CallName[], id?: string): RegExp {
 	return new RegExp(`^[a-z]+://[^/]+(?:${[...new Set(paths)].join('|')})(?:[?#].*)?$`);
 }
 
-type Sent = { method(): string; url(): string };
+type Sent = { method(): string; url(): string; postData(): string | null };
 
 /** Whether a request of the page's is this action, for one id if given. */
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
-	return calls[name].startsWith(`${request.method()} `) && pattern([name], id).test(request.url());
+	if (!calls[name].startsWith(`${request.method()} `)) return false;
+	if (!pattern([name], id).test(request.url())) return false;
+	return !(name in moved) || JSON.parse(request.postData() ?? '{}').action === name;
 }
 
 /** Whether a request of the page's goes to the core at all. */
 export function isCoreRequest(request: Sent): boolean {
-	return new URL(request.url()).pathname.startsWith('/api/');
+	const { pathname } = new URL(request.url());
+	return pathname === '/call' || pathname.startsWith('/api/');
 }
 
 /** The action a request is, or its method and address if the table has no name for it. */
@@ -113,36 +149,50 @@ export function nameOf(request: Sent): string {
 }
 
 /** Makes a real call. `input` is sent as it is, so a string can be a malformed body. */
-export function call(
+export async function call(
 	request: APIRequestContext,
 	name: CallName,
 	input?: unknown,
 	options: CallOptions = {}
 ): Promise<APIResponse> {
 	const { method, path } = addressOf(name, options);
-	return request.fetch(path, { method, data: input, headers: options.headers });
+	const response = await request.fetch(path, {
+		method,
+		data: bodyOf(name, input),
+		headers: options.headers
+	});
+	if (!(name in moved)) return response;
+	const { status, body } = answerOf(name, response.status(), await response.json());
+	return Object.assign(Object.create(response), {
+		status: () => status,
+		ok: () => status === 200,
+		json: async () => body,
+		text: async () => JSON.stringify(body)
+	});
 }
 
 /** Makes a real call from inside the page, as the app's own code would. */
-export function callInPage<Body = unknown>(
+export async function callInPage<Body = unknown>(
 	page: Page,
 	name: CallName,
 	input?: unknown,
 	options: CallOptions = {}
 ): Promise<{ status: number; body: Body }> {
-	return page.evaluate(
+	const sent = bodyOf(name, input);
+	const { status, body } = await page.evaluate(
 		async ({ method, path, body }) => {
 			const headers: Record<string, string> = {};
 			if (body !== undefined) headers['content-type'] = 'application/json';
 			const response = await fetch(path, { method, headers, body });
 			const text = await response.text();
-			return { status: response.status, body: (text ? JSON.parse(text) : null) as never };
+			return { status: response.status, body: (text ? JSON.parse(text) : null) as unknown };
 		},
 		{
 			...addressOf(name, options),
-			body: input === undefined ? undefined : JSON.stringify(input)
+			body: sent === undefined ? undefined : JSON.stringify(sent)
 		}
 	);
+	return answerOf(name, status, body) as { status: number; body: Body };
 }
 
 /** The reply to the next time the page does this action. Ask before what sends it. */

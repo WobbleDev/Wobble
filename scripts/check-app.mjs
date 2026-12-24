@@ -162,6 +162,12 @@ function runtime(config, page, calls) {
 	/** One action through the app's own command, which must succeed. */
 	async function api(name, input, worksite) {
 		const [method, path] = calls[name].split(' ');
+		if (path === '/call') {
+			const request = { action: name, input: input ?? null, worksite: worksite ?? null };
+			const reply = await invoke('call', { request });
+			if (!('value' in reply)) throw new Error(`${name} answered ${JSON.stringify(reply)}`);
+			return reply.value;
+		}
 		const headers = [['content-type', 'application/json']];
 		if (worksite) headers.push(['x-wobble-worksite', worksite]);
 		const reply = await invoke('api_request', {

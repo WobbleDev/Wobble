@@ -23,6 +23,7 @@ use http::{Request, Response};
 use wobble_core::handle::{App, Request as ForwardedRequest, Response as ForwardedResponse};
 use wobble_core::id::{CounterId, IdSource, RandomId};
 use wobble_core::key::BOOT_STATUS_PATH;
+use wobble_core::request_worksite::ACTIVE_WORKSITE_HEADER_NAME;
 
 /// The `WOBBLE_DB_PATH` that keeps every database in memory.
 const MEMORY_DB_PATH: &str = ":memory:";
@@ -32,6 +33,9 @@ const DATABASE_HEADER_NAME: &str = "x-wobble-shim-database";
 
 /// With `:memory:`, `DELETE` here drops the core the header names.
 const DATABASE_PATH: &str = "/api/shim/database";
+
+/// Where the page sends an action.
+const ACTION_PATH: &str = "/call";
 
 /// What the shim answers `/api/` from.
 enum Cores {
@@ -223,24 +227,25 @@ fn serve_static(static_dir: &Path, path: &str) -> Response {
     }
 }
 
-/// The in-memory core the request's headers name, made on first use.
-fn memory_core<'a>(
-    cores: &'a mut HashMap<String, App>,
-    headers: &[(String, String)],
-) -> Result<&'a App, Response> {
-    let Some((_, name)) = headers
+/// Runs one action. A test names its Worksite in a header, as for a route, so a call that names
+/// none takes that one. An unknown action answers 501, which every browser test fails on.
+fn serve_action(app: &App, request: &ForwardedRequest, ids: &ShimIds) -> Response {
+    let body = request.body.as_deref().unwrap_or_default();
+    let mut call: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let named = request
+        .headers
         .iter()
-        .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
-    else {
-        // A shared fallback would let tests see each other's data without failing.
-        return Err(json_response(
-            400,
-            r#"{"message":"Name a database in the x-wobble-shim-database header."}"#,
-        ));
+        .find(|(name, _)| name.eq_ignore_ascii_case(ACTIVE_WORKSITE_HEADER_NAME));
+    if let (Some((_, id)), true) = (named, call.is_object() && call["worksite"].is_null()) {
+        call["worksite"] = id.as_str().into();
+    }
+    let reply = app.call_json(&call.to_string(), ids);
+    let status = if reply["code"] == "unknown_action" {
+        501
+    } else {
+        200
     };
-    Ok(cores
-        .entry(name.clone())
-        .or_insert_with(|| App::open(MEMORY_DB_PATH)))
+    json_response(status, &reply.to_string())
 }
 
 /// Answers from the in-memory core the request names, or drops it.
@@ -249,20 +254,30 @@ fn serve_memory(
     request: &ForwardedRequest,
     ids: &ShimIds,
 ) -> Response {
-    if request.method == "DELETE" && request.path == DATABASE_PATH {
-        if let Some((_, name)) = request
-            .headers
-            .iter()
-            .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
-        {
-            cores.remove(name);
-            return json_response(200, "{}");
-        }
-    }
-    let app = match memory_core(cores, &request.headers) {
-        Ok(app) => app,
-        Err(response) => return response,
+    let Some((_, name)) = request
+        .headers
+        .iter()
+        .find(|(header, _)| header.eq_ignore_ascii_case(DATABASE_HEADER_NAME))
+    else {
+        // A shared fallback would let tests see each other's data without failing.
+        return json_response(
+            400,
+            r#"{"message":"Name a database in the x-wobble-shim-database header."}"#,
+        );
     };
+    if request.path == ACTION_PATH {
+        let app = cores
+            .entry(name.clone())
+            .or_insert_with(|| App::open(MEMORY_DB_PATH));
+        return serve_action(app, request, ids);
+    }
+    if request.method == "DELETE" && request.path == DATABASE_PATH {
+        cores.remove(name);
+        return json_response(200, "{}");
+    }
+    let app = cores
+        .entry(name.clone())
+        .or_insert_with(|| App::open(MEMORY_DB_PATH));
     let mut response = app.handle(request, ids);
     // The core calls an in-memory database unencrypted, which the start-up screen refuses.
     if request.path == BOOT_STATUS_PATH {
@@ -280,7 +295,7 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
 
     // An unknown `/api/*` path still goes to `handle()` and answers its 501, never a
     // static 404.
-    let action = request.method == "POST" && path == "/call";
+    let action = request.method == "POST" && path == ACTION_PATH;
     if !action && !path.starts_with("/api/") {
         return serve_static(static_dir, &path);
     }
@@ -299,17 +314,6 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
         return unreadable_request_response();
     };
 
-    if action {
-        let app: &App = match cores {
-            Cores::File(app) => app,
-            Cores::Memory(cores) => match memory_core(cores, &request.headers) {
-                Ok(app) => app,
-                Err(response) => return response,
-            },
-        };
-        return json_response(200, &app.call_json(&body, ids).to_string());
-    }
-
     let forwarded = ForwardedRequest {
         method: request.method,
         path,
@@ -324,6 +328,9 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
         Cores::File(app) => app,
         Cores::Memory(cores) => return serve_memory(cores, &forwarded, ids),
     };
+    if action {
+        return serve_action(app, &forwarded, ids);
+    }
 
     // Only the disposable Playwright store can simulate an external lifecycle transition.
     if std::env::var("WOBBLE_SYNC_FIXTURE").as_deref() == Ok("1")
