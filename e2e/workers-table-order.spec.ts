@@ -565,6 +565,12 @@ const preview = (...args: string[]) =>
 		timeout: 120_000
 	});
 
+test('a request the core has no route for fails the test that made it', async ({ page }) => {
+	test.fail();
+	await page.goto('/workers');
+	await page.evaluate(() => fetch('/api/not-a-route'));
+});
+
 test.describe('npm run preview:scenario', () => {
 	// Each test starts its own Vite server, so they take turns.
 	test.describe.configure({ mode: 'serial', timeout: 150_000 });

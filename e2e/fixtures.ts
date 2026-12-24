@@ -27,6 +27,7 @@ type TestWorksite = { id: string; name: string };
 
 export const test = base.extend<{
 	activeWorksite: TestWorksite;
+	knownRoutes: void;
 	splash: 'skip' | 'hold';
 }>({
 	// Specs that assert what the app looks like once it has settled after start-up keep the
@@ -109,6 +110,21 @@ export const test = base.extend<{
 			await activateWorksite(context, worksite.id, extraHTTPHeaders);
 			await followActiveWorksite(context, extraHTTPHeaders);
 			await use(worksite);
+		},
+		{ auto: true }
+	],
+
+	// The core answers 501 to a request it has no route for. The screen may hide that, so the
+	// test fails here.
+	knownRoutes: [
+		async ({ context }, use) => {
+			const unknown = new Set<string>();
+			context.on('response', (response) => {
+				if (response.status() !== 501) return;
+				unknown.add(`${response.request().method()} ${new URL(response.url()).pathname}`);
+			});
+			await use();
+			expect([...unknown], 'Requests the core has no route for').toEqual([]);
 		},
 		{ auto: true }
 	]
