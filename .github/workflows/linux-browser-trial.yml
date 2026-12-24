@@ -1,0 +1,62 @@
+# Trial: the pull request browser tests on Linux, beside the macOS jobs in ci.yml. Nothing
+# depends on it and `verify` does not wait for it. Each selection runs in three rounds, to show
+# flakes and the spread of run and queue times. Delete or fold into ci.yml when the trial ends.
+name: Linux browser trial
+on:
+  pull_request:
+    paths: ['.github/workflows/linux-browser-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-browser-trial-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1 to 3 are the pull request's three jobs; `isolated` is the suite that a full
+        # selection leaves to the nightly run unless a change asks for it.
+        part: ['1', '2', '3', isolated]
+        round: [1, 2, 3]
+    name: e2e ${{ matrix.part }} round ${{ matrix.round }}
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/node-deps
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> target
+          shared-key: linux-browser-trial
+      - run: npx playwright install --with-deps chromium
+      - name: Run e2e
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = isolated ]; then
+            scripts/e2e-all.sh isolated
+          else
+            node scripts/verify.mjs --e2e-only --full --part "$PART" --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
+          fi
+      # Text reports only, as in ci.yml: this repository's artifacts are public.
+      - name: Collect text reports
+        if: failure()
+        run: scripts/e2e-reports.sh
+      - name: Scan reports for non-synthetic emails
+        id: scan
+        if: failure()
+        run: |
+          scripts/data-safety.sh redact e2e-reports
+          scripts/data-safety.sh emails e2e-reports || { rm -rf e2e-reports; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure() && steps.scan.outcome == 'success'
+        with:
+          name: linux-e2e-report-${{ matrix.part }}-${{ matrix.round }}
+          path: e2e-reports
+          retention-days: 3
+          if-no-files-found: ignore
