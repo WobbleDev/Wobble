@@ -134,6 +134,19 @@ impl<H: Host> SyncCoordinator<H> {
 impl<H: Host> Quiesced<'_, H> {
     fn spawn_workers(&mut self) -> Result<()> {
         if self.state.unlocked && !self.state.stopped {
+            // An update may let this build read what an earlier one had to hold. Before the
+            // workers start, so it happens even with nothing new to fetch.
+            let host = &self.owner.host;
+            for site in host.with_db(|db| list_synced_worksites(db.conn()))? {
+                let ws = site.worksite_id;
+                // A failure leaves them held for the next apply or unlock.
+                if host
+                    .with_db(|db| retry_held_envelopes_on_db(db, &ws))
+                    .unwrap_or(false)
+                {
+                    host.sync_updated(&ws);
+                }
+            }
             if let Some(tor) = &self.owner.tor {
                 for site in self
                     .owner
@@ -209,7 +222,6 @@ fn rejected(e: &Error) -> bool {
                 | "sync_worksite_mismatch"
                 | "sync_zip_bomb"
                 | "sync_payload_too_large"
-                | "sync_unsupported_schema_version"
                 | "sync_invalid_registry"
                 | "sync_recipient_mismatch"
                 | "sync_invalid_device_id"
@@ -393,9 +405,10 @@ impl<H: Host> Worker<H> {
         let mut cur = site.clone();
         let mut heal = false;
         let mut recover = false;
+        let mut full = false;
         // Hold only verified rotations, never the whole folder. Drain data
         // through the final page before changing keys or resetting the cursor.
-        loop {
+        'pages: loop {
             let page = self.transport.fetch_unseen(&cur).await?;
             heal |= page.deleted;
             let mut delivery_changed = false;
@@ -451,6 +464,11 @@ impl<H: Host> Worker<H> {
                         }
                     }
                     Err(Error::Core("sync_needs_snapshot")) => recover = true,
+                    // Nowhere left to keep it, so this page stays unread.
+                    Err(Error::Core("sync_pending_full")) => {
+                        full = true;
+                        break 'pages;
+                    }
                     Err(e) if rejected(&e) => {}
                     Err(e) => return Err(e),
                 }
@@ -490,6 +508,10 @@ impl<H: Host> Worker<H> {
         }
         self.cursor(&current, cur.dropbox_cursor.as_deref())?;
         self.flush(false).await?;
+        if full {
+            // This device's own changes have gone out; the rest waits, with a pause.
+            return Err(Error::Core("sync_pending_full"));
+        }
         self.transport.maintain(&current).await?;
         self.host.retrying(&self.ws, false);
         if progress.acknowledged != Some(current.epoch) {
@@ -534,6 +556,10 @@ impl<H: Host> Worker<H> {
                         .host
                         .with_db(|db| apply_remote_snapshot_on_db(db, &self.ws, &bytes))
                     {
+                        // Held for an update, so this device still has none to use.
+                        Ok(ApplyDataOutcome::Deferred { .. }) => {
+                            self.host.delivery_updated(&self.ws)
+                        }
                         Ok(_) => {
                             self.host.sync_updated(&self.ws);
                             found = true

@@ -153,6 +153,7 @@
 	"sync_compare": "Verificar prueba de un compañero",
 	"sync_proof_help": "Si perdiste contacto tras quitar un dispositivo, intercambia pruebas firmadas en privado para identificar conflictos.",
 	"sync_gap": "Esperando actualizaciones pendientes",
+	"sync_update_needed": "Actualiza Wobble en este dispositivo para recibir los cambios nuevos.",
 	"sync_private": "Conservar una copia local por separado",
 	"sync_resume_confirm": "¿Enviar todas las actualizaciones pendientes a los dispositivos revisados?",
 	"sync_title": "Sincronización",

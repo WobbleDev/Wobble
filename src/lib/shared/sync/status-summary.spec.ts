@@ -40,6 +40,7 @@ const base: SyncStatus = {
 	uploadedAt: null,
 	review: null,
 	needsSetup: false,
+	needsUpdate: false,
 	conflictBranches: [],
 	pending: false,
 	retrying: false
@@ -138,6 +139,13 @@ describe('sync status summary', () => {
 				now
 			)
 		).toBe('1 peer reachable');
+	});
+	it('never reads as synced while a newer Wobble’s changes are held', () => {
+		// Retrying as well: a device that can keep no more of them retries until it is updated.
+		const held = { ...base, mode: 'direct_arti' as const, needsUpdate: true, retrying: true };
+		expect(navSyncLabel(held)).toBe('Action needed');
+		expect(activeSyncReadout(held)).toBe('Action needed');
+		expect(syncDotTone({ ...base, needsUpdate: true })).toBe('warning');
 	});
 	it('labels membership, verification, and confirmed-only delivery', () => {
 		expect(peerMembershipLabel('member')).toBe('Member');

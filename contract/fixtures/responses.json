@@ -262,6 +262,7 @@
       "missingHistory": false,
       "mode": "off",
       "needsSetup": false,
+      "needsUpdate": false,
       "peers": [],
       "pending": false,
       "queued": 0,

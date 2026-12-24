@@ -11,8 +11,10 @@ use tokio::{
 };
 use wobble_core::{
     db::{open_seeded, Db},
+    handle::Request,
     id::RandomId,
     persistence::worksite::*,
+    router::dispatch,
     sync::{capture::*, crypto::*},
 };
 use wobble_sync::{
@@ -1118,6 +1120,23 @@ impl Peer {
             self.api(s).publish(&site, &newer).await.unwrap();
         }
     }
+    /// [`Peer::site`] for use while the database is already locked.
+    fn site_id(&self, db: &Db) -> wobble_core::Result<String> {
+        Ok(list_synced_worksites(db.conn())?.remove(0).worksite_id)
+    }
+    /// What `/api/sync/status` tells the app.
+    fn status(&self) -> serde_json::Value {
+        let ws = self.site().worksite_id;
+        let request = Request {
+            method: "GET".into(),
+            path: "/api/sync/status".into(),
+            query: String::new(),
+            headers: vec![("x-wobble-worksite".into(), ws)],
+            body: None,
+        };
+        self.with_db(|db| Ok(dispatch(db, &request, &RandomId).body))
+            .unwrap()
+    }
     fn held(&self) -> i64 {
         self.with_db(|db| {
             Ok(db
@@ -1148,6 +1167,83 @@ async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
         until(|| b.site().dropbox_cursor != cursor).await;
         assert_eq!(b.held(), 1, "the newer change was skipped for good");
         assert_ne!(b.name(), "Newer");
+        assert_eq!(b.status()["needsUpdate"], true);
+        assert_eq!(b.status()["missingHistory"], false);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        a.edit("Held");
+        // As an older build would have left it: stored here, and never sent to the folder.
+        let row = a.pending().remove(0);
+        let epoch = b.site().epoch;
+        b.with_db(|db| {
+            db.conn().execute(
+                "INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                 VALUES(?1,?2,?3,?4)",
+                (&b.site_id(db)?, row.envelope_id, epoch as i64, &row.bytes),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        assert_eq!(b.name(), "Held");
+        assert_eq!(b.held(), 0);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_full_hold_leaves_the_page_unread_and_still_sends_this_devices_changes() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
+        {
+            let _paused = cb.quiesce().await;
+            let ws = b.site().worksite_id;
+            // From an epoch far ahead, so nothing here ever tries to read them.
+            b.with_db(|db| {
+                db.conn().execute(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1024)
+                     INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                     SELECT ?1, randomblob(32), 999, x'00' FROM n",
+                    [&ws],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        }
+        let cursor = b.site().dropbox_cursor;
+        a.edit("Newer");
+        a.deliver_as_newer(&s).await;
+        b.set_goal(23);
+        until(|| {
+            b.with_db(|db| list_pending_outbox(db.conn(), &b.site_id(db)?, 1))
+                .unwrap()
+                .is_empty()
+        })
+        .await;
+        assert_eq!(b.site().dropbox_cursor, cursor);
+        assert_eq!(b.held(), 1024);
         cb.shutdown().await.unwrap();
     })
     .await

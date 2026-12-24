@@ -237,7 +237,7 @@ impl DataEnvelope {
     }
 
     /// What a Wobble with another sync version would send, for tests of how this one takes it.
-    #[cfg(feature = "test-fixtures")]
+    #[cfg(any(test, feature = "test-fixtures"))]
     #[allow(clippy::too_many_arguments)]
     pub fn seal_as_version(
         version: u32,
@@ -330,9 +330,33 @@ impl DataEnvelope {
         Ok((envelope, serialized, envelope_id))
     }
 
-    /// Decrypts, enforces streaming zstd cap, verifies `worksite_tag`, AAD, active membership,
-    /// and strict Ed25519 author signature.
+    /// [`Self::open_any_version`], refusing data only a newer Wobble can read. An ack is a
+    /// receipt that carries no data, so it is read whatever version sent it.
     pub fn open(
+        serialized: &[u8],
+        expected_worksite_id: &str,
+        expected_epoch: u64,
+        expected_epoch_id: &[u8; 32],
+        epoch_key: &EpochKey,
+        registry: &MemberRegistry,
+    ) -> Result<(DataEnvelopeHeader, InnerBody, [u8; 32])> {
+        let opened = Self::open_any_version(
+            serialized,
+            expected_worksite_id,
+            expected_epoch,
+            expected_epoch_id,
+            epoch_key,
+            registry,
+        )?;
+        if opened.0.kind != DataEnvelopeKind::Ack {
+            check_schema(opened.1.sync_schema_version)?;
+        }
+        Ok(opened)
+    }
+
+    /// Decrypts, enforces streaming zstd cap, verifies `worksite_tag`, AAD, active membership,
+    /// and strict Ed25519 author signature. The caller has to look at `sync_schema_version`.
+    pub(crate) fn open_any_version(
         serialized: &[u8],
         expected_worksite_id: &str,
         expected_epoch: u64,
@@ -426,8 +450,6 @@ impl DataEnvelope {
             &body_bytes,
         );
         verify_ed25519(&author.ed25519_public_key, &transcript, &sig_bytes)?;
-
-        check_schema(signed.body.sync_schema_version)?;
         Ok((header, signed.body, envelope_id))
     }
 }
