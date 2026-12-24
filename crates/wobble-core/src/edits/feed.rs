@@ -225,7 +225,15 @@ fn tell(
             let mut earlier = held.merges_before().into_iter();
             let earlier =
                 earlier.find(|to| !merged_both_ways(crdt, id, Some(to.clone())).is_empty());
-            crdt.set_worker_field(id, "merged_into", &earlier.unwrap_or_default())?;
+            // The copy goes with the merge it was made for. It would match an edit that only they
+            // still hold, and another device's merge would then hide it.
+            crdt.drop_merge_copy(id)?;
+            if let Some(to) = &earlier {
+                crdt.record_merge_copy(id)?;
+                crdt.set_worker_field(id, "merged_into", to)?;
+            } else {
+                crdt.set_worker_field(id, "merged_into", "")?;
+            }
             as_held.insert(id);
             brought_back = true;
         } else if added.contains(id) {

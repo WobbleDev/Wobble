@@ -486,6 +486,29 @@ fn two_workers_merged_into_each_other_stay_one_when_the_one_shown_goes() {
     }
 }
 
+/// The first device's merge never heard of the edit, and taking back the second's removed it
+/// from the kept Worker, so the duplicate is the only one left who holds it.
+#[test]
+fn an_edit_whose_merge_was_taken_back_survives_the_other_devices_merge() {
+    let d = duplicates();
+    edit_duplicate(&d, "notes");
+    let merged = merge(&d.b, &d.keep, &d.fold);
+    assert_eq!(undo(&d.b, merged), restored());
+    // Later by the document's clock, so this device's merge outlasts the Undo.
+    for n in 0..40 {
+        d.a.patch(&d.third, "name", json!(format!("Cy {n}")));
+    }
+    merge(&d.a, &d.keep, &d.fold);
+    settle(&d.a, &d.b);
+
+    for peer in [&d.a, &d.b] {
+        assert_eq!(shown(peer).len(), 3);
+        let notes = record(peer, &d.fold)["notes"].clone();
+        let mut notes = notes.as_array().unwrap().iter();
+        assert!(notes.any(|note| note["text"] == "Offline"));
+    }
+}
+
 /// The duplicate had only a name, so only the Sync document says where else it went.
 #[test]
 fn undo_does_not_take_back_another_devices_merge_of_the_same_duplicate() {

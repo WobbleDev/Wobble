@@ -558,6 +558,14 @@ impl WorksiteCrdt {
         Ok(())
     }
 
+    /// Takes out this device's own copy only: another device may be writing its key again, and
+    /// the removal could win over that.
+    pub(crate) fn drop_merge_copy(&self, worker_id: &str) -> Result<()> {
+        let w = get_or_create_submap(&self.doc.get_map(ROOT_WORKERS), worker_id)?;
+        w.delete(&format!("{MERGE_COPY}{}", self.peer_id()))
+            .map_err(map_err)
+    }
+
     pub(crate) fn record_fold(&self, root: &str, id: &str, target: &str) -> Result<()> {
         self.doc.get_map(root).insert(id, target).map_err(map_err)?;
         Ok(())
