@@ -45,12 +45,15 @@ const specsFor = (name: 'regular' | 'ui') =>
 // WebKit is opt-in (`npm run test:e2e:webkit`): it doubles the `regular` suite, so it runs
 // before merging rather than after every change.
 const includeWebkit = process.env.WOBBLE_E2E_WEBKIT === '1';
-const databasePath =
-	process.env.WOBBLE_E2E_DB ??
-	join(
-		tmpdir(),
-		`wobble-e2e-${basename(process.cwd())}-${includeWebkit ? 'webkit' : suite}.sqlite`
-	);
+const isUi = suite === 'ui';
+// `ui` stores nothing: its shim keeps a database in memory for each test.
+const databasePath = isUi
+	? ':memory:'
+	: (process.env.WOBBLE_E2E_DB ??
+		join(
+			tmpdir(),
+			`wobble-e2e-${basename(process.cwd())}-${includeWebkit ? 'webkit' : suite}.sqlite`
+		));
 const isolatedSpecs = Object.values(suiteSpecs).flat();
 // With WebKit the mapping specs stay in `regular` for WebKit only; the chromium project
 // skips them because the serial `mapping` suite owns them there.
@@ -59,7 +62,9 @@ const regularIgnored = includeWebkit
 	? isolatedSpecs.filter((spec) => !mappingSpecs.includes(spec))
 	: isolatedSpecs;
 const selectedSpec = suiteSpecs[suite as keyof typeof suiteSpecs];
-const port = process.env.WOBBLE_E2E_PORT ?? '4173';
+const port = process.env.WOBBLE_E2E_PORT ?? (isUi ? '4174' : '4173');
+// e2e-all.sh has already built the app when it runs `ui`.
+const build = isUi && process.env.WOBBLE_E2E_REUSE_BUILD === '1' ? '' : 'npm run build && ';
 const isRegular = suite === 'regular';
 const runDir = process.env.WOBBLE_E2E_RUN_DIR;
 const suiteDir = runDir ? join(runDir, suite) : undefined;
@@ -68,9 +73,6 @@ const suiteDir = runDir ? join(runDir, suite) : undefined;
 // have ("CDP session is only available in Chromium"), so the `regular` suite runs it on
 // Chromium only, like the four state-owning suites.
 const webkitIgnoredSpecs = [...regularIgnored, '**/mapping-touch.spec.ts'];
-
-const isUi = suite === 'ui';
-const uiPort = process.env.WOBBLE_E2E_PORT ?? '4174';
 
 export default defineConfig({
 	testDir: './e2e',
@@ -84,10 +86,10 @@ export default defineConfig({
 	...(isRegular ? { testIgnore: [...regularIgnored, ...uiSpecs] } : {}),
 	...(flakyOnly ? { grep: /@flaky/ } : { ...(grep ? { grep } : {}), grepInvert: /@flaky/ }),
 	fullyParallel: true,
-	// `regular` gives each test its own Worksite on the one shim and `ui` has no database, so
+	// `regular` gives each test its own Worksite on the one shim and `ui` its own database, so
 	// both run side by side; the state-owning suites stay one at a time. Three regular workers
-	// load an 8 GB, 8-core machine past what the map timing tests tolerate; `ui` has no shim
-	// but its map replays still time out on the 3-vCPU macOS runner, so CI uses two.
+	// load an 8 GB, 8-core machine past what the map timing tests tolerate; the `ui` map specs
+	// still time out on the 3-vCPU macOS runner with three, so CI uses two.
 	workers: Number(
 		process.env.WOBBLE_E2E_WORKERS ?? (isUi ? (process.env.CI ? 2 : 3) : isRegular ? 2 : 1)
 	),
@@ -105,27 +107,18 @@ export default defineConfig({
 		? [['list'], ['json', { outputFile: join(suiteDir, 'results.json') }]]
 		: 'list',
 	use: {
-		baseURL: `http://127.0.0.1:${isUi ? uiPort : port}`,
+		baseURL: `http://127.0.0.1:${port}`,
 		trace: 'retain-on-failure'
 	},
 	// The suites drive the Rust core: `npm run build` produces the static SPA and the dev
 	// shim serves it together with `handle()` on the one origin the client fetches from.
-	webServer: isUi
-		? {
-				// The `ui` suite answers `/api/` from recordings: serve the static SPA (adapter-static
-				// writes `index.html` as the fallback for deep links) with no Rust core.
-				command: `${process.env.WOBBLE_E2E_REUSE_BUILD === '1' ? '' : 'npm run build && '}npx vite preview --host 127.0.0.1 --port ${uiPort} --strictPort`,
-				url: `http://127.0.0.1:${uiPort}/workers`,
-				reuseExistingServer: false,
-				timeout: Number(process.env.WOBBLE_E2E_SERVER_TIMEOUT ?? 300_000)
-			}
-		: {
-				command: `rm -f "${databasePath}" "${databasePath}-shm" "${databasePath}-wal" "${databasePath}-journal" && npm run build && WOBBLE_DB_PATH="${databasePath}" WOBBLE_SHIM_PORT=${port} WOBBLE_SYNC_FIXTURE=1 WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`,
-				url: `http://127.0.0.1:${port}/workers`,
-				// `scripts/e2e-server.sh` serves a prebuilt app; set WOBBLE_E2E_REUSE=1 to use it.
-				reuseExistingServer: process.env.WOBBLE_E2E_REUSE === '1',
-				timeout: Number(process.env.WOBBLE_E2E_SERVER_TIMEOUT ?? 300_000)
-			},
+	webServer: {
+		command: `rm -f "${databasePath}" "${databasePath}-shm" "${databasePath}-wal" "${databasePath}-journal" && ${build}WOBBLE_DB_PATH="${databasePath}" WOBBLE_SHIM_PORT=${port} WOBBLE_SYNC_FIXTURE=1 WOBBLE_STATIC_DIR=build cargo run -p wobble-dev-shim`,
+		url: `http://127.0.0.1:${port}/workers`,
+		// `scripts/e2e-server.sh` serves a prebuilt app; set WOBBLE_E2E_REUSE=1 to use it.
+		reuseExistingServer: !isUi && process.env.WOBBLE_E2E_REUSE === '1',
+		timeout: Number(process.env.WOBBLE_E2E_SERVER_TIMEOUT ?? 300_000)
+	},
 	projects: isUi
 		? [{ name: 'ui', use: { ...devices['Desktop Chrome'] } }]
 		: [
