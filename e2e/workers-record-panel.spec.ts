@@ -2177,6 +2177,31 @@ test('adding a Relationship shows on both workers, and Undo takes it off both', 
 	await expect(ada.getByRole('button', { name: 'Grace Hopper, Supporter' })).toBeHidden();
 });
 
+test('a Relationship put back by Undo is marked on the map as a new one', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+	await selectWorker(page, 'Ada Lovelace');
+	const ada = inspector(page, 'Ada Lovelace');
+	const chip = ada.getByRole('button', { name: 'Grace Hopper, Supporter' });
+
+	await ada.getByRole('button', { name: 'Add relationship' }).click();
+	await editor(page)
+		.getByRole('button', { name: /^Grace Hopper/ })
+		.click();
+	await expect(chip).toBeVisible();
+	// Removing it drops the mark the add left, so only the Undo can set it again.
+	await ada.getByRole('button', { name: 'Remove relationship with Grace Hopper' }).click();
+	await expect(chip).toBeHidden();
+	await page.getByTestId('status-line').getByRole('button', { name: 'Undo' }).click();
+	await expect(chip).toBeVisible();
+
+	// The mark lives in the running page, so the map is reached without a reload.
+	await page.getByRole('link', { name: 'Mapping', exact: true }).first().click();
+	await page.locator('path[data-tie-cued="true"]').waitFor({ state: 'attached' });
+});
+
 test('the add list leaves out the worker and their relationships, filters by name and shows the first Category answer', async ({
 	page,
 	request

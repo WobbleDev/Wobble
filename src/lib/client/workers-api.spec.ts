@@ -87,7 +87,7 @@ describe('importing contacts', () => {
 });
 
 describe('creating a Worker with its Attributes', () => {
-	it('posts the whole-record body with the chosen Attributes', async () => {
+	it('posts the whole-record body with the chosen Attributes, and answers the edit number', async () => {
 		const worker = {
 			id: 'w1',
 			name: 'Ada Lovelace',
@@ -100,12 +100,14 @@ describe('creating a Worker with its Attributes', () => {
 			relationships: [],
 			notes: []
 		};
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ worker }, 201));
+		const reply = jsonResponse({ worker }, 201);
+		reply.headers.set('x-wobble-edit', '4');
+		const fetchMock = vi.fn().mockResolvedValue(reply);
 		vi.stubGlobal('fetch', fetchMock);
 
 		await expect(createWorker('Ada Lovelace', { 'a-department': 'd-front' })).resolves.toEqual({
-			...worker,
-			attributes: {}
+			worker,
+			edit: 4
 		});
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/workers',

@@ -6,31 +6,47 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use super::record::{Fold, Row};
-use crate::assembly::read_worker;
+use crate::assembly::{read_worker, read_workers};
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
-use crate::sync::capture::{capture_worksite_mutation, worker_to_update};
+use crate::sync::capture::{capture_worksite_mutation, project_document, worker_to_update};
 use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
 
 /// Tells Sync what `rows` changed and `folds` merged, in the caller's transaction: one capture
 /// per Worksite. An edit belongs to one Worksite, so its merges do too.
 pub(super) fn tell_sync(conn: &Connection, rows: &[Row], folds: &[Fold]) -> Result<()> {
+    // A deleted Worker can no longer say which Worksite its links belonged to.
+    let gone: BTreeMap<&str, &str> = rows
+        .iter()
+        .filter(|row| row.table() == "workers" && row.new.is_none())
+        .map(|row| (row.id(0), row.id(1)))
+        .collect();
     let mut by_worksite: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
     for row in rows {
         let worksite = match row.table() {
             "worksites" => row.id(0).to_owned(),
             "workers" | "agitations" | "languages" | "saved_views" => row.id(1).to_owned(),
             // A link belongs to the Worksite of its Worker.
-            _ => worksite_of(conn, row.id(0))?,
+            _ => match gone.get(row.id(0)) {
+                Some(worksite) => (*worksite).to_owned(),
+                None => worksite_of(conn, row.id(0))?,
+            },
         };
         by_worksite.entry(worksite).or_default().push(row);
     }
     for (worksite, rows) in by_worksite {
+        let mut brought_back = false;
         capture_worksite_mutation(conn, &worksite, |crdt| {
             tell_folds(crdt, folds)?;
-            tell(conn, crdt, &worksite, &rows)
+            brought_back = tell(conn, crdt, &worksite, &rows)?;
+            Ok(())
         })?;
+        // Another device may have edited a Worker while it was deleted here, so what is
+        // stored becomes what the document holds, not what the Undo wrote.
+        if brought_back {
+            project_document(conn, &worksite)?;
+        }
     }
     Ok(())
 }
@@ -47,24 +63,40 @@ fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     Ok(())
 }
 
-fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -> Result<()> {
-    // A Worker the document has never held is sent whole: its changed fields alone would
-    // leave a partial Worker there.
-    let mut edited = BTreeSet::new();
+/// Answers whether this brought back a Worker the document held as deleted.
+fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -> Result<bool> {
+    let (mut edited, mut added) = (BTreeSet::new(), BTreeSet::new());
+    // The Workers whose links stay as the document holds them: a deleted one keeps them
+    // there, and one that comes back may have had them changed by another device since.
+    let mut as_held = BTreeSet::new();
     for row in rows {
         if belongs_to_worker(row.table())? {
             edited.insert(row.id(0));
         }
-    }
-    let mut sent_whole = BTreeSet::new();
-    for id in edited {
-        if crdt.extract_raw_worker(id).is_none() {
-            let scope = find_worksite(conn, worksite)?;
-            let worker = read_worker(conn, &scope, id)?.ok_or_else(|| not_sent("workers"))?;
-            crdt.upsert_worker(id, &worker_to_update(&worker))?;
-            sent_whole.insert(id);
+        if row.table() == "workers" && row.new.is_none() {
+            crdt.delete_worker(row.id(0))?;
+            as_held.insert(row.id(0));
+        } else if row.table() == "workers" && row.old.is_none() {
+            added.insert(row.id(0));
         }
     }
+    // A Worker the document has never held is sent whole: its changed fields alone would
+    // leave a partial Worker there.
+    let mut sent_whole = BTreeSet::new();
+    let mut brought_back = false;
+    for id in edited {
+        if as_held.contains(id) {
+            continue;
+        }
+        if crdt.extract_raw_worker(id).is_none() {
+            sent_whole.insert(id);
+        } else if added.contains(id) {
+            crdt.restore_worker(id)?;
+            as_held.insert(id);
+            brought_back = true;
+        }
+    }
+    send_whole(conn, crdt, worksite, &sent_whole)?;
 
     for row in rows {
         let present = row.new.is_some();
@@ -79,8 +111,12 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             },
             "worksites" => tell_worksite(crdt, row)?,
             "saved_views" => tell_saved_view(conn, crdt, worksite, row)?,
-            "worker_relationships" => crdt.set_relationship(row.id(0), row.id(1), present)?,
-            _ if sent_whole.contains(row.id(0)) => {}
+            "worker_relationships" => {
+                if !as_held.contains(row.id(0)) && !as_held.contains(row.id(1)) {
+                    crdt.set_relationship(row.id(0), row.id(1), present)?
+                }
+            }
+            _ if sent_whole.contains(row.id(0)) || as_held.contains(row.id(0)) => {}
             "workers" => tell_worker(crdt, row)?,
             "worker_attribute_values" => tell_attribute_value(crdt, row)?,
             "worker_agitations" => {
@@ -91,6 +127,34 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             }
             table => return Err(not_sent(table)),
         }
+    }
+    Ok(brought_back)
+}
+
+/// Sends these Workers as they are stored. For an import, one read of the whole Worksite is far
+/// quicker than one read for each of them.
+fn send_whole(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    ids: &BTreeSet<&str>,
+) -> Result<()> {
+    let Some(first) = ids.first() else {
+        return Ok(());
+    };
+    let scope = find_worksite(conn, worksite)?;
+    let workers = if ids.len() == 1 {
+        read_worker(conn, &scope, first)?.into_iter().collect()
+    } else {
+        read_workers(conn, &scope)?
+    };
+    let mut left = ids.len();
+    for worker in workers.iter().filter(|w| ids.contains(w.id.as_str())) {
+        crdt.upsert_worker(&worker.id, &worker_to_update(worker))?;
+        left -= 1;
+    }
+    if left > 0 {
+        return Err(not_sent("workers"));
     }
     Ok(())
 }
@@ -155,10 +219,6 @@ fn tell_saved_view(
 }
 
 fn tell_worker(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
-    // Creating and deleting a Worker do not come through `save` yet.
-    if row.old.is_none() || row.new.is_none() {
-        return Err(not_sent(row.table()));
-    }
     let id = row.id(0);
     for (column, old, new) in row.changed() {
         match column {

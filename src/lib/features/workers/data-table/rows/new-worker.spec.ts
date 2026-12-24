@@ -15,7 +15,7 @@ function setup(overrides: Setup = {}) {
 		create: vi.fn(async (name: string) => {
 			calls.push('create');
 			if (overrides.createFails) throw new Error('refused');
-			return worker('new-1', name);
+			return { worker: worker('new-1', name), edit: 7 };
 		}),
 		refresh: vi.fn(async () => {
 			calls.push('refresh');
@@ -69,11 +69,7 @@ describe('the New Worker placeholder', () => {
 		await flow.create('Ada', {});
 		expect(calls).toEqual(['flush', 'reveal', 'create', 'refresh', 'openCreated', 'report:true']);
 		expect(flow.open).toBe(false);
-		expect(host.reportAdded).toHaveBeenCalledWith(
-			'Ada',
-			true,
-			expect.objectContaining({ id: 'new-1' })
-		);
+		expect(host.reportAdded).toHaveBeenCalledWith('Ada', true, 7);
 	});
 
 	it('keeps the placeholder and what was typed when the core refuses the create', async () => {

@@ -1234,6 +1234,14 @@ impl WorksiteCrdt {
         Ok(())
     }
 
+    /// Takes back [`Self::delete_worker`]. Everything the document holds for the Worker is
+    /// still there.
+    pub(crate) fn restore_worker(&self, worker_id: &str) -> Result<()> {
+        let w = get_or_create_submap(&self.doc.get_map(ROOT_WORKERS), worker_id)?;
+        w.insert("deleted", false).map_err(map_err)?;
+        Ok(())
+    }
+
     pub fn delete_worker(&self, worker_id: &str) -> Result<()> {
         let workers = self.doc.get_map(ROOT_WORKERS);
         let w = get_or_create_submap(&workers, worker_id)?;

@@ -143,6 +143,12 @@ where
 /// CRDT bytes per delta, leaving room under the envelope cap for parents and the signature.
 const MAX_DELTA_CRDT_BYTES: usize = 1536 * 1024;
 
+/// Stores what the Sync document holds for a Worksite, in the caller's transaction.
+pub(crate) fn project_document(conn: &Connection, worksite_id: &str) -> Result<()> {
+    let raw = load_crdt(conn, worksite_id)?.extract_raw_state()?;
+    project_to_sqlite(conn, worksite_id, &canonicalize(&raw))
+}
+
 /// Converts a read-model [`crate::assembly::Worker`] into a [`crate::service::WorkerUpdate`]
 /// for emitting explicit CRDT worker mutations.
 pub(crate) fn worker_to_update(worker: &crate::assembly::Worker) -> crate::service::WorkerUpdate {

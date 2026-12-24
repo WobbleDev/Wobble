@@ -182,13 +182,19 @@ impl Row {
             .execute(params_from_iter(values));
         match done {
             Ok(1) => Ok(true),
-            // A row the edit added that is already gone needs nothing.
-            Ok(_) => Ok(self.old.is_none() && !self.exists(conn)?),
+            // A row the edit added that is already gone needs nothing. A Worker, Agitation or
+            // Language may be gone because it was merged into another, which keeps what it
+            // held, so of those Undo cannot say that it took the addition back.
+            Ok(_) => Ok(self.old.is_none() && !self.can_merge() && !self.exists(conn)?),
             Err(error) if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) => {
                 Ok(false)
             }
             Err(error) => Err(error.into()),
         }
+    }
+
+    fn can_merge(&self) -> bool {
+        matches!(self.table.name, "workers" | "agitations" | "languages")
     }
 
     fn exists(&self, conn: &Connection) -> Result<bool> {
