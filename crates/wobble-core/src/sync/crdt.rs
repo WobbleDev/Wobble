@@ -1564,8 +1564,10 @@ mod hardening {
             name: id.into(),
             ..Default::default()
         };
-        let mut raw = RawCrdtState::default();
-        raw.workers = vec![worker("kept"), worker("dup")];
+        let mut raw = RawCrdtState {
+            workers: vec![worker("kept"), worker("dup")],
+            ..Default::default()
+        };
         raw.workers[1].merged_into = Some("kept".into());
         let edited = RawWorker {
             phone: "123".into(),
