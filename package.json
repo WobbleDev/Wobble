@@ -39,6 +39,7 @@
 		"check:app": "node scripts/check-app.mjs",
 		"context": "node scripts/context.ts",
 		"handoff": "node scripts/handoff.ts",
+		"scratch:clean": "node scripts/scratch-clean.ts",
 		"preview:scenario": "node scripts/preview-scenario.ts",
 		"test:mapping": "npm run test:mapping:unit && scripts/e2e-all.sh mapping",
 		"test:mapping:unit": "npm run i18n:compile && vitest run --tags-filter mapping --maxWorkers=1 --no-file-parallelism"
