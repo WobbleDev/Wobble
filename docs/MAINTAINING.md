@@ -249,7 +249,8 @@ Three files: `src/lib/shell/navigation-rail.svelte` (the control),
 
 1. Write `fn name(ctx: &Ctx, input: Input) -> Answer<Output>` in `crates/wobble-core/src/handlers/`.
 2. Input and output derive `serde` and `ts-rs`; the input also has `deny_unknown_fields`.
-3. Add one line to `actions` in `crates/wobble-core/src/actions.rs`: `read`, or `save` if it changes data.
+3. Add one line to `actions` in `crates/wobble-core/src/actions.rs`: `read`, `save` for an edit to the
+   Worksite, or `change` or `replace` (its comment says when). This decides what Sync does.
 4. Run `npm run gen:types`, then call `core.name(input)` from `#lib/client/generated/core.ts`.
 
 ## Where to look when you are stuck

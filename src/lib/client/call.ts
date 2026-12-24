@@ -10,6 +10,14 @@ import { isTauriTransport } from './transport.ts';
  * A refusal or failure throws an `ApiError` with the core's code and message.
  */
 export async function call<T>(action: string, input: unknown): Promise<T> {
+	return (await save<T>(action, input)).value;
+}
+
+/** What a save answers: its value, and the number Undo takes, or null if there is no Undo. */
+export type Saved<T> = { value: T; edit: number | null };
+
+/** `call` for a save, which also answers the edit's number. */
+export async function save<T>(action: string, input: unknown): Promise<Saved<T>> {
 	const request = {
 		action,
 		input,
@@ -19,11 +27,11 @@ export async function call<T>(action: string, input: unknown): Promise<T> {
 	const reply = isTauriTransport() ? await invokeCall(request) : await postCall(request);
 
 	if (typeof reply === 'object' && reply !== null) {
-		if ('value' in reply) return reply.value as T;
+		if ('value' in reply) return reply as Saved<T>;
 		const code = readErrorCode(reply);
 		if (code !== undefined) {
 			const message = 'message' in reply ? String(reply.message) : code;
-			throw new ApiError(undefined, message, code, reply);
+			throw new ApiError(undefined, message, code, 'details' in reply ? reply.details : undefined);
 		}
 	}
 	throw new Error('Server returned an invalid response.');

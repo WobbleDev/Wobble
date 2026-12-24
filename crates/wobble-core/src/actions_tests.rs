@@ -98,6 +98,8 @@ fn a_save_naming_a_missing_worksite_is_refused_and_a_read_falls_back() {
     let first = first_worksite(&db);
     let gone = create_worksite(db.conn(), &ids).unwrap().id;
     delete_worksite(db.conn(), &gone).unwrap();
+    // Something to read, or an empty answer would pass for the fallback.
+    send(&db, &ids, "addLanguage", json!({ "name": "Breton" }));
     let before = languages(&db, &ids);
 
     let save = call(
@@ -125,9 +127,115 @@ fn no_two_actions_have_the_same_name() {
         fn save<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
             self.0.push(name);
         }
+        fn change<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push(name);
+        }
+        fn replace<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push(name);
+        }
     }
     let mut names = Names(Vec::new());
     actions(&mut names);
     let unique: BTreeSet<_> = names.0.iter().collect();
     assert_eq!(unique.len(), names.0.len(), "{:?}", names.0);
+}
+
+fn undo_it(ctx: &Ctx, edit: u64) -> Answer<()> {
+    edits::undo(ctx.db, &ctx.locale, edit)?;
+    Ok(())
+}
+
+#[test]
+fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
+    fn new_worksite(ctx: &Ctx, _: ()) -> Answer<String> {
+        Ok(create_worksite(ctx.db.conn(), &ctx.ids)?.id)
+    }
+    fn delete(ctx: &Ctx, _: ()) -> Answer<bool> {
+        let id = &ctx.worksite.as_ref().expect("a Worksite").id;
+        Ok(delete_worksite(ctx.db.conn(), id)?)
+    }
+    let (db, ids) = seeded();
+    let before = languages(&db, &ids);
+    let added = send(&db, &ids, "addLanguage", json!({ "name": "Welsh" }));
+    let undone = dispatch(
+        |a| a.change("undo", undo_it),
+        &db,
+        named("undo", added["edit"].clone(), None),
+        &ids,
+    );
+    assert!(matches!(undone, Reply::Done { edit: None, .. }));
+    assert_eq!(languages(&db, &ids), before);
+
+    let edit = send(&db, &ids, "addLanguage", json!({ "name": "Welsh" }))["edit"].take();
+    let gone = dispatch(
+        |a| a.replace("delete", delete),
+        &db,
+        named("delete", Value::Null, None),
+        &ids,
+    );
+    assert!(matches!(gone, Reply::Done { .. }));
+    let expired = edits::undo(&db, "en", edit.as_u64().unwrap()).unwrap();
+    assert_eq!(expired, edits::Undone::Expired);
+
+    // With no Worksite left, a change still runs.
+    let made = dispatch(
+        |a| a.change("create", new_worksite),
+        &db,
+        named("create", Value::Null, None),
+        &ids,
+    );
+    assert!(matches!(made, Reply::Done { .. }));
+}
+
+#[test]
+fn each_kind_tells_sync_what_to_do() {
+    fn nothing(_: &Ctx, _: ()) -> Answer<()> {
+        Ok(())
+    }
+    fn list(a: &mut Find) {
+        a.read("read", nothing);
+        a.save("save", nothing);
+        a.change("change", nothing);
+        a.replace("replace", nothing);
+    }
+    for (name, effect) in [
+        ("read", Effect::Read),
+        ("save", Effect::Save),
+        ("change", Effect::Save),
+        ("replace", Effect::ReplacesData),
+    ] {
+        assert_eq!(find(list, name), Some((name, effect)));
+    }
+}
+
+#[test]
+#[should_panic(expected = "is listed as a read, but it wrote")]
+fn a_read_that_writes_fails_its_test() {
+    let (db, ids) = seeded();
+    dispatch(
+        |a| a.read("addLanguage", vocabulary::add_language),
+        &db,
+        named("addLanguage", json!({ "name": "Welsh" }), None),
+        &ids,
+    );
+}
+
+#[test]
+fn an_action_gets_the_language_of_the_call_or_english() {
+    fn language(ctx: &Ctx, _: ()) -> Answer<String> {
+        Ok(ctx.locale.clone())
+    }
+    let (db, ids) = seeded();
+    for (locale, expected) in [
+        (Some(" es-419 "), "es-419"),
+        (Some(" "), "en"),
+        (None, "en"),
+    ] {
+        let call = Call {
+            locale: locale.map(str::to_owned),
+            ..named("language", Value::Null, None)
+        };
+        let reply = dispatch(|a| a.read("language", language), &db, call, &ids);
+        assert!(matches!(reply, Reply::Done { value, .. } if value == json!(expected)));
+    }
 }

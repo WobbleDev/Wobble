@@ -12,7 +12,12 @@ use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
 use crate::{edits, Error};
 
-/// Every action, once. A `read` changes nothing. A `save` runs inside [`edits::save_value`].
+/// Every action, once. How it is listed decides what Sync does around it:
+/// - `read` changes nothing.
+/// - `save` edits the Worksite inside [`edits::save_value`], so Undo and Sync both get it.
+/// - `change` writes in its own transaction (Undo itself, a new Worksite, settings, a backup).
+///   It runs without a Worksite too, so one that needs it refuses for itself.
+/// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
 fn actions(a: &mut impl Actions) {
     a.read("listAgitations", vocabulary::list_agitations);
     a.save("addAgitation", vocabulary::add_agitation);
@@ -46,12 +51,20 @@ pub(crate) type Answer<T> = Result<T, Failure>;
 pub(crate) trait Actions {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
+    // The first action of each kind takes its `allow` out.
+    #[allow(dead_code)]
+    fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
+    #[allow(dead_code)]
+    fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
 }
 
-/// What an action works with. `worksite` is the Active Worksite, which a save always has.
+/// What an action works with. `worksite` is the Active Worksite, which a `save` always has. In a
+/// `change` or `replace` it is None when the page named one that is gone.
 pub(crate) struct Ctx<'a> {
     pub db: &'a Db,
     pub worksite: Option<Worksite>,
+    /// The language the organizer is writing in, "en" when the call names none.
+    pub locale: String,
     pub ids: Ids<'a>,
 }
 
@@ -159,6 +172,12 @@ impl Actions for Find<'_> {
     fn save<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
         self.see(name, Effect::Save);
     }
+    fn change<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+        self.see(name, Effect::Save);
+    }
+    fn replace<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+        self.see(name, Effect::ReplacesData);
+    }
 }
 
 fn find(list: impl FnOnce(&mut Find), name: &str) -> Option<(&'static str, Effect)> {
@@ -208,19 +227,18 @@ fn dispatch<'a>(
 }
 
 impl<'a> Dispatch<'a> {
-    fn context(&self, saves: bool) -> Answer<Ctx<'a>> {
-        // A save that names a Worksite which is gone must not land in another one.
-        let worksite =
-            resolve_named_worksite(self.db.conn(), self.call.worksite.as_deref(), !saves)?;
-        if saves && worksite.is_none() {
-            return Err(Failure::new(
-                "no_active_worksite",
-                "There is no Active Worksite.",
-            ));
-        }
+    fn context(&self, is_read: bool) -> Answer<Ctx<'a>> {
+        let locale = self.call.locale.as_deref().map(str::trim);
+        let locale = locale.filter(|locale| !locale.is_empty()).unwrap_or("en");
         Ok(Ctx {
             db: self.db,
-            worksite,
+            // A write that names a Worksite which is gone must not land in another one.
+            worksite: resolve_named_worksite(
+                self.db.conn(),
+                self.call.worksite.as_deref(),
+                is_read,
+            )?,
+            locale: locale.to_owned(),
             ids: Ids(self.ids),
         })
     }
@@ -228,6 +246,14 @@ impl<'a> Dispatch<'a> {
     fn input<I: Input>(&mut self) -> Answer<I> {
         serde_json::from_value(self.call.input.take())
             .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
+    }
+
+    #[allow(dead_code)]
+    fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
+        answer(self.context(false).and_then(|ctx| {
+            let input = self.input()?;
+            Ok((run(&ctx, input)?, None))
+        }))
     }
 }
 
@@ -244,10 +270,17 @@ impl Actions for Dispatch<'_> {
         if name != self.call.action {
             return;
         }
-        let done = self.context(false).and_then(|ctx| {
+        let before = self.db.conn().total_changes();
+        let done = self.context(true).and_then(|ctx| {
             let input = self.input()?;
             Ok((run(&ctx, input)?, None))
         });
+        // Sync is never told of a read, so what it wrote would stay on this device.
+        debug_assert_eq!(
+            before,
+            self.db.conn().total_changes(),
+            "{name} is listed as a read, but it wrote"
+        );
         self.reply = Some(answer(done));
     }
 
@@ -255,13 +288,32 @@ impl Actions for Dispatch<'_> {
         if name != self.call.action {
             return;
         }
-        let done = self.context(true).and_then(|ctx| {
+        let done = self.context(false).and_then(|ctx| {
+            if ctx.worksite.is_none() {
+                return Err(Failure::new(
+                    "no_active_worksite",
+                    "There is no Active Worksite.",
+                ));
+            }
             let input = self.input()?;
-            let locale = self.call.locale.as_deref().map(str::trim);
-            let locale = locale.filter(|locale| !locale.is_empty()).unwrap_or("en");
-            edits::save_value(ctx.db, locale, || run(&ctx, input))
+            edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));
+    }
+
+    fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>) {
+        if name == self.call.action {
+            self.reply = Some(self.write(run));
+        }
+    }
+
+    fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>) {
+        if name == self.call.action {
+            // What an Undo would restore is about to go.
+            self.db.set_merge_snapshot(None);
+            self.db.history().borrow_mut().clear();
+            self.reply = Some(self.write(run));
+        }
     }
 }
 

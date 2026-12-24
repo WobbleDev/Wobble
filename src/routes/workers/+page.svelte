@@ -76,8 +76,8 @@
 		return deleteWorkerRequest(workerId);
 	}
 
-	function createAgitation(text: string): Promise<Agitation> {
-		return core.addAgitation({ text });
+	async function createAgitation(text: string): Promise<Agitation> {
+		return (await core.addAgitation({ text })).value;
 	}
 
 	function createWorker(name: string, attributes: WorkerAttributeValues) {

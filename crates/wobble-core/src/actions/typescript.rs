@@ -21,7 +21,7 @@ impl TypeVisitor for Imports<'_> {
 }
 
 impl Write {
-    fn line<I: Input, O: Output>(&mut self, name: &str) {
+    fn line<I: Input, O: Output>(&mut self, name: &str, send: &str) {
         let config = Config::from_env();
         let mut imports = Imports(&config, &mut self.imports);
         imports.visit::<I>();
@@ -30,17 +30,23 @@ impl Write {
         O::visit_generics(&mut imports);
         let (input, output) = (I::name(&config), O::name(&config));
         self.lines.push(format!(
-            "\t{name}: (input: {input}) => call<{output}>('{name}', input)"
+            "\t{name}: (input: {input}) => {send}<{output}>('{name}', input)"
         ));
     }
 }
 
 impl Actions for Write {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
-        self.line::<I, O>(name);
+        self.line::<I, O>(name, "call");
     }
     fn save<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
-        self.line::<I, O>(name);
+        self.line::<I, O>(name, "save");
+    }
+    fn change<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+        self.line::<I, O>(name, "call");
+    }
+    fn replace<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+        self.line::<I, O>(name, "call");
     }
 }
 
@@ -55,7 +61,7 @@ fn export_bindings_core() {
         .collect();
     let text = format!(
         "// Generated from the list in crates/wobble-core/src/actions.rs. Do not edit.\n\
-         import {{ call }} from '../call.ts';\n{imports}\n\
+         import {{ call, save }} from '../call.ts';\n{imports}\n\
          export const core = {{\n{}\n}};\n",
         write.lines.join(",\n")
     );

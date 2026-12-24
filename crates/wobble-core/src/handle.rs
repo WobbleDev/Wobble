@@ -400,7 +400,8 @@ impl App {
     /// Runs one action. The log names the action and the failure's code, never the input.
     pub fn call(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {
         let name = actions::listed_name(&call.action);
-        let saves = actions::action_effect(&call.action) == Some(actions::Effect::Save);
+        let effect = actions::action_effect(&call.action);
+        let saves = effect.is_some_and(|effect| effect != actions::Effect::Read);
         let reply = self.run_action(call, id_source);
         if let Some(log) = &self.log {
             crate::handlers::diagnostics::log_action(log, name, saves, &reply);
