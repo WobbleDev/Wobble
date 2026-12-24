@@ -117,6 +117,7 @@ fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
             "worker" => {
                 // Merging into a Worker that came back settles that they stay.
                 keep_apart(crdt, &fold.kept)?;
+                settle_merged_both_ways(crdt, &fold.folded)?;
                 crdt.record_merge_copy(&fold.folded)?;
                 crdt.set_worker_field(&fold.folded, "merged_into", &fold.kept)?
             }
@@ -133,24 +134,44 @@ fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
 /// again if an edit made them read as they were merged, or join them by mistake to a Worker
 /// merged into them. Two Workers merged into each other keep theirs, which is what joins them.
 fn keep_apart(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
-    let target = |id: &str| {
-        crdt.extract_raw_worker(id)
-            .and_then(|held| held.merged_into)
-    };
-    let Some(mut next) = target(id) else {
-        return Ok(());
-    };
-    let mut seen = BTreeSet::new();
-    while next != id && seen.insert(next.clone()) {
-        match target(&next) {
-            Some(further) => next = further,
-            None => break,
-        }
-    }
-    if next != id {
+    if merge_target(crdt, id).is_some()
+        && merged_both_ways(crdt, id, merge_target(crdt, id)).is_empty()
+    {
         crdt.set_worker_field(id, "merged_into", "")?;
     }
     Ok(())
+}
+
+/// Before a Worker is deleted or merged on: whoever was merged into each other with them no
+/// longer is, so each gets a copy as they are now, or the values the merges gave them would bring
+/// them back.
+fn settle_merged_both_ways(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
+    for other in merged_both_ways(crdt, id, merge_target(crdt, id)) {
+        crdt.record_merge_copy(&other)?;
+    }
+    Ok(())
+}
+
+/// The other Workers in a loop of merges that leaves `id` through `next` and comes back to them.
+/// None if it does not come back.
+fn merged_both_ways(crdt: &WorksiteCrdt, id: &str, mut next: Option<String>) -> Vec<String> {
+    let mut others = Vec::new();
+    while let Some(at) = next {
+        if at == id {
+            return others;
+        }
+        if others.contains(&at) {
+            break;
+        }
+        next = merge_target(crdt, &at);
+        others.push(at);
+    }
+    Vec::new()
+}
+
+fn merge_target(crdt: &WorksiteCrdt, id: &str) -> Option<String> {
+    let held = crdt.extract_raw_worker(id)?;
+    held.merged_into.filter(|_| !held.deleted)
 }
 
 /// Answers whether this brought back a Worker the document held as deleted or merged away.
@@ -178,6 +199,7 @@ fn tell(
                 .iter()
                 .any(|fold| fold.kind == "worker" && fold.folded == row.id(0));
             if !merged {
+                settle_merged_both_ways(crdt, row.id(0))?;
                 crdt.delete_worker(row.id(0))?;
                 links_held.insert(row.id(0));
             }
@@ -199,7 +221,11 @@ fn tell(
             continue;
         };
         if unmerged == Some(id) {
-            crdt.set_worker_field(id, "merged_into", "")?;
+            // The merge may have taken them out of a loop, which their copy still names.
+            let mut earlier = held.merges_before().into_iter();
+            let earlier =
+                earlier.find(|to| !merged_both_ways(crdt, id, Some(to.clone())).is_empty());
+            crdt.set_worker_field(id, "merged_into", &earlier.unwrap_or_default())?;
             as_held.insert(id);
             brought_back = true;
         } else if added.contains(id) {

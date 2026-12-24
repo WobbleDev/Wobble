@@ -449,6 +449,43 @@ fn two_devices_that_merge_the_same_pair_end_with_one_worker() {
     }
 }
 
+/// Merged into each other, each holds more than it did when the other device copied it, so a
+/// plain comparison would bring the hidden one back once the one shown is gone.
+#[test]
+fn two_workers_merged_into_each_other_stay_one_when_the_one_shown_goes() {
+    for deleted in [true, false] {
+        let d = duplicates();
+        // Not heard of by the first device, so only the hidden Worker may hold it.
+        edit_duplicate(&d, "email");
+        merge(&d.a, &d.keep, &d.fold);
+        merge(&d.b, &d.fold, &d.keep);
+        settle(&d.a, &d.b);
+        let before = shown(&d.a);
+        let one = before.iter().map(|(id, _)| id).find(|id| **id != d.third);
+        let one = one.unwrap();
+
+        let gone = |peer: &Peer| {
+            if deleted {
+                let path = format!("/api/workers/{one}");
+                number(&call(peer, "DELETE", &path, None))
+            } else {
+                merge(peer, &d.third, one)
+            }
+        };
+        let edit = gone(&d.a);
+        settle(&d.a, &d.b);
+        for peer in [&d.a, &d.b] {
+            assert_eq!(shown(peer).len(), 1, "deleted: {deleted}");
+        }
+
+        assert_eq!(undo(&d.a, edit), restored(), "deleted: {deleted}");
+        settle(&d.a, &d.b);
+        for peer in [&d.a, &d.b] {
+            assert_eq!(shown(peer), before, "deleted: {deleted}");
+        }
+    }
+}
+
 /// The duplicate had only a name, so only the Sync document says where else it went.
 #[test]
 fn undo_does_not_take_back_another_devices_merge_of_the_same_duplicate() {

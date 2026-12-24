@@ -238,6 +238,15 @@ pub struct RawWorker {
     pub notes: Vec<RawWorkerNote>,
 }
 
+impl RawWorker {
+    /// Whom the copies stored by merges say this Worker was merged into before.
+    pub(crate) fn merges_before(&self) -> Vec<String> {
+        let copies = self.merged_as.iter();
+        let copies = copies.filter_map(|copy| serde_json::from_str::<RawWorker>(copy).ok());
+        copies.filter_map(|copy| copy.merged_into).collect()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RawSavedView {
     pub id: String,
