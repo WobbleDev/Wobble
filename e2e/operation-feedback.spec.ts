@@ -285,14 +285,14 @@ test('a bulk Undo restores the Workers nobody has assessed again since', async (
 	}
 });
 
-test('a bulk Delete reports completion with no Undo', async ({ page, request }) => {
+test('a bulk Delete reports completion and offers Undo', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 	await checkbox(page, 'Ada Lovelace').check();
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Delete' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
 
 	await expect(statusLine(page)).toContainText('1 worker deleted');
-	await expect(undoButton(page)).toHaveCount(0);
+	await expect(undoButton(page)).toHaveCount(1);
 });
 
 test('a submenu closed and reopened keeps the parent in place and takes input', async ({

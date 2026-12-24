@@ -29,6 +29,8 @@ export type BulkEndpoints = {
 type Edit = {
 	/** The Workers it changes, so their rows can be confirmed after the write and an Undo. */
 	workerIds: readonly string[];
+	/** A deletion: the rows are gone after the write and back after its Undo. */
+	removes?: boolean;
 	/** Saves, and answers the edit's number; nothing when the change cannot be taken back. */
 	apply: () => Promise<EditNumber | void>;
 	/** Reloads the Workers table. Run after the write, never as part of it. */
@@ -153,7 +155,7 @@ async function runEdit(edit: Edit): Promise<DataTableEditReport> {
 
 	return {
 		message: edit.summary,
-		...(workerIds.length > 0 ? { changedWorkerIds: workerIds } : {}),
+		...(workerIds.length > 0 && !edit.removes ? { changedWorkerIds: workerIds } : {}),
 		...(refreshError ? { refreshError, retryRefresh: () => refresh() } : {}),
 		...(undo
 			? {
@@ -168,17 +170,27 @@ async function runEdit(edit: Edit): Promise<DataTableEditReport> {
 }
 
 /** One Worker's change. */
-export type SingleEdit = Pick<Edit, 'apply' | 'refresh' | 'summary' | 'fallback' | 'onUndone'> & {
+export type SingleEdit = Pick<
+	Edit,
+	'apply' | 'refresh' | 'summary' | 'fallback' | 'onUndone' | 'removes'
+> & {
 	/** Optional worker ID so post-refresh highlights and Undo returns can target the exact row. */
 	workerId?: string;
 	/** Names the Worker when an Undo finds a newer value and leaves it. */
 	workerName: string;
 };
 
-function forOneWorker({ workerId, workerName }: Pick<SingleEdit, 'workerId' | 'workerName'>) {
+function forOneWorker({
+	workerId,
+	workerName,
+	removes
+}: Pick<SingleEdit, 'workerId' | 'workerName' | 'removes'>) {
 	return {
 		workerIds: workerId ? [workerId] : [],
-		keptMessage: () => m.workers_undo_kept({ worker: workerName })
+		keptMessage: () =>
+			removes
+				? m.workers_undo_delete_kept({ worker: workerName })
+				: m.workers_undo_kept({ worker: workerName })
 	};
 }
 
@@ -325,17 +337,21 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			);
 		},
 
-		/** Deletes the selection, all of it or none. It offers no Undo. */
+		/** Deletes the selection, all of it or none. */
 		deleteWorkers(workers: readonly Worker[]): Promise<DataTableEditReport> {
 			return runEdit({
-				workerIds: [],
-				apply: async () => {
-					await endpoints.saveBatch(workers.map((worker) => ({ id: worker.id, delete: true })));
-				},
+				workerIds: workers.map((worker) => worker.id),
+				removes: true,
+				apply: () =>
+					endpoints.saveBatch(workers.map((worker) => ({ id: worker.id, delete: true }))),
 				refresh: endpoints.refresh,
 				reloadIfRefused: true,
 				summary: copy.deleted(workers.length),
-				fallback: copy.deleteFailed(workers.length)
+				fallback: copy.deleteFailed(workers.length),
+				keptMessage: (restored, kept) =>
+					workers.length === 1
+						? m.workers_undo_delete_kept({ worker: workers[0].name })
+						: m.workers_undo_deletes_kept({ restored, total: restored + kept })
 			});
 		}
 	};

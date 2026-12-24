@@ -197,3 +197,108 @@ fn a_bulk_delete_is_one_envelope() {
         assert_eq!(shows(&f, peer), before);
     }
 }
+
+/// Gives both Workers something of every kind, and ties them to each other.
+fn fill(f: &Fixture) {
+    let [pay, _] = &f.agitations;
+    let [tagalog, _] = &f.languages;
+    let changes = [
+        json!({ "field": "assessment", "value": "Leader" }),
+        json!({ "attributeId": "dept", "value": "d-foh" }),
+        json!({ "attributeId": "skills", "value": ["s-bar"] }),
+        json!({ "field": "languages", "value": [tagalog] }),
+        json!({ "field": "agitations", "action": "assign", "value": { "id": pay } }),
+        json!({ "field": "notes", "action": "add", "value": { "text": "Asked about the rota" } }),
+    ];
+    for change in changes {
+        for id in [&f.worker, &f.other] {
+            patch(&f.a, id, change.clone());
+        }
+    }
+    patch(
+        &f.a,
+        &f.worker,
+        json!({ "field": "relationships", "action": "add", "value": { "id": f.other } }),
+    );
+    exchange(&f.a, &f.b);
+}
+
+#[test]
+fn undo_of_a_delete_restores_everything_on_both_devices() {
+    let f = fixture();
+    fill(&f);
+    let before = shows(&f, &f.a);
+
+    let path = format!("/api/workers/{}", f.worker);
+    let response = dispatch(&f.a.db, &request("DELETE", &path, &f.a.ws, None), &RandomId);
+    let number = response.headers.iter().find(|(n, _)| n == "x-wobble-edit");
+    let edit = number.expect("the edit's number").1.parse().unwrap();
+    one_envelope(&f, "delete");
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 0 }));
+    one_envelope(&f, "undo of a delete");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(shows(&f, peer), before);
+    }
+
+    // Both at once, with the Relationship between them.
+    let edit = saved(&f.a, &each(&f, &json!({ "delete": true })));
+    one_envelope(&f, "bulk delete");
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 2, "kept": 0 }));
+    one_envelope(&f, "undo of a bulk delete");
+    for peer in [&f.a, &f.b] {
+        assert_eq!(shows(&f, peer), before);
+    }
+}
+
+#[test]
+fn undo_of_a_delete_keeps_an_edit_the_other_device_had_made() {
+    let f = fixture();
+    fill(&f);
+    f.b.patch(&f.worker, "name", json!("Ada Renamed"));
+
+    let edit = saved(&f.a, &[json!({ "id": f.worker, "delete": true })]);
+    exchange(&f.a, &f.b);
+    assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 0 }));
+    exchange(&f.a, &f.b);
+    for peer in [&f.a, &f.b] {
+        assert_eq!(record(peer, &f.worker)["name"], "Ada Renamed");
+    }
+}
+
+/// Only the Worker who cannot come back stays deleted, whichever of the two was deleted first.
+#[test]
+fn a_worker_tied_to_one_who_cannot_be_restored_still_comes_back() {
+    for blocked_first in [true, false] {
+        let f = fixture();
+        fill(&f);
+        let [_, breaks] = &f.agitations;
+        patch(
+            &f.a,
+            &f.other,
+            json!({ "field": "agitations", "action": "assign", "value": { "id": breaks } }),
+        );
+        let mut patches = each(&f, &json!({ "delete": true }));
+        if blocked_first {
+            patches.reverse();
+        }
+        let edit = saved(&f.a, &patches);
+        exchange(&f.a, &f.b);
+        // The Agitation that only the other Worker held leaves the Worksite.
+        let mut left = f.b.call("GET", "/api/dataset", None)["agitations"].clone();
+        left.as_array_mut()
+            .unwrap()
+            .retain(|entry| entry["id"] != json!(breaks));
+        f.b.call("PUT", "/api/agitations", Some(left));
+        exchange(&f.a, &f.b);
+
+        assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 1 }));
+        one_envelope(&f, "undo");
+        for peer in [&f.a, &f.b] {
+            let back = record(peer, &f.worker);
+            assert_eq!(back["assessment"], "Leader");
+            assert_eq!(back["relationships"], json!([]));
+            let dataset = peer.call("GET", "/api/dataset", None);
+            assert_eq!(dataset["workers"].as_array().unwrap().len(), 1);
+        }
+    }
+}

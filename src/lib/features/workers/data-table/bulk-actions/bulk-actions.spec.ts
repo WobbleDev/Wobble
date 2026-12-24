@@ -253,7 +253,7 @@ describe('the Workers table bulk appliers', () => {
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
-	it('deletes the selection in one write and offers no Undo', async () => {
+	it('deletes the selection in one write, with one Undo', async () => {
 		const { bulk, saveBatch, refresh } = endpoints();
 
 		const report = await createBulkActions(bulk, copy).deleteWorkers(two);
@@ -266,8 +266,24 @@ describe('the Workers table bulk appliers', () => {
 				]
 			]
 		]);
-		expect(report).toEqual({ message: '2 workers deleted' });
+		// The rows are gone, so none is reported as changed until an Undo brings them back.
+		expect(report).toEqual({ message: '2 workers deleted', undo: expect.any(Function) });
 		expect(refresh).toHaveBeenCalledTimes(1);
+
+		expect((await undoOf(report)()).restoredWorkerIds).toEqual(['a', 'b']);
+	});
+
+	it.each([
+		[[...two, worker('c')], 2, 1, 'Restored 2 of 3 workers. Later changes blocked the rest.'],
+		[[worker('a')], 0, 1, "Worker a couldn't be restored because of a later change."]
+	])('says when a deleted Worker could not be restored', async (workers, restored, kept, says) => {
+		const report = await createBulkActions(endpoints().bulk, copy).deleteWorkers(workers);
+		undoEdit.mockResolvedValueOnce({ restored, kept });
+
+		const undone = await undoOf(report)();
+
+		expect(undone.keptMessage).toBe(says);
+		expect(undone.restoredWorkerIds).toBeUndefined();
 	});
 
 	it('reports a refused deletion as nothing deleted', async () => {
@@ -405,7 +421,16 @@ describe('a single-Worker edit', () => {
 		expect(onUndone).toHaveBeenCalledTimes(1);
 	});
 
-	it('offers no Undo for a save with no edit number, as with deletion', async () => {
+	it('says when a deleted Worker could not be restored', async () => {
+		const report = await runSingleEdit({ ...base, ...fakes(), removes: true });
+		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+
+		expect((await undoOf(report)()).keptMessage).toMatch(
+			/couldn't be restored because of a later change\.$/
+		);
+	});
+
+	it('offers no Undo for a save with no edit number', async () => {
 		const f = fakes({ refreshFails: 1 });
 		const report = await runSingleEdit({
 			...base,

@@ -253,7 +253,10 @@ test('a Multi-Select value is added, removed and cleared across the selection, w
 	await expect(cell(page, 'shifts', 'Ada Lovelace')).toHaveAccessibleName(/Brunch/);
 });
 
-test('bulk Delete removes the selection and offers no Undo', async ({ page, request }) => {
+test('bulk Delete removes the selection, and one Undo brings it back', async ({
+	page,
+	request
+}) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 
 	const bar = page.getByTestId('bulk-bar');
@@ -265,14 +268,13 @@ test('bulk Delete removes the selection and offers no Undo', async ({ page, requ
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toHaveAccessibleName('Delete 2 workers?');
 	await expect(dialog).toContainText('their saved Relationships');
-	await expect(dialog).toContainText('This cannot be undone');
 	await dialog.getByRole('button', { name: 'Delete' }).click();
 
 	await expect(page.getByText('2 workers deleted')).toBeVisible();
 	await expect(page.getByRole('row').filter({ hasText: 'Ada Lovelace' })).toHaveCount(0);
 	await expect(page.getByRole('row').filter({ hasText: 'Grace Hopper' })).toHaveCount(0);
 
-	// The records are gone from the core, and nothing offers to put them back.
+	// The records are gone from the core.
 	const dataset = (await (await request.get('/api/dataset')).json()) as {
 		workers: { name: string }[];
 	};
@@ -280,9 +282,12 @@ test('bulk Delete removes the selection and offers no Undo', async ({ page, requ
 	expect(names).not.toContain('Ada Lovelace');
 	expect(names).not.toContain('Grace Hopper');
 
-	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 	// The selection went with the records it held.
 	await expect(bar).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('row').filter({ hasText: 'Ada Lovelace' })).toHaveCount(1);
+	await expect(page.getByRole('row').filter({ hasText: 'Grace Hopper' })).toHaveCount(1);
 });
 
 test('bulk Delete removes the Relationships that pointed at the deleted Workers', async ({

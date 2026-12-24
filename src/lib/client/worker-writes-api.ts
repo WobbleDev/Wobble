@@ -10,13 +10,7 @@ import type {
 	WorkerTextField
 } from '#lib/domain-vocabulary.ts';
 import { decodeImportResult, type ImportResult } from './api-decode.ts';
-import {
-	jsonInit,
-	requestEdit,
-	requestJson,
-	requestVoid,
-	type EditNumber
-} from './request-json.ts';
+import { jsonInit, requestEdit, requestJson, type EditNumber } from './request-json.ts';
 
 /** Sends one Worker patch and answers the edit's number; no caller reads the reply body. */
 async function patchWorker(
@@ -177,12 +171,13 @@ export function unassignWorkerAgitation(
 	);
 }
 
-export async function deleteWorker(workerId: string): Promise<void> {
-	await requestVoid(
+export async function deleteWorker(workerId: string): Promise<EditNumber> {
+	const { edit } = await requestEdit(
 		`/api/workers/${encodeURIComponent(workerId)}`,
 		{ method: 'DELETE' },
 		(status) => `Could not delete worker (HTTP ${status}).`
 	);
+	return edit;
 }
 
 /**
