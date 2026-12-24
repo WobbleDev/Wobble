@@ -103,7 +103,7 @@ fn enforced_kind<'a>(
 }
 
 /// The surviving options of a proposed Attribute, as the planner stores them.
-fn kept_options(next: &WorkerAttributeDefinition) -> Vec<StoredAnswer> {
+pub(super) fn kept_options(next: &WorkerAttributeDefinition) -> Vec<StoredAnswer> {
     next.options
         .iter()
         .filter(|answer| answer.merged_into.is_none())

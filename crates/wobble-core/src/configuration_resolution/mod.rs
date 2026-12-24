@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -405,10 +405,10 @@ use self::holders::*;
 use self::mode_impacts::{acknowledge_mode_changes, mode_draft_writes};
 use self::refusals::*;
 
-/// Saves definitions and explicit answer resolutions atomically. It rechecks the preview
-/// base first, refuses an incomplete or invalid plan without writing, and otherwise applies
-/// the definition migration, the Worker value changes and the draft updates in one
-/// transaction.
+/// Saves definitions and explicit answer resolutions. It rechecks the preview base first,
+/// refuses an incomplete or invalid plan without writing, and otherwise applies the
+/// definition migration, the Worker value changes and the draft updates. The caller holds the
+/// transaction that makes this atomic: the route runs it in `edits::save`.
 pub fn save_attributes_with_resolutions(
     locale: &str,
     conn: &Connection,
@@ -420,15 +420,14 @@ pub fn save_attributes_with_resolutions(
 ) -> Result<ResolutionSaveOutcome> {
     reject_foreign_attribute_ids(conn, worksite, definitions)?;
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    if configuration_preview_base(&tx, worksite)? != base {
+    if configuration_preview_base(conn, worksite)? != base {
         return Ok(ResolutionSaveOutcome::Refused(stale()));
     }
 
-    let existing = get_stored_worker_attributes(&tx, &Some(worksite.clone()))?;
-    let (worker_ids, existing_values) = read_attribute_migration_inputs(&tx, worksite)?;
+    let existing = get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
+    let (worker_ids, existing_values) = read_attribute_migration_inputs(conn, worksite)?;
     validate_attribute_changes(
-        &tx,
+        conn,
         worksite,
         &existing,
         definitions,
@@ -436,11 +435,11 @@ pub fn save_attributes_with_resolutions(
         AllowedEdits::RESOLVED,
     )?;
 
-    let worker_drafts = read_stored_worker_drafts(&tx, worksite)?;
-    let impacts = compute_answer_impacts(&tx, worksite, &existing, definitions)?;
+    let worker_drafts = read_stored_worker_drafts(conn, worksite)?;
+    let impacts = compute_answer_impacts(conn, worksite, &existing, definitions)?;
     let removed_attributes =
-        compute_removed_attribute_impacts(&tx, worksite, &existing, definitions)?;
-    let cardinality = compute_cardinality_impacts(&tx, worksite, &existing, definitions)?;
+        compute_removed_attribute_impacts(conn, worksite, &existing, definitions)?;
+    let cardinality = compute_cardinality_impacts(conn, worksite, &existing, definitions)?;
     let mut prepared = match prepare_resolutions(
         definitions,
         &impacts,
@@ -451,13 +450,13 @@ pub fn save_attributes_with_resolutions(
         Ok(prepared) => prepared,
         Err(refusal) => return Ok(ResolutionSaveOutcome::Refused(refusal)),
     };
-    let attribute_moves = compute_attribute_move_impacts(&tx, worksite, &existing, definitions)?;
+    let attribute_moves = compute_attribute_move_impacts(conn, worksite, &existing, definitions)?;
     if let Err(refusal) =
         acknowledge_attribute_moves(&attribute_moves, &resolutions.attribute_moves)
     {
         return Ok(ResolutionSaveOutcome::Refused(refusal));
     }
-    let mode_impacts = compute_mode_impacts(&tx, worksite, &existing, definitions)?;
+    let mode_impacts = compute_mode_impacts(conn, worksite, &existing, definitions)?;
     if let Err(refusal) = acknowledge_mode_changes(&mode_impacts, &resolutions.mode_changes) {
         return Ok(ResolutionSaveOutcome::Refused(refusal));
     }
@@ -482,23 +481,14 @@ pub fn save_attributes_with_resolutions(
         definitions,
         lists_current,
     )?;
-    let workers_before = crate::sync::capture::workers_before(&tx, worksite)?;
-    apply_attribute_migration_plan(&tx, worksite, &plan, id_source)?;
-    apply_prepared(&tx, worksite, &prepared)?;
+    apply_attribute_migration_plan(conn, worksite, &plan, id_source)?;
+    crate::attribute_persistence::name_merged_answers(conn, definitions)?;
+    apply_prepared(conn, worksite, &prepared)?;
     strip_moved_worker_drafts(
-        &tx,
+        conn,
         worksite,
         &detect_attribute_moves(&existing, definitions),
     )?;
-    crate::sync::capture::capture_attributes_save(
-        locale,
-        &tx,
-        worksite,
-        &existing,
-        definitions,
-        &workers_before,
-    )?;
-    tx.commit()?;
     // Only the save that observes a stale revision records the new one; see
     // `replace_worker_attributes_in` for why the mark is conditional.
     if !lists_current {
