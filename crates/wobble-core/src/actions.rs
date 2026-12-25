@@ -72,6 +72,15 @@ pub(crate) struct Ctx<'a> {
     pub ids: Ids<'a>,
 }
 
+impl Ctx<'_> {
+    /// The Worksite this works on, for an action that cannot do without one.
+    pub(crate) fn active(&self) -> Answer<&Worksite> {
+        self.worksite
+            .as_ref()
+            .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
+    }
+}
+
 /// The host's ids, sized so that they pass to the persistence functions.
 pub(crate) struct Ids<'a>(&'a dyn IdSource);
 
@@ -131,21 +140,6 @@ pub enum Reply {
         edit: Option<u64>,
     },
     Failed(Failure),
-}
-
-impl Reply {
-    /// Converts the reply into JSON without cloning `value`, which can hold thousands of Workers.
-    pub(crate) fn into_value(self) -> Value {
-        match self {
-            Self::Done { value, edit } => {
-                let mut map = serde_json::Map::with_capacity(2);
-                map.insert("value".to_owned(), value);
-                map.insert("edit".to_owned(), edit.map_or(Value::Null, Value::from));
-                Value::Object(map)
-            }
-            Self::Failed(failure) => serde_json::to_value(failure).expect("a failure serializes"),
-        }
-    }
 }
 
 /// What an action or a route does to the data, which decides what Sync does around it.
@@ -308,12 +302,7 @@ impl Actions for Dispatch<'_> {
             return;
         }
         let done = self.context(false).and_then(|ctx| {
-            if ctx.worksite.is_none() {
-                return Err(Failure::new(
-                    "no_active_worksite",
-                    "There is no Active Worksite.",
-                ));
-            }
+            ctx.active()?;
             let input = self.input()?;
             edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });

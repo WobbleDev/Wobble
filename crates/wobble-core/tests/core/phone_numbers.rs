@@ -1,6 +1,7 @@
 //! The Phone rule at the request boundary (ADR-0021): a strict single-field patch
 //! stores a complete formatted number or nothing, and refuses anything else.
 
+use crate::common::http::load_dataset;
 use crate::common::{remove_database, temp_db_path};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -55,20 +56,7 @@ impl Harness {
     }
 
     fn dataset(&self) -> Value {
-        match self.app.call(
-            wobble_core::actions::Call {
-                action: "loadDataset".to_owned(),
-                input: Value::Null,
-                worksite: None,
-                locale: None,
-            },
-            &self.ids,
-        ) {
-            wobble_core::actions::Reply::Done { value, .. } => value,
-            wobble_core::actions::Reply::Failed(failure) => {
-                panic!("loadDataset failed: {failure:?}")
-            }
-        }
+        load_dataset(&self.app, None, &self.ids)
     }
 
     /// The stored Phone of this Worker, read back through the dataset action.

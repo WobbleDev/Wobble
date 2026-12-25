@@ -10,27 +10,30 @@ use crate::id::IdSource;
 use crate::request_worksite::ACTIVE_WORKSITE_HEADER_NAME;
 use crate::router;
 
-fn failure_response(code: &str, message: String) -> Response {
-    Response {
-        status: match code {
-            "no_active_worksite" => 409,
-            "worksite_not_found" => 404,
-            "database" | "stored_data_invalid" | "unexpected" | "vocabulary_other_worksite" => 500,
-            _ => 400,
+/// An action's Reply as the old route answered it: `success` and `body` on success, otherwise
+/// the failure's status and words.
+fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Response {
+    match reply {
+        Reply::Done { value, edit } => Response {
+            status: success,
+            headers: edit
+                .map(|edit| ("x-wobble-edit".to_owned(), edit.to_string()))
+                .into_iter()
+                .collect(),
+            body: body(value),
         },
-        headers: Vec::new(),
-        body: json!({ "message": message, "code": code }),
-    }
-}
-
-fn done_response(status: u16, edit: Option<u64>, body: Value) -> Response {
-    Response {
-        status,
-        headers: edit
-            .map(|edit| ("x-wobble-edit".to_owned(), edit.to_string()))
-            .into_iter()
-            .collect(),
-        body,
+        Reply::Failed(failure) => Response {
+            status: match failure.code {
+                "worksite_not_found" => 404,
+                "no_active_worksite" => 409,
+                "database" | "stored_data_invalid" | "unexpected" | "vocabulary_other_worksite" => {
+                    500
+                }
+                _ => 400,
+            },
+            headers: Vec::new(),
+            body: json!({ "message": failure.message, "code": failure.code }),
+        },
     }
 }
 
@@ -52,90 +55,65 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             ids,
         )
     };
-    let parsed_body = || -> Value {
-        request
-            .body
-            .as_deref()
-            .filter(|body| !body.trim().is_empty())
-            .and_then(|body| serde_json::from_str(body).ok())
-            .unwrap_or(Value::Null)
+    // Text that is not JSON goes on as text, for the action to refuse.
+    let body = match request.body.as_deref().map(str::trim) {
+        None | Some("") => Value::Null,
+        Some(text) => serde_json::from_str(text).unwrap_or_else(|_| text.into()),
     };
+    let worksite = |value| json!({ "worksite": value });
 
-    match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/api/worksite/counts") => match run("countWorkers", Value::Null) {
-            Reply::Done { value, edit } => done_response(200, edit, json!({ "counts": value })),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("GET", "/api/worksite") => match run("loadDataset", Value::Null) {
-            Reply::Done { value, edit } => {
-                done_response(200, edit, json!({ "worksite": value["worksite"] }))
-            }
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("POST", "/api/worksite") => match run("createWorksite", parsed_body()) {
-            Reply::Done { value, edit } => done_response(201, edit, json!({ "worksite": value })),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("PUT", "/api/worksite") => match run("changeWorksite", parsed_body()) {
-            Reply::Done { value, edit } => done_response(200, edit, json!({ "worksite": value })),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("DELETE", "/api/worksite") => match run("deleteWorksite", Value::Null) {
-            Reply::Done { value, edit } => done_response(200, edit, json!({ "worksite": value })),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("PUT", "/api/worksite/active") => match run("chooseWorksite", parsed_body()) {
-            Reply::Done { value, edit } => done_response(200, edit, json!({ "worksite": value })),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("GET", "/api/dataset") => match run("loadDataset", Value::Null) {
-            Reply::Done { value, edit } => done_response(200, edit, value),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        ("GET", "/api/runtime") => match run("readRuntime", Value::Null) {
-            Reply::Done { value, edit } => done_response(200, edit, value),
-            Reply::Failed(failure) => failure_response(failure.code, failure.message),
-        },
-        (_, path @ ("/api/agitations" | "/api/languages")) => {
-            let (list, one, add, save, get) = if path == "/api/agitations" {
-                (
-                    "agitations",
-                    "agitation",
-                    "addAgitation",
-                    "saveAgitations",
-                    "listAgitations",
-                )
-            } else {
-                (
-                    "languages",
-                    "language",
-                    "addLanguage",
-                    "saveLanguages",
-                    "listLanguages",
-                )
-            };
-            let body = parsed_body();
-            let count = || match run(get, Value::Null) {
-                Reply::Done { value, .. } => value.as_array().map_or(0, Vec::len),
-                Reply::Failed(_) => 0,
-            };
-            let before = count();
-            let (key, reply) = match request.method.as_str() {
-                "POST" => (one, run(add, body)),
-                "PUT" => (list, run(save, json!({ list: body }))),
-                _ => (list, run(get, Value::Null)),
-            };
-            match reply {
-                Reply::Done { value, edit } => {
-                    let mut body = json!({ key: value });
-                    if key == one {
-                        body["created"] = json!(count() > before);
-                    }
-                    done_response(200, edit, body)
-                }
-                Reply::Failed(failure) => failure_response(failure.code, failure.message),
-            }
+    let (list, one, add, save, get) = match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/api/worksite/counts") => {
+            return respond(
+                run("countWorkers", Value::Null),
+                200,
+                |value| json!({ "counts": value }),
+            )
         }
-        _ => router::dispatch(db, request, ids),
-    }
+        ("GET", "/api/worksite") => {
+            return respond(run("loadDataset", Value::Null), 200, |mut value| {
+                worksite(value["worksite"].take())
+            })
+        }
+        ("POST", "/api/worksite") => return respond(run("createWorksite", body), 201, worksite),
+        ("PUT", "/api/worksite") => return respond(run("changeWorksite", body), 200, worksite),
+        ("DELETE", "/api/worksite") => return respond(run("deleteWorksite", body), 200, worksite),
+        ("PUT", "/api/worksite/active") => {
+            return respond(run("chooseWorksite", body), 200, worksite)
+        }
+        ("GET", "/api/dataset") => return respond(run("loadDataset", body), 200, |value| value),
+        ("GET", "/api/runtime") => return respond(run("readRuntime", body), 200, |value| value),
+        (_, "/api/agitations") => (
+            "agitations",
+            "agitation",
+            "addAgitation",
+            "saveAgitations",
+            "listAgitations",
+        ),
+        (_, "/api/languages") => (
+            "languages",
+            "language",
+            "addLanguage",
+            "saveLanguages",
+            "listLanguages",
+        ),
+        _ => return router::dispatch(db, request, ids),
+    };
+    let count = || match run(get, Value::Null) {
+        Reply::Done { value, .. } => value.as_array().map_or(0, Vec::len),
+        Reply::Failed(_) => 0,
+    };
+    let before = count();
+    let (key, reply) = match request.method.as_str() {
+        "POST" => (one, run(add, body)),
+        "PUT" => (list, run(save, json!({ list: body }))),
+        _ => (list, run(get, Value::Null)),
+    };
+    respond(reply, 200, |value| {
+        let mut body = json!({ key: value });
+        if key == one {
+            body["created"] = json!(count() > before);
+        }
+        body
+    })
 }

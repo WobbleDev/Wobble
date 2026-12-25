@@ -44,10 +44,9 @@ const DEFAULT_SPANISH_WORKER_ATTRIBUTES: &[(&str, &str, &[&str])] = &[
 
 /// The creation-time template locale a caller may request. It affects only the new
 /// Worksite's editable default labels; it is not stored on the Worksite.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum WorksiteTemplateLocale {
-    #[default]
     #[serde(rename = "en")]
     En,
     #[serde(rename = "es-419")]

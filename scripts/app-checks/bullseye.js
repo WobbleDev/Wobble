@@ -15,7 +15,7 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const worksite = await api('createWorksite', {});
+		const worksite = await api('createWorksite');
 		await api('saveAttributes', [], worksite.id);
 		// One Worker per ring, in the chart's inside-out focus order.
 		const ids = [];

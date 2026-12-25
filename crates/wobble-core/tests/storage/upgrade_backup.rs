@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::common::http::request;
+use crate::common::http::{load_dataset, request};
 use crate::common::{remove_database, temp_db_path, upgrade_backups_beside};
 use rusqlite::types::Value as Cell;
 use rusqlite::Connection;
@@ -209,22 +209,6 @@ fn write_v28(path: &str) -> Vec<String> {
 }
 
 fn get(app: &App, path: &str) -> Value {
-    if path == "/api/dataset" {
-        return match app.call(
-            wobble_core::actions::Call {
-                action: "loadDataset".to_owned(),
-                input: Value::Null,
-                worksite: Some(WORKSITE.to_owned()),
-                locale: None,
-            },
-            &RandomId,
-        ) {
-            wobble_core::actions::Reply::Done { value, .. } => value,
-            wobble_core::actions::Reply::Failed(failure) => {
-                panic!("loadDataset failed: {failure:?}")
-            }
-        };
-    }
     let reply = app.handle(&request("GET", path, Some(WORKSITE), None), &RandomId);
     assert_eq!(reply.status, 200, "{path}: {}", reply.body);
     reply.body
@@ -254,7 +238,7 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
 
     // The app reads it all back, with sync off, and reopening writes no second backup.
     let app = App::open_keyed(&path, Some(&installation_key()));
-    let dataset = get(&app, "/api/dataset");
+    let dataset = load_dataset(&app, Some(WORKSITE), &RandomId);
     assert_eq!(dataset["workers"].as_array().unwrap().len(), 2);
     assert_eq!(dataset["worksite"]["name"], json!("Upgrade Fixture"));
     let views = get(&app, "/api/views");
@@ -451,7 +435,7 @@ fn an_unsupported_backup_is_named_as_such_and_changes_nothing() {
         let reply = restore(&app, &source);
         assert_eq!(reply.status, 400, "v{version}: {}", reply.body);
         assert_eq!(reply.body["code"], json!(code), "v{version}");
-        get(&app, "/api/dataset");
+        load_dataset(&app, Some(WORKSITE), &RandomId);
         drop(app);
         assert!(contents(&folder) == before, "v{version}: a file changed");
     }

@@ -10,7 +10,6 @@ use crate::agitation_persistence::{
 use crate::language_persistence::{
     create_language, get_languages, replace_languages_with_merges, Language, LanguageMerge,
 };
-use crate::schema::Worksite;
 use crate::serialization::{is_agitation_list, is_language_list};
 
 #[derive(Deserialize)]
@@ -65,13 +64,6 @@ pub(crate) struct SaveLanguages {
     languages: Vec<LanguageWrite>,
 }
 
-/// The Worksite a save works on; the caller has already refused a save without one.
-fn active<'a>(ctx: &'a Ctx) -> Answer<&'a Worksite> {
-    ctx.worksite
-        .as_ref()
-        .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
-}
-
 pub(crate) fn list_agitations(ctx: &Ctx, _: ()) -> Answer<Vec<Agitation>> {
     Ok(get_agitations(ctx.db.conn(), &ctx.worksite)?)
 }
@@ -89,7 +81,7 @@ pub(crate) fn add_agitation(ctx: &Ctx, input: AddAgitation) -> Answer<Agitation>
             "Request must contain a non-empty agitation.",
         ));
     }
-    Ok(create_agitation(ctx.db.conn(), active(ctx)?, text, &ctx.ids)?.agitation)
+    Ok(create_agitation(ctx.db.conn(), ctx.active()?, text, &ctx.ids)?.agitation)
 }
 
 /// A name the Worksite already lists answers the stored Language.
@@ -101,7 +93,7 @@ pub(crate) fn add_language(ctx: &Ctx, input: AddLanguage) -> Answer<Language> {
             "Request must contain a non-empty language.",
         ));
     }
-    Ok(create_language(ctx.db.conn(), active(ctx)?, name, &ctx.ids)?.language)
+    Ok(create_language(ctx.db.conn(), ctx.active()?, name, &ctx.ids)?.language)
 }
 
 pub(crate) fn save_agitations(ctx: &Ctx, input: SaveAgitations) -> Answer<Vec<Agitation>> {
@@ -126,7 +118,7 @@ pub(crate) fn save_agitations(ctx: &Ctx, input: SaveAgitations) -> Answer<Vec<Ag
             }),
         }
     }
-    let (conn, worksite) = (ctx.db.conn(), active(ctx)?);
+    let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
     Ok(replace_agitations_with_merges(
         conn,
         worksite,
@@ -158,7 +150,7 @@ pub(crate) fn save_languages(ctx: &Ctx, input: SaveLanguages) -> Answer<Vec<Lang
             }),
         }
     }
-    let (conn, worksite) = (ctx.db.conn(), active(ctx)?);
+    let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
     Ok(replace_languages_with_merges(
         conn, worksite, &languages, &merges, &ctx.ids,
     )?)

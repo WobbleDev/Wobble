@@ -2,6 +2,6 @@
 import type { WorksiteTemplateLocale } from './WorksiteTemplateLocale';
 
 /**
- * Optional creation template for `createWorksite`.
+ * Input for `createWorksite`: the language of the new Worksite's default labels.
  */
-export type CreateWorksite = { templateLocale?: WorksiteTemplateLocale };
+export type CreateWorksite = { templateLocale: WorksiteTemplateLocale };

@@ -3,6 +3,7 @@ import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError, readErrorCode } from './api-error.ts';
 import { isTauriTransport } from './transport.ts';
 
+/** `worksite` names another Worksite than the remembered one; null names none. */
 export type CallOptions = { worksite?: string | null };
 
 /**
@@ -27,37 +28,18 @@ export async function save<T>(
 	const request = {
 		action,
 		input,
-		worksite: options && 'worksite' in options ? options.worksite : readStoredActiveWorksiteId(),
+		worksite: options?.worksite === undefined ? readStoredActiveWorksiteId() : options.worksite,
 		locale: appliedLocale()
 	};
-	const { status, reply } = isTauriTransport()
-		? { status: undefined, reply: await invokeCall(request) }
-		: await postCall(request);
-	const failedHttp = status !== undefined && status >= 400;
+	const reply = isTauriTransport() ? await invokeCall(request) : await postCall(request);
 
 	if (typeof reply === 'object' && reply !== null) {
-		if ('value' in reply && !failedHttp) return reply as Saved<T>;
+		if ('value' in reply) return reply as Saved<T>;
 		const code = readErrorCode(reply);
 		if (code !== undefined) {
 			const message = 'message' in reply ? String(reply.message) : code;
-			throw new ApiError(
-				failedHttp ? status : undefined,
-				message,
-				code,
-				'details' in reply ? reply.details : undefined
-			);
+			throw new ApiError(undefined, message, code, 'details' in reply ? reply.details : undefined);
 		}
-	}
-	if (failedHttp) {
-		const message =
-			typeof reply === 'object' &&
-			reply !== null &&
-			'message' in reply &&
-			typeof reply.message === 'string' &&
-			reply.message.trim().length > 0
-				? reply.message
-				: `Request failed (HTTP ${status}).`;
-		throw new ApiError(status, message);
 	}
 	throw new Error('Server returned an invalid response.');
 }
@@ -68,16 +50,15 @@ async function invokeCall(request: object): Promise<unknown> {
 	return invoke('call', { request });
 }
 
-async function postCall(request: object): Promise<{ status: number; reply: unknown }> {
+async function postCall(request: object): Promise<unknown> {
 	const response = await fetch('/call', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(request)
 	});
 	try {
-		return { status: response.status, reply: await response.json() };
+		return await response.json();
 	} catch (error) {
-		if (!response.ok) return { status: response.status, reply: null };
 		throw new Error('Server returned an invalid response.', { cause: error });
 	}
 }

@@ -85,37 +85,4 @@ describe('an action', () => {
 		expect(JSON.parse(fetchMock.mock.calls[1][1].body).worksite).toBeNull();
 		expect(storage.setItem).not.toHaveBeenCalled();
 	});
-
-	it('preserves HTTP error status for coded and empty/non-JSON bodies', async () => {
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValueOnce(jsonResponse({ code: 'unavailable', message: 'Down.' }, 503))
-			.mockResolvedValueOnce(new Response('', { status: 503 }))
-			.mockResolvedValueOnce(new Response('not json', { status: 502 }))
-			.mockResolvedValueOnce(jsonResponse({ message: 'Bad gateway.' }, 502))
-			.mockResolvedValueOnce(jsonResponse({ value: [], edit: null }, 500));
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(core.listLanguages(null)).rejects.toMatchObject({
-			status: 503,
-			code: 'unavailable',
-			message: 'Down.'
-		});
-		await expect(core.listLanguages(null)).rejects.toMatchObject({
-			status: 503,
-			message: 'Request failed (HTTP 503).'
-		});
-		await expect(core.listLanguages(null)).rejects.toMatchObject({
-			status: 502,
-			message: 'Request failed (HTTP 502).'
-		});
-		await expect(core.listLanguages(null)).rejects.toMatchObject({
-			status: 502,
-			message: 'Bad gateway.'
-		});
-		await expect(core.listLanguages(null)).rejects.toMatchObject({
-			status: 500,
-			message: 'Request failed (HTTP 500).'
-		});
-	});
 });

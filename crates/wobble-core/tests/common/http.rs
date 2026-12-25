@@ -2,7 +2,8 @@
 #![allow(dead_code)]
 
 use serde_json::Value;
-use wobble_core::handle::Request;
+use wobble_core::actions::{Call, Reply};
+use wobble_core::handle::{App, Request};
 use wobble_core::id::IdSource;
 
 const HEADER: &str = "x-wobble-worksite";
@@ -13,6 +14,20 @@ pub struct NoIds;
 impl IdSource for NoIds {
     fn next_id(&self) -> String {
         panic!("the preview consumed an id");
+    }
+}
+
+/// The named Worksite as the screens load it, or the first one when none is named.
+pub fn load_dataset(app: &App, worksite: Option<&str>, ids: &impl IdSource) -> Value {
+    let call = Call {
+        action: "loadDataset".to_owned(),
+        input: Value::Null,
+        worksite: worksite.map(str::to_owned),
+        locale: None,
+    };
+    match app.call(call, ids) {
+        Reply::Done { value, .. } => value,
+        Reply::Failed(failure) => panic!("loadDataset failed: {failure:?}"),
     }
 }
 

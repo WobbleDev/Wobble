@@ -1,11 +1,11 @@
 use serde_json::{json, Value};
 
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::actions::{call, Call, Reply};
 use crate::db::Db;
 use crate::edits;
 use crate::id::CounterId;
-use crate::router::dispatch;
 use crate::test_support::{first_worksite, request_for, seeded};
 use crate::worksite_persistence::{find_worksite, list_worksites};
 
@@ -99,13 +99,54 @@ fn counts_agree_with_each_worksites_workers() {
 }
 
 #[test]
-fn create_worksite_keeps_the_english_template_for_null_and_empty_objects() {
+fn load_dataset_answers_everything_in_the_named_worksite_or_the_first_when_it_is_gone() {
+    let (db, ids) = seeded();
+    let first = first_worksite(&db);
+    let (second, _) = done(send(&db, &ids, "createWorksite", None, Value::Null));
+    let second = second["id"].as_str().unwrap().to_owned();
+    let save = |action: &str, input: Value| done(send(&db, &ids, action, Some(&second), input));
+    save("addLanguage", json!({ "name": "Welsh" }));
+    save("addAgitation", json!({ "text": "Unpaid breaks" }));
+    let body = Some(json!({ "name": "Ada Lovelace" }));
+    let added = dispatch(
+        &db,
+        &request_for("POST", "/api/workers", &second, body),
+        &ids,
+    );
+    assert_eq!(added.status, 201);
+
+    let load = |id: &str| done(send(&db, &ids, "loadDataset", Some(id), Value::Null)).0;
+    let texts = |list: &Value, key: &str| -> Vec<String> {
+        let text = |item: &Value| item[key].as_str().expect("a text").to_owned();
+        list.as_array().expect("a list").iter().map(text).collect()
+    };
+    let dataset = load(&second);
+    assert_eq!(dataset["worksite"]["id"], json!(second));
+    assert_eq!(
+        texts(&dataset["worksites"], "id"),
+        [first.clone(), second.clone()]
+    );
+    assert_eq!(texts(&dataset["workers"], "name"), ["Ada Lovelace"]);
+    assert_eq!(
+        texts(&dataset["attributes"], "name"),
+        ["Department", "Role", "Shifts"]
+    );
+    assert!(texts(&dataset["languages"], "name").contains(&"Welsh".to_owned()));
+    assert!(texts(&dataset["agitations"], "text").contains(&"Unpaid breaks".to_owned()));
+
+    let gone = load("no-such-worksite");
+    assert_eq!(gone["worksite"]["id"], json!(first));
+    assert_eq!(gone["workers"], json!([]));
+    assert!(!texts(&gone["languages"], "name").contains(&"Welsh".to_owned()));
+}
+
+#[test]
+fn create_worksite_uses_the_english_template_when_it_is_asked_for_or_none_is() {
     let (db, ids) = seeded();
 
     for (input, expected_name) in [
         (Value::Null, "My Worksite 2"),
-        (json!({}), "My Worksite 3"),
-        (json!({ "templateLocale": "en" }), "My Worksite 4"),
+        (json!({ "templateLocale": "en" }), "My Worksite 3"),
     ] {
         let (value, edit) = done(send(&db, &ids, "createWorksite", None, input));
         assert_eq!(edit, None);
@@ -155,6 +196,7 @@ fn create_worksite_rejects_bad_template_payloads_without_creating_a_worksite() {
     let before = list_worksites(db.conn()).unwrap().len();
 
     for input in [
+        json!({}),
         json!({ "templateLocale": "es" }),
         json!({ "templateLocale": "en-US" }),
         json!({ "templateLocale": 1 }),
@@ -215,7 +257,7 @@ fn delete_worksite_answers_the_survivor_clears_undo_and_refuses_when_empty_or_st
         Value::Null,
     ));
     assert_eq!(failure.code, "no_active_worksite");
-    assert_eq!(failure.message, NO_ACTIVE_WORKSITE_MESSAGE);
+    assert_eq!(failure.message, "There is no Active Worksite.");
     assert_eq!(list_worksites(db.conn()).unwrap().len(), 2);
 
     // Deleting second leaves first and clears Undo history.
@@ -237,7 +279,7 @@ fn delete_worksite_answers_the_survivor_clears_undo_and_refuses_when_empty_or_st
     // Deleting with none left is refused.
     let failure = failed(send(&db, &ids, "deleteWorksite", None, Value::Null));
     assert_eq!(failure.code, "no_active_worksite");
-    assert_eq!(failure.message, NO_ACTIVE_WORKSITE_MESSAGE);
+    assert_eq!(failure.message, "There is no Active Worksite.");
 }
 
 #[test]
@@ -288,6 +330,19 @@ fn change_worksite_saves_the_goal_and_answers_without_the_old_target_name() {
         )
         .unwrap();
     assert_eq!(stored, 9);
+}
+
+#[test]
+fn change_worksite_takes_the_lowest_and_the_highest_goal() {
+    let (db, ids) = seeded();
+    let id = first_worksite(&db);
+
+    for goal in [1, 100] {
+        let input = json!({ "committeeGoal": goal });
+        let (value, _) = done(send(&db, &ids, "changeWorksite", Some(&id), input));
+        assert_eq!(value["committeeGoal"], json!(goal));
+        assert_eq!(value["name"], json!("My Worksite"));
+    }
 }
 
 #[test]
@@ -422,7 +477,7 @@ fn change_worksite_without_an_active_worksite_is_refused() {
         json!({ "name": "X" }),
     ));
     assert_eq!(failure.code, "no_active_worksite");
-    assert_eq!(failure.message, NO_ACTIVE_WORKSITE_MESSAGE);
+    assert_eq!(failure.message, "There is no Active Worksite.");
 }
 
 #[test]

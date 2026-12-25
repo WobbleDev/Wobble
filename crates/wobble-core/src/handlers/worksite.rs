@@ -16,7 +16,6 @@ const WORKSITE_NAME_REQUIRED_MESSAGE: &str = "Worksite name is required.";
 const COMMITTEE_GOAL_MESSAGE: &str =
     "Committee coverage target must be a whole number from 1 to 100.";
 const WORKSITE_ID_REQUIRED_MESSAGE: &str = "Worksite ID is required.";
-const NO_ACTIVE_WORKSITE_MESSAGE: &str = "There is no Active Worksite.";
 
 /// One Worksite's Worker count.
 #[derive(Serialize)]
@@ -28,32 +27,12 @@ pub(crate) struct WorksiteCount {
     workers: i64,
 }
 
-/// Optional creation template for `createWorksite`.
-#[derive(Default, Deserialize)]
-#[serde(try_from = "serde_json::Map<String, serde_json::Value>")]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+/// Input for `createWorksite`: the language of the new Worksite's default labels.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct CreateWorksite {
-    #[cfg_attr(feature = "ts", ts(optional, as = "Option<WorksiteTemplateLocale>"))]
-    pub template_locale: WorksiteTemplateLocale,
-}
-
-impl TryFrom<serde_json::Map<String, serde_json::Value>> for CreateWorksite {
-    type Error = &'static str;
-
-    fn try_from(mut map: serde_json::Map<String, serde_json::Value>) -> Result<Self, Self::Error> {
-        let template_locale = match map.remove("templateLocale") {
-            None => WorksiteTemplateLocale::default(),
-            Some(value) => serde_json::from_value(value).map_err(|_| "invalid templateLocale")?,
-        };
-        if !map.is_empty() {
-            return Err("unknown field");
-        }
-        Ok(Self { template_locale })
-    }
+    template_locale: WorksiteTemplateLocale,
 }
 
 /// Input for `chooseWorksite`: the Worksite id to switch to.
@@ -61,7 +40,7 @@ impl TryFrom<serde_json::Map<String, serde_json::Value>> for CreateWorksite {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct ChooseWorksite {
-    pub id: String,
+    id: String,
 }
 
 /// Input for `changeWorksite`: rename, retarget, or both.
@@ -71,10 +50,10 @@ pub(crate) struct ChooseWorksite {
 pub(crate) struct ChangeWorksite {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional))]
-    pub name: Option<String>,
+    name: Option<String>,
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
-    pub committee_goal: Option<i64>,
+    committee_goal: Option<i64>,
 }
 
 /// Every Worksite's Worker count from one grouped query.
@@ -89,9 +68,9 @@ pub(crate) fn count_workers(ctx: &Ctx, _: ()) -> Answer<Vec<WorksiteCount>> {
     Ok(counts)
 }
 
-/// Creates a new Worksite using the requested creation template (English when omitted).
+/// Creates a Worksite from the template it is asked for, or the English one.
 pub(crate) fn create_worksite(ctx: &Ctx, input: Option<CreateWorksite>) -> Answer<Worksite> {
-    let locale = input.unwrap_or_default().template_locale;
+    let locale = input.map_or(WorksiteTemplateLocale::En, |input| input.template_locale);
     Ok(create_worksite_with_template(
         ctx.db.conn(),
         &ctx.ids,
@@ -115,10 +94,7 @@ pub(crate) fn choose_worksite(ctx: &Ctx, input: ChooseWorksite) -> Answer<Worksi
 /// Renames or retargets the Active Worksite. Both fields are validated before either is written,
 /// and `save`'s transaction rolls back both if the second write fails.
 pub(crate) fn change_worksite(ctx: &Ctx, input: ChangeWorksite) -> Answer<Worksite> {
-    let active = ctx
-        .worksite
-        .clone()
-        .ok_or_else(|| Failure::new("no_active_worksite", NO_ACTIVE_WORKSITE_MESSAGE))?;
+    let mut worksite = ctx.active()?.clone();
 
     let name = input.name.as_deref().map(str::trim);
     let committee_goal = input.committee_goal;
@@ -140,28 +116,18 @@ pub(crate) fn change_worksite(ctx: &Ctx, input: ChangeWorksite) -> Answer<Worksi
         return Err(Failure::new("invalid_input", COMMITTEE_GOAL_MESSAGE));
     }
 
-    let mut updated = active;
     if let Some(name) = name {
-        updated = save_worksite_name(ctx.db.conn(), &updated, name)?;
+        worksite = save_worksite_name(ctx.db.conn(), &worksite, name)?;
     }
-    if let Some(target) = committee_goal {
-        updated = save_worksite_committee_goal(ctx.db.conn(), &updated, target)?;
+    if let Some(goal) = committee_goal {
+        worksite = save_worksite_committee_goal(ctx.db.conn(), &worksite, goal)?;
     }
-    Ok(updated)
+    Ok(worksite)
 }
 
 /// Deletes the Active Worksite and answers the surviving Worksite, or null when none remain.
 pub(crate) fn delete_worksite(ctx: &Ctx, _: ()) -> Answer<Option<Worksite>> {
-    let active = ctx
-        .worksite
-        .as_ref()
-        .ok_or_else(|| Failure::new("no_active_worksite", NO_ACTIVE_WORKSITE_MESSAGE))?;
-    if !worksite_persistence::delete_worksite(ctx.db.conn(), &active.id)? {
-        return Err(Failure::new(
-            "no_active_worksite",
-            NO_ACTIVE_WORKSITE_MESSAGE,
-        ));
-    }
+    worksite_persistence::delete_worksite(ctx.db.conn(), &ctx.active()?.id)?;
     Ok(resolve_active_worksite(ctx.db.conn(), None)?)
 }
 

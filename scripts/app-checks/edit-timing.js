@@ -40,7 +40,7 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const worksite = await api('createWorksite', {});
+		const worksite = await api('createWorksite');
 		const add = (name, input) => api(name, input, worksite.id);
 		const language = await add('addLanguage', { name: 'Spanish' });
 		const agitation = await add('addAgitation', { text: 'Pay' });

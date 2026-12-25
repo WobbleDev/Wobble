@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use http::{Request, Response};
+use wobble_core::actions::Reply;
 use wobble_core::handle::{App, Request as ForwardedRequest, Response as ForwardedResponse};
 use wobble_core::id::{CounterId, IdSource, RandomId};
 use wobble_core::key::BOOT_STATUS_PATH;
@@ -240,12 +241,12 @@ fn serve_action(app: &App, request: &ForwardedRequest, ids: &ShimIds) -> Respons
         call["worksite"] = id.as_str().into();
     }
     let reply = app.call_json(&call.to_string(), ids);
-    let status = if reply["code"] == "unknown_action" {
-        501
-    } else {
-        200
+    let status = match &reply {
+        Reply::Failed(failure) if failure.code == "unknown_action" => 501,
+        _ => 200,
     };
-    json_response(status, &reply.to_string())
+    let body = serde_json::to_string(&reply).expect("a reply serializes");
+    json_response(status, &body)
 }
 
 /// Answers from the in-memory core the request names, or drops it.

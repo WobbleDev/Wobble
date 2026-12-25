@@ -180,13 +180,10 @@ describe('reading the worksite dataset', () => {
 		);
 	});
 
-	it('surfaces the HTTP status when the read fails without a body', async () => {
+	it('refuses a reply without a body', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
-		await expect(getWorksiteDataset()).rejects.toMatchObject({
-			status: 500,
-			message: 'Request failed (HTTP 500).'
-		});
+		await expect(getWorksiteDataset()).rejects.toThrow('Server returned an invalid response.');
 	});
 });
 

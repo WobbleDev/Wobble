@@ -471,7 +471,10 @@ fn a_locked_app_refuses_every_action() {
     for action in ["listLanguages", "addLanguage", "noSuchAction"] {
         let call = json!({ "action": action, "input": { "name": "Welsh" } });
         let reply = app.call_json(&call.to_string(), &CounterId::new());
-        assert_eq!(reply["code"], json!("database_locked"), "{action}");
+        assert!(
+            matches!(&reply, actions::Reply::Failed(failure) if failure.code == "database_locked"),
+            "{action}: {reply:?}"
+        );
     }
 }
 
