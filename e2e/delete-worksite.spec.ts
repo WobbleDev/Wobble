@@ -2,7 +2,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { appReady } from './page-ready.ts';
 import { expect, test, testId } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
-import { activeWorksiteHeaderName } from './api.ts';
+import { activateWorksite as seedActiveWorksite, activeWorksiteHeaderName } from './api.ts';
 import { call, failNext, onCall } from './calls.ts';
 
 const deleteWorksiteButton = 'Delete Worksite';
@@ -21,8 +21,12 @@ async function removeEveryWorksite(context: BrowserContext): Promise<void> {
 	await context.setExtraHTTPHeaders({});
 	for (let guard = 0; guard < 50; guard += 1) {
 		const response = await call(context.request, 'deleteWorksite');
-		if (response.status() === 409) return;
-		expect(response.status()).toBe(200);
+		if (!response.ok()) {
+			expect(((await response.json()) as { message?: string }).message).toBe(
+				'There is no Active Worksite.'
+			);
+			return;
+		}
 		if (((await response.json()) as { worksite: unknown }).worksite === null) return;
 	}
 
@@ -31,7 +35,7 @@ async function removeEveryWorksite(context: BrowserContext): Promise<void> {
 
 async function createWorksite(context: BrowserContext): Promise<TestWorksite> {
 	const created = await call(context.request, 'createWorksite');
-	expect(created.status()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 
 	return ((await created.json()) as { worksite: TestWorksite }).worksite;
 }
@@ -56,7 +60,7 @@ async function nameWorksite(
 async function activateWorksite(context: BrowserContext, id: string): Promise<void> {
 	const selection = await call(context.request, 'chooseWorksite', { id });
 	expect(selection.ok()).toBeTruthy();
-	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: id });
+	await seedActiveWorksite(context, id);
 }
 
 /** Leaves exactly one Worksite, selected in the browser context, and returns it. */
@@ -172,7 +176,7 @@ test.describe('Worksite deletion', () => {
 		await expect(dialog).toBeHidden();
 
 		await expect(page).toHaveURL(/\/configuration$/);
-		const current = await call(context.request, 'readWorksite');
+		const current = await call(context.request, 'loadDataset');
 		expect(((await current.json()) as { worksite: TestWorksite }).worksite.id).toBe(
 			activeWorksite.id
 		);
@@ -283,7 +287,9 @@ test.describe('Worksite deletion', () => {
 
 		let reads = 0;
 		await onCall(page, 'loadDataset', (route) =>
-			reads++ === 0 ? route.fulfill({ status: 500, body: '{}' }) : route.fallback()
+			reads++ === 0
+				? route.fulfill({ json: { code: 'unexpected', message: 'Read failed.' } })
+				: route.fallback()
 		);
 		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
 
@@ -389,7 +395,7 @@ test.describe('Worksite deletion', () => {
 		await onCall(page, 'loadDataset', async (route) => {
 			if (reads++ === 0) {
 				await gate;
-				await route.fulfill({ status: 500, body: '{}' });
+				await route.fulfill({ json: { code: 'unexpected', message: 'Read failed.' } });
 			} else await route.fallback();
 		});
 		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
@@ -413,9 +419,7 @@ test.describe('Worksite deletion', () => {
 		// 1. a refused delete: the Worksite still exists
 		let refuse = true;
 		await onCall(page, 'deleteWorksite', (route) =>
-			refuse
-				? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no"}' })
-				: route.fallback()
+			refuse ? route.fulfill({ json: { code: 'unexpected', message: 'no' } }) : route.fallback()
 		);
 		let dialog = await openConfirmation(page, doomed);
 		await dialog.getByRole('button', { name: deleteWorksiteButton }).click();
@@ -512,9 +516,7 @@ test.describe('Worksite deletion', () => {
 
 		await onCall(page, 'deleteWorksite', async (route) => {
 			await route.fulfill({
-				status: 500,
-				contentType: 'application/json',
-				body: JSON.stringify({ message: 'Could not delete the worksite.' })
+				json: { code: 'unexpected', message: 'Could not delete the worksite.' }
 			});
 		});
 

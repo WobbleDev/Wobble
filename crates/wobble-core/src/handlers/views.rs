@@ -1,162 +1,142 @@
-//! The saved view routes: list, create ("Save as"), update (the explicit Update and Rename)
+//! The saved view actions: list, create ("Save as"), update (the explicit Update and Rename)
 //! and delete a Worksite's named views. Every snapshot is validated strictly on the way in.
 
-use serde::Serialize;
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::db::Db;
-use crate::error::Result;
-use crate::handle::{Request, Response};
-use crate::id::IdSource;
-use crate::request_worksite::{no_active_worksite_response, resolve_request_worksite};
-use crate::router::{coded_message_response, json_response, read_payload};
-use crate::saved_view_persistence::{
-    create_view, delete_view, list_views, parse_snapshot, update_view, Refusal, Snapshot,
-    StoredView,
-};
+use crate::actions::{Answer, Ctx, Failure};
+use crate::saved_view_persistence::{self, parse_snapshot, Refusal, StoredView};
 
-/// `{views}` for the Worksite's saved views, by name.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ViewsReply {
-    views: Vec<StoredView>,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct CreateView {
+    pub name: String,
+    #[cfg_attr(feature = "ts", ts(as = "crate::saved_view_persistence::Snapshot"))]
+    pub snapshot: Value,
 }
 
-/// `{view}` for a view that was just written.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ViewReply {
-    view: StoredView,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct ChangeView {
+    pub id: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub name: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, as = "Option<crate::saved_view_persistence::Snapshot>")
+    )]
+    pub snapshot: Option<Value>,
 }
 
-/// `{viewId}` for a view that was just deleted.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ViewDeletedReply {
-    view_id: String,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct DeleteView {
+    pub id: String,
 }
 
-fn refusal_response(refusal: Refusal) -> Response {
+fn refusal_failure(refusal: Refusal) -> Failure {
     match refusal {
-        Refusal::InvalidName => coded_message_response(
-            400,
+        Refusal::InvalidName => Failure::new(
             "invalid_view_name",
             "A view name must be 1 to 80 characters.",
         ),
-        Refusal::NameTaken => coded_message_response(
-            409,
+        Refusal::NameTaken => Failure::new(
             "view_name_taken",
             "Another view in this Worksite has that name.",
         ),
-        Refusal::InvalidSnapshot(message) => coded_message_response(400, "invalid_view", &message),
-        Refusal::KindChanged => coded_message_response(
-            400,
+        Refusal::InvalidSnapshot(message) => Failure::new("invalid_view", &message),
+        Refusal::KindChanged => Failure::new(
             "invalid_view",
             "A saved view cannot change between Workers and Mapping.",
         ),
-        Refusal::NotFound => coded_message_response(404, "view_not_found", "View not found."),
+        Refusal::NotFound => Failure::new("view_not_found", "View not found."),
     }
 }
 
-fn snapshot_of(payload: &Value) -> std::result::Result<Snapshot, Refusal> {
-    let snapshot = payload
-        .get("snapshot")
-        .ok_or_else(|| Refusal::InvalidSnapshot("A saved view needs a snapshot.".to_owned()))?;
-    parse_snapshot(snapshot).map_err(Refusal::InvalidSnapshot)
-}
-
-/// `GET /api/views` — the Active Worksite's saved views (empty with no Active Worksite).
-pub(crate) fn get_views(db: &Db, request: &Request) -> Result<Response> {
-    let views = match resolve_request_worksite(db.conn(), request)? {
-        Some(worksite) => list_views(db.conn(), &worksite.id)?,
+/// The Active Worksite's saved views (empty with no Active Worksite).
+pub(crate) fn list_views(ctx: &Ctx, _: ()) -> Answer<Vec<StoredView>> {
+    Ok(match &ctx.worksite {
+        Some(worksite) => saved_view_persistence::list_views(ctx.db.conn(), &worksite.id)?,
         None => Vec::new(),
-    };
-    Ok(json_response(
-        200,
-        serde_json::to_value(ViewsReply { views })?,
-    ))
+    })
 }
 
-/// `POST /api/views` — `{name, snapshot}` saves a new view.
-pub(crate) fn post_view(db: &Db, request: &Request, id_source: &impl IdSource) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    let Some(worksite) = resolve_request_worksite(db.conn(), request)? else {
-        return Ok(no_active_worksite_response());
-    };
-    let snapshot = match snapshot_of(&payload) {
-        Ok(snapshot) => snapshot,
-        Err(refusal) => return Ok(refusal_response(refusal)),
-    };
-    let name = payload.get("name").and_then(Value::as_str).unwrap_or("");
-    match create_view(db.conn(), &worksite.id, name, &snapshot, id_source)? {
-        Ok(view) => Ok(json_response(
-            201,
-            serde_json::to_value(ViewReply { view })?,
-        )),
-        Err(refusal) => Ok(refusal_response(refusal)),
-    }
+/// Saves a new view.
+pub(crate) fn create_view(ctx: &Ctx, input: CreateView) -> Answer<StoredView> {
+    let worksite = ctx.active()?;
+    let snapshot = parse_snapshot(&input.snapshot)
+        .map_err(|message| refusal_failure(Refusal::InvalidSnapshot(message)))?;
+    saved_view_persistence::create_view(
+        ctx.db.conn(),
+        &worksite.id,
+        &input.name,
+        &snapshot,
+        &ctx.ids,
+    )?
+    .map_err(refusal_failure)
 }
 
-/// `PUT /api/views/{id}` — `{snapshot}` is the explicit Update, `{name}` is Rename; either or both.
-pub(crate) fn put_view(db: &Db, request: &Request, id: &str) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    let Some(worksite) = resolve_request_worksite(db.conn(), request)? else {
-        return Ok(no_active_worksite_response());
-    };
-    let name = match payload.get("name") {
-        None => None,
-        Some(Value::String(name)) => Some(name.as_str()),
-        Some(_) => return Ok(refusal_response(Refusal::InvalidName)),
-    };
-    let snapshot = if payload.get("snapshot").is_some() {
-        match snapshot_of(&payload) {
-            Ok(snapshot) => Some(snapshot),
-            Err(refusal) => return Ok(refusal_response(refusal)),
-        }
-    } else {
-        None
-    };
-    if name.is_none() && snapshot.is_none() {
-        return Ok(refusal_response(Refusal::InvalidSnapshot(
-            "Send a name, a snapshot, or both.".to_owned(),
-        )));
+/// Updates a view's snapshot, renames it, or both.
+pub(crate) fn change_view(ctx: &Ctx, input: ChangeView) -> Answer<StoredView> {
+    let worksite = ctx.active()?;
+    let snapshot = input
+        .snapshot
+        .as_ref()
+        .map(parse_snapshot)
+        .transpose()
+        .map_err(|message| refusal_failure(Refusal::InvalidSnapshot(message)))?;
+    if input.name.is_none() && snapshot.is_none() {
+        return Err(Failure::new(
+            "invalid_view",
+            "Send a name, a snapshot, or both.",
+        ));
     }
-    match update_view(db.conn(), &worksite.id, id, name, snapshot.as_ref())? {
-        Ok(view) => Ok(json_response(
-            200,
-            serde_json::to_value(ViewReply { view })?,
-        )),
-        Err(refusal) => Ok(refusal_response(refusal)),
-    }
+    saved_view_persistence::update_view(
+        ctx.db.conn(),
+        &worksite.id,
+        &input.id,
+        input.name.as_deref(),
+        snapshot.as_ref(),
+    )?
+    .map_err(refusal_failure)
 }
 
-/// `DELETE /api/views/{id}` — deletes the view; 404 when it is not in the Worksite.
-pub(crate) fn delete_view_route(db: &Db, request: &Request, id: &str) -> Result<Response> {
-    let Some(worksite) = resolve_request_worksite(db.conn(), request)? else {
-        return Ok(no_active_worksite_response());
-    };
-    if !delete_view(db.conn(), &worksite.id, id)? {
-        return Ok(refusal_response(Refusal::NotFound));
+/// Deletes the view; refuses with `view_not_found` when it is not in the Worksite.
+pub(crate) fn delete_view(ctx: &Ctx, input: DeleteView) -> Answer<String> {
+    let worksite = ctx.active()?;
+    if !saved_view_persistence::delete_view(ctx.db.conn(), &worksite.id, &input.id)? {
+        return Err(refusal_failure(Refusal::NotFound));
     }
-    Ok(json_response(
-        200,
-        serde_json::to_value(ViewDeletedReply {
-            view_id: id.to_owned(),
-        })?,
-    ))
+    Ok(input.id)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::router::dispatch;
-    use crate::test_support::{first_worksite, request_for, seeded};
+    use crate::actions::fixtures::dispatch;
+    use crate::actions::{call, Call};
+    use crate::db::Db;
+    use crate::id::CounterId;
+    use crate::test_support::{first_worksite, request, request_for, seeded};
     use serde_json::{json, Value};
+
+    fn send(db: &Db, ids: &CounterId, worksite: &str, action: &str, input: Value) -> Value {
+        serde_json::to_value(call(
+            db,
+            Call {
+                action: action.to_owned(),
+                input,
+                worksite: Some(worksite.to_owned()),
+                locale: None,
+            },
+            ids,
+        ))
+        .unwrap()
+    }
 
     fn workers_snapshot() -> Value {
         json!({
@@ -181,91 +161,63 @@ mod tests {
         let (db, ids) = seeded();
         let worksite = first_worksite(&db);
 
-        let created = dispatch(
+        let created = send(
             &db,
-            &request_for(
-                "POST",
-                "/api/views",
-                &worksite,
-                Some(json!({ "name": "Worker 07's shift", "snapshot": workers_snapshot() })),
-            ),
             &ids,
+            &worksite,
+            "createView",
+            json!({ "name": "Worker 07's shift", "snapshot": workers_snapshot() }),
         );
-        assert_eq!(created.status, 201);
-        let id = created.body["view"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created.body["view"]["kind"], "workers");
+        let id = created["value"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(created["value"]["kind"], "workers");
+        assert!(created["edit"].is_u64());
 
-        let listed = dispatch(
-            &db,
-            &request_for("GET", "/api/views", &worksite, None),
-            &ids,
-        );
-        assert_eq!(listed.body["views"].as_array().unwrap().len(), 1);
+        let listed = send(&db, &ids, &worksite, "listViews", Value::Null);
+        assert_eq!(listed["value"].as_array().unwrap().len(), 1);
 
-        let renamed = dispatch(
+        let renamed = send(
             &db,
-            &request_for(
-                "PUT",
-                &format!("/api/views/{id}"),
-                &worksite,
-                Some(json!({ "name": "Renamed" })),
-            ),
             &ids,
+            &worksite,
+            "changeView",
+            json!({ "id": id, "name": "Renamed" }),
         );
-        assert_eq!(renamed.status, 200);
-        assert_eq!(renamed.body["view"]["name"], "Renamed");
-        assert_eq!(renamed.body["view"]["id"], id.as_str());
+        assert_eq!(renamed["value"]["name"], "Renamed");
+        assert_eq!(renamed["value"]["id"], id.as_str());
+        assert!(renamed["edit"].is_u64());
 
         let mut changed = workers_snapshot();
         changed["workers"]["hiddenColumns"] = json!(["email", "phone"]);
-        let updated = dispatch(
+        let updated = send(
             &db,
-            &request_for(
-                "PUT",
-                &format!("/api/views/{id}"),
-                &worksite,
-                Some(json!({ "snapshot": changed })),
-            ),
             &ids,
+            &worksite,
+            "changeView",
+            json!({ "id": id, "snapshot": changed }),
         );
-        assert_eq!(updated.status, 200);
         assert_eq!(
-            updated.body["view"]["snapshot"]["workers"]["hiddenColumns"],
+            updated["value"]["snapshot"]["workers"]["hiddenColumns"],
             json!(["email", "phone"])
         );
 
-        let deleted = dispatch(
-            &db,
-            &request_for("DELETE", &format!("/api/views/{id}"), &worksite, None),
-            &ids,
-        );
-        assert_eq!(deleted.status, 200);
-        let again = dispatch(
-            &db,
-            &request_for("DELETE", &format!("/api/views/{id}"), &worksite, None),
-            &ids,
-        );
-        assert_eq!(again.status, 404);
-        assert_eq!(again.body["code"], "view_not_found");
+        let deleted = send(&db, &ids, &worksite, "deleteView", json!({ "id": id }));
+        assert_eq!(deleted["value"], id.as_str());
+        assert!(deleted["edit"].is_u64());
+        let again = send(&db, &ids, &worksite, "deleteView", json!({ "id": id }));
+        assert_eq!(again["code"], "view_not_found");
     }
 
     #[test]
     fn refuses_bad_names_duplicates_and_every_invalid_snapshot_without_writing() {
         let (db, ids) = seeded();
         let worksite = first_worksite(&db);
-        let post = |body: Value| {
-            dispatch(
-                &db,
-                &request_for("POST", "/api/views", &worksite, Some(body)),
-                &ids,
-            )
-        };
+        let create = |body: Value| send(&db, &ids, &worksite, "createView", body);
 
         assert_eq!(
-            post(json!({ "name": "", "snapshot": workers_snapshot() })).body["code"],
+            create(json!({ "name": "", "snapshot": workers_snapshot() }))["code"],
             "invalid_view_name"
         );
-        assert_eq!(post(json!({ "name": "A" })).body["code"], "invalid_view");
+        assert_eq!(create(json!({ "name": "A" }))["code"], "invalid_input");
 
         let mut bad_version = workers_snapshot();
         bad_version["version"] = json!(9);
@@ -276,58 +228,77 @@ mod tests {
         let mut person_state = workers_snapshot();
         person_state["selectedId"] = json!("w1");
         for snapshot in [bad_version, unknown_kind, unknown_field, person_state] {
-            let response = post(json!({ "name": "Bad", "snapshot": snapshot }));
-            assert_eq!(response.status, 400);
-            assert_eq!(response.body["code"], "invalid_view");
+            let reply = create(json!({ "name": "Bad", "snapshot": snapshot }));
+            assert_eq!(reply["code"], "invalid_view");
         }
 
-        assert_eq!(
-            post(json!({ "name": "Same", "snapshot": workers_snapshot() })).status,
-            201
+        assert!(
+            create(json!({ "name": "Same", "snapshot": workers_snapshot() }))
+                .get("value")
+                .is_some()
         );
-        let duplicate = post(json!({ "name": "same", "snapshot": workers_snapshot() }));
-        assert_eq!(duplicate.status, 409);
-        assert_eq!(duplicate.body["code"], "view_name_taken");
+        let duplicate = create(json!({ "name": "same", "snapshot": workers_snapshot() }));
+        assert_eq!(duplicate["code"], "view_name_taken");
 
-        let listed = dispatch(
-            &db,
-            &request_for("GET", "/api/views", &worksite, None),
-            &ids,
+        let listed = send(&db, &ids, &worksite, "listViews", Value::Null);
+        assert_eq!(listed["value"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_change_that_says_nothing_or_turns_the_view_into_the_other_kind_is_refused() {
+        let (db, ids) = seeded();
+        let worksite = first_worksite(&db);
+        let send = |action, input| send(&db, &ids, &worksite, action, input);
+        let view = json!({ "name": "Mine", "snapshot": workers_snapshot() });
+        let id = send("createView", view)["value"]["id"].clone();
+        let mapping = json!({
+            "version": 1,
+            "kind": "mapping",
+            "mapping": {
+                "grouping": { "group": "", "subGroup": "" },
+                "detail": { "expanded": [], "expandedSub": [] },
+                "layout": "grouped",
+                "population": { "answers": {}, "exactAnswers": {}, "missing": [] },
+                "visibility": { "assessments": [], "values": {}, "languages": [] },
+                "highlight": { "query": "" }
+            }
+        });
+
+        let nothing = send("changeView", json!({ "id": id }));
+        let other_kind = send("changeView", json!({ "id": id, "snapshot": mapping }));
+
+        assert_eq!(nothing["message"], "Send a name, a snapshot, or both.");
+        assert_eq!(
+            other_kind["message"],
+            "A saved view cannot change between Workers and Mapping."
         );
-        assert_eq!(listed.body["views"].as_array().unwrap().len(), 1);
+        for reply in [nothing, other_kind] {
+            assert_eq!(reply["code"], "invalid_view");
+        }
+        let listed = send("listViews", Value::Null);
+        assert_eq!(listed["value"][0]["kind"], "workers");
     }
 
     #[test]
     fn views_belong_to_their_worksite() {
         let (db, ids) = seeded();
         let first = first_worksite(&db);
-        let created = dispatch(
-            &db,
-            &crate::test_support::request("POST", "/api/worksite", None),
-            &ids,
-        );
+        let created = dispatch(&db, &request("POST", "/api/worksite", None), &ids);
         let second = created.body["worksite"]["id"].as_str().unwrap().to_owned();
 
-        let saved = dispatch(
+        let saved = send(
             &db,
-            &request_for(
-                "POST",
-                "/api/views",
-                &first,
-                Some(json!({ "name": "Mine", "snapshot": workers_snapshot() })),
-            ),
             &ids,
+            &first,
+            "createView",
+            json!({ "name": "Mine", "snapshot": workers_snapshot() }),
         );
-        let id = saved.body["view"]["id"].as_str().unwrap().to_owned();
+        let id = saved["value"]["id"].as_str().unwrap().to_owned();
 
-        let other = dispatch(&db, &request_for("GET", "/api/views", &second, None), &ids);
-        assert!(other.body["views"].as_array().unwrap().is_empty());
-        let foreign = dispatch(
-            &db,
-            &request_for("DELETE", &format!("/api/views/{id}"), &second, None),
-            &ids,
-        );
-        assert_eq!(foreign.status, 404);
+        let other = send(&db, &ids, &second, "listViews", Value::Null);
+        assert!(other["value"].as_array().unwrap().is_empty());
+        let foreign = send(&db, &ids, &second, "deleteView", json!({ "id": id }));
+        assert_eq!(foreign["code"], "view_not_found");
 
         let removed = dispatch(
             &db,

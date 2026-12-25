@@ -167,7 +167,9 @@ test(`captured seed ${collision11.seedValue} names clear region headings and oth
 	page
 }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: collision11.dataset }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: collision11.dataset, edit: null } })
+	);
 	await checkStates(page, collision11.deptId, collision11.roleId);
 });
 
@@ -178,7 +180,7 @@ test(`captured dot overlap ${collisionDotUngrouped.seedValue} Free names stay wi
 }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await onCall(page, 'loadDataset', (route) =>
-		route.fulfill({ json: collisionDotUngrouped.dataset })
+		route.fulfill({ json: { value: collisionDotUngrouped.dataset, edit: null } })
 	);
 	await page.goto('/mapping');
 	await waitForMapReady(page);

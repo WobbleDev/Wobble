@@ -1,16 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-	activeWorksiteHeaderName,
-	appLocaleHeaderName,
-	jsonInit,
-	localizedJsonInit,
-	requestVoid
-} from './request-json.ts';
+import { activeWorksiteHeaderName, jsonInit, requestVoid } from './request-json.ts';
 import { jsonResponse } from '#lib/testing/http.ts';
-
-const appliedLocale = vi.hoisted(() => vi.fn(() => 'en'));
-
-vi.mock('#lib/i18n/locale.ts', () => ({ appliedLocale }));
 
 const sendApiRequest = vi.hoisted(() => vi.fn());
 
@@ -39,25 +29,14 @@ describe('jsonInit', () => {
 	});
 });
 
-describe('localizedJsonInit', () => {
-	it('adds the applied app locale, which the core uses to pick its Abbreviation lists', () => {
-		appliedLocale.mockReturnValueOnce('es-419');
-		expect(localizedJsonInit('PUT', [1])).toEqual({
-			method: 'PUT',
-			headers: { 'content-type': 'application/json', [appLocaleHeaderName]: 'es-419' },
-			body: '[1]'
-		});
-	});
-});
-
 describe('the Active Worksite header', () => {
 	it('is left out when no Worksite is stored', async () => {
 		stubStorage(null);
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
-		await requestVoid('/api/workers', jsonInit('POST', { name: 'Ada' }), () => 'failed');
+		await requestVoid('/api/dataset', jsonInit('POST', { name: 'Ada' }), () => 'failed');
 
-		expect(sendApiRequest).toHaveBeenCalledWith('/api/workers', {
+		expect(sendApiRequest).toHaveBeenCalledWith('/api/dataset', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: '{"name":"Ada"}'
@@ -68,10 +47,10 @@ describe('the Active Worksite header', () => {
 		stubStorage('w1');
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
-		await requestVoid('/api/worksite', jsonInit('PUT', { name: 'Ward' }), () => 'failed');
+		await requestVoid('/api/erase', jsonInit('PUT', { theme: 'dark' }), () => 'failed');
 
 		expect(sendApiRequest).toHaveBeenCalledWith(
-			'/api/worksite',
+			'/api/erase',
 			expect.objectContaining({
 				headers: {
 					'content-type': 'application/json',
@@ -86,13 +65,13 @@ describe('the Active Worksite header', () => {
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
 		await requestVoid(
-			'/api/worksite',
+			'/api/erase',
 			{ method: 'PUT', headers: new Headers({ 'Content-Type': 'application/json' }) },
 			() => 'failed'
 		);
 
 		expect(sendApiRequest).toHaveBeenCalledWith(
-			'/api/worksite',
+			'/api/erase',
 			expect.objectContaining({
 				headers: {
 					'content-type': 'application/json',
@@ -107,13 +86,13 @@ describe('the Active Worksite header', () => {
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
 		await requestVoid(
-			'/api/worksite',
+			'/api/erase',
 			{ method: 'PUT', headers: [['content-type', 'application/json']] },
 			() => 'failed'
 		);
 
 		expect(sendApiRequest).toHaveBeenCalledWith(
-			'/api/worksite',
+			'/api/erase',
 			expect.objectContaining({
 				headers: {
 					'content-type': 'application/json',

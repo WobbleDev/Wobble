@@ -15,12 +15,12 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const { worksite } = await api('createWorksite', {});
-		await api('saveAttributes', [], worksite.id);
+		const worksite = await api('createWorksite');
+		await api('saveAttributes', { attributes: [] }, worksite.id);
 		// One Worker per ring, in the chart's inside-out focus order.
 		const ids = [];
 		for (const assessment of ['Leader', 'Activist', 'Supporter']) {
-			const { worker } = await api(
+			const worker = await api(
 				'createWorker',
 				{
 					name: `Synthetic Worker ${ids.length + 1}`,

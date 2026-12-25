@@ -40,7 +40,7 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const { worksite } = await api('createWorksite', {});
+		const worksite = await api('createWorksite');
 		const add = (name, input) => api(name, input, worksite.id);
 		const language = await add('addLanguage', { name: 'Spanish' });
 		const agitation = await add('addAgitation', { text: 'Pay' });
@@ -54,7 +54,7 @@ export async function page(check, config) {
 			kind,
 			options: values.map((value) => ({ id: `${id}~${value}`, value }))
 		}));
-		await api('saveAttributes', definitions, worksite.id);
+		await api('saveAttributes', { attributes: definitions }, worksite.id);
 		const assessments = ['Unassessed', 'Supporter', 'Leader'];
 		for (let index = 0; index < config.workers; index += 1) {
 			const number = String(index + 1).padStart(4, '0');
@@ -180,10 +180,8 @@ async function decodeTiming(replyFile) {
 	const times = [];
 	for (let run = 0; run < 40; run += 1) {
 		const start = performance.now();
-		// Tauri parses the reply, and the client's transport turns its body back into a
-		// `Response`, which is parsed again.
-		const body = JSON.stringify(JSON.parse(text).body);
-		module.decodeWorksiteDataset(JSON.parse(body));
+		// Tauri parses the reply once before handing it back to the client.
+		module.decodeWorksiteDataset(JSON.parse(text).value);
 		times.push(performance.now() - start);
 	}
 	return { replyBytes: Buffer.byteLength(text), ...summary(times) };

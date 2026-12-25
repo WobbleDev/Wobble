@@ -6,7 +6,7 @@
  */
 import type { Agitation, ConfigurationPreview, Language } from '#lib/domain-vocabulary.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { previewConfiguration } from '#lib/client/configuration-api.ts';
+import { core } from '#lib/client/generated/core.ts';
 import type { ConfigurationDraft } from './configuration-draft.ts';
 import type { AttributeDraft } from './attribute-draft.ts';
 import { previewFailureMessage } from './preview-failures.ts';
@@ -122,7 +122,7 @@ export class PreviewFlow {
 		const token = ++this.token;
 
 		try {
-			const preview = await previewConfiguration(request);
+			const preview = await core.previewConfiguration(request);
 			// A late reply never describes the draft that replaced it.
 			if (token !== this.token) return;
 			if (key !== previewRequestKey(previewRequest(this.host.draftInput()))) return;

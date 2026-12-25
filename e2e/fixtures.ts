@@ -87,7 +87,7 @@ export const test = base.extend<{
 			}
 		}
 		const created = await call(bootstrap, 'createWorksite');
-		expect(created.status()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const { worksite } = (await created.json()) as { worksite: TestWorksite };
 		await bootstrap.dispose();
 
@@ -101,7 +101,7 @@ export const test = base.extend<{
 
 	activeWorksite: [
 		async ({ context, request, extraHTTPHeaders }, use) => {
-			const selected = await call(request, 'readWorksite');
+			const selected = await call(request, 'loadDataset');
 			const { worksite } = (await selected.json()) as { worksite: TestWorksite };
 			await activateWorksite(context, worksite.id, extraHTTPHeaders);
 			await followActiveWorksite(context, extraHTTPHeaders);

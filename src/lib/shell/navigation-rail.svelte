@@ -34,10 +34,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { appliedLocale } from '#lib/i18n/locale.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
-	import {
-		createWorksite as createWorksiteRequest,
-		getWorksiteCounts
-	} from '#lib/client/worksite-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 
 	let { worksite, worksites }: { worksite: Worksite | null; worksites: readonly Worksite[] } =
@@ -60,7 +57,8 @@
 	async function loadCounts(open: boolean) {
 		if (!open) return;
 		try {
-			counts = await getWorksiteCounts();
+			const entries = await core.countWorkers(null);
+			counts = Object.fromEntries(entries.map((entry) => [entry.worksiteId, entry.workers]));
 		} catch {
 			counts = {};
 		}
@@ -208,14 +206,15 @@
 		isPending = true;
 		errorMessage = '';
 
-		let created: string | undefined;
+		let createdId: string | undefined;
 		try {
-			created = await createWorksiteRequest(appliedLocale());
-			await activeWorksite.open(created, {
+			const created = await core.createWorksite({ templateLocale: appliedLocale() });
+			createdId = created.id;
+			await activeWorksite.open(createdId, {
 				goto: withQuery(resolve('/overview'), { setup: '1' })
 			});
 		} catch {
-			errorMessage = created === undefined ? m.nav_create_failed() : m.nav_switch_failed();
+			errorMessage = createdId === undefined ? m.nav_create_failed() : m.nav_switch_failed();
 		} finally {
 			isPending = false;
 		}

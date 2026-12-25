@@ -1,77 +1,103 @@
-use super::*;
+use serde_json::{json, Value};
+
+use crate::actions::fixtures::dispatch;
+use crate::actions::{call, Call, Failure, Reply};
 use crate::assembly::read_workers;
 use crate::attribute_persistence::get_worker_attributes;
+use crate::db::Db;
 use crate::id::CounterId;
-use crate::router::dispatch;
 use crate::test_support::{first_worksite, request, seeded};
-use crate::worksite_persistence::{delete_worksite, resolve_active_worksite};
-use serde_json::json;
+use crate::worksite_persistence::{create_worksite, delete_worksite, resolve_active_worksite};
 
-#[test]
-fn put_attributes_resolves_the_active_worksite_before_it_reads_the_body() {
-    let (db, ids) = seeded();
-    let id = first_worksite(&db);
-    delete_worksite(db.conn(), &id).unwrap();
+fn save_attributes_call(
+    db: &Db,
+    ids: &CounterId,
+    worksite: Option<&str>,
+    attributes: Value,
+) -> Reply {
+    call(
+        db,
+        Call {
+            action: "saveAttributes".to_owned(),
+            input: json!({ "attributes": attributes }),
+            worksite: worksite.map(str::to_owned),
+            locale: None,
+        },
+        ids,
+    )
+}
 
-    let mut malformed = Request {
-        method: "PUT".to_owned(),
-        path: "/api/attributes".to_owned(),
-        query: String::new(),
-        headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-        body: Some("{not json".to_owned()),
-    };
+fn expect_done(reply: Reply) -> Value {
+    match reply {
+        Reply::Done { value, .. } => value,
+        Reply::Failed(failure) => panic!("expected success, got {failure:?}"),
+    }
+}
 
-    // No Active Worksite wins over the malformed body: the resolve comes first.
-    let response = dispatch(&db, &malformed, &ids);
-    assert_eq!(response.status, 409);
-    assert_eq!(
-        response.body,
-        json!({ "message": "There is no Active Worksite." })
-    );
-
-    // The worksite PUT reads its body first, so the same body is a 400 there.
-    malformed.path = "/api/worksite".to_owned();
-    let response = dispatch(&db, &malformed, &ids);
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Request body must contain valid JSON." })
-    );
+fn expect_failed(reply: Reply) -> Failure {
+    match reply {
+        Reply::Failed(failure) => failure,
+        Reply::Done { value, .. } => panic!("expected failure, got {value}"),
+    }
 }
 
 #[test]
-fn put_attributes_trims_names_and_options_and_answers_the_stored_configuration() {
+fn save_attributes_refuses_when_there_is_no_active_worksite_or_worksite_is_gone() {
+    let (db, ids) = seeded();
+    let second = create_worksite(db.conn(), &ids).unwrap();
+    delete_worksite(db.conn(), &second.id).unwrap();
+
+    // A gone Worksite is refused rather than falling back to the first Worksite.
+    let gone = expect_failed(save_attributes_call(&db, &ids, Some(&second.id), json!([])));
+    assert_eq!(gone.code, "no_active_worksite");
+    assert_eq!(gone.message, "There is no Active Worksite.");
+
+    // Deleting the remaining Worksite refuses too, even with invalid input.
+    let id = first_worksite(&db);
+    delete_worksite(db.conn(), &id).unwrap();
+    let missing = expect_failed(call(
+        &db,
+        Call {
+            action: "saveAttributes".to_owned(),
+            input: json!({}),
+            worksite: None,
+            locale: None,
+        },
+        &ids,
+    ));
+    assert_eq!(missing.code, "no_active_worksite");
+    assert_eq!(missing.message, "There is no Active Worksite.");
+}
+
+#[test]
+fn save_attributes_trims_names_and_options_and_answers_the_stored_configuration() {
     let (db, ids) = seeded();
 
-    let response = dispatch(
+    let saved = expect_done(save_attributes_call(
         &db,
-        &request(
-            "PUT",
-            "/api/attributes",
-            Some(json!([
-                {
-                    "id": "dept",
-                    "name": "  Department  ",
-                    "kind": "tag",
-                    "options": [
-                        { "id": "dinner", "value": "  Dinner  " },
-                        { "id": "prep", "value": " Prep " }
-                    ]
-                }
-            ])),
-        ),
         &ids,
-    );
+        None,
+        json!([
+            {
+                "id": "dept",
+                "name": "  Department  ",
+                "kind": "tag",
+                "options": [
+                    { "id": "dinner", "value": "  Dinner  " },
+                    { "id": "prep", "value": " Prep " }
+                ]
+            }
+        ]),
+    ));
 
-    assert_eq!(response.status, 200);
     assert_eq!(
-        response.body,
-        json!({ "attributes": [
+        saved,
+        json!([
             { "id": "dept", "name": "Department", "kind": "tag", "options": [
                 { "id": "dinner", "value": "Dinner", "abbreviation": "Dinner", "abbreviationOrigin": "generated" },
                 { "id": "prep", "value": "Prep", "abbreviation": "Prep", "abbreviationOrigin": "generated" }
             ] }
-        ] })
+        ])
     );
 }
 
@@ -82,16 +108,8 @@ fn configuration(departments: Value, shifts: Value) -> Value {
     ])
 }
 
-fn save_configuration(db: &Db, ids: &CounterId, departments: Value, shifts: Value) -> Response {
-    dispatch(
-        db,
-        &request(
-            "PUT",
-            "/api/attributes",
-            Some(configuration(departments, shifts)),
-        ),
-        ids,
-    )
+fn save_configuration(db: &Db, ids: &CounterId, departments: Value, shifts: Value) -> Reply {
+    save_attributes_call(db, ids, None, configuration(departments, shifts))
 }
 
 /// Adds a Worker holding the given answer ids through the create route.
@@ -132,63 +150,56 @@ fn held_by(db: &Db, name: &str) -> Value {
 #[test]
 fn a_renamed_answer_keeps_every_holder_because_the_id_stays() {
     let (db, ids) = seeded();
-    let before = save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" }]),
         json!([{ "id": "s1", "value": "Dinner" }, { "id": "s2", "value": "Brunch" }]),
-    );
-    assert_eq!(before.status, 200);
+    ));
     add_worker(&db, &ids, "Ann", "d2", json!(["s1", "s2"]));
     add_worker(&db, &ids, "Bo", "", json!(["s2"]));
 
-    let renamed = save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Rear" }]),
         json!([{ "id": "s1", "value": "Supper" }, { "id": "s2", "value": "Brunch" }]),
-    );
-    assert_eq!(renamed.status, 200);
+    ));
 
     // A second rename, chained onto the first, still resolves by id.
-    let chained = save_configuration(
+    let chained = expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Behind" }]),
         json!([{ "id": "s1", "value": "Late" }, { "id": "s2", "value": "Brunch" }]),
-    );
-    assert_eq!(chained.status, 200);
+    ));
 
     assert_eq!(
         held_by(&db, "Ann"),
         json!({ "dept": "d2", "shifts": ["s1", "s2"] })
     );
     assert_eq!(held_by(&db, "Bo"), json!({ "dept": "", "shifts": ["s2"] }));
-    assert_eq!(
-        chained.body["attributes"][0]["options"][1]["value"],
-        "Behind"
-    );
+    assert_eq!(chained[0]["options"][1]["value"], "Behind");
 }
 
 #[test]
 fn a_removed_answer_is_pruned_from_every_worker_who_holds_it() {
     let (db, ids) = seeded();
-    save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" }]),
         json!([{ "id": "s1", "value": "Dinner" }, { "id": "s2", "value": "Brunch" }]),
-    );
+    ));
     add_worker(&db, &ids, "Ann", "d2", json!(["s1", "s2"]));
     add_worker(&db, &ids, "Bo", "", json!(["s2"]));
 
-    let removed = save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }]),
         json!([{ "id": "s1", "value": "Dinner" }]),
-    );
-    assert_eq!(removed.status, 200);
+    ));
 
     assert_eq!(held_by(&db, "Ann"), json!({ "dept": "", "shifts": ["s1"] }));
     assert_eq!(held_by(&db, "Bo"), json!({ "dept": "", "shifts": [] }));
@@ -197,16 +208,16 @@ fn a_removed_answer_is_pruned_from_every_worker_who_holds_it() {
 #[test]
 fn a_category_merge_moves_every_holder_of_the_folded_answer_to_the_survivor() {
     let (db, ids) = seeded();
-    save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" }]),
         json!([]),
-    );
+    ));
     add_worker(&db, &ids, "Ann", "d2", json!([]));
     add_worker(&db, &ids, "Bo", "d1", json!([]));
 
-    let merged = save_configuration(
+    let merged = expect_done(save_configuration(
         &db,
         &ids,
         json!([
@@ -214,10 +225,9 @@ fn a_category_merge_moves_every_holder_of_the_folded_answer_to_the_survivor() {
             { "id": "d2", "value": "Back", "mergedInto": "d1" }
         ]),
         json!([]),
-    );
-    assert_eq!(merged.status, 200, "{:?}", merged.body);
+    ));
     assert_eq!(
-        merged.body["attributes"][0]["options"],
+        merged[0]["options"],
         json!([{ "id": "d1", "value": "Front", "abbreviation": "Front", "abbreviationOrigin": "generated" }])
     );
 
@@ -228,16 +238,16 @@ fn a_category_merge_moves_every_holder_of_the_folded_answer_to_the_survivor() {
 #[test]
 fn a_tag_merge_ends_a_worker_who_held_both_with_the_survivor_once() {
     let (db, ids) = seeded();
-    save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([]),
         json!([{ "id": "s1", "value": "Dinner" }, { "id": "s2", "value": "Brunch" }]),
-    );
+    ));
     add_worker(&db, &ids, "Ann", "", json!(["s1", "s2"]));
     add_worker(&db, &ids, "Bo", "", json!(["s2"]));
 
-    let merged = save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([]),
@@ -245,8 +255,7 @@ fn a_tag_merge_ends_a_worker_who_held_both_with_the_survivor_once() {
             { "id": "s1", "value": "Dinner" },
             { "id": "s2", "value": "Brunch", "mergedInto": "s1" }
         ]),
-    );
-    assert_eq!(merged.status, 200, "{:?}", merged.body);
+    ));
 
     assert_eq!(held_by(&db, "Ann"), json!({ "dept": "", "shifts": ["s1"] }));
     assert_eq!(held_by(&db, "Bo"), json!({ "dept": "", "shifts": ["s1"] }));
@@ -255,38 +264,37 @@ fn a_tag_merge_ends_a_worker_who_held_both_with_the_survivor_once() {
 #[test]
 fn swapping_two_answers_texts_by_id_moves_no_worker() {
     let (db, ids) = seeded();
-    save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" }]),
         json!([]),
-    );
+    ));
     add_worker(&db, &ids, "Ann", "d1", json!([]));
     add_worker(&db, &ids, "Bo", "d2", json!([]));
 
-    let swapped = save_configuration(
+    let swapped = expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Back" }, { "id": "d2", "value": "Front" }]),
         json!([]),
-    );
-    assert_eq!(swapped.status, 200, "{:?}", swapped.body);
+    ));
 
     // Ann still holds d1, which now reads "Back": identity followed the id, not the text.
     assert_eq!(held_by(&db, "Ann"), json!({ "dept": "d1", "shifts": [] }));
     assert_eq!(held_by(&db, "Bo"), json!({ "dept": "d2", "shifts": [] }));
-    assert_eq!(swapped.body["attributes"][0]["options"][0]["value"], "Back");
+    assert_eq!(swapped[0]["options"][0]["value"], "Back");
 }
 
 #[test]
 fn a_failed_save_rolls_back_the_definitions_and_the_worker_rewrites_together() {
     let (db, ids) = seeded();
-    save_configuration(
+    expect_done(save_configuration(
         &db,
         &ids,
         json!([{ "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" }]),
         json!([{ "id": "s1", "value": "Dinner" }, { "id": "s2", "value": "Brunch" }]),
-    );
+    ));
     add_worker(&db, &ids, "Ann", "d2", json!(["s1", "s2"]));
     let worksite = resolve_active_worksite(db.conn(), None).unwrap();
     let definitions_before = get_worker_attributes(db.conn(), &worksite).unwrap();
@@ -303,7 +311,7 @@ fn a_failed_save_rolls_back_the_definitions_and_the_worker_rewrites_together() {
         .unwrap();
 
     // A rename, a merge into d1 that Ann must follow, and a removal of s2 that Ann holds.
-    let failed = save_configuration(
+    let failed = expect_failed(save_configuration(
         &db,
         &ids,
         json!([
@@ -311,8 +319,8 @@ fn a_failed_save_rolls_back_the_definitions_and_the_worker_rewrites_together() {
             { "id": "d2", "value": "Rear", "mergedInto": "d1" }
         ]),
         json!([{ "id": "s1", "value": "Supper" }]),
-    );
-    assert_eq!(failed.status, 500);
+    ));
+    assert_eq!(failed.code, "database");
 
     assert_eq!(
         get_worker_attributes(db.conn(), &worksite).unwrap(),
@@ -343,16 +351,12 @@ fn hierarchy_configuration(extra_role: Value) -> Value {
 #[test]
 fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
     let (db, ids) = seeded();
-    let first = dispatch(
+    expect_done(save_attributes_call(
         &db,
-        &request(
-            "PUT",
-            "/api/attributes",
-            Some(hierarchy_configuration(Value::Null)),
-        ),
         &ids,
-    );
-    assert_eq!(first.status, 200, "{:?}", first.body);
+        None,
+        hierarchy_configuration(Value::Null),
+    ));
 
     let created = dispatch(
         &db,
@@ -389,28 +393,24 @@ fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
     assert_eq!(draft.status, 200, "{:?}", draft.body);
 
     // Rename the parent, add a child beneath Store A, and keep every id and position.
-    let edited = dispatch(
+    let edited = expect_done(save_attributes_call(
         &db,
-        &request(
-            "PUT",
-            "/api/attributes",
-            Some(json!([
-                { "id": "role", "name": "Role", "kind": "category", "options": [
-                    { "id": "r-central", "value": "Downtown" },
-                    { "id": "r-store-a", "value": "Store A", "parentId": "r-central" },
-                    { "id": "r-dock", "value": "Loading dock", "parentId": "r-store-a" }
-                ] },
-                { "id": "location", "name": "Location", "kind": "category", "options": [
-                    { "id": "l-central", "value": "Downtown" },
-                    { "id": "l-store-a", "value": "Store A", "parentId": "l-central" }
-                ] }
-            ])),
-        ),
         &ids,
-    );
-    assert_eq!(edited.status, 200, "{:?}", edited.body);
+        None,
+        json!([
+            { "id": "role", "name": "Role", "kind": "category", "options": [
+                { "id": "r-central", "value": "Downtown" },
+                { "id": "r-store-a", "value": "Store A", "parentId": "r-central" },
+                { "id": "r-dock", "value": "Loading dock", "parentId": "r-store-a" }
+            ] },
+            { "id": "location", "name": "Location", "kind": "category", "options": [
+                { "id": "l-central", "value": "Downtown" },
+                { "id": "l-store-a", "value": "Store A", "parentId": "l-central" }
+            ] }
+        ]),
+    ));
     assert_eq!(
-        edited.body["attributes"][0]["options"],
+        edited[0]["options"],
         json!([
             { "id": "r-central", "value": "Downtown", "abbreviation": "Downtown", "abbreviationOrigin": "generated" },
             { "id": "r-store-a", "value": "Store A", "parentId": "r-central", "abbreviation": "Store A", "abbreviationOrigin": "generated" },
@@ -440,19 +440,12 @@ fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
 #[test]
 fn a_direct_parent_selection_saves_the_parent_without_inventing_a_child() {
     let (db, ids) = seeded();
-    assert_eq!(
-        dispatch(
-            &db,
-            &request(
-                "PUT",
-                "/api/attributes",
-                Some(hierarchy_configuration(Value::Null))
-            ),
-            &ids
-        )
-        .status,
-        200
-    );
+    expect_done(save_attributes_call(
+        &db,
+        &ids,
+        None,
+        hierarchy_configuration(Value::Null),
+    ));
     let created = dispatch(
         &db,
         &request(
@@ -494,19 +487,12 @@ fn a_direct_parent_selection_saves_the_parent_without_inventing_a_child() {
 #[test]
 fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
     let (db, ids) = seeded();
-    assert_eq!(
-        dispatch(
-            &db,
-            &request(
-                "PUT",
-                "/api/attributes",
-                Some(hierarchy_configuration(Value::Null))
-            ),
-            &ids
-        )
-        .status,
-        200
-    );
+    expect_done(save_attributes_call(
+        &db,
+        &ids,
+        None,
+        hierarchy_configuration(Value::Null),
+    ));
     let created = dispatch(
         &db,
         &request(
@@ -527,13 +513,8 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
     // legacy shape cannot prove, so it is refused and nothing moves.
     let mut without_branch = hierarchy_configuration(Value::Null);
     without_branch[1]["options"] = json!([]);
-    let refused = dispatch(
-        &db,
-        &request("PUT", "/api/attributes", Some(without_branch)),
-        &ids,
-    );
-    assert_eq!(refused.status, 400, "{:?}", refused.body);
-    assert_eq!(refused.body["code"], "configuration_answer_has_children");
+    let refused = expect_failed(save_attributes_call(&db, &ids, None, without_branch));
+    assert_eq!(refused.code, "configuration_answer_has_children");
     assert_eq!(
         dispatch(&db, &request("GET", "/api/dataset", None), &ids).body,
         before
@@ -543,19 +524,12 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
 #[test]
 fn invalid_hierarchies_are_refused_through_the_request_boundary_without_writes() {
     let (db, ids) = seeded();
-    assert_eq!(
-        dispatch(
-            &db,
-            &request(
-                "PUT",
-                "/api/attributes",
-                Some(hierarchy_configuration(Value::Null))
-            ),
-            &ids
-        )
-        .status,
-        200
-    );
+    expect_done(save_attributes_call(
+        &db,
+        &ids,
+        None,
+        hierarchy_configuration(Value::Null),
+    ));
     let before = dispatch(&db, &request("GET", "/api/dataset", None), &ids).body;
 
     let mut cross_attribute = hierarchy_configuration(Value::Null);
@@ -608,12 +582,7 @@ fn invalid_hierarchies_are_refused_through_the_request_boundary_without_writes()
         ]),
     ];
     for body in invalid {
-        let refused = dispatch(
-            &db,
-            &request("PUT", "/api/attributes", Some(body.clone())),
-            &ids,
-        );
-        assert_eq!(refused.status, 400, "{body} => {:?}", refused.body);
+        expect_failed(save_attributes_call(&db, &ids, None, body.clone()));
         assert_eq!(
             dispatch(&db, &request("GET", "/api/dataset", None), &ids).body,
             before,
@@ -656,11 +625,6 @@ fn a_save_refuses_text_on_the_wire_duplicate_ids_and_dangling_merges() {
         ),
     ];
     for body in refused {
-        let response = dispatch(
-            &db,
-            &request("PUT", "/api/attributes", Some(body.clone())),
-            &ids,
-        );
-        assert_eq!(response.status, 400, "{body}");
+        expect_failed(save_attributes_call(&db, &ids, None, body));
     }
 }

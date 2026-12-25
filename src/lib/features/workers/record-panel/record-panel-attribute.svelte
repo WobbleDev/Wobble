@@ -6,7 +6,7 @@
 	 * an editor that opens as a popover from the reading, so the rows around it never
 	 * move. Single-Select holds one answer or none; Multi-Select holds several
 	 * distinct answers or none. Answers save one
-	 * Attribute through `PATCH /api/workers/:id` and report through the status line,
+	 * Attribute through `core.editWorker` and report through the status line,
 	 * with Undo. An open editor's choices are part of the Worker draft (ADR-0023), so
 	 * moving off the record keeps them and coming back reopens them.
 	 *
@@ -191,7 +191,7 @@
 		if (report.error) {
 			// The UI's words for a refused write, by the core's code (ADR-0024).
 			errorMessage =
-				report.errorCode === 'worker_not_found'
+				report.errorCode === 'worker_not_found' || report.errorCode === 'no_active_worksite'
 					? m.workers_save_worker_deleted()
 					: m.workers_save_field_failed({ field });
 			focusEditor();

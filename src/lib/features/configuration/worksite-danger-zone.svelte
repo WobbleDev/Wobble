@@ -18,7 +18,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
-	import { deleteWorksite } from '#lib/client/configuration-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 
@@ -89,7 +89,7 @@
 		pending = true;
 		errorMessage = '';
 		try {
-			await deleteWorksite();
+			await core.deleteWorksite(null);
 		} catch (error) {
 			errorMessage = error instanceof Error ? error.message : m.configuration_delete_failed();
 			pending = false;

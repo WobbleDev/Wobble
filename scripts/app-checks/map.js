@@ -47,7 +47,7 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const { worksite } = await api('createWorksite', {});
+		const worksite = await api('createWorksite');
 		const definitions = [
 			['department', 'Department', ['Front of House', 'Back of House', 'Dock']],
 			['role', 'Role', ['Lead', 'Crew']]
@@ -57,7 +57,7 @@ export async function page(check, config) {
 			kind: 'category',
 			options: values.map((value) => ({ id: `${id}~${value}`, value }))
 		}));
-		await api('saveAttributes', definitions, worksite.id);
+		await api('saveAttributes', { attributes: definitions }, worksite.id);
 		const [department, role] = definitions;
 		const assessments = ['Unassessed', 'Supporter', 'Leader'];
 		const ids = [];
@@ -65,7 +65,7 @@ export async function page(check, config) {
 			const number = String(index + 1).padStart(2, '0');
 			// A chain inside each Department, and every fifth Worker tied across two of them.
 			const partners = [index - 3, index % 5 === 4 ? index - 1 : -1].filter((at) => at >= 0);
-			const { worker } = await api(
+			const worker = await api(
 				'createWorker',
 				{
 					name:

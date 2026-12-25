@@ -144,6 +144,15 @@ export async function revealDataFile(path: string): Promise<void> {
 }
 
 /**
+ * Shows the log folder in the platform's file manager. The shell knows where it is, so no
+ * path crosses from the page.
+ */
+export async function revealLogFolder(): Promise<void> {
+	const { invoke } = await import('@tauri-apps/api/core');
+	await invoke('reveal_log_folder');
+}
+
+/**
  * Asks the operating system, through the desktop shell's save dialog, where to write a backup.
  *
  * Resolves to the chosen path, or `null` when the person cancels. The plugin is imported here,

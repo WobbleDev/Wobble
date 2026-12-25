@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::common::http::request;
+use crate::common::http::{load_dataset, request, run};
 use crate::common::{remove_database, temp_db_path, upgrade_backups_beside};
 use rusqlite::types::Value as Cell;
 use rusqlite::Connection;
@@ -238,13 +238,14 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
 
     // The app reads it all back, with sync off, and reopening writes no second backup.
     let app = App::open_keyed(&path, Some(&installation_key()));
-    let dataset = get(&app, "/api/dataset");
+    let dataset = load_dataset(&app, Some(WORKSITE), &RandomId);
     assert_eq!(dataset["workers"].as_array().unwrap().len(), 2);
     assert_eq!(dataset["worksite"]["name"], json!("Upgrade Fixture"));
-    let views = get(&app, "/api/views");
-    assert_eq!(views["views"][0]["name"], json!("By name"));
-    let draft = get(&app, "/api/worker-drafts/worker-rosalind");
-    assert_eq!(draft["draft"]["pendingNote"]["text"], json!("half a note"));
+    let views = run(&app, "listViews", Value::Null, Some(WORKSITE), &RandomId);
+    assert_eq!(views[0]["name"], json!("By name"));
+    let id = json!({ "id": "worker-rosalind" });
+    let draft = run(&app, "readDraft", id, Some(WORKSITE), &RandomId);
+    assert_eq!(draft["pendingNote"]["text"], json!("half a note"));
     assert_eq!(get(&app, "/api/sync/status")["mode"], json!("off"));
     drop(app);
     assert_eq!(upgrade_backups_beside(&path), backups);
@@ -435,7 +436,7 @@ fn an_unsupported_backup_is_named_as_such_and_changes_nothing() {
         let reply = restore(&app, &source);
         assert_eq!(reply.status, 400, "v{version}: {}", reply.body);
         assert_eq!(reply.body["code"], json!(code), "v{version}");
-        get(&app, "/api/dataset");
+        load_dataset(&app, Some(WORKSITE), &RandomId);
         drop(app);
         assert!(contents(&folder) == before, "v{version}: a file changed");
     }

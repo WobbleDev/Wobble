@@ -2,23 +2,13 @@ import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts';
-import { workerUpdateFrom } from './api.ts';
+import { observeWrites, workerUpdateFrom } from './api.ts';
 import { answerId } from './answer-wire.ts';
 import { openWorkers } from './pages.ts';
 import { settledBox } from './settled-box.ts';
 import { waitForMapReady } from './map.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
-import {
-	call,
-	isCall,
-	isCoreRequest,
-	isRead,
-	nameOf,
-	offCall,
-	onCall,
-	waitForCall,
-	type CallName
-} from './calls.ts';
+import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
 
 /**
  * The desktop record panel (ticket 01 of workers-record-panel).
@@ -429,7 +419,7 @@ test('switching Worksite empties the panel', async ({ page, request }) => {
 	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();
 
 	const created = await call(request, 'createWorksite');
-	expect(created.status(), await created.text()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const other = ((await created.json()) as { worksite: { id: string; name: string } }).worksite;
 	await page.reload();
 	await appReady(page);
@@ -566,7 +556,7 @@ test.describe('Attribute Undo after selecting another Worker', () => {
 				await expect(attributeReading(ada, field)).toHaveText(before);
 				await attributeRow(ada, field).getByRole('button').click();
 				await editor(page).getByLabel(pick).check();
-				const sent = page.waitForRequest((sending) => sending.method() === 'PATCH');
+				const sent = page.waitForRequest((sending) => isCall(sending, 'editWorker'));
 				await editor(page).getByRole('button', { name: 'Save' }).click();
 				await sent;
 
@@ -945,7 +935,7 @@ test.describe('Phone entry (ticket 01)', () => {
 		const phonePatches: string[] = [];
 		page.on('request', (sent) => {
 			const body = sent.postData() ?? '';
-			if (sent.method() === 'PATCH' && body.includes('"field":"phone"')) {
+			if (isCall(sent, 'editWorker') && body.includes('"field":"phone"')) {
 				phonePatches.push(body);
 			}
 		});
@@ -1052,11 +1042,11 @@ test.describe('Phone entry (ticket 01)', () => {
 		});
 		await selectWorker(page, 'Ada Lovelace');
 		const { input } = await openPhone(page);
-		const sent = page.waitForRequest((r) => r.method() === 'PUT');
+		const sent = page.waitForRequest((r) => isCall(r, 'saveDraft'));
 		await input.fill('55501');
 		await sent;
 		await selectWorker(page, 'Grace Hopper');
-		const replied = page.waitForResponse((r) => r.request().method() === 'PUT');
+		const replied = page.waitForResponse((r) => isCall(r.request(), 'saveDraft'));
 		release();
 		await replied;
 
@@ -1481,9 +1471,9 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 
 		await onCall(page, 'editWorker', async (route) => {
 			return route.fulfill({
-				status: 500,
+				status: 200,
 				contentType: 'application/json',
-				body: JSON.stringify({ message: 'Injected attribute failure' })
+				body: JSON.stringify({ code: 'unexpected', message: 'Injected attribute failure' })
 			});
 		});
 
@@ -2796,30 +2786,32 @@ test('the Email row highlights as one box, icon included, and its copy button ke
 	expect(Math.abs(icon!.y + icon!.height / 2 - (box!.y + box!.height / 2))).toBeLessThanOrEqual(1);
 });
 
-test('saving for a Worker deleted elsewhere says so and keeps the typing', async ({
-	page,
-	request
-}) => {
-	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	await selectWorker(page, 'Ada Lovelace');
-	const ada = inspector(page, 'Ada Lovelace');
-	await onCall(page, 'editWorker', (route) =>
-		route.fulfill({
-			status: 404,
-			contentType: 'application/json',
-			body: JSON.stringify({ message: 'Worker not found.', code: 'worker_not_found' })
-		})
-	);
-	await ada.getByRole('button', { name: 'Edit email' }).click();
-	await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
-	await inlineField(page).getByLabel('Email', { exact: true }).press('Enter');
-	await expect(inlineField(page).getByRole('alert')).toHaveText(
-		'This worker was deleted, so the change could not be saved.'
-	);
-	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
-		'new@example.test'
-	);
-});
+for (const code of ['worker_not_found', 'no_active_worksite']) {
+	test(`saving for a Worker deleted elsewhere (${code}) says so and keeps the typing`, async ({
+		page,
+		request
+	}) => {
+		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+		await selectWorker(page, 'Ada Lovelace');
+		const ada = inspector(page, 'Ada Lovelace');
+		await onCall(page, 'editWorker', (route) =>
+			route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({ code, message: 'Refused.' })
+			})
+		);
+		await ada.getByRole('button', { name: 'Edit email' }).click();
+		await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
+		await inlineField(page).getByLabel('Email', { exact: true }).press('Enter');
+		await expect(inlineField(page).getByRole('alert')).toHaveText(
+			'This worker was deleted, so the change could not be saved.'
+		);
+		await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
+			'new@example.test'
+		);
+	});
+}
 
 test('a legacy worker id in the URL is ignored and stripped; the open record survives in-app return and clears on reload', async ({
 	page,
@@ -3197,13 +3189,7 @@ test.describe('E6 folds product-gap-10 Languages card', () => {
 		request
 	}) => {
 		await seedFixture(request);
-		const mutations: string[] = [];
-		page.on('request', (mutation) => {
-			if (isCoreRequest(mutation) && mutation.method() !== 'GET') {
-				const name = nameOf(mutation);
-				if (!isRead(name as CallName)) mutations.push(name);
-			}
-		});
+		const mutations = observeWrites(page);
 
 		await openMapping(page);
 		await selectWorker(page, 'Alex');
@@ -3263,7 +3249,7 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	const panel = page.getByTestId('record-panel');
 	await selectWorker(page, 'Ada Lovelace');
 	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit email' }).click();
-	const sent = page.waitForRequest((r) => r.method() === 'PUT');
+	const sent = page.waitForRequest((r) => isCall(r, 'saveDraft'));
 	await inlineField(page).getByLabel('Email', { exact: true }).fill('ada.flush@example.test');
 	await sent;
 	await selectWorker(page, 'Grace Hopper');
@@ -3277,7 +3263,7 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	await selectWorker(page, 'Grace Hopper');
 	// The newer save waits for the held reply, then goes.
 	const kept = page.waitForResponse(
-		(r) => r.request().method() === 'PUT' && !!r.request().postData()?.includes('(555) 01')
+		(r) => isCall(r.request(), 'saveDraft') && !!r.request().postData()?.includes('(555) 01')
 	);
 	release();
 	await kept;

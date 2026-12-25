@@ -10,7 +10,7 @@ import { call, onCall } from './calls.ts';
 
 async function makeWorksite(request: APIRequestContext) {
 	const created = await call(request, 'createWorksite');
-	expect(created.status(), await created.text()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite } = (await created.json()) as { worksite: { id: string } };
 	const headers = { [activeWorksiteHeaderName]: worksite.id };
 	await call(request, 'changeWorksite', { name: testId('Edits') }, { headers });

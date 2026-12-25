@@ -1,8 +1,52 @@
+use serde_json::{json, Value};
+
 use super::*;
-use crate::router::dispatch;
-use crate::test_support::{first_worksite, request, request_for, seeded};
+use crate::actions::fixtures::dispatch;
+use crate::actions::{call, Call, Reply};
+use crate::db::Db;
+use crate::edits;
+use crate::id::CounterId;
+use crate::test_support::{first_worksite, request_for, seeded};
 use crate::worksite_persistence::{find_worksite, list_worksites};
-use serde_json::json;
+
+fn send(db: &Db, ids: &CounterId, action: &str, worksite: Option<&str>, input: Value) -> Reply {
+    call(
+        db,
+        Call {
+            action: action.to_owned(),
+            input,
+            worksite: worksite.map(str::to_owned),
+            locale: None,
+        },
+        ids,
+    )
+}
+
+fn done(reply: Reply) -> (Value, Option<u64>) {
+    match reply {
+        Reply::Done { value, edit } => (value, edit),
+        Reply::Failed(failure) => panic!("expected success, got {failure:?}"),
+    }
+}
+
+fn failed(reply: Reply) -> Failure {
+    match reply {
+        Reply::Done { value, .. } => panic!("expected failure, got {value}"),
+        Reply::Failed(failure) => failure,
+    }
+}
+
+fn attribute_names(db: &Db, worksite_id: &str) -> Vec<String> {
+    let mut statement = db
+        .conn()
+        .prepare("SELECT name FROM worker_attributes WHERE worksite_id = ?1 ORDER BY position")
+        .unwrap();
+    statement
+        .query_map([worksite_id], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .unwrap()
+}
 
 #[test]
 fn counts_agree_with_each_worksites_workers() {
@@ -33,9 +77,9 @@ fn counts_agree_with_each_worksites_workers() {
         }
     }
 
-    let response = dispatch(&db, &request("GET", "/api/worksite/counts", None), &ids);
-    assert_eq!(response.status, 200);
-    let counts = response.body["counts"].as_array().unwrap();
+    let (value, edit) = done(send(&db, &ids, "countWorkers", None, Value::Null));
+    assert_eq!(edit, None);
+    let counts = value.as_array().unwrap();
     let listed: Vec<String> = list_worksites(db.conn())
         .unwrap()
         .into_iter()
@@ -44,8 +88,8 @@ fn counts_agree_with_each_worksites_workers() {
     assert_eq!(counts.len(), 3);
     for (count, id) in counts.iter().zip(&listed) {
         assert_eq!(count["worksiteId"], json!(id));
-        let dataset = dispatch(&db, &request_for("GET", "/api/dataset", id, None), &ids);
-        let workers = dataset.body["workers"].as_array().unwrap().len();
+        let (dataset, _) = done(send(&db, &ids, "loadDataset", Some(id), Value::Null));
+        let workers = dataset["workers"].as_array().unwrap().len();
         assert_eq!(count["workers"], json!(workers), "worksite {id}");
     }
     assert_eq!(counts[0]["workers"], json!(1));
@@ -55,41 +99,59 @@ fn counts_agree_with_each_worksites_workers() {
 }
 
 #[test]
-fn get_worksite_answers_the_active_or_null_worksite() {
+fn load_dataset_answers_everything_in_the_named_worksite_or_the_first_when_it_is_gone() {
     let (db, ids) = seeded();
-    let id = first_worksite(&db);
+    let first = first_worksite(&db);
+    let (second, _) = done(send(&db, &ids, "createWorksite", None, Value::Null));
+    let second = second["id"].as_str().unwrap().to_owned();
+    let save = |action: &str, input: Value| done(send(&db, &ids, action, Some(&second), input));
+    save("addLanguage", json!({ "name": "Welsh" }));
+    save("addAgitation", json!({ "text": "Unpaid breaks" }));
+    let body = Some(json!({ "name": "Ada Lovelace" }));
+    let added = dispatch(
+        &db,
+        &request_for("POST", "/api/workers", &second, body),
+        &ids,
+    );
+    assert_eq!(added.status, 201);
 
-    let response = dispatch(&db, &request("GET", "/api/worksite", None), &ids);
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worksite"]["id"], json!(id));
+    let load = |id: &str| done(send(&db, &ids, "loadDataset", Some(id), Value::Null)).0;
+    let texts = |list: &Value, key: &str| -> Vec<String> {
+        let text = |item: &Value| item[key].as_str().expect("a text").to_owned();
+        list.as_array().expect("a list").iter().map(text).collect()
+    };
+    let dataset = load(&second);
+    assert_eq!(dataset["worksite"]["id"], json!(second));
+    assert_eq!(
+        texts(&dataset["worksites"], "id"),
+        [first.clone(), second.clone()]
+    );
+    assert_eq!(texts(&dataset["workers"], "name"), ["Ada Lovelace"]);
+    assert_eq!(
+        texts(&dataset["attributes"], "name"),
+        ["Department", "Role", "Shifts"]
+    );
+    assert!(texts(&dataset["languages"], "name").contains(&"Welsh".to_owned()));
+    assert!(texts(&dataset["agitations"], "text").contains(&"Unpaid breaks".to_owned()));
 
-    delete_worksite(db.conn(), &id).unwrap();
-    let response = dispatch(&db, &request("GET", "/api/worksite", None), &ids);
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body, json!({ "worksite": null }));
-}
-
-fn attribute_names(db: &Db, worksite_id: &str) -> Vec<String> {
-    let mut statement = db
-        .conn()
-        .prepare("SELECT name FROM worker_attributes WHERE worksite_id = ?1 ORDER BY position")
-        .unwrap();
-    statement
-        .query_map([worksite_id], |row| row.get::<_, String>(0))
-        .unwrap()
-        .collect::<rusqlite::Result<Vec<String>>>()
-        .unwrap()
+    let gone = load("no-such-worksite");
+    assert_eq!(gone["worksite"]["id"], json!(first));
+    assert_eq!(gone["workers"], json!([]));
+    assert!(!texts(&gone["languages"], "name").contains(&"Welsh".to_owned()));
 }
 
 #[test]
-fn post_worksite_keeps_the_english_template_for_legacy_and_empty_bodies() {
+fn create_worksite_uses_the_english_template_when_it_is_asked_for_or_none_is() {
     let (db, ids) = seeded();
 
-    for (body, expected_name) in [(None, "My Worksite 2"), (Some(json!({})), "My Worksite 3")] {
-        let response = dispatch(&db, &request("POST", "/api/worksite", body), &ids);
-        assert_eq!(response.status, 201);
-        assert_eq!(response.body["worksite"]["name"], json!(expected_name));
-        let id = response.body["worksite"]["id"].as_str().unwrap();
+    for (input, expected_name) in [
+        (Value::Null, "My Worksite 2"),
+        (json!({ "templateLocale": "en" }), "My Worksite 3"),
+    ] {
+        let (value, edit) = done(send(&db, &ids, "createWorksite", None, input));
+        assert_eq!(edit, None);
+        assert_eq!(value["name"], json!(expected_name));
+        let id = value["id"].as_str().unwrap();
         assert_eq!(
             attribute_names(&db, id),
             vec!["Department", "Role", "Shifts"]
@@ -98,163 +160,167 @@ fn post_worksite_keeps_the_english_template_for_legacy_and_empty_bodies() {
 }
 
 #[test]
-fn post_worksite_uses_the_spanish_template_and_its_unique_name_suffix() {
+fn create_worksite_uses_the_spanish_template_and_its_unique_name_suffix() {
     let (db, ids) = seeded();
 
-    let first = dispatch(
+    let (first, edit) = done(send(
         &db,
-        &request(
-            "POST",
-            "/api/worksite",
-            Some(json!({ "templateLocale": "es-419" })),
-        ),
         &ids,
-    );
-    assert_eq!(first.status, 201);
-    assert_eq!(first.body["worksite"]["name"], json!("Mi lugar de trabajo"));
-    assert_eq!(first.body["worksite"]["committeeGoal"], json!(5));
-    assert!(first.body["worksite"].get("committeeTarget").is_none());
-    let id = first.body["worksite"]["id"].as_str().unwrap();
+        "createWorksite",
+        None,
+        json!({ "templateLocale": "es-419" }),
+    ));
+    assert_eq!(edit, None);
+    assert_eq!(first["name"], json!("Mi lugar de trabajo"));
+    assert_eq!(first["committeeGoal"], json!(5));
+    assert!(first.get("committeeTarget").is_none());
+    let id = first["id"].as_str().unwrap();
     assert_eq!(
         attribute_names(&db, id),
         vec!["Departamento", "Puesto", "Turnos"]
     );
 
-    let second = dispatch(
+    let (second, _) = done(send(
         &db,
-        &request(
-            "POST",
-            "/api/worksite",
-            Some(json!({ "templateLocale": "es-419" })),
-        ),
         &ids,
-    );
-    assert_eq!(second.status, 201);
-    assert_eq!(
-        second.body["worksite"]["name"],
-        json!("Mi lugar de trabajo 2")
-    );
+        "createWorksite",
+        None,
+        json!({ "templateLocale": "es-419" }),
+    ));
+    assert_eq!(second["name"], json!("Mi lugar de trabajo 2"));
 }
 
 #[test]
-fn post_worksite_rejects_bad_template_payloads_without_creating_a_worksite() {
+fn create_worksite_rejects_bad_template_payloads_without_creating_a_worksite() {
     let (db, ids) = seeded();
     let before = list_worksites(db.conn()).unwrap().len();
 
-    for body in [
-        Some(json!({ "templateLocale": "es" })),
-        Some(json!({ "templateLocale": "en-US" })),
-        Some(json!({ "templateLocale": 1 })),
-        Some(json!({ "templateLocale": null })),
-        Some(json!({ "templateLocale": "en", "name": "Extra" })),
-        Some(json!([])),
-        Some(json!("es-419")),
-        Some(json!(null)),
-        Some(json!(42)),
+    for input in [
+        json!({}),
+        json!({ "templateLocale": "es" }),
+        json!({ "templateLocale": "en-US" }),
+        json!({ "templateLocale": 1 }),
+        json!({ "templateLocale": null }),
+        json!({ "templateLocale": "en", "name": "Extra" }),
+        json!([]),
+        json!("es-419"),
+        json!(42),
     ] {
-        let response = dispatch(&db, &request("POST", "/api/worksite", body.clone()), &ids);
-        assert_eq!(response.status, 400, "{body:?}");
+        let reply = send(&db, &ids, "createWorksite", None, input.clone());
+        match reply {
+            Reply::Done { value, .. } => {
+                panic!("expected failure for {input:?}, got {value}");
+            }
+            Reply::Failed(failure) => {
+                assert_eq!(failure.code, "invalid_input", "{input:?}");
+            }
+        }
     }
-
-    let mut malformed = request("POST", "/api/worksite", None);
-    malformed.body = Some("{".to_owned());
-    let response = dispatch(&db, &malformed, &ids);
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Request body must contain valid JSON." })
-    );
 
     assert_eq!(list_worksites(db.conn()).unwrap().len(), before);
 }
 
 #[test]
-fn post_worksite_mints_the_next_name_and_seeds_its_attributes() {
+fn create_worksite_mints_the_next_name_and_seeds_its_attributes() {
     let (db, ids) = seeded();
 
-    let response = dispatch(&db, &request("POST", "/api/worksite", None), &ids);
-    assert_eq!(response.status, 201);
-    assert_eq!(response.body["worksite"]["name"], json!("My Worksite 2"));
-    assert!(response.body["worksite"].get("committeeTarget").is_none());
-    assert_eq!(
-        response.body["worksite"]["id"],
-        json!("00000000-0000-4000-8000-000000000005")
-    );
+    let (value, edit) = done(send(&db, &ids, "createWorksite", None, Value::Null));
+    assert_eq!(edit, None);
+    assert_eq!(value["name"], json!("My Worksite 2"));
+    assert!(value.get("committeeTarget").is_none());
+    assert_eq!(value["id"], json!("00000000-0000-4000-8000-000000000005"));
 }
 
 #[test]
-fn delete_worksite_answers_the_survivor_then_409_once_none_remain() {
+fn delete_worksite_answers_the_survivor_clears_undo_and_refuses_when_empty_or_stale() {
     let (db, ids) = seeded();
     let first = first_worksite(&db);
-    dispatch(&db, &request("POST", "/api/worksite", None), &ids);
-    let second = list_worksites(db.conn()).unwrap().remove(1).id;
+    let (second, _) = done(send(&db, &ids, "createWorksite", None, Value::Null));
+    let second = second["id"].as_str().unwrap().to_owned();
 
-    let response = dispatch(
+    // Save an edit so we can prove deleteWorksite ends Undo.
+    let (_, edit) = done(send(
         &db,
-        &request_for("DELETE", "/api/worksite", &second, None),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worksite"]["id"], json!(first));
+        "changeWorksite",
+        Some(&first),
+        json!({ "name": "Before delete" }),
+    ));
+    let edit = edit.expect("an edit number");
 
-    let response = dispatch(
+    // Naming a missing worksite is refused without deleting the survivor.
+    let failure = failed(send(
         &db,
-        &request_for("DELETE", "/api/worksite", &first, None),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body, json!({ "worksite": null }));
+        "deleteWorksite",
+        Some("no-such-worksite"),
+        Value::Null,
+    ));
+    assert_eq!(failure.code, "no_active_worksite");
+    assert_eq!(failure.message, "There is no Active Worksite.");
+    assert_eq!(list_worksites(db.conn()).unwrap().len(), 2);
 
-    let response = dispatch(&db, &request("DELETE", "/api/worksite", None), &ids);
-    assert_eq!(response.status, 409);
-    assert_eq!(
-        response.body,
-        json!({ "message": "There is no Active Worksite." })
-    );
+    // Deleting second leaves first and clears Undo history.
+    let (value, delete_edit) = done(send(
+        &db,
+        &ids,
+        "deleteWorksite",
+        Some(&second),
+        Value::Null,
+    ));
+    assert_eq!(delete_edit, None);
+    assert_eq!(value["id"], json!(first));
+    assert_eq!(edits::undo(&db, "en", edit).unwrap(), None);
+
+    // Deleting the last worksite returns null.
+    let (value, _) = done(send(&db, &ids, "deleteWorksite", Some(&first), Value::Null));
+    assert_eq!(value, Value::Null);
+
+    // Deleting with none left is refused.
+    let failure = failed(send(&db, &ids, "deleteWorksite", None, Value::Null));
+    assert_eq!(failure.code, "no_active_worksite");
+    assert_eq!(failure.message, "There is no Active Worksite.");
 }
 
 #[test]
-fn put_worksite_renames_and_retargets_and_keeps_both() {
+fn change_worksite_renames_and_retargets_and_supports_undo() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
 
-    let response = dispatch(
+    let (value, edit) = done(send(
         &db,
-        &request_for(
-            "PUT",
-            "/api/worksite",
-            &id,
-            Some(json!({ "name": "  Renamed  ", "committeeGoal": 12 })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worksite"]["name"], json!("Renamed"));
-    assert_eq!(response.body["worksite"]["committeeGoal"], json!(12));
+        "changeWorksite",
+        Some(&id),
+        json!({ "name": "  Renamed  ", "committeeGoal": 12 }),
+    ));
+    assert_eq!(value["name"], json!("Renamed"));
+    assert_eq!(value["committeeGoal"], json!(12));
     assert_eq!(
         find_worksite(db.conn(), &id).unwrap().unwrap().name,
         "Renamed"
     );
+
+    edits::undo(&db, "en", edit.expect("an edit number")).unwrap();
+    let restored = find_worksite(db.conn(), &id).unwrap().unwrap();
+    assert_eq!(restored.name, "My Worksite");
+    assert_eq!(restored.committee_goal, 5);
 }
 
 #[test]
-fn put_worksite_saves_the_goal_and_answers_without_the_old_target_name() {
+fn change_worksite_saves_the_goal_and_answers_without_the_old_target_name() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
 
-    let response = dispatch(
+    let (value, _) = done(send(
         &db,
-        &request_for(
-            "PUT",
-            "/api/worksite",
-            &id,
-            Some(json!({ "committeeGoal": 9 })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worksite"]["committeeGoal"], json!(9));
-    assert!(response.body["worksite"].get("committeeTarget").is_none());
+        "changeWorksite",
+        Some(&id),
+        json!({ "committeeGoal": 9 }),
+    ));
+    assert_eq!(value["committeeGoal"], json!(9));
+    assert!(value.get("committeeTarget").is_none());
     let stored: i64 = db
         .conn()
         .query_row(
@@ -267,25 +333,30 @@ fn put_worksite_saves_the_goal_and_answers_without_the_old_target_name() {
 }
 
 #[test]
-fn put_worksite_refuses_the_retired_target_name_without_writing() {
+fn change_worksite_takes_the_lowest_and_the_highest_goal() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
 
-    for body in [
+    for goal in [1, 100] {
+        let input = json!({ "committeeGoal": goal });
+        let (value, _) = done(send(&db, &ids, "changeWorksite", Some(&id), input));
+        assert_eq!(value["committeeGoal"], json!(goal));
+        assert_eq!(value["name"], json!("My Worksite"));
+    }
+}
+
+#[test]
+fn change_worksite_refuses_unknown_fields_including_the_retired_target_name() {
+    let (db, ids) = seeded();
+    let id = first_worksite(&db);
+
+    for input in [
         json!({ "committeeTarget": 7 }),
         json!({ "committeeGoal": 7, "committeeTarget": 7 }),
         json!({ "name": "Renamed", "committeeTarget": 7 }),
     ] {
-        let response = dispatch(
-            &db,
-            &request_for("PUT", "/api/worksite", &id, Some(body)),
-            &ids,
-        );
-        assert_eq!(response.status, 400);
-        assert_eq!(
-            response.body,
-            json!({ "message": COMMITTEE_TARGET_RETIRED_MESSAGE })
-        );
+        let failure = failed(send(&db, &ids, "changeWorksite", Some(&id), input));
+        assert_eq!(failure.code, "invalid_input");
     }
     let stored: i64 = db
         .conn()
@@ -303,7 +374,7 @@ fn put_worksite_refuses_the_retired_target_name_without_writing() {
 }
 
 #[test]
-fn put_worksite_keeps_the_name_when_the_goal_write_fails() {
+fn change_worksite_rolls_back_the_name_when_the_goal_write_fails() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
     // Stands in for an I/O error on the second write.
@@ -314,18 +385,14 @@ fn put_worksite_keeps_the_name_when_the_goal_write_fails() {
         )
         .unwrap();
 
-    let response = dispatch(
+    let failure = failed(send(
         &db,
-        &request_for(
-            "PUT",
-            "/api/worksite",
-            &id,
-            Some(json!({ "name": "Renamed", "committeeGoal": 12 })),
-        ),
         &ids,
-    );
-
-    assert_eq!(response.status, 500);
+        "changeWorksite",
+        Some(&id),
+        json!({ "name": "Renamed", "committeeGoal": 12 }),
+    ));
+    assert_eq!(failure.code, "database");
     assert_eq!(
         find_worksite(db.conn(), &id).unwrap().unwrap().name,
         "My Worksite"
@@ -333,26 +400,43 @@ fn put_worksite_keeps_the_name_when_the_goal_write_fails() {
 }
 
 #[test]
-fn put_worksite_validates_every_field_before_writing_any_of_them() {
+fn change_worksite_validates_every_field_before_writing_any_of_them() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
 
-    // The name is valid but the target is not: nothing may be written.
-    let response = dispatch(
+    let failure = failed(send(
         &db,
-        &request_for(
-            "PUT",
-            "/api/worksite",
-            &id,
-            Some(json!({ "name": "Renamed", "committeeGoal": 0 })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 400);
+        "changeWorksite",
+        Some(&id),
+        json!({ "name": "Renamed", "committeeGoal": 0 }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(failure.message, COMMITTEE_GOAL_MESSAGE);
     assert_eq!(
-        response.body,
-        json!({ "message": "Committee coverage target must be a whole number from 1 to 100." })
+        find_worksite(db.conn(), &id).unwrap().unwrap().name,
+        "My Worksite"
     );
+
+    let failure = failed(send(
+        &db,
+        &ids,
+        "changeWorksite",
+        Some(&id),
+        json!({ "name": "Renamed", "committeeGoal": 101 }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(failure.message, COMMITTEE_GOAL_MESSAGE);
+
+    let failure = failed(send(
+        &db,
+        &ids,
+        "changeWorksite",
+        Some(&id),
+        json!({ "name": "   ", "committeeGoal": 0 }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(failure.message, WORKSITE_NAME_REQUIRED_MESSAGE);
     assert_eq!(
         find_worksite(db.conn(), &id).unwrap().unwrap().name,
         "My Worksite"
@@ -360,135 +444,88 @@ fn put_worksite_validates_every_field_before_writing_any_of_them() {
 }
 
 #[test]
-fn put_worksite_rejects_a_blank_name_before_the_target_and_accepts_arrays_into_the_field_checks() {
+fn change_worksite_rejects_missing_or_malformed_input() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
 
-    let response = dispatch(
-        &db,
-        &request_for(
-            "PUT",
-            "/api/worksite",
-            &id,
-            Some(json!({ "name": "   ", "committeeGoal": 0 })),
-        ),
-        &ids,
-    );
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Worksite name is required." })
-    );
+    let failure = failed(send(&db, &ids, "changeWorksite", Some(&id), json!({})));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(failure.message, PROVIDE_WORKSITE_FIELD_MESSAGE);
 
-    // An array passes the worksite object check but carries no keys, so it gets
-    // the "provide a name or target" message — not a dedicated array error.
-    let response = dispatch(
-        &db,
-        &request_for("PUT", "/api/worksite", &id, Some(json!([]))),
-        &ids,
-    );
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Provide a worksite name or a committee coverage target." })
-    );
-}
-
-#[test]
-fn put_worksite_reports_a_missing_body_primitive_or_missing_fields() {
-    let (db, ids) = seeded();
-    let id = first_worksite(&db);
-
-    let response = dispatch(&db, &request_for("PUT", "/api/worksite", &id, None), &ids);
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Request body must contain valid JSON." })
-    );
-
-    for body in [json!(42), json!(null), json!({}), json!([])] {
-        let response = dispatch(
-            &db,
-            &request_for("PUT", "/api/worksite", &id, Some(body)),
-            &ids,
-        );
-        assert_eq!(response.status, 400);
-        assert_eq!(
-            response.body,
-            json!({ "message": "Provide a worksite name or a committee coverage target." })
-        );
+    for input in [
+        Value::Null,
+        json!(42),
+        json!([]),
+        json!({ "committeeGoal": 1.5 }),
+    ] {
+        let failure = failed(send(&db, &ids, "changeWorksite", Some(&id), input.clone()));
+        assert_eq!(failure.code, "invalid_input", "{input:?}");
     }
 }
 
 #[test]
-fn put_worksite_without_an_active_worksite_is_409() {
+fn change_worksite_without_an_active_worksite_is_refused() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
-    delete_worksite(db.conn(), &id).unwrap();
+    worksite_persistence::delete_worksite(db.conn(), &id).unwrap();
 
-    let response = dispatch(
+    let failure = failed(send(
         &db,
-        &request_for("PUT", "/api/worksite", &id, Some(json!({ "name": "X" }))),
         &ids,
-    );
-    assert_eq!(response.status, 409);
-    assert_eq!(
-        response.body,
-        json!({ "message": "There is no Active Worksite." })
-    );
+        "changeWorksite",
+        Some(&id),
+        json!({ "name": "X" }),
+    ));
+    assert_eq!(failure.code, "no_active_worksite");
+    assert_eq!(failure.message, "There is no Active Worksite.");
 }
 
 #[test]
-fn active_put_validates_and_looks_up_the_requested_id() {
+fn choose_worksite_validates_and_looks_up_the_requested_id() {
     let (db, ids) = seeded();
     let first = first_worksite(&db);
-    dispatch(&db, &request("POST", "/api/worksite", None), &ids);
-    let second = list_worksites(db.conn()).unwrap().remove(1).id;
+    let (second, _) = done(send(&db, &ids, "createWorksite", None, Value::Null));
+    let second = second["id"].as_str().unwrap().to_owned();
 
-    let response = dispatch(
+    let (value, edit) = done(send(
         &db,
-        &request(
-            "PUT",
-            "/api/worksite/active",
-            Some(json!({ "id": second.clone() })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worksite"]["id"], json!(second));
+        "chooseWorksite",
+        None,
+        json!({ "id": second }),
+    ));
+    assert_eq!(edit, None);
+    assert_eq!(value["id"], json!(second));
 
-    for body in [
-        json!({}),
+    let failure = failed(send(
+        &db,
+        &ids,
+        "chooseWorksite",
+        None,
         json!({ "id": "   " }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(failure.message, WORKSITE_ID_REQUIRED_MESSAGE);
+
+    for input in [
+        json!({}),
         json!({ "id": 42 }),
+        json!({ "id": "x", "extra": true }),
         json!([]),
         json!("ghost"),
     ] {
-        let response = dispatch(
-            &db,
-            &request("PUT", "/api/worksite/active", Some(body)),
-            &ids,
-        );
-        assert_eq!(response.status, 400);
-        assert_eq!(
-            response.body,
-            json!({ "message": "Worksite ID is required." })
-        );
+        let failure = failed(send(&db, &ids, "chooseWorksite", None, input.clone()));
+        assert_eq!(failure.code, "invalid_input", "{input:?}");
     }
 
-    let response = dispatch(
+    let failure = failed(send(
         &db,
-        &request(
-            "PUT",
-            "/api/worksite/active",
-            Some(json!({ "id": "ghost" })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 404);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Worksite \"ghost\" does not exist." })
-    );
+        "chooseWorksite",
+        None,
+        json!({ "id": "ghost" }),
+    ));
+    assert_eq!(failure.code, "worksite_not_found");
+    assert_eq!(failure.message, "Worksite \"ghost\" does not exist.");
     assert!(find_worksite(db.conn(), &first).unwrap().is_some());
 }

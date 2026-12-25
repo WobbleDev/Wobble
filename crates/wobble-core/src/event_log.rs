@@ -3,10 +3,10 @@
 //! It is built so it cannot hold personal data. A line is a timestamp, a level, an event name
 //! and `key=value` fields, and every part is chosen from what the code can prove is safe:
 //! the event name and any fixed word are `&'static str`, a number is a number, and the only
-//! text that comes from outside (an error code, an id) goes through [`Field::code`] or
-//! [`Field::id`], which keep it only when it has the exact shape of a code or an id and
-//! otherwise write `invalid`. There is no way to log a message, a name, an email, a note, a
-//! phone number, a path or any other free text, because no function here accepts one.
+//! text that comes from outside (an error code) goes through [`Field::code`], which keeps it
+//! only when it has the exact shape of a code and otherwise writes `invalid`. There is no way
+//! to log a message, a name, an email, a note, a phone number, a path or any other free text,
+//! because no function here accepts one.
 //!
 //! The newest events go to `wobble.log`; at [`MAX_FILE_BYTES`] it rotates to `wobble.1.log`,
 //! and so on up to [`FILES_KEPT`] files, so the log never grows past a few hundred kilobytes.
@@ -73,20 +73,6 @@ impl Field {
             && value
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.');
-        Self {
-            key,
-            value: if shaped { value } else { "invalid" }.to_owned(),
-        }
-    }
-
-    /// An id: letters, digits and `-`, up to 64 long, which is every id the app generates.
-    /// Anything else (an email, a name, a path) is written as `invalid`.
-    pub fn id(key: &'static str, value: &str) -> Self {
-        let shaped = !value.is_empty()
-            && value.len() <= 64
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
         Self {
             key,
             value: if shaped { value } else { "invalid" }.to_owned(),
@@ -167,50 +153,24 @@ impl EventLog {
     }
 }
 
-/// The routes the app has, with each id-carrying one written as a pattern, so a log line names
-/// a route and never the id-or-name-shaped text a request put in its path.
+/// The routes the app has, so a log line names a route and never the text a request put in its
+/// path.
 const ROUTES: &[&str] = &[
     "/api/boot-status",
     "/api/boot-create",
     "/api/boot-unlock",
     "/api/boot-change-passphrase",
-    "/api/worksite/counts",
-    "/api/worksite/active",
-    "/api/worksite",
-    "/api/attributes",
-    "/api/configuration/preview",
-    "/api/configuration/abbreviations",
-    "/api/worker-merge/preview",
-    "/api/worker-merge",
-    "/api/workers",
-    "/api/workers/batch",
-    "/api/undo",
-    "/api/dataset",
-    "/api/views",
-    "/api/runtime",
     "/api/restore",
     "/api/erase",
-    "/api/worker-drafts/:id",
-    "/api/views/:id",
-    "/api/workers/:id",
 ];
 
-/// The route a path belongs to, and the id in its last segment when it has one. A path that
-/// matches no known route is `unknown`, whatever it contains.
-pub fn route_of(path: &str) -> (&'static str, Option<&str>) {
-    if let Some(route) = ROUTES
+/// The route a path is, or `unknown` when the app has no such route, whatever the path contains.
+pub fn route_of(path: &str) -> &'static str {
+    ROUTES
         .iter()
-        .find(|route| !route.ends_with(":id") && **route == path)
-    {
-        return (route, None);
-    }
-    for route in ROUTES.iter().filter(|route| route.ends_with(":id")) {
-        let prefix = &route[..route.len() - 3];
-        if let Some(id) = path.strip_prefix(prefix).filter(|id| !id.is_empty()) {
-            return (route, Some(id));
-        }
-    }
-    ("unknown", None)
+        .find(|route| **route == path)
+        .copied()
+        .unwrap_or("unknown")
 }
 
 /// A request method as a fixed word.
@@ -277,16 +237,10 @@ mod tests {
     }
 
     #[test]
-    fn only_code_and_id_shaped_text_gets_through() {
+    fn only_code_shaped_text_gets_through() {
         assert_eq!(
             Field::code("code", "restore_failed").value,
             "restore_failed"
-        );
-        assert_eq!(
-            Field::id("id", "0b8e1c52-4f7a-4d2e-9c31-7a5f2d6e8b90")
-                .value
-                .len(),
-            36
         );
         for hostile in [
             "zed.testname@example.test",
@@ -296,24 +250,16 @@ mod tests {
             "",
             &"a".repeat(65),
         ] {
-            assert_eq!(Field::id("id", hostile).value, "invalid", "{hostile:?}");
             assert_eq!(Field::code("code", hostile).value, "invalid", "{hostile:?}");
         }
     }
 
     #[test]
-    fn routes_are_patterns_and_unknown_paths_are_not_echoed() {
-        assert_eq!(route_of("/api/worksite"), ("/api/worksite", None));
-        assert_eq!(route_of("/api/workers"), ("/api/workers", None));
-        assert_eq!(
-            route_of("/api/workers/abc-123"),
-            ("/api/workers/:id", Some("abc-123"))
-        );
-        assert_eq!(
-            route_of("/api/zed.testname@example.test"),
-            ("unknown", None)
-        );
-        assert_eq!(route_of("/somewhere/else"), ("unknown", None));
+    fn unknown_paths_are_not_echoed() {
+        assert_eq!(route_of("/api/restore"), "/api/restore");
+        assert_eq!(route_of("/api/restore/abc-123"), "unknown");
+        assert_eq!(route_of("/api/zed.testname@example.test"), "unknown");
+        assert_eq!(route_of("/somewhere/else"), "unknown");
     }
 
     #[test]

@@ -308,7 +308,7 @@ fn deleting_a_worksite_forgets_the_edits() {
         field("name", json!("Ada Renamed")),
     )
     .unwrap();
-    f.a.call("POST", "/api/worksite", Some(json!({})));
+    f.a.call("POST", "/api/worksite", None);
     f.a.call("DELETE", "/api/worksite", None);
     expired(&f.a, id);
 }

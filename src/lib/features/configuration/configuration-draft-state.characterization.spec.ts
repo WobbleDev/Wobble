@@ -281,11 +281,11 @@ describe('the preview-then-save flow', () => {
 	};
 
 	it('saves a harmless edit straight away, with no preview request', async () => {
-		const { calls } = scriptFetch({ 'PUT /api/worksite': () => ({ body: { worksite: {} } }) });
+		const { calls } = scriptFetch({ 'CALL changeWorksite': () => ({ body: {} }) });
 		const draft = open();
 		draft.worksiteName = 'Dockside Depot';
 		await draft.saveAll();
-		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['PUT /api/worksite']);
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['CALL changeWorksite']);
 		expect(draft.hasUnsavedDraft).toBe(false);
 		expect(draft.saveAnnouncement).not.toBe('');
 		expect(draft.saving).toBe(false);
@@ -293,12 +293,12 @@ describe('the preview-then-save flow', () => {
 
 	it('previews a removal, holds it for confirmation, and cancel keeps the draft', async () => {
 		const { calls } = scriptFetch({
-			'POST /api/configuration/preview': () => ({ body: lossyPreview })
+			'CALL previewConfiguration': () => ({ body: lossyPreview })
 		});
 		const draft = open();
 		draft.agitations.remove('pay');
 		await draft.saveAll();
-		expect(calls.map((call) => call.path)).toEqual(['/api/configuration/preview']);
+		expect(calls.map((call) => call.path)).toEqual(['previewConfiguration']);
 		expect(draft.previewFlow.open).toBe(true);
 		expect(draft.previewFlow.requiresConfirmation).toBe(true);
 		expect(draft.previewFlow.sharedLoss).toBe(true);
@@ -312,7 +312,7 @@ describe('the preview-then-save flow', () => {
 
 	it('confirming a preview hands back to the same save', async () => {
 		const { calls } = scriptFetch({
-			'POST /api/configuration/preview': () => ({ body: lossyPreview }),
+			'CALL previewConfiguration': () => ({ body: lossyPreview }),
 			'CALL saveAgitations': () => ({})
 		});
 		const draft = open();
@@ -322,14 +322,56 @@ describe('the preview-then-save flow', () => {
 		await vi.waitFor(() => expect(draft.saving).toBe(false));
 		await vi.waitFor(() => expect(draft.dirtyAgitations).toBe(false));
 		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
-			'POST /api/configuration/preview',
+			'CALL previewConfiguration',
 			'CALL saveAgitations'
 		]);
 	});
 
+	it('confirming a removed Attribute saves it with the base and resolutions of the preview', async () => {
+		const removal = {
+			...lossyPreview,
+			changes: [{ ...lossyPreview.changes[0], entity: 'attribute', id: 'shifts' }],
+			removedAttributes: [
+				{
+					attributeId: 'shifts',
+					answerIds: ['day'],
+					affectedWorkers: 2,
+					affectedDrafts: 0,
+					removedValues: 2,
+					holders: [
+						{
+							workerId: 'w1',
+							workerName: 'Ada',
+							kind: 'worker',
+							value: ['day'],
+							emptyIfUnanswered: true,
+							replacements: []
+						}
+					]
+				}
+			]
+		};
+		const { calls } = scriptFetch({
+			'CALL previewConfiguration': () => ({ body: removal }),
+			'CALL saveConfiguration': () => ({ body: [] })
+		});
+		const draft = open();
+		draft.requestDeleteAttribute('shifts');
+		draft.deleteAttribute('shifts');
+		await draft.saveAll();
+		draft.previewFlow.confirm();
+		await vi.waitFor(() => expect(draft.dirtyAttributes).toBe(false));
+		expect(calls.map((call) => call.path)).toEqual(['previewConfiguration', 'saveConfiguration']);
+		expect(calls[1].body).toMatchObject({
+			attributes: [{ id: 'dept' }],
+			base: 'base-1',
+			resolutions: { removedAttributes: [{ attributeId: 'shifts' }] }
+		});
+	});
+
 	it('saves without asking when the preview finds nothing to confirm', async () => {
 		const { calls } = scriptFetch({
-			'POST /api/configuration/preview': () => ({
+			'CALL previewConfiguration': () => ({
 				body: { ...lossyPreview, changes: [], totals: { ...lossyPreview.totals, lossyWorkers: 0 } }
 			}),
 			'CALL saveAgitations': () => ({})
@@ -338,15 +380,15 @@ describe('the preview-then-save flow', () => {
 		draft.agitations.remove('pay');
 		await draft.saveAll();
 		expect(draft.previewFlow.open).toBe(false);
-		expect(calls.map((call) => call.path)).toEqual([
-			'/api/configuration/preview',
-			'saveAgitations'
-		]);
+		expect(calls.map((call) => call.path)).toEqual(['previewConfiguration', 'saveAgitations']);
 	});
 
 	it('keeps the draft and shows the failure when the preview is refused', async () => {
 		scriptFetch({
-			'POST /api/configuration/preview': () => ({ status: 500, body: { message: 'Core is busy.' } })
+			'CALL previewConfiguration': () => ({
+				status: 200,
+				body: { code: 'unexpected', message: 'Core is busy.' }
+			})
 		});
 		const draft = open();
 		draft.agitations.remove('pay');
@@ -359,7 +401,7 @@ describe('the preview-then-save flow', () => {
 	});
 
 	it('discarding closes an open preview and clears every error', async () => {
-		scriptFetch({ 'POST /api/configuration/preview': () => ({ body: lossyPreview }) });
+		scriptFetch({ 'CALL previewConfiguration': () => ({ body: lossyPreview }) });
 		const draft = open();
 		draft.agitations.remove('pay');
 		await draft.saveAll();
@@ -371,7 +413,9 @@ describe('the preview-then-save flow', () => {
 	});
 
 	it('keeps the save failure on screen and the draft intact', async () => {
-		scriptFetch({ 'PUT /api/worksite': () => ({ status: 500, body: { message: 'Disk full.' } }) });
+		scriptFetch({
+			'CALL changeWorksite': () => ({ status: 500, body: { message: 'Disk full.' } })
+		});
 		const draft = open();
 		draft.worksiteName = 'Dockside Depot';
 		await draft.saveAll();

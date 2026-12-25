@@ -5,7 +5,7 @@
  *
  * The endpoints are injected rather than imported so this module can be tested
  * without a browser or a running core; `bulk-bar.svelte` wires them
- * to `#lib/client/worker-writes-api.ts` and the Active Worksite's `refresh`.
+ * to `core.changeWorkers` and the Active Worksite's `refresh`.
  */
 import type { Language, Worker } from '#lib/domain-vocabulary.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -13,14 +13,15 @@ import { pickAnswer } from '#lib/shared/workers/select-mode.ts';
 import { heldTagAnswerIds } from '../../answers.ts';
 import { ApiError } from '#lib/client/api-error.ts';
 import type { EditNumber } from '#lib/client/request-json.ts';
-import { undoEdit, type WorkerBatchEntry } from '#lib/client/worker-writes-api.ts';
+import { core } from '#lib/client/generated/core.ts';
+import type { WorkerBatchChange } from '#lib/client/generated/WorkerBatchChange.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { DataTableEditReport, DataTableUndoResult } from '../features.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
 
 export type BulkEndpoints = {
 	/** Changes several Workers in one edit, all of them or none. */
-	saveBatch: (patches: WorkerBatchEntry[]) => Promise<EditNumber | void>;
+	saveBatch: (changes: WorkerBatchChange[]) => Promise<EditNumber | void>;
 	/** Reloads the Workers table once the write has landed. */
 	refresh: () => Promise<void>;
 };
@@ -96,7 +97,7 @@ function editUndo(
 
 		if (!answer) {
 			try {
-				const done = await undoEdit(number);
+				const done = await core.undo({ edit: number });
 				restored = done.restored;
 				answer = { total: done.restored + done.kept };
 				if (done.kept > 0) {
@@ -210,7 +211,7 @@ export function runSingleEdit(edit: SingleEdit): Promise<DataTableEditReport> {
 /** Runs one change for every Worker, as one edit, and reports it. */
 export function runBulkEdit(
 	workers: readonly Worker[],
-	change: (worker: Worker) => WorkerBatchEntry,
+	change: (worker: Worker) => WorkerBatchChange,
 	options: {
 		field: string;
 		fallback: string;
@@ -237,7 +238,7 @@ export function runBulkEdit(
 export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 	const batch = (
 		workers: readonly Worker[],
-		change: (worker: Worker) => WorkerBatchEntry,
+		change: (worker: Worker) => WorkerBatchChange,
 		field: string,
 		fallback: string
 	) => runBulkEdit(workers, change, { ...endpoints, field, fallback, copy });
@@ -248,9 +249,9 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					kind: 'edit',
 					id: worker.id,
-					field: 'languages',
-					value: [...new Set([...worker.languages, language.id])]
+					change: { kind: 'languages', value: [...new Set([...worker.languages, language.id])] }
 				}),
 				copy.languagesField,
 				copy.languagesFailed(workers.length)
@@ -262,9 +263,12 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					kind: 'edit',
 					id: worker.id,
-					field: 'languages',
-					value: worker.languages.filter((id) => id !== language.id)
+					change: {
+						kind: 'languages',
+						value: worker.languages.filter((id) => id !== language.id)
+					}
 				}),
 				copy.languagesField,
 				copy.languagesFailed(workers.length)
@@ -279,7 +283,11 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		): Promise<DataTableEditReport> {
 			return batch(
 				workers,
-				(worker) => ({ id: worker.id, attributeId: attribute.id, value: answerId }),
+				(worker) => ({
+					kind: 'edit',
+					id: worker.id,
+					change: { kind: 'attribute', attributeId: attribute.id, value: answerId }
+				}),
 				attribute.name,
 				copy.setFailed(attribute.name, workers.length)
 			);
@@ -296,9 +304,13 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 				(worker) => {
 					const held = heldTagAnswerIds(worker, attribute);
 					return {
+						kind: 'edit',
 						id: worker.id,
-						attributeId: attribute.id,
-						value: held.includes(answerId) ? held : pickAnswer(attribute, held, answerId)
+						change: {
+							kind: 'attribute',
+							attributeId: attribute.id,
+							value: held.includes(answerId) ? held : pickAnswer(attribute, held, answerId)
+						}
 					};
 				},
 				attribute.name,
@@ -313,7 +325,11 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 		): Promise<DataTableEditReport> {
 			return batch(
 				workers,
-				(worker) => ({ id: worker.id, attributeId: attribute.id, value: [] }),
+				(worker) => ({
+					kind: 'edit',
+					id: worker.id,
+					change: { kind: 'attribute', attributeId: attribute.id, value: [] }
+				}),
 				attribute.name,
 				copy.changeFailed(attribute.name, workers.length)
 			);
@@ -328,9 +344,13 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 			return batch(
 				workers,
 				(worker) => ({
+					kind: 'edit',
 					id: worker.id,
-					attributeId: attribute.id,
-					value: heldTagAnswerIds(worker, attribute).filter((id) => id !== answerId)
+					change: {
+						kind: 'attribute',
+						attributeId: attribute.id,
+						value: heldTagAnswerIds(worker, attribute).filter((id) => id !== answerId)
+					}
 				}),
 				attribute.name,
 				copy.changeFailed(attribute.name, workers.length)
@@ -343,7 +363,7 @@ export function createBulkActions(endpoints: BulkEndpoints, copy: BulkCopy) {
 				workerIds: workers.map((worker) => worker.id),
 				removes: true,
 				apply: () =>
-					endpoints.saveBatch(workers.map((worker) => ({ id: worker.id, delete: true }))),
+					endpoints.saveBatch(workers.map((worker) => ({ kind: 'delete', id: worker.id }))),
 				refresh: endpoints.refresh,
 				reloadIfRefused: true,
 				summary: copy.deleted(workers.length),

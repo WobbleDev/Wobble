@@ -7,10 +7,10 @@
 use crate::common::http::{request, NoIds};
 use crate::common::stored_rows;
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 const JOB: &str = "job";
 const CASHIER: &str = "cashier";

@@ -236,7 +236,8 @@ fn erase_wipes_the_data_keeps_the_settings_and_schema_and_copies_first() {
     assert_eq!(row_count(&db, "workers"), 0);
     assert_eq!(row_count(&db, "worker_attributes"), 0);
     assert_eq!(row_count(&db, "worker_drafts"), 0);
-    let response = dispatch(&db, &request("GET", "/api/worksite", None), &ids);
+    let response =
+        crate::actions::fixtures::dispatch(&db, &request("GET", "/api/worksite", None), &ids);
     assert_eq!(response.status, 200);
     assert_eq!(response.body, json!({ "worksite": null }));
 

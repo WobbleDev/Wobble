@@ -74,7 +74,7 @@ describe('ConfigurationDraftState', () => {
 
 	it('keeps the draft and shows the error when a save fails', async () => {
 		const { calls } = scriptFetch({
-			'PUT /api/worksite': () => {
+			'CALL changeWorksite': () => {
 				throw new Error('disk full');
 			}
 		});
@@ -90,13 +90,15 @@ describe('ConfigurationDraftState', () => {
 		// A failed save must not claim success; the error is announced by the bar instead.
 		expect(draft.saveAnnouncement).toBe('');
 		// The real client encoded the name the Rust core would have received.
-		expect(calls).toEqual([{ method: 'PUT', path: '/api/worksite', body: { name: 'Warehouse' } }]);
+		expect(calls).toEqual([
+			{ method: 'CALL', path: 'changeWorksite', body: { name: 'Warehouse' } }
+		]);
 	});
 
 	it('retries a failed save with the same payload and clears the error on success', async () => {
 		let attempts = 0;
 		const { calls } = scriptFetch({
-			'PUT /api/worksite': () => {
+			'CALL changeWorksite': () => {
 				attempts += 1;
 				if (attempts === 1) throw new Error('disk full');
 				return {};
@@ -109,8 +111,8 @@ describe('ConfigurationDraftState', () => {
 		await draft.saveAll();
 
 		expect(calls).toEqual([
-			{ method: 'PUT', path: '/api/worksite', body: { name: 'Warehouse' } },
-			{ method: 'PUT', path: '/api/worksite', body: { name: 'Warehouse' } }
+			{ method: 'CALL', path: 'changeWorksite', body: { name: 'Warehouse' } },
+			{ method: 'CALL', path: 'changeWorksite', body: { name: 'Warehouse' } }
 		]);
 		expect(draft.errorMessage).toBe('');
 		expect(draft.savedWorksiteName).toBe('Warehouse');
@@ -567,7 +569,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 	});
 
 	it('saves an edited form with its origin and leaves a generated one to the core', async () => {
-		const { calls } = scriptFetch({ 'PUT /api/attributes': () => ({}) });
+		const { calls } = scriptFetch({ 'CALL saveAttributes': () => ({ body: [] }) });
 		const draft = openWith([...stored]);
 		draft.answers.editAbbreviation('dept', 'a', 'CS');
 
@@ -575,24 +577,26 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 
 		expect(calls).toEqual([
 			{
-				method: 'PUT',
-				path: '/api/attributes',
-				body: [
-					{
-						id: 'dept',
-						name: 'Department',
-						kind: 'category',
-						options: [
-							{
-								id: 'a',
-								value: 'Customer Service',
-								abbreviation: 'CS',
-								abbreviationOrigin: 'edited'
-							},
-							{ id: 'b', value: 'Maintenance', abbreviation: 'MX', abbreviationOrigin: 'edited' }
-						]
-					}
-				]
+				method: 'CALL',
+				path: 'saveAttributes',
+				body: {
+					attributes: [
+						{
+							id: 'dept',
+							name: 'Department',
+							kind: 'category',
+							options: [
+								{
+									id: 'a',
+									value: 'Customer Service',
+									abbreviation: 'CS',
+									abbreviationOrigin: 'edited'
+								},
+								{ id: 'b', value: 'Maintenance', abbreviation: 'MX', abbreviationOrigin: 'edited' }
+							]
+						}
+					]
+				}
 			}
 		]);
 		// The saved configuration holds the edited forms, so the draft is clean afterwards.
@@ -601,18 +605,16 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 
 	it('asks the core for suggestions without touching the save path', async () => {
 		const { calls } = scriptFetch({
-			'POST /api/configuration/abbreviations': () => ({
-				body: {
-					abbreviations: [
-						{
-							attributeId: 'dept',
-							answerId: 'a',
-							abbreviation: 'Night Svc.',
-							abbreviationOrigin: 'generated'
-						},
-						{ attributeId: 'dept', answerId: 'b', abbreviation: 'MX', abbreviationOrigin: 'edited' }
-					]
-				}
+			'CALL suggestAbbreviations': () => ({
+				body: [
+					{
+						attributeId: 'dept',
+						answerId: 'a',
+						abbreviation: 'Night Svc.',
+						abbreviationOrigin: 'generated'
+					},
+					{ attributeId: 'dept', answerId: 'b', abbreviation: 'MX', abbreviationOrigin: 'edited' }
+				]
 			})
 		});
 		const draft = openWith([...stored]);
@@ -621,7 +623,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 		await draft.answers.loadSuggestions();
 
 		expect(calls).toHaveLength(1);
-		expect(calls[0].path).toBe('/api/configuration/abbreviations');
+		expect(calls[0].path).toBe('suggestAbbreviations');
 		expect(draft.answers.abbreviationShown(draft.draftAttributes[0].answers[0])).toBe('Night Svc.');
 		expect([...draft.answers.suggestedAbbreviations.keys()]).toEqual(['a']);
 	});
@@ -630,7 +632,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 describe('ConfigurationDraftState refresh after a save', () => {
 	it('asks for one refresh after a save of several parts', async () => {
 		scriptFetch({
-			'PUT /api/worksite': () => ({}),
+			'CALL changeWorksite': () => ({}),
 			'CALL saveAgitations': () => ({})
 		});
 		const refresh = vi.fn(async () => {});
@@ -647,7 +649,7 @@ describe('ConfigurationDraftState refresh after a save', () => {
 
 	it('also refreshes when only part of a save succeeds', async () => {
 		scriptFetch({
-			'PUT /api/worksite': () => ({}),
+			'CALL changeWorksite': () => ({}),
 			'CALL saveAgitations': () => {
 				throw new Error('disk full');
 			}
@@ -665,7 +667,7 @@ describe('ConfigurationDraftState refresh after a save', () => {
 	});
 
 	it('says when the refresh fails, and a retry clears the message', async () => {
-		scriptFetch({ 'PUT /api/worksite': () => ({}) });
+		scriptFetch({ 'CALL changeWorksite': () => ({}) });
 		const refresh = vi.fn(async () => {}).mockRejectedValueOnce(new Error('offline'));
 		const draft = openDraft(refresh);
 		draft.worksiteName = 'Warehouse';

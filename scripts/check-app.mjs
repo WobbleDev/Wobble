@@ -86,7 +86,7 @@ function runtime(config, page, calls) {
 			const { method, path } = JSON.parse(init.body);
 			name = nameOf(method, path);
 		} else if (url.startsWith('ipc://localhost/call')) {
-			name = JSON.parse(init.body).request?.action;
+			name = JSON.parse(init.body).request.action;
 		} else {
 			return nativeFetch(input, init);
 		}

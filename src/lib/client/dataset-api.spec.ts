@@ -114,27 +114,37 @@ afterEach(() => {
 });
 
 describe('reading the worksite dataset', () => {
-	it('fetches without caching and returns the decoded worksite', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse(populatedWire));
+	it('posts loadDataset and returns the decoded worksite', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ value: populatedWire, edit: null }));
 		vi.stubGlobal('fetch', fetchMock);
 
 		await expect(getWorksiteDataset()).resolves.toEqual(populatedDataset);
-		expect(fetchMock).toHaveBeenCalledWith(
-			'/api/dataset',
-			expect.objectContaining({ cache: 'no-store' })
-		);
+		const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(path).toBe('/call');
+		expect(init.method).toBe('POST');
+		expect(JSON.parse(String(init.body))).toEqual({
+			action: 'loadDataset',
+			input: null,
+			worksite: null,
+			locale: 'en'
+		});
 	});
 
 	it('names the Worksite it is asked for, and remembers nothing', async () => {
 		stubStorage();
 		storeActiveWorksiteId('ws-current');
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse(populatedWire));
+		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ value: populatedWire, edit: null }));
 		vi.stubGlobal('fetch', fetchMock);
 
 		await getWorksiteDataset('ws-other');
 
 		const init = fetchMock.mock.calls[0][1] as RequestInit;
-		expect(new Headers(init.headers).get('x-wobble-worksite')).toBe('ws-other');
+		expect(JSON.parse(String(init.body))).toEqual({
+			action: 'loadDataset',
+			input: null,
+			worksite: 'ws-other',
+			locale: 'en'
+		});
 		expect(readStoredActiveWorksiteId()).toBe('ws-current');
 	});
 
@@ -170,10 +180,10 @@ describe('reading the worksite dataset', () => {
 		);
 	});
 
-	it('surfaces its fallback message when the read fails without a body', async () => {
+	it('refuses a reply without a body', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
 
-		await expect(getWorksiteDataset()).rejects.toThrow('Could not load the worksite (HTTP 500).');
+		await expect(getWorksiteDataset()).rejects.toThrow('Server returned an invalid response.');
 	});
 });
 
@@ -181,12 +191,7 @@ describe('decoding answer ids', () => {
 	it('keeps each Worker answer id as sent, and each definition answer as its id and text', async () => {
 		vi.stubGlobal(
 			'fetch',
-			vi.fn().mockResolvedValue(
-				new Response(JSON.stringify(populatedWire), {
-					status: 200,
-					headers: { 'content-type': 'application/json' }
-				})
-			)
+			vi.fn().mockResolvedValue(jsonResponse({ value: populatedWire, edit: null }))
 		);
 
 		const dataset = await getWorksiteDataset();

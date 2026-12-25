@@ -31,7 +31,7 @@ describe('sendApiRequest', () => {
 			body: { worker: { id: 'w1' } }
 		});
 
-		const response = await sendApiRequest('/api/workers?scope=roster', {
+		const response = await sendApiRequest('/api/dataset?scope=roster', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'x-wobble-worksite': 'w1' },
 			body: '{"name":"Rosalind Franklin"}'
@@ -39,7 +39,7 @@ describe('sendApiRequest', () => {
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'POST',
-			path: '/api/workers',
+			path: '/api/dataset',
 			query: 'scope=roster',
 			headers: [
 				['content-type', 'application/json'],
@@ -57,12 +57,12 @@ describe('sendApiRequest', () => {
 		initApiTransport('tauri');
 		invoke.mockResolvedValue({ status: 200, headers: [], body: { settings: {} } });
 
-		// The dataset load passes `{ cache: 'no-store' }` and nothing else.
-		const response = await sendApiRequest('/api/dataset', { cache: 'no-store' });
+		// The settings load passes `{ cache: 'no-store' }` and nothing else.
+		const response = await sendApiRequest('/api/erase', { cache: 'no-store' });
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'GET',
-			path: '/api/dataset',
+			path: '/api/erase',
 			query: '',
 			headers: [],
 			body: null
@@ -81,8 +81,8 @@ describe('initApiTransport', () => {
 		initApiTransport();
 
 		expect(isTauriTransport()).toBe(false);
-		await expect(sendApiRequest('/api/dataset', {})).resolves.toBe(response);
-		expect(fetchMock).toHaveBeenCalledWith('/api/dataset', {});
+		await expect(sendApiRequest('/api/erase', {})).resolves.toBe(response);
+		expect(fetchMock).toHaveBeenCalledWith('/api/erase', {});
 		expect(invoke).not.toHaveBeenCalled();
 	});
 
@@ -92,11 +92,11 @@ describe('initApiTransport', () => {
 
 		initApiTransport();
 		expect(isTauriTransport()).toBe(true);
-		await sendApiRequest('/api/dataset', {});
+		await sendApiRequest('/api/erase', {});
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'GET',
-			path: '/api/dataset',
+			path: '/api/erase',
 			query: '',
 			headers: [],
 			body: null

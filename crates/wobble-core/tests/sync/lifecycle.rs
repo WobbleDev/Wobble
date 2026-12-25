@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, open_seeded_keyed, open_seeded_legacy_fixture, Db};
 use wobble_core::handle::{App, Request};
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::key::{copy_db_keyed, open_keyed_readonly, settle_to_single_file, Secret};
 use wobble_core::open_database::OpenDatabase;
-use wobble_core::router::dispatch;
 use wobble_core::sync::capture::{
     apply_remote_key_rotation, bootstrap_joined_worksite, capture_worksite_mutation,
     enable_worksite_sync, load_current_epoch_material, save_device_identity,

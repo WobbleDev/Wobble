@@ -93,7 +93,7 @@ pub(super) fn prepare_resolutions(
     removed_attributes: &[RemovedAttributeImpact],
     cardinality: &[CardinalityImpact],
     resolutions: &ConfigurationResolutions,
-) -> std::result::Result<PreparedResolutions, ResolutionRefusal> {
+) -> Result<PreparedResolutions> {
     let mut expected: BTreeSet<ResolutionKey> = BTreeSet::new();
     for impact in impacts {
         for holder in &impact.holders {

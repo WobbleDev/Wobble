@@ -42,7 +42,7 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const { worksite } = await api('createWorksite', {});
+		const worksite = await api('createWorksite');
 		// One Attribute, so the table and its filters are not the empty Worksite's.
 		const department = {
 			id: 'department',
@@ -53,7 +53,7 @@ export async function page(check, config) {
 				value
 			}))
 		};
-		await api('saveAttributes', [department], worksite.id);
+		await api('saveAttributes', { attributes: [department] }, worksite.id);
 		for (let index = 0; index < 12; index += 1) {
 			const number = String(index + 1).padStart(2, '0');
 			await api(

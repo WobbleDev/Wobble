@@ -129,7 +129,7 @@ export async function ownedShim(
 			expect(booted.status(), await booted.text()).toBe(200);
 		}
 		const created = await call(request, 'createWorksite');
-		expect(created.status(), await created.text()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const { worksite } = (await created.json()) as { worksite: { id: string } };
 		await connect({ [activeWorksiteHeaderName]: worksite.id });
 		return worksite;
