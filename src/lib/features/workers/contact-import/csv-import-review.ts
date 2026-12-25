@@ -4,7 +4,7 @@
  * carries, and the two downloads. The downloads are built from row numbers, field roles
  * and problem codes only: no cell value can reach them.
  */
-import type { ImportRowContact } from '#lib/client/worker-writes-api.ts';
+import type { ImportWorkerRow } from '#lib/client/generated/ImportWorkerRow.ts';
 import type { WorkerAttributeDefinition, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
 import {
 	attributeValue,
@@ -125,7 +125,7 @@ export function reviewRows(rows: readonly ContactCsvRow[], context?: ReviewConte
 export function acceptedRows(
 	rows: readonly ReviewRow[],
 	attributes: readonly WorkerAttributeDefinition[] = []
-): ImportRowContact[] {
+): ImportWorkerRow[] {
 	return rows
 		.filter((row) => row.disposition === 'import' || row.disposition === 'blank-phone')
 		.map(({ rowNumber, name, email, phone, disposition, attributes: readings }) => {

@@ -1,36 +1,14 @@
 /**
- * Pins the wire contract of every `workers-api.ts` call, ahead of splitting the module by
- * resource: the method, path and JSON body each one sends, the plain-words message it throws
- * when the core refuses without one, and the decoding of what it returns.
+ * Pins the wire contract of the Worksite calls that still go to an address: the method, path
+ * and JSON body each one sends, and the plain-words message it throws when the core refuses
+ * without one.
  * Synthetic names only; `fetch` is the scripted stub from `#lib/testing/http.ts`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scriptFetch } from '#lib/testing/http.ts';
 import { attributeWrites, deleteWorksite, saveWorksiteName } from './configuration-api.ts';
-import {
-	createWorker,
-	deleteWorker,
-	editWorkerNote,
-	undoEdit,
-	saveWorkerBatch,
-	updateWorkerAssessment,
-	updateWorkerAttribute,
-	updateWorkerLanguages
-} from './worker-writes-api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
-
-const update = {
-	name: 'Mary Wollstonecraft',
-	email: 'mary@example.com',
-	phone: '',
-	assessment: 'Supporter' as const,
-	attributes: {},
-	agitations: [],
-	languages: [],
-	relationships: [],
-	notes: []
-};
 
 type Case = {
 	name: string;
@@ -43,80 +21,6 @@ type Case = {
 
 // A refusal with no message of its own reads as the call's own fallback sentence.
 const cases: Case[] = [
-	{
-		name: 'updateWorkerAttribute',
-		call: () => updateWorkerAttribute('w 1', 'dept', 'front'),
-		method: 'PATCH',
-		path: '/api/workers/w%201',
-		body: { attributeId: 'dept', value: 'front' },
-		refused: 'Could not save attribute (HTTP 500).'
-	},
-	{
-		name: 'updateWorkerAssessment',
-		call: () => updateWorkerAssessment('w1', 'Leader'),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'assessment', value: 'Leader' },
-		refused: 'Could not save assessment (HTTP 500).'
-	},
-	{
-		name: 'saveWorkerBatch',
-		call: () => saveWorkerBatch([{ id: 'w1', delete: true }]),
-		method: 'POST',
-		path: '/api/workers/batch',
-		body: { patches: [{ id: 'w1', delete: true }] },
-		refused: 'Could not save the change (HTTP 500).'
-	},
-	{
-		name: 'updateWorkerLanguages',
-		call: () => updateWorkerLanguages('w1', ['greek']),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'languages', value: ['greek'] },
-		refused: 'Could not save languages (HTTP 500).'
-	},
-	{
-		name: 'undoEdit',
-		call: () => undoEdit(7),
-		method: 'POST',
-		path: '/api/undo',
-		body: { edit: 7 },
-		refused: 'Could not undo that change (HTTP 500).'
-	},
-	{
-		name: 'editWorkerNote',
-		call: () => editWorkerNote('w1', { id: 'n1', text: 'Edited' } as never),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'notes', action: 'edit', value: { id: 'n1', text: 'Edited' } },
-		refused: 'Could not save the Note (HTTP 500).'
-	},
-	{
-		name: 'deleteWorker',
-		call: () => deleteWorker('w1'),
-		method: 'DELETE',
-		path: '/api/workers/w1',
-		body: undefined,
-		refused: 'Could not delete worker (HTTP 500).'
-	},
-	{
-		name: 'createWorker',
-		call: () => createWorker('Mary Wollstonecraft', { dept: 'front' }),
-		method: 'POST',
-		path: '/api/workers',
-		body: {
-			name: 'Mary Wollstonecraft',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: { dept: 'front' },
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		},
-		refused: 'Could not add worker (HTTP 500).'
-	},
 	{
 		name: 'deleteWorksite',
 		call: () => deleteWorksite(),
@@ -135,11 +39,11 @@ const cases: Case[] = [
 	}
 ];
 
-describe('workers-api wire contract', () => {
+describe('Worksite wire contract', () => {
 	it.each(cases)('$name sends its method, path and body', async (testCase) => {
 		const route = `${testCase.method} ${testCase.path}`;
 		const { calls } = scriptFetch({
-			[route]: () => ({ body: { worker: { ...update, id: 'w1' }, draft: null, preview: {} } })
+			[route]: () => ({ body: {} })
 		});
 		// The reply shape does not matter here: a decoder may reject it after the request went out.
 		await testCase.call().catch(() => undefined);

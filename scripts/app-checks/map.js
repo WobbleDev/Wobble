@@ -65,7 +65,7 @@ export async function page(check, config) {
 			const number = String(index + 1).padStart(2, '0');
 			// A chain inside each Department, and every fifth Worker tied across two of them.
 			const partners = [index - 3, index % 5 === 4 ? index - 1 : -1].filter((at) => at >= 0);
-			const { worker } = await api(
+			const worker = await api(
 				'createWorker',
 				{
 					name:

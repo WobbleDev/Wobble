@@ -1,4 +1,4 @@
-//! The Worker merge actions: preview and commit. Undo is the shared one.
+//! The Worker merge actions: preview and commit. Undo is the shared `undo` action.
 
 use serde::{Deserialize, Serialize};
 

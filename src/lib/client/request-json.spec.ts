@@ -34,9 +34,9 @@ describe('the Active Worksite header', () => {
 		stubStorage(null);
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
-		await requestVoid('/api/workers', jsonInit('POST', { name: 'Ada' }), () => 'failed');
+		await requestVoid('/api/dataset', jsonInit('POST', { name: 'Ada' }), () => 'failed');
 
-		expect(sendApiRequest).toHaveBeenCalledWith('/api/workers', {
+		expect(sendApiRequest).toHaveBeenCalledWith('/api/dataset', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: '{"name":"Ada"}'

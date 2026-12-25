@@ -3,7 +3,9 @@
 /// The Worker's free-text fields, which the record panel writes one at a time. The one
 /// list of them: request parsing, patch mapping and the shape validators all read it, so
 /// a new text field is added here (and in `workerTextFields` in `domain-vocabulary.ts`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum WorkerTextField {
     Name,
     Email,

@@ -251,7 +251,7 @@ fn non_v12_handle_returns_500_for_every_request() {
         ("GET", "/api/settings"),
         ("GET", "/api/worksite"),
         ("GET", "/api/dataset"),
-        ("POST", "/api/workers"),
+        ("POST", "/api/views"),
     ] {
         let response = app.handle(
             &Request {

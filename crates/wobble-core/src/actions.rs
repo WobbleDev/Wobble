@@ -6,7 +6,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::{attributes, configuration, drafts, views, vocabulary, worker_merge};
+use crate::handlers::{
+    attributes, configuration, drafts, undo, views, vocabulary, worker_merge, workers,
+};
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
@@ -25,6 +27,13 @@ fn actions(a: &mut impl Actions) {
     a.read("listLanguages", vocabulary::list_languages);
     a.save("addLanguage", vocabulary::add_language);
     a.save("saveLanguages", vocabulary::save_languages);
+    a.save("createWorker", workers::create_worker);
+    a.save("importWorkers", workers::import_workers);
+    a.save("saveWorker", workers::save_worker);
+    a.save("editWorker", workers::edit_worker);
+    a.save("changeWorkers", workers::change_workers);
+    a.save("deleteWorker", workers::delete_worker);
+    a.change("undo", undo::undo);
     a.read("readDraft", drafts::read_draft);
     a.change("saveDraft", drafts::save_draft);
     a.change("deleteDraft", drafts::delete_draft);

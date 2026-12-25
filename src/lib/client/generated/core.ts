@@ -4,12 +4,18 @@ import type { AddAgitation } from './AddAgitation.ts';
 import type { AddLanguage } from './AddLanguage.ts';
 import type { Agitation } from './Agitation.ts';
 import type { ChangeView } from './ChangeView.ts';
+import type { ChangeWorkers } from './ChangeWorkers.ts';
 import type { ConfigurationPreview } from './ConfigurationPreview.ts';
 import type { ConfigurationPreviewAbbreviation } from './ConfigurationPreviewAbbreviation.ts';
 import type { ConfigurationProposal } from './ConfigurationProposal.ts';
 import type { CreateView } from './CreateView.ts';
+import type { CreateWorker } from './CreateWorker.ts';
 import type { DeleteDraft } from './DeleteDraft.ts';
 import type { DeleteView } from './DeleteView.ts';
+import type { DeleteWorker } from './DeleteWorker.ts';
+import type { EditWorker } from './EditWorker.ts';
+import type { ImportReply } from './ImportReply.ts';
+import type { ImportWorkers } from './ImportWorkers.ts';
 import type { Language } from './Language.ts';
 import type { MergeCommitted } from './MergeCommitted.ts';
 import type { MergePreview } from './MergePreview.ts';
@@ -21,7 +27,11 @@ import type { SaveAttributes } from './SaveAttributes.ts';
 import type { SaveConfiguration } from './SaveConfiguration.ts';
 import type { SaveDraft } from './SaveDraft.ts';
 import type { SaveLanguages } from './SaveLanguages.ts';
+import type { SaveWorker } from './SaveWorker.ts';
 import type { SavedView } from './SavedView.ts';
+import type { Undo } from './Undo.ts';
+import type { Undone } from './Undone.ts';
+import type { Worker } from './Worker.ts';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition.ts';
 import type { WorkerDraft } from './WorkerDraft.ts';
 
@@ -38,6 +48,19 @@ export const core = {
 		save<Language>('addLanguage', input, options),
 	saveLanguages: (input: SaveLanguages, options?: CallOptions) =>
 		save<Array<Language>>('saveLanguages', input, options),
+	createWorker: (input: CreateWorker, options?: CallOptions) =>
+		save<Worker>('createWorker', input, options),
+	importWorkers: (input: ImportWorkers, options?: CallOptions) =>
+		save<ImportReply>('importWorkers', input, options),
+	saveWorker: (input: SaveWorker, options?: CallOptions) =>
+		save<Worker>('saveWorker', input, options),
+	editWorker: (input: EditWorker, options?: CallOptions) =>
+		save<Worker>('editWorker', input, options),
+	changeWorkers: (input: ChangeWorkers, options?: CallOptions) =>
+		save<null>('changeWorkers', input, options),
+	deleteWorker: (input: DeleteWorker, options?: CallOptions) =>
+		save<string>('deleteWorker', input, options),
+	undo: (input: Undo, options?: CallOptions) => call<Undone>('undo', input, options),
 	readDraft: (input: ReadDraft, options?: CallOptions) =>
 		call<WorkerDraft | null>('readDraft', input, options),
 	saveDraft: (input: SaveDraft, options?: CallOptions) =>

@@ -5,9 +5,7 @@ use serde_json::{json, Value};
 
 use crate::db::Db;
 use crate::handle::{Request, Response};
-use crate::handlers::{
-    auto_backup, backup, data, datasets, runtime, settings, undo, workers, worksite,
-};
+use crate::handlers::{auto_backup, backup, data, datasets, runtime, settings, worksite};
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
 use crate::request_worksite::request_locale;
@@ -47,13 +45,6 @@ pub(crate) fn dispatch_keyed(
             worksite::put_worksite(db, request)
         }),
         ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
-        ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
-            workers::post_worker(db, request, id_source)
-        }),
-        ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
-            workers::post_batch(db, request, id_source)
-        }),
-        ("POST", "/api/undo") => undo::post_undo(db, request),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/runtime") => runtime::get_runtime(db),
         ("GET", "/api/settings") => settings::get_settings(db),
@@ -69,24 +60,7 @@ pub(crate) fn dispatch_keyed(
             "Restore must run through the database lifecycle owner.",
         )),
         ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
-        (method, path) => match path
-            .strip_prefix("/api/workers/")
-            .filter(|worker_id| !worker_id.is_empty())
-        {
-            Some(worker_id) => match method {
-                "PUT" => edits::save(db, request_locale(request), || {
-                    workers::put_worker(db, request, worker_id)
-                }),
-                "PATCH" => edits::save(db, request_locale(request), || {
-                    workers::patch_worker(db, request, worker_id, id_source)
-                }),
-                "DELETE" => edits::save(db, request_locale(request), || {
-                    workers::delete_worker_route(db, request, worker_id)
-                }),
-                _ => return json_response(501, json!({ "message": "Not implemented." })),
-            },
-            None => return json_response(501, json!({ "message": "Not implemented." })),
-        },
+        _ => return json_response(501, json!({ "message": "Not implemented." })),
     };
 
     handled.unwrap_or_else(|error: Error| error_response(&error))
@@ -146,7 +120,6 @@ mod tests {
         let (db, ids) = seeded();
 
         for (method, path) in [
-            ("GET", "/api/workers"),
             ("POST", "/api/runtime"),
             ("DELETE", "/api/worksite/active"),
             ("PATCH", "/api/settings"),
