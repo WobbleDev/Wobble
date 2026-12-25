@@ -28,7 +28,7 @@ use crate::schema::DEFAULT_WORKSITE_NAME;
 use crate::select_mode;
 use crate::serialization::{is_note_timestamp, COMMITTEE_GOAL_MAXIMUM, COMMITTEE_GOAL_MINIMUM};
 use crate::service::WorkerUpdate;
-use crate::sync::crdt::{RawAnswer, RawCrdtState, RawWorker, RawWorkerNote, WorksiteCrdt};
+use crate::sync::crdt::{RawAnswer, RawCrdtState, RawWorker, RawWorkerNote};
 use crate::worker_draft_persistence::WorkerDraftInput;
 
 /// Canonical, validated state of a single Worksite ready for atomic SQLite projection.
@@ -48,6 +48,8 @@ pub struct CanonicalWorksiteState {
     /// Canonical undirected edges `(a, b)` with `a < b` among surviving workers.
     pub relationships: BTreeSet<(String, String)>,
     pub saved_views: Vec<StoredView>,
+    /// The only Workers to store, when not all were read from the document.
+    only: Option<BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -481,105 +483,6 @@ fn prune_saved_view_snapshot(
     }
 }
 
-/// Canonicalizes one worker against the Worksite's canonical attributes, agitations, and languages.
-fn canonicalize_worker(
-    w: &RawWorker,
-    attributes: &[PositionedWorkerAttributeDefinition],
-    answer_merge_map: &HashMap<String, String>,
-    vocabulary: &Vocabulary,
-    valid_agitation_ids: &HashSet<&str>,
-    valid_language_ids: &HashSet<&str>,
-) -> CanonicalWorker {
-    let assessment = if ASSESSMENT_OPTIONS.contains(&w.assessment.as_str()) {
-        w.assessment.clone()
-    } else {
-        "Unassessed".to_owned()
-    };
-    let worker_attrs =
-        canonicalize_worker_attributes(&w.attributes, attributes, answer_merge_map);
-    let worker_ags: Vec<String> = w
-        .agitations
-        .iter()
-        .map(|id| vocabulary.agitations.get(id).unwrap_or(id))
-        .filter(|id| valid_agitation_ids.contains(id.as_str()))
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let worker_langs: Vec<String> = w
-        .languages
-        .iter()
-        .map(|id| vocabulary.languages.get(id).unwrap_or(id))
-        .filter(|id| valid_language_ids.contains(id.as_str()))
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let notes = canonicalize_notes(&w.notes);
-
-    CanonicalWorker {
-        id: w.id.clone(),
-        name: w.name.clone(),
-        email: w.email.clone(),
-        phone: w.phone.clone(),
-        assessment,
-        attributes: worker_attrs,
-        agitations: worker_ags,
-        languages: worker_langs,
-        notes,
-    }
-}
-
-/// Folds workers absorbed by a broken mutual-merge cycle into the cycle's surviving worker.
-fn merge_cycle_absorbed(
-    w: &mut RawWorker,
-    all_workers: &[RawWorker],
-    worker_merge_map: &HashMap<String, String>,
-    attributes: &[PositionedWorkerAttributeDefinition],
-) {
-    // Only a broken cycle has a live survivor whose pointer still resolves
-    // back to itself. Ordinary merges already applied the user's choices.
-    if w.merged_into
-        .as_ref()
-        .and_then(|id| worker_merge_map.get(id))
-        != Some(&w.id)
-    {
-        return;
-    }
-    let mut absorbed: Vec<_> = all_workers
-        .iter()
-        .filter(|other| worker_merge_map.get(&other.id) == Some(&w.id))
-        .collect();
-    absorbed.sort_by_key(|other| &other.id);
-    for other in absorbed {
-        if w.email.is_empty() {
-            w.email.clone_from(&other.email)
-        }
-        if w.phone.is_empty() {
-            w.phone.clone_from(&other.phone)
-        }
-        if w.assessment == "Unassessed" {
-            w.assessment.clone_from(&other.assessment)
-        }
-        for (key, value) in &other.attributes {
-            let held = w
-                .attributes
-                .entry(key.clone())
-                .or_insert_with(|| value.clone());
-            // A filled text wins over an empty one.
-            let empty_text = attributes.iter().any(|attribute| {
-                attribute.id == *key && attribute.kind == WorkerAttributeKind::Text.as_str()
-            }) && canonical_text(serde_json::from_str(held).ok().as_ref()) == "";
-            if empty_text {
-                held.clone_from(value);
-            }
-        }
-        w.notes.extend_from_slice(&other.notes);
-        w.languages.extend(other.languages.iter().cloned());
-        w.agitations.extend(other.agitations.iter().cloned());
-    }
-}
-
 /// Deterministic post-merge canonicalization pass.
 ///
 /// Guarantees every SQLite constraint and Rust read-time validator will pass after projection.
@@ -955,14 +858,44 @@ pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
 
     // 5. Workers, reversible merges, merge cycles, assessment guard, attribute reconciliation, notes.
     let canonical = |w: &RawWorker| {
-        canonicalize_worker(
-            w,
-            &attributes,
-            &answer_merge_map,
-            &vocabulary,
-            &valid_agitation_ids,
-            &valid_language_ids,
-        )
+        let assessment = if ASSESSMENT_OPTIONS.contains(&w.assessment.as_str()) {
+            w.assessment.clone()
+        } else {
+            "Unassessed".to_owned()
+        };
+        let worker_attrs =
+            canonicalize_worker_attributes(&w.attributes, &attributes, &answer_merge_map);
+        let worker_ags: Vec<String> = w
+            .agitations
+            .iter()
+            .map(|id| vocabulary.agitations.get(id).unwrap_or(id))
+            .filter(|id| valid_agitation_ids.contains(id.as_str()))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let worker_langs: Vec<String> = w
+            .languages
+            .iter()
+            .map(|id| vocabulary.languages.get(id).unwrap_or(id))
+            .filter(|id| valid_language_ids.contains(id.as_str()))
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let notes = canonicalize_notes(&w.notes);
+
+        CanonicalWorker {
+            id: w.id.clone(),
+            name: w.name.clone(),
+            email: w.email.clone(),
+            phone: w.phone.clone(),
+            assessment,
+            attributes: worker_attrs,
+            agitations: worker_ags,
+            languages: worker_langs,
+            notes,
+        }
     };
     // A merge holds while the Worker reads as one of the merging devices knew it, both read by
     // the same rules. An edit from a device that had not heard of the merge brings the Worker
@@ -991,7 +924,48 @@ pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
         HashSet::with_capacity(surviving_raw_workers.len());
     for survivor in surviving_raw_workers {
         let mut w = survivor.clone();
-        merge_cycle_absorbed(&mut w, &raw.workers, &worker_merge_map, &attributes);
+        // Only a broken cycle has a live survivor whose pointer still resolves
+        // back to itself. Ordinary merges already applied the user's choices.
+        if w.merged_into
+            .as_ref()
+            .and_then(|id| worker_merge_map.get(id))
+            == Some(&w.id)
+        {
+            let mut absorbed: Vec<_> = raw
+                .workers
+                .iter()
+                .filter(|other| worker_merge_map.get(&other.id) == Some(&w.id))
+                .collect();
+            absorbed.sort_by_key(|other| &other.id);
+            for other in absorbed {
+                if w.email.is_empty() {
+                    w.email.clone_from(&other.email)
+                }
+                if w.phone.is_empty() {
+                    w.phone.clone_from(&other.phone)
+                }
+                if w.assessment == "Unassessed" {
+                    w.assessment.clone_from(&other.assessment)
+                }
+                for (key, value) in &other.attributes {
+                    let held = w
+                        .attributes
+                        .entry(key.clone())
+                        .or_insert_with(|| value.clone());
+                    // A filled text wins over an empty one.
+                    let empty_text = attributes.iter().any(|attribute| {
+                        attribute.id == *key && attribute.kind == WorkerAttributeKind::Text.as_str()
+                    }) && canonical_text(serde_json::from_str(held).ok().as_ref())
+                        == "";
+                    if empty_text {
+                        held.clone_from(value);
+                    }
+                }
+                w.notes.extend_from_slice(&other.notes);
+                w.languages.extend(other.languages.iter().cloned());
+                w.agitations.extend(other.agitations.iter().cloned());
+            }
+        }
         surviving_worker_ids.insert(w.id.clone());
         workers.push(canonical(&w));
     }
@@ -1088,19 +1062,16 @@ pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
         worker_merge_map,
         relationships,
         saved_views,
+        only: raw.only.clone(),
     })
 }
 
 /// Non-destructively reconciles a `WorkerUpdate` inside a local `worker_drafts` row against
 /// the canonical Worksite schema and surviving entities so opening/saving the draft never fails.
-#[allow(clippy::too_many_arguments)]
 fn reconcile_draft_update(
     update: &mut WorkerUpdate,
-    attributes: &[PositionedWorkerAttributeDefinition],
-    answer_merge_map: &HashMap<String, String>,
-    vocabulary: &Vocabulary,
-    worker_merge_map: &HashMap<String, String>,
-    surviving_workers: &HashSet<&str>,
+    canonical: &CanonicalWorksiteState,
+    surviving_workers: &HashSet<String>,
     valid_agitations: &HashSet<&str>,
     valid_languages: &HashSet<&str>,
 ) {
@@ -1110,15 +1081,16 @@ fn reconcile_draft_update(
 
     let current_attrs = update.attributes.as_object();
     let mut reconciled_attrs = Map::new();
-    for attr in attributes {
+    for attr in &canonical.attributes {
         let raw_val = current_attrs.and_then(|obj| obj.get(&attr.id));
-        let shaped = canonicalize_attribute_value_from_json(raw_val, attr, answer_merge_map);
+        let shaped =
+            canonicalize_attribute_value_from_json(raw_val, attr, &canonical.answer_merge_map);
         reconciled_attrs.insert(attr.id.clone(), shaped);
     }
     update.attributes = Value::Object(reconciled_attrs);
 
-    remap_list(&mut update.agitations, &vocabulary.agitations);
-    remap_list(&mut update.languages, &vocabulary.languages);
+    remap_list(&mut update.agitations, &canonical.vocabulary.agitations);
+    remap_list(&mut update.languages, &canonical.vocabulary.languages);
     update
         .agitations
         .retain(|id| valid_agitations.contains(id.as_str()));
@@ -1129,8 +1101,12 @@ fn reconcile_draft_update(
     let mut seen_rels = HashSet::new();
     let mut next_rels = Vec::new();
     for rel_id in std::mem::take(&mut update.relationships) {
-        let mapped = worker_merge_map.get(&rel_id).cloned().unwrap_or(rel_id);
-        if surviving_workers.contains(mapped.as_str()) && seen_rels.insert(mapped.clone()) {
+        let mapped = canonical
+            .worker_merge_map
+            .get(&rel_id)
+            .cloned()
+            .unwrap_or(rel_id);
+        if surviving_workers.contains(&mapped) && seen_rels.insert(mapped.clone()) {
             next_rels.push(mapped);
         }
     }
@@ -1140,13 +1116,12 @@ fn reconcile_draft_update(
 /// Reconciles every local `worker_drafts` row for `worksite_id` non-destructively after a
 /// remote projection (ADR-0023). Drafts of deleted workers were already cascaded when those
 /// workers were deleted; surviving drafts are updated in place without losing unsaved edits.
-pub fn reconcile_worker_drafts(
+fn reconcile_worker_drafts(
     conn: &Connection,
     worksite_id: &str,
     canonical: &CanonicalWorksiteState,
+    surviving_workers: &HashSet<String>,
 ) -> Result<()> {
-    let surviving_workers: HashSet<&str> =
-        canonical.workers.iter().map(|w| w.id.as_str()).collect();
     let valid_agitations: HashSet<&str> =
         canonical.agitations.iter().map(|a| a.id.as_str()).collect();
     let valid_languages: HashSet<&str> =
@@ -1173,11 +1148,8 @@ pub fn reconcile_worker_drafts(
         };
         reconcile_draft_update(
             &mut draft.update,
-            &canonical.attributes,
-            &canonical.answer_merge_map,
-            &canonical.vocabulary,
-            &canonical.worker_merge_map,
-            &surviving_workers,
+            canonical,
+            surviving_workers,
             &valid_agitations,
             &valid_languages,
         );
@@ -1186,11 +1158,8 @@ pub fn reconcile_worker_drafts(
         if let Some(base) = draft.base.as_mut() {
             reconcile_draft_update(
                 base,
-                &canonical.attributes,
-                &canonical.answer_merge_map,
-                &canonical.vocabulary,
-                &canonical.worker_merge_map,
-                &surviving_workers,
+                canonical,
+                surviving_workers,
                 &valid_agitations,
                 &valid_languages,
             );
@@ -1419,20 +1388,14 @@ pub fn project_to_sqlite(
 
     // 5. Workers: delete ONLY removed/merged-away workers, and upsert surviving workers with
     //    targeted `ON CONFLICT(id) DO UPDATE` (NEVER `INSERT OR REPLACE`).
+    let stores = |id: &str| canonical.only.as_ref().is_none_or(|only| only.contains(id));
     let surviving_worker_ids: HashSet<&str> =
         canonical.workers.iter().map(|w| w.id.as_str()).collect();
-    let existing_worker_ids: Vec<String> = {
-        let mut stmt = conn.prepare_cached("SELECT id FROM workers WHERE worksite_id = ?1")?;
-        let out = stmt
-            .query_map(params![worksite_id], |r| r.get(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        out
-    };
     {
         let mut del =
             conn.prepare_cached("DELETE FROM workers WHERE worksite_id = ?1 AND id = ?2")?;
-        for id in &existing_worker_ids {
-            if !surviving_worker_ids.contains(id.as_str()) {
+        for id in &worker_ids(conn, worksite_id)? {
+            if stores(id) && !surviving_worker_ids.contains(id.as_str()) {
                 del.execute(params![worksite_id, id])?;
             }
         }
@@ -1449,7 +1412,7 @@ pub fn project_to_sqlite(
                notes = excluded.notes \
              WHERE workers.worksite_id = excluded.worksite_id",
         )?;
-        for w in &canonical.workers {
+        for w in canonical.workers.iter().filter(|w| stores(&w.id)) {
             let notes_json = serde_json::to_string(&w.notes)?;
             upsert_worker.execute(params![
                 w.id,
@@ -1464,27 +1427,21 @@ pub fn project_to_sqlite(
     }
 
     // 6. Worker attribute values, agitations, languages, and relationships.
-    conn.execute(
-        "DELETE FROM worker_attribute_values \
-         WHERE worker_id IN (SELECT id FROM workers WHERE worksite_id = ?1)",
-        params![worksite_id],
-    )?;
-    conn.execute(
-        "DELETE FROM worker_agitations \
-         WHERE worker_id IN (SELECT id FROM workers WHERE worksite_id = ?1)",
-        params![worksite_id],
-    )?;
-    conn.execute(
-        "DELETE FROM worker_languages \
-         WHERE worker_id IN (SELECT id FROM workers WHERE worksite_id = ?1)",
-        params![worksite_id],
-    )?;
-    conn.execute(
-        "DELETE FROM worker_relationships \
-         WHERE worker_a_id IN (SELECT id FROM workers WHERE worksite_id = ?1) \
-            OR worker_b_id IN (SELECT id FROM workers WHERE worksite_id = ?1)",
-        params![worksite_id],
-    )?;
+    let live = worker_ids(conn, worksite_id)?;
+    let stored: Vec<&String> = live.iter().filter(|id| stores(id)).collect();
+    let stored = serde_json::to_string(&stored)?;
+    for (table, id) in [
+        ("worker_attribute_values", "worker_id"),
+        ("worker_agitations", "worker_id"),
+        ("worker_languages", "worker_id"),
+        ("worker_relationships", "worker_a_id"),
+        ("worker_relationships", "worker_b_id"),
+    ] {
+        conn.prepare_cached(&format!(
+            "DELETE FROM {table} WHERE {id} IN (SELECT value FROM json_each(?1))"
+        ))?
+        .execute([&stored])?;
+    }
 
     {
         let mut ins_val = conn.prepare_cached(
@@ -1496,7 +1453,7 @@ pub fn project_to_sqlite(
         let mut ins_lang = conn.prepare_cached(
             "INSERT INTO worker_languages (worker_id, language_id) VALUES (?1, ?2)",
         )?;
-        for w in &canonical.workers {
+        for w in canonical.workers.iter().filter(|w| stores(&w.id)) {
             for (attr_id, val) in &w.attributes {
                 ins_val.execute(params![w.id, attr_id, serde_json::to_string(val)?])?;
             }
@@ -1573,9 +1530,15 @@ pub fn project_to_sqlite(
     }
 
     // 8. Reconcile local worker_drafts non-destructively.
-    reconcile_worker_drafts(conn, worksite_id, canonical)?;
+    reconcile_worker_drafts(conn, worksite_id, canonical, &live)?;
 
     Ok(())
+}
+
+fn worker_ids(conn: &Connection, worksite_id: &str) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare_cached("SELECT id FROM workers WHERE worksite_id = ?1")?;
+    let ids = stmt.query_map([worksite_id], |r| r.get(0))?;
+    Ok(ids.collect::<std::result::Result<_, _>>()?)
 }
 
 /// Fast incremental projection for Workers that were already live in this Worksite, when a
@@ -1631,277 +1594,4 @@ pub fn project_workers_incremental(
         }
     }
     Ok(true)
-}
-
-/// Projects only `worker_ids` (plus any Workers merged into them or that they are merged into,
-/// and their Relationships) from `crdt` into `worksite_id`'s tables.
-pub(crate) fn project_workers(
-    conn: &Connection,
-    worksite_id: &str,
-    crdt: &WorksiteCrdt,
-    worker_ids: &BTreeSet<String>,
-) -> Result<()> {
-    if worker_ids.is_empty() {
-        return Ok(());
-    }
-    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::SyncApply);
-
-    let worksite = crate::schema::Worksite::new(worksite_id.to_owned(), String::new(), 5);
-    let attributes =
-        crate::attribute_persistence::get_stored_worker_attributes(conn, &Some(worksite))?;
-    let answer_merge_map = answer_remap(&crdt.answer_merges(), &attributes);
-
-    let agitation_ids: HashSet<String> = {
-        let mut stmt = conn.prepare_cached("SELECT id FROM agitations WHERE worksite_id = ?1")?;
-        let out = stmt
-            .query_map(params![worksite_id], |r| r.get(0))?
-            .collect::<std::result::Result<HashSet<_>, _>>()?;
-        out
-    };
-    let language_ids: HashSet<String> = {
-        let mut stmt = conn.prepare_cached("SELECT id FROM languages WHERE worksite_id = ?1")?;
-        let out = stmt
-            .query_map(params![worksite_id], |r| r.get(0))?
-            .collect::<std::result::Result<HashSet<_>, _>>()?;
-        out
-    };
-    let valid_agitation_ids: HashSet<&str> = agitation_ids.iter().map(String::as_str).collect();
-    let valid_language_ids: HashSet<&str> = language_ids.iter().map(String::as_str).collect();
-    let vocabulary = Vocabulary {
-        agitations: resolve_merge_chains(&crdt.agitation_merges(), &agitation_ids),
-        languages: resolve_merge_chains(&crdt.language_merges(), &language_ids),
-    };
-
-    let mut raw_workers = crdt.extract_raw_workers_for_projection(worker_ids);
-    raw_workers.retain(|w| !is_reserved_id(&w.id));
-    let canonical = |w: &RawWorker| {
-        canonicalize_worker(
-            w,
-            &attributes,
-            &answer_merge_map,
-            &vocabulary,
-            &valid_agitation_ids,
-            &valid_language_ids,
-        )
-    };
-    let holds = |w: &RawWorker| {
-        let copies = w.merged_as.iter();
-        let mut known = copies
-            .filter_map(|copy| serde_json::from_str::<RawWorker>(copy).ok())
-            .peekable();
-        known.peek().is_none() || {
-            let now = canonical(w);
-            known.any(|copy| canonical(&copy) == now)
-        }
-    };
-    let worker_merge_map = resolve_worker_merges(&raw_workers, holds);
-
-    let mut scope: BTreeSet<String> = worker_ids
-        .iter()
-        .filter(|id| !is_reserved_id(id))
-        .cloned()
-        .collect();
-    // If a brought-back Worker is merged into another in the document, project that target too.
-    for id in worker_ids {
-        if let Some(target) = worker_merge_map.get(id) {
-            scope.insert(target.clone());
-        }
-    }
-    // Include any Worker merged into `scope` so its stale row or links are cleared.
-    for (absorbed, survivor) in &worker_merge_map {
-        if scope.contains(survivor) {
-            scope.insert(absorbed.clone());
-        }
-    }
-    {
-        let mut is_foreign = conn
-            .prepare_cached("SELECT 1 FROM workers WHERE id = ?1 AND worksite_id <> ?2")?;
-        let mut foreign = Vec::new();
-        for id in &scope {
-            if is_foreign.exists(params![id, worksite_id])? {
-                foreign.push(id.clone());
-            }
-        }
-        for id in foreign {
-            scope.remove(&id);
-        }
-    }
-
-    let mut surviving: Vec<CanonicalWorker> = Vec::new();
-    let mut surviving_ids: HashSet<String> = HashSet::new();
-    for raw in &raw_workers {
-        if !scope.contains(&raw.id)
-            || raw.deleted
-            || raw.name.is_empty()
-            || worker_merge_map.contains_key(&raw.id)
-        {
-            continue;
-        }
-        let mut w = raw.clone();
-        merge_cycle_absorbed(&mut w, &raw_workers, &worker_merge_map, &attributes);
-        surviving_ids.insert(w.id.clone());
-        surviving.push(canonical(&w));
-    }
-
-    {
-        let mut del =
-            conn.prepare_cached("DELETE FROM workers WHERE worksite_id = ?1 AND id = ?2")?;
-        for id in &scope {
-            if !surviving_ids.contains(id) {
-                del.execute(params![worksite_id, id])?;
-            }
-        }
-    }
-    {
-        let mut upsert_worker = conn.prepare_cached(
-            "INSERT INTO workers (id, worksite_id, name, email, phone, assessment, notes) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-             ON CONFLICT(id) DO UPDATE SET \
-               name = excluded.name, \
-               email = excluded.email, \
-               phone = excluded.phone, \
-               assessment = excluded.assessment, \
-               notes = excluded.notes \
-             WHERE workers.worksite_id = excluded.worksite_id",
-        )?;
-        let mut del_val =
-            conn.prepare_cached("DELETE FROM worker_attribute_values WHERE worker_id = ?1")?;
-        let mut del_ag =
-            conn.prepare_cached("DELETE FROM worker_agitations WHERE worker_id = ?1")?;
-        let mut del_lang =
-            conn.prepare_cached("DELETE FROM worker_languages WHERE worker_id = ?1")?;
-        let mut ins_val = conn.prepare_cached(
-            "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) VALUES (?1, ?2, ?3)",
-        )?;
-        let mut ins_ag = conn.prepare_cached(
-            "INSERT INTO worker_agitations (worker_id, agitation_id) VALUES (?1, ?2)",
-        )?;
-        let mut ins_lang = conn.prepare_cached(
-            "INSERT INTO worker_languages (worker_id, language_id) VALUES (?1, ?2)",
-        )?;
-        for w in &surviving {
-            let notes_json = serde_json::to_string(&w.notes)?;
-            upsert_worker.execute(params![
-                w.id,
-                worksite_id,
-                w.name,
-                w.email,
-                w.phone,
-                w.assessment,
-                notes_json
-            ])?;
-            del_val.execute(params![w.id])?;
-            del_ag.execute(params![w.id])?;
-            del_lang.execute(params![w.id])?;
-            for (attr_id, val) in &w.attributes {
-                ins_val.execute(params![w.id, attr_id, serde_json::to_string(val)?])?;
-            }
-            for ag_id in &w.agitations {
-                ins_ag.execute(params![w.id, ag_id])?;
-            }
-            for lang_id in &w.languages {
-                ins_lang.execute(params![w.id, lang_id])?;
-            }
-        }
-    }
-
-    {
-        let mut del_rel = conn.prepare_cached(
-            "DELETE FROM worker_relationships WHERE worker_a_id = ?1 OR worker_b_id = ?1",
-        )?;
-        for id in &scope {
-            del_rel.execute(params![id])?;
-        }
-        let mut live =
-            conn.prepare_cached("SELECT 1 FROM workers WHERE id = ?1 AND worksite_id = ?2")?;
-        let mut ins_rel = conn.prepare_cached(
-            "INSERT OR IGNORE INTO worker_relationships (worker_a_id, worker_b_id) VALUES (?1, ?2)",
-        )?;
-        for (a, b) in crdt.extract_relationships() {
-            let ra = worker_merge_map.get(&a).unwrap_or(&a);
-            let rb = worker_merge_map.get(&b).unwrap_or(&b);
-            if ra == rb || (!scope.contains(ra) && !scope.contains(rb)) {
-                continue;
-            }
-            let a_live = if scope.contains(ra) {
-                surviving_ids.contains(ra)
-            } else {
-                live.exists(params![ra, worksite_id])?
-            };
-            let b_live = if scope.contains(rb) {
-                surviving_ids.contains(rb)
-            } else {
-                live.exists(params![rb, worksite_id])?
-            };
-            if !a_live || !b_live {
-                continue;
-            }
-            if ra < rb {
-                ins_rel.execute(params![ra, rb])?;
-            } else {
-                ins_rel.execute(params![rb, ra])?;
-            }
-        }
-    }
-
-    let draft_rows: Vec<(String, String)> = {
-        let mut stmt = conn.prepare_cached(
-            "SELECT worker_id, payload FROM worker_drafts WHERE worksite_id = ?1",
-        )?;
-        let out = stmt
-            .query_map(params![worksite_id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        out
-    };
-    if !draft_rows.is_empty() {
-        let live_workers: HashSet<String> = {
-            let mut stmt =
-                conn.prepare_cached("SELECT id FROM workers WHERE worksite_id = ?1")?;
-            let out = stmt
-                .query_map(params![worksite_id], |r| r.get(0))?
-                .collect::<std::result::Result<HashSet<_>, _>>()?;
-            out
-        };
-        let surviving_workers: HashSet<&str> = live_workers.iter().map(String::as_str).collect();
-        let mut update_stmt = conn.prepare_cached(
-            "UPDATE worker_drafts SET payload = ?1 WHERE worksite_id = ?2 AND worker_id = ?3",
-        )?;
-        for (worker_id, payload) in draft_rows {
-            let Ok(mut draft) = serde_json::from_str::<WorkerDraftInput>(&payload) else {
-                continue;
-            };
-            reconcile_draft_update(
-                &mut draft.update,
-                &attributes,
-                &answer_merge_map,
-                &vocabulary,
-                &worker_merge_map,
-                &surviving_workers,
-                &valid_agitation_ids,
-                &valid_language_ids,
-            );
-            draft.update.relationships.retain(|id| id != &worker_id);
-            if let Some(base) = draft.base.as_mut() {
-                reconcile_draft_update(
-                    base,
-                    &attributes,
-                    &answer_merge_map,
-                    &vocabulary,
-                    &worker_merge_map,
-                    &surviving_workers,
-                    &valid_agitation_ids,
-                    &valid_language_ids,
-                );
-                base.relationships.retain(|id| id != &worker_id);
-            }
-            let next_payload = serde_json::to_string(&draft)?;
-            if next_payload != payload {
-                update_stmt.execute(params![next_payload, worksite_id, worker_id])?;
-            }
-        }
-    }
-
-    Ok(())
 }

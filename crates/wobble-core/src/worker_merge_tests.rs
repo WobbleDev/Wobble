@@ -561,7 +561,8 @@ fn undo_of_a_merge_with_sync_does_not_rewrite_unrelated_workers() {
     let f = fixture();
     let a = f.worker(json!({ "name": "Ana Example", "email": "ana@example.test" }));
     let b = f.worker(json!({ "name": "Ana Example", "phone": "(555) 123-4567" }));
-    let unrelated = f.worker(json!({ "name": "Una Example", "email": "una@example.test" }));
+    // Known to the one who comes back, so read but not written.
+    let unrelated = f.worker(json!({ "name": "Una Example", "relationships": [b] }));
 
     enable_worksite_sync_on_db(&f.db, &f.worksite, SyncMode::AlwaysAvailableDropbox, None).unwrap();
 
@@ -582,15 +583,14 @@ fn undo_of_a_merge_with_sync_does_not_rewrite_unrelated_workers() {
 
     assert_eq!(f.undo(&done["edit"]), restored());
 
-    let written: BTreeSet<String> = f
-        .db
-        .conn()
-        .prepare("SELECT id FROM temp.test_worker_writes")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<BTreeSet<_>>>()
-        .unwrap();
+    let written: BTreeSet<String> =
+        f.db.conn()
+            .prepare("SELECT id FROM temp.test_worker_writes")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<BTreeSet<_>>>()
+            .unwrap();
 
     assert_eq!(
         written,

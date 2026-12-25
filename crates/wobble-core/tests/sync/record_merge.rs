@@ -538,3 +538,101 @@ fn undo_does_not_take_back_another_devices_merge_of_the_same_duplicate() {
     assert_eq!(undo(&a, merged), kept());
     assert_eq!(a.drain().len(), 0);
 }
+
+fn tie(peer: &Peer, a: &str, b: &str, action: &str) {
+    let change = json!({ "field": "relationships", "action": action, "value": { "id": b } });
+    patch(peer, a, change);
+}
+
+fn knows(peer: &Peer, id: &str) -> Vec<String> {
+    let mut ids: Vec<String> =
+        serde_json::from_value(record(peer, id)["relationships"].clone()).unwrap();
+    ids.sort();
+    ids
+}
+
+fn sorted<const N: usize>(ids: [&String; N]) -> Vec<String> {
+    let mut ids = ids.map(String::clone).to_vec();
+    ids.sort();
+    ids
+}
+
+/// An Undo stores only the Workers it brings back, so what the document says of the people they
+/// know has to be read too. The other device stores everyone, which shows what is right.
+#[test]
+fn undo_of_a_delete_brings_back_the_relationships_as_they_now_are() {
+    let d = duplicates();
+    let [di, eve, fay] =
+        ["Di", "Eve", "Fay"].map(|name| d.a.add_worker(&format!("{name} Example")));
+    tie(&d.a, &eve, &fay, "add");
+    settle(&d.a, &d.b);
+    merge(&d.a, &eve, &di);
+    let mut typed = d.a.call("loadDataset", "", None)["workers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|worker| worker["id"] == json!(d.keep))
+        .unwrap()
+        .clone();
+    typed.as_object_mut().unwrap().remove("id");
+    let mut draft = json!({ "update": typed, "base": typed, "pendingNote": { "text": "" } });
+    draft["update"]["relationships"] = json!([fay]);
+    d.a.call("saveDraft", &d.keep, Some(draft));
+    let deleted = number(&call(&d.a, "deleteWorker", &d.third, None));
+    // Not having heard of either.
+    tie(&d.b, &d.third, &di, "add");
+    tie(&d.b, &d.third, &d.fold, "remove");
+    tie(&d.b, &d.third, &d.keep, "add");
+    settle(&d.a, &d.b);
+
+    assert_eq!(undo(&d.a, deleted), restored());
+    // An unsaved Relationship with someone the Undo has nothing to do with.
+    let draft = d.a.call("readDraft", &d.keep, None)["draft"].clone();
+    assert_eq!(draft["update"]["relationships"], json!([fay]));
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    assert_eq!(knows(&d.a, &d.third), sorted([&d.keep, &eve]));
+    assert_eq!(knows(&d.a, &eve), sorted([&d.third, &fay]));
+}
+
+/// Each was merged into the next, so the last holds what another device gave the first.
+#[test]
+fn undo_of_a_delete_brings_back_what_came_with_everyone_merged_into_them() {
+    let d = duplicates();
+    let names = ["Di", "Eve", "Fay", "Gus", "Hal"];
+    let chain = names.map(|name| d.a.add_worker(&format!("{name} Example")));
+    let [first, .., last] = &chain;
+    settle(&d.a, &d.b);
+    for pair in chain.windows(2) {
+        merge(&d.a, &pair[1], &pair[0]);
+    }
+    let deleted = number(&call(&d.a, "deleteWorker", last, None));
+    tie(&d.b, first, &d.keep, "add");
+    settle(&d.a, &d.b);
+
+    assert_eq!(undo(&d.a, deleted), restored());
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    assert_eq!(knows(&d.a, last), sorted([&d.keep]));
+}
+
+/// They come back merged away, and what only they held shows under the Worker who took them over.
+#[test]
+fn undo_of_a_delete_of_someone_since_merged_away_stores_who_took_them_over() {
+    let d = duplicates();
+    let di = d.a.add_worker("Di Example");
+    settle(&d.a, &d.b);
+    tie(&d.a, &d.fold, &di, "add");
+    let deleted = number(&call(&d.a, "deleteWorker", &d.fold, None));
+    // Not having heard of either.
+    merge(&d.b, &d.keep, &d.fold);
+    settle(&d.a, &d.b);
+
+    undo(&d.a, deleted);
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    assert_eq!(knows(&d.a, &d.keep), sorted([&d.third, &di]));
+}

@@ -38,7 +38,7 @@ use zeroize::{ZeroizeOnDrop, Zeroizing};
 use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::sync::canonicalize::{
-    canonicalize, foreign_ids, project_to_sqlite, project_workers, project_workers_incremental,
+    canonicalize, foreign_ids, project_to_sqlite, project_workers_incremental,
 };
 use crate::sync::crdt::{stable_peer_id, WorksiteCrdt};
 use crate::sync::crypto::{
