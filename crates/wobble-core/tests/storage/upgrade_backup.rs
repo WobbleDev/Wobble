@@ -241,10 +241,21 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
     let dataset = get(&app, "/api/dataset");
     assert_eq!(dataset["workers"].as_array().unwrap().len(), 2);
     assert_eq!(dataset["worksite"]["name"], json!("Upgrade Fixture"));
-    let views = get(&app, "/api/views");
-    assert_eq!(views["views"][0]["name"], json!("By name"));
-    let draft = get(&app, "/api/worker-drafts/worker-rosalind");
-    assert_eq!(draft["draft"]["pendingNote"]["text"], json!("half a note"));
+    let views = app.call_json(
+        &json!({ "action": "listViews", "worksite": WORKSITE }).to_string(),
+        &RandomId,
+    );
+    assert_eq!(views["value"][0]["name"], json!("By name"));
+    let draft = app.call_json(
+        &json!({
+            "action": "readDraft",
+            "worksite": WORKSITE,
+            "input": { "id": "worker-rosalind" }
+        })
+        .to_string(),
+        &RandomId,
+    );
+    assert_eq!(draft["value"]["pendingNote"]["text"], json!("half a note"));
     assert_eq!(get(&app, "/api/sync/status")["mode"], json!("off"));
     drop(app);
     assert_eq!(upgrade_backups_beside(&path), backups);

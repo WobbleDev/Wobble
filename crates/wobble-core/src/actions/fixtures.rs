@@ -32,6 +32,22 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
         call(db, call_it, ids)
     };
 
+    let id_after = |prefix| {
+        request
+            .path
+            .strip_prefix(prefix)
+            .filter(|id| !id.is_empty())
+    };
+    let with_id = |mut body: Value, id: &str| {
+        if let Some(fields) = body.as_object_mut() {
+            fields.insert("id".to_owned(), id.into());
+        }
+        body
+    };
+    let draft_id = id_after("/api/worker-drafts/");
+    let view_id = id_after("/api/views/");
+    let creates_view = (request.method.as_str(), request.path.as_str()) == ("POST", "/api/views");
+
     let (wrap, reply): (Option<&str>, Reply) =
         match (request.method.as_str(), request.path.as_str()) {
             (_, "/api/agitations" | "/api/languages") => {
@@ -96,12 +112,23 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             }
             ("POST", "/api/worker-merge/preview") => (None, run("previewMerge", body)),
             ("POST", "/api/worker-merge") => (None, run("mergeWorkers", body)),
-            _ => return router::dispatch(db, request, ids),
+            ("GET", "/api/views") => (Some("views"), run("listViews", Value::Null)),
+            ("POST", "/api/views") => (Some("view"), run("createView", body)),
+            (method, _) => match (method, draft_id, view_id) {
+                ("GET", Some(id), _) => (Some("draft"), run("readDraft", json!({ "id": id }))),
+                ("PUT", Some(id), _) => (Some("draft"), run("saveDraft", with_id(body, id))),
+                ("DELETE", Some(id), _) => {
+                    (Some("workerId"), run("deleteDraft", json!({ "id": id })))
+                }
+                ("PUT", _, Some(id)) => (Some("view"), run("changeView", with_id(body, id))),
+                ("DELETE", _, Some(id)) => (Some("viewId"), run("deleteView", json!({ "id": id }))),
+                _ => return router::dispatch(db, request, ids),
+            },
         };
 
     match reply {
         Reply::Done { value, edit } => Response {
-            status: 200,
+            status: if creates_view { 201 } else { 200 },
             headers: edit
                 .map(|edit| ("x-wobble-edit".to_owned(), edit.to_string()))
                 .into_iter()
@@ -124,8 +151,9 @@ fn error_response(failure: super::Failure) -> Response {
     }
     Response {
         status: match failure.code {
-            "worker_not_found" => 404,
+            "worker_not_found" | "view_not_found" => 404,
             "no_active_worksite"
+            | "view_name_taken"
             | "stale_configuration_preview"
             | "configuration_resolution_required"
             | "merge_drafts_unresolved"

@@ -181,7 +181,6 @@ const ROUTES: &[&str] = &[
     "/api/workers/batch",
     "/api/undo",
     "/api/dataset",
-    "/api/views",
     "/api/runtime",
     "/api/settings",
     "/api/backup",
@@ -191,8 +190,6 @@ const ROUTES: &[&str] = &[
     "/api/restore",
     "/api/erase",
     "/api/logs",
-    "/api/worker-drafts/:id",
-    "/api/views/:id",
     "/api/workers/:id",
 ];
 

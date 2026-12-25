@@ -22,13 +22,13 @@ export const calls = {
 	changeWorkers: 'POST /api/workers/batch',
 	undo: 'POST /api/undo',
 
-	readDraft: 'GET /api/worker-drafts/:id',
-	saveDraft: 'PUT /api/worker-drafts/:id',
-	deleteDraft: 'DELETE /api/worker-drafts/:id',
-	listViews: 'GET /api/views',
-	createView: 'POST /api/views',
-	changeView: 'PUT /api/views/:id',
-	deleteView: 'DELETE /api/views/:id',
+	readDraft: 'POST /call',
+	saveDraft: 'POST /call',
+	deleteDraft: 'POST /call',
+	listViews: 'POST /call',
+	createView: 'POST /call',
+	changeView: 'POST /call',
+	deleteView: 'POST /call',
 
 	saveAttributes: 'POST /call',
 	saveConfiguration: 'POST /call',
@@ -83,12 +83,20 @@ const moved: Partial<Record<CallName, string>> = {
 	saveAgitations: 'agitations',
 	saveAttributes: 'attributes',
 	saveConfiguration: 'attributes',
-	suggestAbbreviations: 'abbreviations'
+	suggestAbbreviations: 'abbreviations',
+	readDraft: 'draft',
+	saveDraft: 'draft',
+	deleteDraft: 'workerId',
+	listViews: 'views',
+	createView: 'view',
+	changeView: 'view',
+	deleteView: 'viewId'
 };
 
 /** The body of a request for this action. */
-function bodyOf(name: CallName, input: unknown): unknown {
+function bodyOf(name: CallName, input: unknown, id?: string): unknown {
 	if (!isMoved(name)) return input;
+	if (id !== undefined) return { action: name, input: { id, ...(input as object | undefined) } };
 	const key = moved[name];
 	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
@@ -101,8 +109,10 @@ function failureStatus(code: string | undefined): number {
 		case 'configuration_resolution_required':
 		case 'merge_drafts_unresolved':
 		case 'merge_stale':
+		case 'view_name_taken':
 			return 409;
 		case 'worker_not_found':
+		case 'view_not_found':
 			return 404;
 		case 'database':
 		case 'stored_data_invalid':
@@ -123,7 +133,10 @@ function answerOf(
 	if (!isMoved(name) || status !== 200) return { status, body };
 	if ('value' in reply) {
 		const key = moved[name];
-		return { status, body: key ? { [key]: reply.value } : reply.value };
+		return {
+			status: name === 'createView' ? 201 : 200,
+			body: key ? { [key]: reply.value } : reply.value
+		};
 	}
 	return {
 		status: failureStatus(reply.code),
@@ -160,7 +173,12 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
 	if (!calls[name].startsWith(`${request.method()} `)) return false;
 	if (!pattern([name], id).test(request.url())) return false;
-	return !isMoved(name) || JSON.parse(request.postData() ?? '{}').action === name;
+	if (!isMoved(name)) return true;
+	const sent = JSON.parse(request.postData() ?? '{}') as {
+		action?: string;
+		input?: { id?: string } | null;
+	};
+	return sent.action === name && (id === undefined || sent.input?.id === id);
 }
 
 /** Whether a request of the page's goes to the core at all. */
@@ -185,14 +203,14 @@ export async function call(
 	const { method, path } = addressOf(name, options);
 	const response = await request.fetch(path, {
 		method,
-		data: bodyOf(name, input),
+		data: bodyOf(name, input, options.id),
 		headers: options.headers
 	});
 	if (!isMoved(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
-		ok: () => status === 200,
+		ok: () => status < 300,
 		json: async () => body,
 		text: async () => JSON.stringify(body)
 	});
@@ -205,7 +223,7 @@ export async function callInPage<Body = unknown>(
 	input?: unknown,
 	options: CallOptions = {}
 ): Promise<{ status: number; body: Body }> {
-	const sent = bodyOf(name, input);
+	const sent = bodyOf(name, input, options.id);
 	const { status, body } = await page.evaluate(
 		async ({ method, path, body }) => {
 			const headers: Record<string, string> = {};
