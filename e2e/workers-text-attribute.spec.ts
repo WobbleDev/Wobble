@@ -256,3 +256,34 @@ test('200 characters without spaces fit the table and a phone', async ({ page, r
 		expect(spill).toBeLessThanOrEqual(0);
 	}
 });
+
+test('a change from another device leaves the text being typed alone', async ({
+	page,
+	request
+}) => {
+	const id = await addTextField(request);
+	const [workerId] = await addWorkers(request, [{ name: 'Lou Example', attributes: { [id]: '' } }]);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openWorkers(page);
+	await openRecord(page, 'Lou Example');
+	const { input, reading } = editor(page);
+	await reading.click();
+	const typed = `${'é'.repeat(201)} `;
+	await input.fill(typed);
+
+	const edited = await call(
+		request,
+		'editWorker',
+		{ kind: 'assessment', value: 'Supporter' },
+		{ id: workerId }
+	);
+	expect(edited.ok(), await edited.text()).toBeTruthy();
+	const loaded = await call(request, 'loadDataset');
+	const { worksite } = (await loaded.json()) as { worksite: { id: string } };
+	await page.evaluate((worksiteId) => {
+		window.dispatchEvent(new CustomEvent('wobble://sync-updated', { detail: { worksiteId } }));
+	}, worksite.id);
+
+	await expect(page.getByRole('row', { name: /Lou Example/ })).toContainText('Supporter');
+	await expect(input).toHaveValue(typed);
+});

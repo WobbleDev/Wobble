@@ -318,8 +318,9 @@ fn canonicalize_attribute_value_from_json(
     attr: &PositionedWorkerAttributeDefinition,
     answer_merge_map: &HashMap<String, String>,
 ) -> Value {
+    // Someone may still be typing it. A save tidies it, or refuses it when it is too long.
     if attr.kind == WorkerAttributeKind::Text.as_str() {
-        return canonical_text(raw_val);
+        return Value::from(raw_val.and_then(Value::as_str).unwrap_or_default());
     }
     let valid_answers: HashSet<&str> = attr.options.iter().map(|o| o.id.as_str()).collect();
     let held = raw_val.map(select_mode::held_ids).unwrap_or_default();

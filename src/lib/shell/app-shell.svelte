@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import { onMount, setContext, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
@@ -58,6 +57,7 @@
 	import { routeTitle } from '#lib/i18n/route-copy.ts';
 	import { setEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import type { Snippet } from 'svelte';
+	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 	import { activeWorksite } from '#lib/shell/active-worksite.ts';
 	import { setActiveWorksiteContext } from '#lib/shared/app/active-worksite.ts';

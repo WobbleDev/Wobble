@@ -52,8 +52,8 @@ fn code(peer: &Peer, action: &str, input: Value) -> &'static str {
 }
 
 /// Merges, keeping the survivor's name, with `texts` as the side chosen for the text field.
-/// `None` expects no question about it.
-fn merge_choosing(peer: &Peer, survivor: &str, absorbed: &str, texts: Option<&str>) {
+/// `None` expects no question about it. Answers the edit's number.
+fn merge_choosing(peer: &Peer, survivor: &str, absorbed: &str, texts: Option<&str>) -> u64 {
     let ids = json!({ "survivorId": survivor, "absorbedId": absorbed });
     let preview = peer.done("previewMerge", ids.clone());
     let asked = preview["attributeConflicts"].as_array().unwrap().len();
@@ -65,11 +65,14 @@ fn merge_choosing(peer: &Peer, survivor: &str, absorbed: &str, texts: Option<&st
         decisions["attributes"][NICK] = json!(side);
     }
     input["decisions"] = decisions;
-    peer.done("mergeWorkers", input);
+    match peer.act("mergeWorkers", input) {
+        Reply::Done { edit, .. } => edit.expect("a merge gives an Undo number"),
+        Reply::Failed(failure) => panic!("{failure:?}"),
+    }
 }
 
-fn merge(peer: &Peer, survivor: &str, absorbed: &str) {
-    merge_choosing(peer, survivor, absorbed, None);
+fn merge(peer: &Peer, survivor: &str, absorbed: &str) -> u64 {
+    merge_choosing(peer, survivor, absorbed, None)
 }
 
 /// Two devices with a text field and two Workers who have not answered it.
@@ -104,6 +107,17 @@ fn a_save_keeps_one_trimmed_line_of_at_most_200_characters() {
     assert_eq!(code(&a, "saveWorker", whole.clone()), "text_too_long");
     whole.as_object_mut().unwrap().remove("id");
     assert_eq!(code(&a, "createWorker", whole), "text_too_long");
+    let contact = |text: &str| json!({ "contacts": [{ "name": "Test Import", "attributes": { NICK: text } }] });
+    assert_eq!(
+        code(&a, "importWorkers", contact(&too_long)),
+        "text_too_long"
+    );
+    let imported = a.done("importWorkers", contact(" Imp\n"));
+    let id = imported["created"][0]["id"].as_str().unwrap();
+    assert_eq!(text(&a, id), "Imp");
+    let mut list = edit(&ada, "");
+    list["change"]["value"] = json!(["Night"]);
+    assert!(matches!(a.act("editWorker", list), Reply::Failed(_)));
     assert_eq!(text(&a, &ada), "Night shift");
 
     write(&a, &ada, " \n ");
@@ -125,7 +139,10 @@ fn a_text_field_takes_no_answers_and_its_kind_is_fixed() {
     }
     let mut with_answer = nickname("Goes by", "text");
     with_answer["options"] = json!([{ "id": "one", "value": "One" }]);
-    a.act("saveAttributes", fields(json!([with_answer])));
+    assert_eq!(
+        code(&a, "saveAttributes", fields(json!([with_answer]))),
+        "invalid_attribute_definitions"
+    );
     assert_eq!(text(&a, &ada), "Addie");
 
     let role = json!({ "id": "role", "name": "Role", "kind": "category", "options": [] });
@@ -248,6 +265,43 @@ fn a_merge_asks_which_of_two_texts_to_keep() {
         exchange(&a, &b);
         assert_eq!(text(&a, &ada), kept);
         assert_eq!(text(&b, &ada), kept);
+    }
+}
+
+#[test]
+fn undo_of_a_merge_puts_both_texts_back_on_both_devices() {
+    for (kept, folded) in [("Kept", "Folded"), ("", "Folded")] {
+        let (a, b, ada, other) = two_devices();
+        write(&a, &ada, kept);
+        write(&a, &other, folded);
+        exchange(&a, &b);
+        let side = (!kept.is_empty()).then_some("survivor");
+        let edit = merge_choosing(&a, &ada, &other, side);
+        exchange(&a, &b);
+        a.done("undo", json!({ "edit": edit }));
+        exchange(&a, &b);
+        for peer in [&a, &b] {
+            assert_eq!(text(peer, &ada), kept);
+            assert_eq!(text(peer, &other), folded);
+        }
+    }
+}
+
+/// A change from another device must not trim or cut what someone is still typing.
+#[test]
+fn an_unsaved_text_stays_as_typed_when_a_change_arrives() {
+    let (a, b, ada, _) = two_devices();
+    for typed in ["Night ".to_owned(), "é".repeat(201)] {
+        let mut base = worker(&b, &ada);
+        base.as_object_mut().unwrap().remove("id");
+        let mut update = base.clone();
+        update["attributes"][NICK] = json!(typed);
+        let draft = json!({ "update": update, "base": base, "pendingNote": { "text": "" } });
+        b.call("saveDraft", &ada, Some(draft));
+        a.add_worker("Test Arrival");
+        b.receive_all(&a.drain());
+        let draft = b.call("readDraft", &ada, None)["draft"].clone();
+        assert_eq!(draft["update"]["attributes"][NICK], json!(typed));
     }
 }
 

@@ -261,10 +261,6 @@ fn convert_attribute_value(
     if !is_worker_attribute_value(raw, &previous_definition) {
         return Err(invalid_stored_value(&previous.id));
     }
-    // A text is not an answer id, so there is nothing to map. Its kind never changes.
-    if previous.kind == WorkerAttributeKind::Text.as_str() {
-        return Ok(raw.clone());
-    }
 
     // The guard above pins the shape to a string (category) or an array of strings
     // (tag). Any other shape is unreachable; it is reported as corruption, never
