@@ -175,7 +175,7 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 		async reset(context: BrowserContext) {
 			await core.dispose();
 			core = await start();
-			for (const live of proxies) live.target = core.app.url;
+			for (const proxy of proxies) proxy.target = core.app.url;
 			await connect(context);
 		},
 		dataset: async () => (await call(core.app.request, 'loadDataset')).json(),

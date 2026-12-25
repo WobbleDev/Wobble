@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use crate::actions::{Answer, Ctx, Failure};
 use crate::saved_view_persistence::{self, parse_snapshot, Refusal, StoredView};
-use crate::schema::Worksite;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,12 +39,6 @@ pub(crate) struct DeleteView {
     pub id: String,
 }
 
-fn active<'a>(ctx: &'a Ctx) -> Answer<&'a Worksite> {
-    ctx.worksite
-        .as_ref()
-        .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
-}
-
 fn refusal_failure(refusal: Refusal) -> Failure {
     match refusal {
         Refusal::InvalidName => Failure::new(
@@ -75,7 +68,7 @@ pub(crate) fn list_views(ctx: &Ctx, _: ()) -> Answer<Vec<StoredView>> {
 
 /// Saves a new view.
 pub(crate) fn create_view(ctx: &Ctx, input: CreateView) -> Answer<StoredView> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     let snapshot = parse_snapshot(&input.snapshot)
         .map_err(|message| refusal_failure(Refusal::InvalidSnapshot(message)))?;
     saved_view_persistence::create_view(
@@ -90,7 +83,7 @@ pub(crate) fn create_view(ctx: &Ctx, input: CreateView) -> Answer<StoredView> {
 
 /// Updates a view's snapshot, renames it, or both.
 pub(crate) fn change_view(ctx: &Ctx, input: ChangeView) -> Answer<StoredView> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     let snapshot = input
         .snapshot
         .as_ref()
@@ -115,7 +108,7 @@ pub(crate) fn change_view(ctx: &Ctx, input: ChangeView) -> Answer<StoredView> {
 
 /// Deletes the view; refuses with `view_not_found` when it is not in the Worksite.
 pub(crate) fn delete_view(ctx: &Ctx, input: DeleteView) -> Answer<String> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     if !saved_view_persistence::delete_view(ctx.db.conn(), &worksite.id, &input.id)? {
         return Err(refusal_failure(Refusal::NotFound));
     }

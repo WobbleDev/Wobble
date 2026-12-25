@@ -415,6 +415,26 @@ fn product_gap_13_merging_english_into_spanish_preserves_holders_and_deduplicate
 }
 
 #[test]
+fn product_gap_13_merging_an_agitation_is_a_merge_and_not_a_removal() {
+    let fixture = Fixture::new();
+    let response = fixture.preview(proposal(
+        baseline_attributes(),
+        json!([
+            { "id": EQUIPMENT, "text": "Equipment", "mergedInto": SCHEDULE },
+            agitation(SCHEDULE, "Schedule")
+        ]),
+        baseline_languages(),
+    ));
+
+    assert_eq!(response.status, 200, "{:?}", response.body);
+    let change = change_for(&response.body, EQUIPMENT);
+    assert_eq!(change["entity"], "agitation");
+    assert_eq!(change["operation"], "merge");
+    assert_eq!(change["survivorId"], SCHEDULE);
+    assert_eq!(count(change, "discardedValues"), 0);
+}
+
+#[test]
 fn product_gap_13_mixed_removals_deduplicate_workers_and_count_each_lost_assignment() {
     let fixture = Fixture::new();
     let response = fixture.preview(proposal(

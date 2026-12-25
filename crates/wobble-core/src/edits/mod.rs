@@ -19,7 +19,7 @@ use crate::handle::Response;
 use crate::schema::Worksite;
 use crate::sync::capture::merge_target;
 
-pub(crate) use record::{fold, install};
+pub(crate) use record::{exempt, fold, guard, install, Exempt};
 
 /// The response header that names a saved edit, for [`undo`].
 const EDIT_HEADER: &str = "x-wobble-edit";

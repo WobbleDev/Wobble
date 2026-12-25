@@ -47,5 +47,6 @@ it('discards a draft in the Worksite it was discarded in, even after a switch', 
 	answerSave({});
 	await Promise.all([saving, discarding]);
 
-	expect(calls.at(-1)).toMatchObject({ path: 'deleteDraft', worksite: 'first' });
+	const sent = JSON.parse(String(vi.mocked(fetch).mock.lastCall?.[1]?.body));
+	expect(sent).toMatchObject({ action: 'deleteDraft', worksite: 'first' });
 });

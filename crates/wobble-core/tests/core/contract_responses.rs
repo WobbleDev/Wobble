@@ -123,35 +123,15 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         Some(&worksite_id),
         Some(json!({ "name": "Ada Lovelace" })),
     );
-    // Setup, not examples: the Agitations and Languages are actions, which this file does not
-    // record.
-    for (path, body) in [
-        ("/api/agitations", json!({ "text": "Scheduling" })),
-        ("/api/languages", json!({ "name": "Spanish" })),
+    // Setup, not examples: Agitations, Languages, Configuration preview/abbreviations and
+    // Attributes are actions, which this file does not record.
+    for (method, path, body) in [
+        ("POST", "/api/agitations", json!({ "text": "Scheduling" })),
+        ("POST", "/api/languages", json!({ "name": "Spanish" })),
     ] {
-        let request = request("POST", path, Some(&worksite_id), Some(body));
+        let request = request(method, path, Some(&worksite_id), Some(body));
         wobble_core::actions::fixtures::dispatch(&db, &request, &ids);
     }
-    record(
-        "POST",
-        "/api/configuration/preview",
-        Some(&worksite_id),
-        Some(json!({
-            "attributes": [],
-            "agitations": [],
-            "languages": []
-        })),
-    );
-    record(
-        "POST",
-        "/api/configuration/abbreviations",
-        Some(&worksite_id),
-        Some(json!({
-            "attributes": [],
-            "agitations": [],
-            "languages": []
-        })),
-    );
     // The Attribute edit needs an answer to choose. Adding one is setup, not an example:
     // the frontend spec makes its own.
     let answer_id = "department-nursing";
@@ -164,7 +144,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         .take();
     attributes[0]["options"] = json!([{ "id": answer_id, "value": "Nursing" }]);
     let attribute_id = attributes[0]["id"].clone();
-    let saved = dispatch(
+    let saved = wobble_core::actions::fixtures::dispatch(
         &db,
         &request(
             "PUT",

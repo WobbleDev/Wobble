@@ -56,10 +56,7 @@ pub(crate) fn read_draft(ctx: &Ctx, input: ReadDraft) -> Answer<Option<WorkerDra
 
 /// Writes the draft the form is holding.
 pub(crate) fn save_draft(ctx: &Ctx, input: SaveDraft) -> Answer<WorkerDraft> {
-    let worksite = ctx
-        .worksite
-        .as_ref()
-        .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))?;
+    let worksite = ctx.active()?;
 
     let attributes =
         crate::attribute_persistence::get_worker_attributes(ctx.db.conn(), &ctx.worksite)?
@@ -114,10 +111,10 @@ pub(crate) fn delete_draft(ctx: &Ctx, input: DeleteDraft) -> Answer<String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::actions::fixtures::dispatch;
     use crate::actions::{call, Call};
     use crate::db::Db;
     use crate::id::CounterId;
-    use crate::router::dispatch;
     use crate::test_support::{first_worksite, request_for, seeded};
     use crate::worksite_persistence::delete_worksite;
     use serde_json::{json, Value};

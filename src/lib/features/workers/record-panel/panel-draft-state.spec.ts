@@ -675,8 +675,9 @@ describe('PanelDraftState', () => {
 		await core.handleNewestFirst();
 		await Promise.all([saving, newer]);
 
-		const sent = core.calls.filter((call) => call.path === 'saveDraft');
-		expect(sent.map((call) => call.worksite)).toEqual(['first', 'first']);
+		const sent = vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+		const saves = sent.filter((call) => call.action === 'saveDraft');
+		expect(saves.map((call) => call.worksite)).toEqual(['first', 'first']);
 	});
 
 	it('reopens only the Attributes and Note edits that differ from the record', async () => {

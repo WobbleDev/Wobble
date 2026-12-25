@@ -4,15 +4,25 @@ import type { AddAgitation } from './AddAgitation.ts';
 import type { AddLanguage } from './AddLanguage.ts';
 import type { Agitation } from './Agitation.ts';
 import type { ChangeView } from './ChangeView.ts';
+import type { ConfigurationPreview } from './ConfigurationPreview.ts';
+import type { ConfigurationPreviewAbbreviation } from './ConfigurationPreviewAbbreviation.ts';
+import type { ConfigurationProposal } from './ConfigurationProposal.ts';
 import type { CreateView } from './CreateView.ts';
 import type { DeleteDraft } from './DeleteDraft.ts';
 import type { DeleteView } from './DeleteView.ts';
 import type { Language } from './Language.ts';
+import type { MergeCommitted } from './MergeCommitted.ts';
+import type { MergePreview } from './MergePreview.ts';
+import type { MergeWorkers } from './MergeWorkers.ts';
+import type { PreviewMerge } from './PreviewMerge.ts';
 import type { ReadDraft } from './ReadDraft.ts';
 import type { SaveAgitations } from './SaveAgitations.ts';
+import type { SaveAttributes } from './SaveAttributes.ts';
+import type { SaveConfiguration } from './SaveConfiguration.ts';
 import type { SaveDraft } from './SaveDraft.ts';
 import type { SaveLanguages } from './SaveLanguages.ts';
 import type { SavedView } from './SavedView.ts';
+import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition.ts';
 import type { WorkerDraft } from './WorkerDraft.ts';
 
 export const core = {
@@ -41,5 +51,17 @@ export const core = {
 	changeView: (input: ChangeView, options?: CallOptions) =>
 		save<SavedView>('changeView', input, options),
 	deleteView: (input: DeleteView, options?: CallOptions) =>
-		save<string>('deleteView', input, options)
+		save<string>('deleteView', input, options),
+	saveAttributes: (input: SaveAttributes, options?: CallOptions) =>
+		save<Array<WorkerAttributeDefinition>>('saveAttributes', input, options),
+	saveConfiguration: (input: SaveConfiguration, options?: CallOptions) =>
+		save<Array<WorkerAttributeDefinition>>('saveConfiguration', input, options),
+	previewConfiguration: (input: ConfigurationProposal, options?: CallOptions) =>
+		call<ConfigurationPreview>('previewConfiguration', input, options),
+	suggestAbbreviations: (input: ConfigurationProposal, options?: CallOptions) =>
+		call<Array<ConfigurationPreviewAbbreviation>>('suggestAbbreviations', input, options),
+	previewMerge: (input: PreviewMerge, options?: CallOptions) =>
+		call<MergePreview>('previewMerge', input, options),
+	mergeWorkers: (input: MergeWorkers, options?: CallOptions) =>
+		save<MergeCommitted>('mergeWorkers', input, options)
 };

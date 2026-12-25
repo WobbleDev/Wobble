@@ -22,8 +22,6 @@ use crate::select_mode::{held_ids, resolve_ids, shape_value};
 
 /// The scalar fields a merge may have to decide, in display order.
 const SCALAR_FIELDS: [&str; 4] = ["name", "email", "phone", "assessment"];
-const SURVIVOR: &str = "survivor";
-const ABSORBED: &str = "absorbed";
 
 /// One Worker's stored rows exactly as SQLite holds them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -278,40 +276,13 @@ pub enum MergeChoice {
     Absorbed,
 }
 
-/// The decision for each conflict: true keeps the surviving Worker's value, false the
-/// absorbed Worker's.
-#[derive(Debug, Clone, Default)]
+/// The decision for each conflict, by field and by Attribute id.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct MergeDecisions {
-    #[cfg_attr(feature = "ts", ts(type = "Record<string, 'survivor' | 'absorbed'>"))]
-    pub scalars: BTreeMap<String, bool>,
-    #[cfg_attr(feature = "ts", ts(type = "Record<string, 'survivor' | 'absorbed'>"))]
-    pub attributes: BTreeMap<String, bool>,
-}
-
-impl MergeDecisions {
-    /// Parses `{scalars: {field: "survivor"|"absorbed"}, attributes: {id: ...}}`.
-    pub fn parse(value: &Value) -> Option<Self> {
-        fn side(value: &Value) -> Option<BTreeMap<String, bool>> {
-            let mut map = BTreeMap::new();
-            for (key, choice) in value.as_object()? {
-                map.insert(
-                    key.clone(),
-                    match choice.as_str()? {
-                        SURVIVOR => true,
-                        ABSORBED => false,
-                        _ => return None,
-                    },
-                );
-            }
-            Some(map)
-        }
-        let object = value.as_object()?;
-        Some(Self {
-            scalars: side(object.get("scalars")?)?,
-            attributes: side(object.get("attributes")?)?,
-        })
-    }
+    pub scalars: BTreeMap<String, MergeChoice>,
+    pub attributes: BTreeMap<String, MergeChoice>,
 }
 
 /// How a merge or its preview ended.
@@ -411,8 +382,8 @@ fn plan(
                 absorbed: theirs.to_owned(),
             });
             match decisions.and_then(|d| d.scalars.get(field)) {
-                Some(false) => theirs.to_owned(),
-                Some(true) => mine.to_owned(),
+                Some(MergeChoice::Absorbed) => theirs.to_owned(),
+                Some(MergeChoice::Survivor) => mine.to_owned(),
                 None => {
                     undecided = true;
                     mine.to_owned()
@@ -457,8 +428,8 @@ fn plan(
                 absorbed: theirs.clone(),
             });
             match decisions.and_then(|d| d.attributes.get(&attribute.id)) {
-                Some(false) => Some(theirs.clone()),
-                Some(true) => None,
+                Some(MergeChoice::Absorbed) => Some(theirs.clone()),
+                Some(MergeChoice::Survivor) => None,
                 None => {
                     undecided = true;
                     None
