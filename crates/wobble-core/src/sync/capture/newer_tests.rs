@@ -377,3 +377,50 @@ fn joining_what_a_newer_wobble_shared_says_to_update() {
     assert_eq!(b.count("sync_worksite_state"), 0);
     join().unwrap();
 }
+
+#[test]
+fn a_device_that_needs_an_update_cannot_invite_or_approve_until_it_has_it() {
+    for mode in [SyncMode::AlwaysAvailableDropbox, SyncMode::DirectArti] {
+        let (a, b) = pair(mode);
+        let c = Device::new("dev-c");
+        // Made while B could still read everything.
+        let ticket = create_join_invite(b.db.conn(), &b.ws).unwrap();
+        let (request, keys) = if mode == SyncMode::DirectArti {
+            let (request, keys) = direct_request(c.db.conn(), &ticket).unwrap();
+            (request, Some(keys))
+        } else {
+            let identity = load_device_identity(c.db.conn()).unwrap().unwrap();
+            let request = JoinRequest::create(
+                ticket.worksite_tag,
+                &identity,
+                &ticket.bootstrap_secret,
+            )
+            .unwrap();
+            (request, None)
+        };
+        a.add_worker("Test Nia");
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+        assert_eq!(b.status(), (true, false));
+
+        let approve =
+            || approve_join_request(b.db.conn(), &b.ws, ticket.invite_id, &request);
+        let refused = create_join_invite(b.db.conn(), &b.ws).map(|_| ());
+        assert_eq!(
+            refused.unwrap_err().code(),
+            Some("sync_unsupported_schema_version")
+        );
+        assert_eq!(
+            approve().map(|_| ()).unwrap_err().code(),
+            Some("sync_unsupported_schema_version")
+        );
+        assert_eq!(b.count("sync_pending_invites"), 1, "the invite is kept");
+
+        // Updated, with the held change not yet retried: it goes to the new device.
+        as_build(NEWER, || {
+            let approval = approve().unwrap();
+            join_from_approval_on_db(&c.db, &ticket, &request, &approval, keys.as_ref()).unwrap();
+            create_join_invite(b.db.conn(), &b.ws).unwrap();
+        });
+        assert!(c.has_worker("Test Nia"), "{mode:?}");
+    }
+}
