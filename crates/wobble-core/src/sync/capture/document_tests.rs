@@ -13,7 +13,9 @@ fn stored(device: &Device) -> Vec<u8> {
 }
 
 fn changes(device: &Device) -> i64 {
-    device.count("sync_doc_changes")
+    let sql = "SELECT count(*) FROM sync_doc_changes WHERE worksite_id = ?1";
+    let count = device.db.conn().query_row(sql, [&device.ws], |r| r.get(0));
+    count.unwrap()
 }
 
 /// What the document and its changes hold together.
@@ -105,8 +107,20 @@ fn a_clean_up_leaves_an_old_value_in_neither_place() {
     assert!(keeps(&b, "new@example.test"));
 }
 
+/// Stores changes until one more reaches the limit. Edits would load the document each time.
+fn fill(device: &Device) {
+    let conn = device.db.conn();
+    let document = load_crdt(conn, &device.ws).unwrap();
+    for n in changes(device) + 1..FOLD_AT_ONCE.0 {
+        let before = document.oplog_vv();
+        document.set_worksite_name(&format!("Test {n}")).unwrap();
+        let change = document.export_delta_since(&before).unwrap();
+        super::document::add_change(conn, &device.ws, &change).unwrap();
+    }
+}
+
 #[test]
-fn a_thousand_edits_on_a_compacted_device_fold_and_reach_the_other() {
+fn a_thousand_changes_on_a_compacted_device_fold_and_reach_the_other() {
     let (a, b, id) = pair_with_worker("first@example.test");
     clean_up(&a, &b);
     assert!(
@@ -115,22 +129,58 @@ fn a_thousand_edits_on_a_compacted_device_fold_and_reach_the_other() {
             .mode
             == loro::EncodedBlobMode::ShallowSnapshot
     );
-    let mut document = stored(&b);
-    let mut folds = 0;
-    for n in 0..1050 {
-        edit(&b, &id, "name", &format!("Test {n}"));
-        assert!(changes(&b) < FOLD_AT_ONCE.0, "after edit {n}");
-        if stored(&b) != document {
-            document = stored(&b);
-            folds += 1;
-        }
+    for round in 0..4 {
+        let document = stored(&b);
+        fill(&b);
+        assert_eq!(stored(&b), document);
+        edit(&b, &id, "name", &format!("Test Bo {round}"));
+        assert_eq!(changes(&b), 0, "folded in round {round}");
+        assert!(stored(&b) != document);
     }
-    assert_eq!(folds, 4);
     // As one copy: the other tests send changes one by one.
     let copy = seal_snapshot(b.db.conn(), &b.ws).unwrap();
     apply_remote_snapshot_on_db(&a.db, &a.ws, &copy).unwrap();
     assert_eq!(content(&a), content(&b));
-    assert!(a.has_worker("Test 1049"));
+    assert!(a.has_worker("Test Bo 3"));
+}
+
+#[test]
+fn a_change_sent_again_is_stored_once() {
+    let (a, b) = pair(SyncMode::DirectArti);
+    let had = direct_version(b.db.conn(), &b.ws).unwrap();
+    a.add_worker("Test Ada");
+    for _ in 0..3 {
+        let sent = missing_envelope(a.db.conn(), &a.ws, &had).unwrap().unwrap();
+        b.receive(&sent).unwrap();
+        assert_eq!(changes(&b), 1);
+    }
+    assert_eq!(content(&a), content(&b));
+}
+
+#[test]
+fn two_worksites_keep_their_changes_apart() {
+    let (_, mut b, id) = pair_with_worker("first@example.test");
+    let first = b.ws.clone();
+    let made = b.call("createWorksite", "", None);
+    b.ws = made["worksite"]["id"].as_str().unwrap().to_owned();
+    enable_worksite_sync_on_db(&b.db, &b.ws, DROPBOX, None).unwrap();
+    b.add_worker("Test Bo");
+    let second_ws = std::mem::replace(&mut b.ws, first.clone());
+    fill(&b);
+    // Together they are past the limit, but neither is.
+    b.ws.clone_from(&second_ws);
+    b.add_worker("Test Di");
+    let (second, theirs) = (content(&b), changes(&b));
+    assert!(theirs > 1);
+
+    b.ws.clone_from(&first);
+    edit(&b, &id, "name", "Test Cy");
+    assert!(content(&b).contains("Test Cy") && !content(&b).contains("Test Bo"));
+    assert_eq!(changes(&b), 0);
+    let sql = "DELETE FROM worksites WHERE id = ?1";
+    b.db.conn().execute(sql, [&first]).unwrap();
+    b.ws = second_ws;
+    assert_eq!((content(&b), changes(&b)), (second, theirs));
 }
 
 #[test]
@@ -150,11 +200,10 @@ fn a_large_change_is_folded_at_once_where_it_is_made_and_where_it_arrives() {
 
 #[test]
 fn the_sync_worker_folds_only_once_enough_has_gathered() {
-    let (_, b, id) = pair_with_worker("first@example.test");
+    let (_, b, _) = pair_with_worker("first@example.test");
     assert!(!fold_sync_changes(&b.db, &b.ws).unwrap());
-    for n in 0..200 {
-        edit(&b, &id, "name", &format!("Test {n}"));
-    }
+    fill(&b);
+    assert_eq!(changes(&b), FOLD_AT_ONCE.0 - 1);
     let before = content(&b);
     assert!(fold_sync_changes(&b.db, &b.ws).unwrap());
     assert_eq!(changes(&b), 0);
@@ -162,11 +211,32 @@ fn the_sync_worker_folds_only_once_enough_has_gathered() {
 }
 
 #[test]
+fn turning_sync_off_and_on_starts_without_the_old_changes() {
+    let (_, b, _) = pair_with_worker("first@example.test");
+    fill(&b);
+    disable_worksite_sync_on_db(&b.db, &b.ws).unwrap();
+    assert_eq!(changes(&b), 0);
+    enable_worksite_sync_on_db(&b.db, &b.ws, DROPBOX, None).unwrap();
+    assert!(content(&b).contains("Test Ada") && !content(&b).contains("Test 255"));
+}
+
+#[test]
+fn a_fold_does_not_make_a_reviewed_conflict_stale_but_a_change_does() {
+    let (_, b, _) = pair_with_worker("first@example.test");
+    let halt = "UPDATE sync_worksite_state SET lifecycle_state = 'peer_conflict_halted'";
+    b.db.conn().execute(halt, []).unwrap();
+    let before = b.sync_status()["review"].clone();
+    fill(&b);
+    let review = b.sync_status()["review"].clone();
+    assert!(review.is_string() && review != before);
+    assert!(fold_sync_changes(&b.db, &b.ws).unwrap());
+    assert_eq!(b.sync_status()["review"], review);
+}
+
+#[test]
 fn a_restart_or_a_failed_fold_loses_no_change() {
     let (a, mut b, id) = pair_with_worker("first@example.test");
-    for n in 0..200 {
-        edit(&b, &id, "name", &format!("Test {n}"));
-    }
+    fill(&b);
     let (before, document, rows) = (content(&b), stored(&b), changes(&b));
     b.reopen("changes.sqlite");
     assert_eq!(content(&b), before);
@@ -185,9 +255,8 @@ fn a_restart_or_a_failed_fold_loses_no_change() {
 
     assert!(fold_sync_changes(&b.db, &b.ws).unwrap());
     edit(&b, &id, "name", "Test After");
-    for envelope in b.drain() {
-        a.receive(&envelope).unwrap();
-    }
+    let copy = seal_snapshot(b.db.conn(), &b.ws).unwrap();
+    apply_remote_snapshot_on_db(&a.db, &a.ws, &copy).unwrap();
     assert_eq!(content(&a), content(&b));
 }
 

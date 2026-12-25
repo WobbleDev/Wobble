@@ -70,8 +70,7 @@ impl Device {
             .unwrap()
     }
 
-    /// What the app is told: (needs an update, waits for missing changes).
-    pub(super) fn status(&self) -> (bool, bool) {
+    pub(super) fn sync_status(&self) -> Value {
         let reply = crate::actions::call(
             &self.db,
             crate::actions::Call {
@@ -85,6 +84,12 @@ impl Device {
         let crate::actions::Reply::Done { value: status, .. } = reply else {
             panic!("syncStatus failed: {reply:?}");
         };
+        status
+    }
+
+    /// What the app is told: (needs an update, waits for missing changes).
+    fn status(&self) -> (bool, bool) {
+        let status = self.sync_status();
         (
             status["needsUpdate"].as_bool().unwrap(),
             status["missingHistory"].as_bool().unwrap(),

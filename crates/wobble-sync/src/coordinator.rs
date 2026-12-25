@@ -336,6 +336,8 @@ impl<H: Host> Worker<H> {
                 }
             }
             self.host.retrying(&self.ws, true);
+            // Offline, edits go on gathering.
+            self.fold();
             sleep(retry_delay(failures)).await;
             failures = failures.saturating_add(1);
         }
@@ -361,7 +363,6 @@ impl<H: Host> Worker<H> {
                 }
             result=&mut catchup=>{result?;}
         }
-        self.fold();
         let current = self.site()?;
         if current.epoch != site.epoch
             || current.dropbox_shared_folder_id != site.dropbox_shared_folder_id
@@ -371,14 +372,11 @@ impl<H: Host> Worker<H> {
         loop {
             tokio::select! {
                 event=&mut listener=>return event,
-                _=ticks.tick()=>{
-                    self.flush(false).await?;
-                    self.fold();
-                }
+                _=ticks.tick()=>self.flush(false).await?,
             }
         }
     }
-    /// Between passes, so that edits rarely pay for it. A failure leaves the changes stored,
+    /// Before each pass, so that edits rarely pay for it. A failure leaves the changes stored,
     /// and the edit that reaches the limit reports it.
     fn fold(&self) {
         let _ = self.host.with_db(|db| fold_sync_changes(db, &self.ws));
@@ -653,6 +651,10 @@ impl<H: Host> Worker<H> {
         Ok(())
     }
     async fn flush(&self, force: bool) -> Result<()> {
+        // Not while the app waits for the last changes to go.
+        if !force {
+            self.fold();
+        }
         let site = self.site()?;
         self.transport.flush_approvals(&site).await?;
         loop {

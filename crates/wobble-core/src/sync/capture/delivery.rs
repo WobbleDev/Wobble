@@ -495,6 +495,7 @@ fn apply_delta(
         doc.crdt = Some(crdt);
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
+    let before = crdt.oplog_vv();
     let imported = crdt.import_delta(&body.crdt_bytes)?;
     if imported.pending {
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
@@ -534,7 +535,10 @@ fn apply_delta(
         owe_snapshot(conn, worksite_id, &verified_id, header.epoch)?;
     }
 
-    doc.unsaved.push(body.crdt_bytes);
+    // Direct sends what is unconfirmed again, sealed anew each time.
+    if crdt.oplog_vv() != before {
+        doc.unsaved.push(body.crdt_bytes);
+    }
     doc.crdt = Some(crdt);
     Ok(outcome)
 }

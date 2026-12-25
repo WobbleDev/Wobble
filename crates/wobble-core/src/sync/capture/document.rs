@@ -78,7 +78,7 @@ pub(super) fn changes_reach(
 }
 
 /// Writes the stored changes into the snapshot if enough have gathered. For the Sync worker,
-/// between passes, so that edits rarely wait for the write. Says whether it did.
+/// before each pass, so that edits rarely wait for the write. Says whether it did.
 pub fn fold_sync_changes(db: &Db, worksite_id: &str) -> Result<bool> {
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
     if !changes_reach(&tx, worksite_id, FOLD_WHEN_IDLE)? {
