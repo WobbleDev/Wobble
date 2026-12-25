@@ -172,6 +172,11 @@ export function workerMatchesAnswerFilter(
 	missing = false
 ): boolean {
 	if (answerIds.length === 0 && !missing) return true;
+	if (attribute.kind === 'text') {
+		if (!missing) return false;
+		const value = worker.attributes[attribute.id];
+		return typeof value !== 'string' || value.trim().length === 0;
+	}
 	const held = heldAnswerIds(worker, attribute);
 	const answerMatches = held.some((id) => holdsSelectedAnswer(attribute, id, answerIds));
 	const missingMatches = missing && held.length === 0;

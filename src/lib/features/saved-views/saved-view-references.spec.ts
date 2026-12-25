@@ -82,6 +82,33 @@ describe('Workers views with a missing or incompatible reference', () => {
 		expect(findViewProblems(first, vocabulary)).toHaveLength(problems.length - 1);
 		expect(first.workers?.filters.population.answers.removed).toEqual(['x']);
 	});
+
+	it('treats a deleted text field in missing filters the same as a deleted Category', () => {
+		const withText = {
+			...vocabulary,
+			attributes: [
+				...vocabulary.attributes,
+				{ id: 'note', name: 'Shift note', kind: 'text' as const, answers: [] }
+			]
+		};
+		const snapshot = workersSnapshot(
+			workersView({
+				filters: {
+					population: { answers: {}, exactAnswers: {}, missing: ['note'] },
+					agitations: [],
+					languages: [],
+					assessments: []
+				}
+			})
+		);
+		expect(findViewProblems(snapshot, withText)).toEqual([]);
+
+		const problems = findViewProblems(snapshot, vocabulary);
+		expect(problems.map((p) => [p.place, p.kind])).toEqual([['filters', 'attribute']]);
+		const dropped = problems[0]!.drop(snapshot);
+		expect(dropped.workers?.filters.population.missing).toEqual([]);
+		expect(findViewProblems(dropped, vocabulary)).toEqual([]);
+	});
 });
 
 describe('Mapping views with a missing or incompatible reference', () => {

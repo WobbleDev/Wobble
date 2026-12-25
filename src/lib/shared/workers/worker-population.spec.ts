@@ -176,6 +176,36 @@ describe('selectWorkerPopulation', () => {
 			)
 		).toEqual(['ada', 'bea', 'cy']);
 	});
+
+	it('reads the no-answer condition for a text field alone and with another filter', () => {
+		const note: WorkerAttributeDefinition = {
+			id: 'note',
+			name: 'Shift note',
+			kind: 'text',
+			answers: []
+		};
+		const withText = worker('filled', { dept: 'store-b', note: 'Opens Mondays' });
+		const empty = worker('empty', { dept: 'store-b', note: '' });
+		const unset = worker('unset', { dept: 'warehouse' });
+		const population = [withText, empty, unset];
+
+		expect(
+			ids(
+				selectWorkerPopulation(population, [department, note], {
+					missing: new Set(['note'])
+				}).workers
+			)
+		).toEqual(['empty', 'unset']);
+
+		expect(
+			ids(
+				selectWorkerPopulation(population, [department, note], {
+					answers: new Map([['dept', ['store-b']]]),
+					missing: new Set(['note'])
+				}).workers
+			)
+		).toEqual(['empty']);
+	});
 });
 
 describe('canonical Ada/Bea/Cy independent Attribute readings', () => {

@@ -184,4 +184,15 @@ describe('Product gap 06 filter choices', () => {
 
 		expect(answerFilterChoices(renamed).at(-1)?.label).toBe('No Team');
 	});
+
+	it('offers only No answer for a text field', () => {
+		const note: WorkerAttributeDefinition = {
+			id: 'note',
+			name: 'Shift note',
+			kind: 'text',
+			answers: []
+		};
+
+		expect(answerFilterChoices(note)).toEqual([{ value: '', label: 'No answer', missing: true }]);
+	});
 });

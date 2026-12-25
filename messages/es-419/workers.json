@@ -140,6 +140,7 @@
 	"workers_filter_agitations": "Filtrar asuntos laborales",
 	"workers_filter_aria": "Filtrar {title}",
 	"workers_filter_menu_aria": "Filtros, {count} activos",
+	"workers_filter_no_answer": "Sin respuesta",
 	"workers_filter_nothing_set_up": "Aún no hay nada configurado.",
 	"workers_filters": "Filtros",
 	"workers_filters_description": "Filtra los trabajadores y elige las columnas que quieres mostrar.",
