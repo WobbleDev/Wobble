@@ -270,10 +270,10 @@
 		if (onCreate || inline) focusInput();
 	}
 
-	/** The popover's own open and close (the value button, Escape) reach the same paths as the buttons. */
+	/** Pressing the value button again saves, as pressing anywhere else does. */
 	function setOpen(open: boolean) {
 		if (open) startEditing();
-		else if (editing) cancel();
+		else if (editing) void commit();
 	}
 
 	function cancel() {
@@ -573,6 +573,10 @@
 					if (!restoredOpen) focusInput();
 				}}
 				onCloseAutoFocus={(event) => event.preventDefault()}
+				onEscapeKeydown={(event) => {
+					event.preventDefault();
+					cancel();
+				}}
 				onInteractOutside={(event) => {
 					// Clicking away saves what is typed, as moving to another Worker does; a refused
 					// write keeps the editor open with its message.

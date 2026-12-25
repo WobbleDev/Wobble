@@ -47,7 +47,8 @@ export function sameAttributeValue(
 		const values = new Set(second);
 		return first.every((value) => values.has(value));
 	}
-	return (first ?? '') === (second ?? '');
+	// A text is saved trimmed, so spaces around it are not unsaved input.
+	return (first ?? '').trim() === (second ?? '').trim();
 }
 
 /** A reading the caller owns: a Multi-Select list is copied, a Single-Select is a string. */
