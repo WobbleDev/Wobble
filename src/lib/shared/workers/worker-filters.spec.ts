@@ -249,6 +249,33 @@ describe('Product gap 06 Worker filters', () => {
 		expect(answerFilterMatches(worker({ roles: ['r1'] }), roles, missingRoles)).toBe(false);
 	});
 
+	it('matches the missing-value reading for a text field and round-trips through the address', () => {
+		const note: WorkerAttributeDefinition = {
+			id: 'note',
+			name: 'Shift note',
+			kind: 'text',
+			answers: []
+		};
+		const missingNote = { answers: [], missing: true };
+		expect(answerFilterMatches(worker({ note: '' }), note, missingNote)).toBe(true);
+		expect(answerFilterMatches(worker({}), note, missingNote)).toBe(true);
+		expect(answerFilterMatches(worker({ note: ' \n ' }), note, missingNote)).toBe(true);
+		expect(answerFilterMatches(worker({ note: 'Opens Mondays' }), note, missingNote)).toBe(false);
+		expect(answerFilterMatches(worker({ note: 'Opens Mondays' }), note, [])).toBe(true);
+
+		const parsed = parseWorkerFilters(
+			new URLSearchParams('missing=note&f=note:Opens&f=department:a1'),
+			[...attributes, note],
+			agitations
+		);
+		expect(parsed.missing).toEqual(new Set(['note']));
+		expect(parsed.answers).toEqual(new Map([['department', ['a1']]]));
+		expect(parsed.columns).toEqual(new Map());
+
+		const written = writeWorkerFilters(new URLSearchParams(), parsed);
+		expect(parseWorkerFilters(written, [...attributes, note], agitations)).toEqual(parsed);
+	});
+
 	it('treats an empty filter as matching every Worker', () => {
 		expect(answerFilterMatches(worker({}), department, [])).toBe(true);
 	});

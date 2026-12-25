@@ -291,7 +291,7 @@ test('a merge offers both texts, and fills a gap without asking', async ({ page,
 	await expect(page.getByRole('row', { name: /Gus Example/ })).toContainText('Late shift');
 });
 
-test('filters, bulk changes, Overview and map grouping leave text out', async ({
+test('Workers filters offer No answer for text while bulk changes, Overview and map leave it out', async ({
 	page,
 	request
 }) => {
@@ -300,12 +300,9 @@ test('filters, bulk changes, Overview and map grouping leave text out', async ({
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await openWorkers(page);
 
-	await page
-		.getByRole('button', { name: /^Filter/ })
-		.first()
-		.click();
-	await expect(page.getByRole('menu')).toBeVisible();
-	await expect(page.getByRole('menu').getByText(FIELD)).toHaveCount(0);
+	await page.getByRole('button', { name: `Filter ${FIELD}` }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'No answer' }).click();
+	await expect(page).toHaveURL(new RegExp(`missing=${id}`));
 	await page.keyboard.press('Escape');
 
 	await page.getByRole('checkbox', { name: 'Select Jo Example' }).check();

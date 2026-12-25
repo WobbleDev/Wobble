@@ -10,6 +10,7 @@ import type {
 	WorkerAttributeValue
 } from '#lib/domain-vocabulary.ts';
 import { assessmentLabel } from '#lib/i18n/assessment.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 import { NO_SELECTION_CHOICE, noValueReading } from '#lib/shared/text/no-value-reading.ts';
 import { heldIdsOf, storesList } from '#lib/shared/workers/select-mode.ts';
@@ -59,6 +60,15 @@ export function answerChoices(attribute: WorkerAttributeDefinition): OptionChoic
  * collision's secondary description when a real answer uses its text.
  */
 export function answerFilterChoices(attribute: WorkerAttributeDefinition): OptionChoice[] {
+	if (attribute.kind === 'text') {
+		return [
+			{
+				value: NO_SELECTION_CHOICE,
+				label: m.workers_filter_no_answer(),
+				missing: true
+			}
+		];
+	}
 	const choices = answerChoices(attribute);
 	const reading = noValueReading(attribute);
 	return [

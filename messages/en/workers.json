@@ -140,6 +140,7 @@
 	"workers_filter_agitations": "Filter Agitations",
 	"workers_filter_aria": "Filter {title}",
 	"workers_filter_menu_aria": "Filters, {count} active",
+	"workers_filter_no_answer": "No answer",
 	"workers_filter_nothing_set_up": "Nothing set up yet.",
 	"workers_filters": "Filters",
 	"workers_filters_description": "Narrow the workers, and choose the columns to show.",

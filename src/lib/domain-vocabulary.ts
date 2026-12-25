@@ -129,8 +129,9 @@ export function emptyValue(kind: WorkerAttributeKind): WorkerAttributeValue {
 export const TEXT_ATTRIBUTE_MAX_CHARS = 200;
 
 /**
- * The Attributes with answers to choose from. Grouping, filters, Overview, bulk changes and
- * import work on these only; whatever shows or saves a Worker takes the whole list.
+ * The Attributes with answers to choose from. Grouping, the map's filters, Overview, bulk
+ * changes and import work on these only. Whatever shows, saves or filters the Workers table
+ * takes the whole list.
  */
 export function choiceAttributes(
 	attributes: readonly WorkerAttributeDefinition[]

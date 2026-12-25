@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import DataTable from '#lib/features/workers/data-table/data-table.svelte';
 	import { columnsKey, createColumns } from '#lib/features/workers/data-table/columns/columns.ts';
@@ -53,11 +52,7 @@
 	// condition that names a deleted Attribute is dropped rather than applied.
 	const initialFilters = $derived(
 		toColumnFilters(
-			parseWorkerFilters(
-				new URLSearchParams(page.url.search),
-				choiceAttributes(data.attributes),
-				data.agitations
-			)
+			parseWorkerFilters(new URLSearchParams(page.url.search), data.attributes, data.agitations)
 		)
 	);
 	const person = $derived(personState.forWorksite(data.worksite?.id));

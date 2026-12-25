@@ -807,3 +807,107 @@ test('deleting from the record card moves focus to the row that took its place',
 	await expect(rows).toHaveCount(7);
 	await expect(page.locator('tbody tr:has(td:focus)')).toHaveAttribute('data-worker-id', next!);
 });
+
+test('text field no-answer filter works alone, combined, from address, in a saved view, when deleted, and on edit', async ({
+	page,
+	request
+}) => {
+	const reply = await call(request, 'loadDataset');
+	const { worksite } = (await reply.json()) as { worksite: { id: string } };
+	const fieldId = `shift-note-${worksite.id}`;
+	const savedAttr = await call(request, 'saveAttributes', [
+		{ id: fieldId, name: 'Shift note', kind: 'text', options: [] }
+	]);
+	expect(savedAttr.ok(), await savedAttr.text()).toBeTruthy();
+
+	const [adaId, beaId, cyId] = await addWorkers(request, [
+		{ name: 'Ada Example', assessment: 'Leader', attributes: { [fieldId]: '' } },
+		{ name: 'Bea Example', assessment: 'Supporter', attributes: { [fieldId]: '' } },
+		{ name: 'Cy Example', assessment: 'Leader', attributes: { [fieldId]: '' } }
+	]);
+	const editedCy = await call(
+		request,
+		'editWorker',
+		{ attributeId: fieldId, value: 'Opens Mondays' },
+		{ id: cyId }
+	);
+	expect(editedCy.ok(), await editedCy.text()).toBeTruthy();
+	expect(adaId).toBeTruthy();
+	expect(beaId).toBeTruthy();
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openWorkers(page);
+	const tableRows = page.locator('tbody tr[data-worker-id]');
+	await expect(tableRows).toHaveCount(3);
+
+	// Filter by the text field's "No answer" choice from the Filters menu.
+	await page.getByRole('button', { name: /^Filters/ }).click();
+	await page.getByRole('menuitem', { name: 'Shift note' }).hover();
+	await page.getByRole('menuitemcheckbox', { name: 'No answer' }).click();
+	await page.keyboard.press('Escape');
+
+	await expect(tableRows).toHaveCount(2);
+	await expect(page.getByRole('row', { name: /Ada Example/ })).toBeVisible();
+	await expect(page.getByRole('row', { name: /Bea Example/ })).toBeVisible();
+	await expect(page.getByRole('row', { name: /Cy Example/ })).toHaveCount(0);
+	await expect(page).toHaveURL(new RegExp(`missing=${fieldId}`));
+
+	// Combine with Assessment = Leader.
+	await page.getByRole('button', { name: /^Filters/ }).click();
+	await page.getByRole('menuitem', { name: 'Assessment' }).hover();
+	await page.getByRole('menuitemcheckbox', { name: 'Leader' }).click();
+	await page.keyboard.press('Escape');
+	await expect(tableRows).toHaveCount(1);
+	await expect(page.getByRole('row', { name: /Ada Example/ })).toBeVisible();
+
+	// Reload keeps the combined filters from the page address.
+	await page.reload();
+	await expect(tableRows).toHaveCount(1);
+	await expect(page.getByRole('row', { name: /Ada Example/ })).toBeVisible();
+
+	// Save a view, reload to /workers without params, and re-open the saved view.
+	await page.getByTestId('views-trigger').click();
+	await page.getByTestId('view-name').fill('Missing note leaders');
+	await page.getByTestId('view-save-as').click();
+	await expect(page.getByTestId('view-row')).toHaveCount(1);
+
+	await openWorkers(page);
+	await expect(tableRows).toHaveCount(3);
+	await page.getByTestId('views-trigger').click();
+	await page.getByRole('button', { name: 'Open Missing note leaders' }).click();
+	await expect(tableRows).toHaveCount(1);
+	await expect(page.getByRole('row', { name: /Ada Example/ })).toBeVisible();
+
+	// Filling the text of a listed Worker removes them; clearing it brings them back.
+	await page
+		.getByRole('row', { name: /Ada Example/ })
+		.getByRole('gridcell', { name: /^Name for Ada Example/ })
+		.click();
+	const reading = page.getByTestId('record-panel').getByRole('button', { name: 'Edit Shift note' });
+	const popover = page.locator('[data-slot="popover-content"]');
+	const input = popover.getByRole('textbox', { name: 'Shift note' });
+	await reading.click();
+	await input.fill('Closes Fridays');
+	await popover.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(tableRows).toHaveCount(0);
+
+	await reading.click();
+	await input.fill('');
+	await popover.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(tableRows).toHaveCount(1);
+	await expect(page.getByRole('row', { name: /Ada Example/ })).toBeVisible();
+
+	// Deleting the text field makes the saved view open the review dialog like a deleted Category.
+	const clearedAttr = await call(request, 'saveAttributes', []);
+	expect(clearedAttr.ok(), await clearedAttr.text()).toBeTruthy();
+	await openWorkers(page);
+	await page.getByTestId('views-trigger').click();
+	await page.getByRole('button', { name: 'Open Missing note leaders' }).click();
+	await expect(page.getByTestId('view-review')).toBeVisible();
+	await expect(page.getByTestId('view-problem')).toHaveCount(1);
+	await page.getByTestId('view-problem-drop').click();
+	await page.getByTestId('view-review-open').click();
+	await expect(page.getByTestId('view-review')).toHaveCount(0);
+	// Leader filter stays after dropping the deleted text field filter.
+	await expect(tableRows).toHaveCount(2);
+});
