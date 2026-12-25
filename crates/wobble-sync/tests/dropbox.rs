@@ -1334,27 +1334,29 @@ async fn a_retry_stopped_halfway_carries_on_later() {
 }
 
 #[tokio::test]
-async fn the_app_is_told_when_a_command_applied_what_was_held() {
+async fn the_app_is_told_when_an_approval_applied_what_was_held() {
     timeout(Duration::from_secs(10), async {
         let s = Server::start().await;
-        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
         a.api(&s).enable(&a.ws()).await.unwrap();
         a.add(&s, &b, "b").await;
         a.deliver(&s).await;
-        a.edit("Held");
-        a.hold_next_on(&b);
-        let cb = b.coordinator(&s);
-        cb.start_after_unlock().await.unwrap();
+        b.edit("Held");
+        b.hold_next_on(&a);
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
         {
-            // A command stops the retry before it has run, and applies what was held itself.
-            let _command = cb.quiesce().await;
-            assert_eq!(b.held(), 1);
-            let ws = b.site().worksite_id;
-            b.with_db(|db| retry_held_envelopes_on_db(db, &ws)).unwrap();
+            // As the app runs a Sync command: the retry is stopped before it has run, and the
+            // approval's key rotation applies what was held.
+            let _command = ca.quiesce().await;
+            assert_eq!(a.held(), 1);
+            a.add(&s, &c, "c").await;
+            assert_eq!(a.held(), 0);
+            assert_eq!(a.name(), "Held");
         }
-        let told = b.1.load(Ordering::SeqCst);
-        until(|| b.1.load(Ordering::SeqCst) > told).await;
-        cb.shutdown().await.unwrap();
+        let told = a.1.load(Ordering::SeqCst);
+        until(|| a.1.load(Ordering::SeqCst) > told).await;
+        ca.shutdown().await.unwrap();
     })
     .await
     .expect("test timed out");
