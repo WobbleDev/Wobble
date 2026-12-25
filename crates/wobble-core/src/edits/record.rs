@@ -317,6 +317,78 @@ pub(super) fn touched_workers(conn: &Connection, rows: &[Row]) -> Result<Vec<(St
     Ok(found)
 }
 
+/// Whether this build has the write guard. A release build has none of it.
+const GUARDED: bool = cfg!(any(debug_assertions, test));
+
+/// Everything allowed to change a recorded table outside [`super::save`] and [`super::undo`].
+/// A Restore and a database upgrade need no entry: both finish before [`install`] adds the guard
+/// to the connection.
+#[derive(Clone, Copy)]
+pub(crate) enum Exempt {
+    CreateWorksite,
+    DeleteWorksite,
+    Erase,
+    /// Changes that arrive from Sync, and setting a Worksite up to join or leave it.
+    SyncApply,
+}
+
+/// Puts the write guard back as it was when dropped.
+#[must_use]
+pub(crate) struct Guard<'a> {
+    conn: &'a Connection,
+    /// `None` if nothing was switched.
+    was: Option<bool>,
+}
+
+impl Drop for Guard<'_> {
+    fn drop(&mut self) {
+        if let Some(was) = self.was {
+            set_guard(self.conn, was);
+        }
+    }
+}
+
+/// Until the answer is dropped, changing a recorded table outside [`super::save`] and
+/// [`super::undo`] fails. Only in debug and test builds.
+pub(crate) fn guard(conn: &Connection) -> Guard<'_> {
+    switch_guard(conn, true)
+}
+
+/// Lifts [`guard`] until the answer is dropped.
+pub(crate) fn exempt(conn: &Connection, _why: Exempt) -> Guard<'_> {
+    switch_guard(conn, false)
+}
+
+fn switch_guard(conn: &Connection, on: bool) -> Guard<'_> {
+    let mut was = None;
+    if GUARDED {
+        // A connection without the triggers, such as one being upgraded, has no guard either.
+        was = conn
+            .query_row("SELECT armed FROM temp.edit_guard", [], |row| row.get(0))
+            .ok()
+            .filter(|was| *was != on);
+        if was.is_some() {
+            set_guard(conn, on);
+        }
+    }
+    Guard { conn, was }
+}
+
+/// A view and not a table, because writing to a table counts in SQLite's `total_changes()`,
+/// which shows whether a read wrote.
+fn set_guard(conn: &Connection, on: bool) {
+    if !GUARDED {
+        return;
+    }
+    let done = conn.execute_batch(&format!(
+        "DROP VIEW temp.edit_guard; CREATE TEMP VIEW edit_guard AS SELECT {on} AS armed;"
+    ));
+    debug_assert!(
+        done.is_ok() || std::thread::panicking(),
+        "the write guard could not be set: {done:?}"
+    );
+}
+
 /// Adds the recording triggers to a connection that has the current schema. They write only
 /// between [`start`] and [`finish`].
 pub(crate) fn install(conn: &Connection) -> Result<()> {
@@ -358,6 +430,20 @@ pub(crate) fn install(conn: &Connection) -> Result<()> {
                  WHEN {when} BEGIN \
                  INSERT INTO edit_rows (t, old, new) VALUES ({t}, {old}, {new}); END;\n"
             ));
+        }
+    }
+    if GUARDED {
+        sql.push_str("CREATE TEMP VIEW edit_guard AS SELECT false AS armed;\n");
+        for Table { name, .. } in &TABLES {
+            for event in ["INSERT", "DELETE", "UPDATE"] {
+                sql.push_str(&format!(
+                    "CREATE TEMP TRIGGER edit_{name}_{event}_guard BEFORE {event} ON main.{name} \
+                     WHEN (SELECT armed FROM temp.edit_guard) \
+                      AND NOT EXISTS (SELECT 1 FROM temp.edit_open) \
+                     BEGIN \
+                     SELECT RAISE(ABORT, 'Table {name} changed outside edits::save'); END;\n"
+                ));
+            }
         }
     }
     conn.execute_batch(&sql)?;
