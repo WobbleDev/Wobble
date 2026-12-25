@@ -1042,11 +1042,11 @@ test.describe('Phone entry (ticket 01)', () => {
 		});
 		await selectWorker(page, 'Ada Lovelace');
 		const { input } = await openPhone(page);
-		const sent = page.waitForRequest((r) => r.method() === 'PUT');
+		const sent = page.waitForRequest((r) => isCall(r, 'saveDraft'));
 		await input.fill('55501');
 		await sent;
 		await selectWorker(page, 'Grace Hopper');
-		const replied = page.waitForResponse((r) => r.request().method() === 'PUT');
+		const replied = page.waitForResponse((r) => isCall(r.request(), 'saveDraft'));
 		release();
 		await replied;
 
@@ -3254,7 +3254,7 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	const panel = page.getByTestId('record-panel');
 	await selectWorker(page, 'Ada Lovelace');
 	await inspector(page, 'Ada Lovelace').getByRole('button', { name: 'Edit email' }).click();
-	const sent = page.waitForRequest((r) => r.method() === 'PUT');
+	const sent = page.waitForRequest((r) => isCall(r, 'saveDraft'));
 	await inlineField(page).getByLabel('Email', { exact: true }).fill('ada.flush@example.test');
 	await sent;
 	await selectWorker(page, 'Grace Hopper');
@@ -3268,7 +3268,7 @@ test('a late draft save keeps newer typing from a reopened record card', async (
 	await selectWorker(page, 'Grace Hopper');
 	// The newer save waits for the held reply, then goes.
 	const kept = page.waitForResponse(
-		(r) => r.request().method() === 'PUT' && !!r.request().postData()?.includes('(555) 01')
+		(r) => isCall(r.request(), 'saveDraft') && !!r.request().postData()?.includes('(555) 01')
 	);
 	release();
 	await kept;

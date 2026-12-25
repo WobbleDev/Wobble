@@ -1,13 +1,17 @@
 // Generated from the list in crates/wobble-core/src/actions.rs. Do not edit.
-import { call, save } from '../call.ts';
+import { call, save, type CallOptions } from '../call.ts';
 import type { AddAgitation } from './AddAgitation.ts';
 import type { AddLanguage } from './AddLanguage.ts';
 import type { Agitation } from './Agitation.ts';
+import type { ChangeView } from './ChangeView.ts';
 import type { ChangeWorkers } from './ChangeWorkers.ts';
 import type { ConfigurationPreview } from './ConfigurationPreview.ts';
 import type { ConfigurationPreviewAbbreviation } from './ConfigurationPreviewAbbreviation.ts';
 import type { ConfigurationProposal } from './ConfigurationProposal.ts';
+import type { CreateView } from './CreateView.ts';
 import type { CreateWorker } from './CreateWorker.ts';
+import type { DeleteDraft } from './DeleteDraft.ts';
+import type { DeleteView } from './DeleteView.ts';
 import type { DeleteWorker } from './DeleteWorker.ts';
 import type { EditWorker } from './EditWorker.ts';
 import type { ImportReply } from './ImportReply.ts';
@@ -17,38 +21,70 @@ import type { MergeCommitted } from './MergeCommitted.ts';
 import type { MergePreview } from './MergePreview.ts';
 import type { MergeWorkers } from './MergeWorkers.ts';
 import type { PreviewMerge } from './PreviewMerge.ts';
+import type { ReadDraft } from './ReadDraft.ts';
 import type { SaveAgitations } from './SaveAgitations.ts';
 import type { SaveAttributes } from './SaveAttributes.ts';
 import type { SaveConfiguration } from './SaveConfiguration.ts';
+import type { SaveDraft } from './SaveDraft.ts';
 import type { SaveLanguages } from './SaveLanguages.ts';
 import type { SaveWorker } from './SaveWorker.ts';
+import type { SavedView } from './SavedView.ts';
 import type { Undo } from './Undo.ts';
 import type { Undone } from './Undone.ts';
 import type { Worker } from './Worker.ts';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition.ts';
+import type { WorkerDraft } from './WorkerDraft.ts';
 
 export const core = {
-	listAgitations: (input: null) => call<Array<Agitation>>('listAgitations', input),
-	addAgitation: (input: AddAgitation) => save<Agitation>('addAgitation', input),
-	saveAgitations: (input: SaveAgitations) => save<Array<Agitation>>('saveAgitations', input),
-	listLanguages: (input: null) => call<Array<Language>>('listLanguages', input),
-	addLanguage: (input: AddLanguage) => save<Language>('addLanguage', input),
-	saveLanguages: (input: SaveLanguages) => save<Array<Language>>('saveLanguages', input),
-	createWorker: (input: CreateWorker) => save<Worker>('createWorker', input),
-	importWorkers: (input: ImportWorkers) => save<ImportReply>('importWorkers', input),
-	saveWorker: (input: SaveWorker) => save<Worker>('saveWorker', input),
-	editWorker: (input: EditWorker) => save<Worker>('editWorker', input),
-	changeWorkers: (input: ChangeWorkers) => save<null>('changeWorkers', input),
-	deleteWorker: (input: DeleteWorker) => save<string>('deleteWorker', input),
-	undo: (input: Undo) => call<Undone>('undo', input),
-	saveAttributes: (input: SaveAttributes) =>
-		save<Array<WorkerAttributeDefinition>>('saveAttributes', input),
-	saveConfiguration: (input: SaveConfiguration) =>
-		save<Array<WorkerAttributeDefinition>>('saveConfiguration', input),
-	previewConfiguration: (input: ConfigurationProposal) =>
-		call<ConfigurationPreview>('previewConfiguration', input),
-	suggestAbbreviations: (input: ConfigurationProposal) =>
-		call<Array<ConfigurationPreviewAbbreviation>>('suggestAbbreviations', input),
-	previewMerge: (input: PreviewMerge) => call<MergePreview>('previewMerge', input),
-	mergeWorkers: (input: MergeWorkers) => save<MergeCommitted>('mergeWorkers', input)
+	listAgitations: (input: null, options?: CallOptions) =>
+		call<Array<Agitation>>('listAgitations', input, options),
+	addAgitation: (input: AddAgitation, options?: CallOptions) =>
+		save<Agitation>('addAgitation', input, options),
+	saveAgitations: (input: SaveAgitations, options?: CallOptions) =>
+		save<Array<Agitation>>('saveAgitations', input, options),
+	listLanguages: (input: null, options?: CallOptions) =>
+		call<Array<Language>>('listLanguages', input, options),
+	addLanguage: (input: AddLanguage, options?: CallOptions) =>
+		save<Language>('addLanguage', input, options),
+	saveLanguages: (input: SaveLanguages, options?: CallOptions) =>
+		save<Array<Language>>('saveLanguages', input, options),
+	createWorker: (input: CreateWorker, options?: CallOptions) =>
+		save<Worker>('createWorker', input, options),
+	importWorkers: (input: ImportWorkers, options?: CallOptions) =>
+		save<ImportReply>('importWorkers', input, options),
+	saveWorker: (input: SaveWorker, options?: CallOptions) =>
+		save<Worker>('saveWorker', input, options),
+	editWorker: (input: EditWorker, options?: CallOptions) =>
+		save<Worker>('editWorker', input, options),
+	changeWorkers: (input: ChangeWorkers, options?: CallOptions) =>
+		save<null>('changeWorkers', input, options),
+	deleteWorker: (input: DeleteWorker, options?: CallOptions) =>
+		save<string>('deleteWorker', input, options),
+	undo: (input: Undo, options?: CallOptions) => call<Undone>('undo', input, options),
+	readDraft: (input: ReadDraft, options?: CallOptions) =>
+		call<WorkerDraft | null>('readDraft', input, options),
+	saveDraft: (input: SaveDraft, options?: CallOptions) =>
+		call<WorkerDraft>('saveDraft', input, options),
+	deleteDraft: (input: DeleteDraft, options?: CallOptions) =>
+		call<string>('deleteDraft', input, options),
+	listViews: (input: null, options?: CallOptions) =>
+		call<Array<SavedView>>('listViews', input, options),
+	createView: (input: CreateView, options?: CallOptions) =>
+		save<SavedView>('createView', input, options),
+	changeView: (input: ChangeView, options?: CallOptions) =>
+		save<SavedView>('changeView', input, options),
+	deleteView: (input: DeleteView, options?: CallOptions) =>
+		save<string>('deleteView', input, options),
+	saveAttributes: (input: SaveAttributes, options?: CallOptions) =>
+		save<Array<WorkerAttributeDefinition>>('saveAttributes', input, options),
+	saveConfiguration: (input: SaveConfiguration, options?: CallOptions) =>
+		save<Array<WorkerAttributeDefinition>>('saveConfiguration', input, options),
+	previewConfiguration: (input: ConfigurationProposal, options?: CallOptions) =>
+		call<ConfigurationPreview>('previewConfiguration', input, options),
+	suggestAbbreviations: (input: ConfigurationProposal, options?: CallOptions) =>
+		call<Array<ConfigurationPreviewAbbreviation>>('suggestAbbreviations', input, options),
+	previewMerge: (input: PreviewMerge, options?: CallOptions) =>
+		call<MergePreview>('previewMerge', input, options),
+	mergeWorkers: (input: MergeWorkers, options?: CallOptions) =>
+		save<MergeCommitted>('mergeWorkers', input, options)
 };

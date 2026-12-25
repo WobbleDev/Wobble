@@ -42,9 +42,10 @@ fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Res
             }
             Response {
                 status: match failure.code {
-                    "worker_not_found" => 404,
+                    "worker_not_found" | "view_not_found" => 404,
                     "no_active_worksite"
                     | "undo_expired"
+                    | "view_name_taken"
                     | "import_stale_vocabulary"
                     | "stale_configuration_preview"
                     | "configuration_resolution_required"
@@ -117,13 +118,20 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
         .as_deref()
         .and_then(|body| serde_json::from_str(body).ok())
         .unwrap_or_default();
-    let worker = |value| json!({ "worker": value });
-    let worker_id = request
-        .path
-        .strip_prefix("/api/workers/")
-        .filter(|id| !id.is_empty());
+    // An address with an id at its end, as the part before it and the id.
+    let (of, id) = match request.path.rsplit_once('/') {
+        Some((of, id)) if !id.is_empty() => (of, id),
+        _ => ("", ""),
+    };
+    let with_id = |mut body: Value| {
+        if let Some(fields) = body.as_object_mut() {
+            fields.insert("id".to_owned(), id.into());
+        }
+        body
+    };
+    let wrap = |key: &'static str| move |value: Value| json!({ key: value });
 
-    match (request.method.as_str(), request.path.as_str(), worker_id) {
+    match (request.method.as_str(), request.path.as_str(), of) {
         ("POST", "/api/undo", _) => return respond(run("undo", body), 200, |value| value),
         ("POST", "/api/workers", _) => {
             if body.is_array() {
@@ -132,7 +140,7 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             return if body["contacts"].is_array() {
                 respond(run("importWorkers", body), 200, |value| value)
             } else {
-                respond(run("createWorker", body), 201, worker)
+                respond(run("createWorker", body), 201, wrap("worker"))
             };
         }
         ("POST", "/api/workers/batch", _) => {
@@ -159,14 +167,14 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             } else {
                 run("saveConfiguration", body)
             };
-            return respond(reply, 200, |value| json!({ "attributes": value }));
+            return respond(reply, 200, wrap("attributes"));
         }
         ("POST", "/api/configuration/preview", _) => {
             return respond(run("previewConfiguration", body), 200, |value| value);
         }
         ("POST", "/api/configuration/abbreviations", _) => {
             let reply = run("suggestAbbreviations", body);
-            return respond(reply, 200, |value| json!({ "abbreviations": value }));
+            return respond(reply, 200, wrap("abbreviations"));
         }
         ("POST", "/api/worker-merge/preview", _) => {
             return respond(run("previewMerge", body), 200, |value| value);
@@ -174,19 +182,39 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
         ("POST", "/api/worker-merge", _) => {
             return respond(run("mergeWorkers", body), 200, |value| value);
         }
-        ("PUT", _, Some(id)) => {
-            if let Some(obj) = body.as_object_mut() {
-                obj.insert("id".to_owned(), id.into());
-            }
-            return respond(run("saveWorker", body), 200, worker);
+        ("PUT", _, "/api/workers") => {
+            return respond(run("saveWorker", with_id(body)), 200, wrap("worker"));
         }
-        ("PATCH", _, Some(id)) => {
+        ("PATCH", _, "/api/workers") => {
             let input = json!({ "id": id, "change": translate_patch(&body) });
-            return respond(run("editWorker", input), 200, worker);
+            return respond(run("editWorker", input), 200, wrap("worker"));
         }
-        ("DELETE", _, Some(id)) => {
+        ("DELETE", _, "/api/workers") => {
             let reply = run("deleteWorker", json!({ "id": id }));
-            return respond(reply, 200, |value| json!({ "workerId": value }));
+            return respond(reply, 200, wrap("workerId"));
+        }
+        ("GET", _, "/api/worker-drafts") => {
+            return respond(run("readDraft", json!({ "id": id })), 200, wrap("draft"));
+        }
+        ("PUT", _, "/api/worker-drafts") => {
+            return respond(run("saveDraft", with_id(body)), 200, wrap("draft"));
+        }
+        ("DELETE", _, "/api/worker-drafts") => {
+            let reply = run("deleteDraft", json!({ "id": id }));
+            return respond(reply, 200, wrap("workerId"));
+        }
+        ("GET", "/api/views", _) => {
+            return respond(run("listViews", Value::Null), 200, wrap("views"));
+        }
+        ("POST", "/api/views", _) => {
+            return respond(run("createView", body), 201, wrap("view"));
+        }
+        ("PUT", _, "/api/views") => {
+            return respond(run("changeView", with_id(body)), 200, wrap("view"));
+        }
+        ("DELETE", _, "/api/views") => {
+            let reply = run("deleteView", json!({ "id": id }));
+            return respond(reply, 200, wrap("viewId"));
         }
         _ => {}
     }

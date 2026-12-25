@@ -484,7 +484,7 @@ test('leaving the Workers page within the autosave window still stores the draft
 test('a draft the core refuses is not reported as stored', async ({ page, request }) => {
 	const { draftKeeper } = await seed(request);
 	await onCall(page, 'saveDraft', (route) =>
-		route.fulfill({ status: 500, json: { message: 'locked' } })
+		route.fulfill({ status: 200, json: { code: 'unexpected', message: 'locked' } })
 	);
 	await openWorkers(page);
 

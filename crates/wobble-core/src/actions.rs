@@ -6,7 +6,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::{attributes, configuration, undo, vocabulary, worker_merge, workers};
+use crate::handlers::{
+    attributes, configuration, drafts, undo, views, vocabulary, worker_merge, workers,
+};
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
@@ -32,6 +34,13 @@ fn actions(a: &mut impl Actions) {
     a.save("changeWorkers", workers::change_workers);
     a.save("deleteWorker", workers::delete_worker);
     a.change("undo", undo::undo);
+    a.read("readDraft", drafts::read_draft);
+    a.change("saveDraft", drafts::save_draft);
+    a.change("deleteDraft", drafts::delete_draft);
+    a.read("listViews", views::list_views);
+    a.save("createView", views::create_view);
+    a.save("changeView", views::change_view);
+    a.save("deleteView", views::delete_view);
     a.save("saveAttributes", attributes::save_attributes);
     a.save("saveConfiguration", attributes::save_configuration);
     a.change(

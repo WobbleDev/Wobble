@@ -21,13 +21,13 @@ export const calls = {
 	changeWorkers: 'POST /call',
 	undo: 'POST /call',
 
-	readDraft: 'GET /api/worker-drafts/:id',
-	saveDraft: 'PUT /api/worker-drafts/:id',
-	deleteDraft: 'DELETE /api/worker-drafts/:id',
-	listViews: 'GET /api/views',
-	createView: 'POST /api/views',
-	changeView: 'PUT /api/views/:id',
-	deleteView: 'DELETE /api/views/:id',
+	readDraft: 'POST /call',
+	saveDraft: 'POST /call',
+	deleteDraft: 'POST /call',
+	listViews: 'POST /call',
+	createView: 'POST /call',
+	changeView: 'POST /call',
+	deleteView: 'POST /call',
 
 	saveAttributes: 'POST /call',
 	saveConfiguration: 'POST /call',
@@ -74,6 +74,10 @@ const isMoved = (name: CallName): boolean => calls[name] === 'POST /call';
 
 /** What the tests call the list or the record that a moved action takes and answers. */
 const moved: Partial<Record<CallName, string>> = {
+	createWorker: 'worker',
+	saveWorker: 'worker',
+	editWorker: 'worker',
+	deleteWorker: 'workerId',
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
@@ -82,7 +86,14 @@ const moved: Partial<Record<CallName, string>> = {
 	saveAgitations: 'agitations',
 	saveAttributes: 'attributes',
 	saveConfiguration: 'attributes',
-	suggestAbbreviations: 'abbreviations'
+	suggestAbbreviations: 'abbreviations',
+	readDraft: 'draft',
+	saveDraft: 'draft',
+	deleteDraft: 'workerId',
+	listViews: 'views',
+	createView: 'view',
+	changeView: 'view',
+	deleteView: 'viewId'
 };
 
 /** Converts a legacy patch payload into a tagged `WorkerChange`, passing tagged ones through. */
@@ -133,32 +144,17 @@ function toChangeWorkers(input: unknown): unknown {
 }
 
 /** The body of a request for this action. */
-function bodyOf(name: CallName, input: unknown, params?: CallOptions): unknown {
+function bodyOf(name: CallName, input: unknown, id?: string): unknown {
 	switch (name) {
 		case 'importWorkers':
-			return {
-				action: 'importWorkers',
-				input: Array.isArray(input) ? { contacts: input } : (input ?? {})
-			};
-		case 'saveWorker':
-			return {
-				action: 'saveWorker',
-				input:
-					typeof input === 'object' && input !== null
-						? { id: params?.id, ...(input as Record<string, unknown>) }
-						: input
-			};
+			return { action: name, input: Array.isArray(input) ? { contacts: input } : (input ?? {}) };
 		case 'editWorker':
-			return {
-				action: 'editWorker',
-				input: { id: params?.id, change: toWorkerChange(input) }
-			};
-		case 'deleteWorker':
-			return { action: 'deleteWorker', input: { id: params?.id } };
+			return { action: name, input: { id, change: toWorkerChange(input) } };
 		case 'changeWorkers':
-			return { action: 'changeWorkers', input: toChangeWorkers(input) };
+			return { action: name, input: toChangeWorkers(input) };
 	}
 	if (!isMoved(name)) return input;
+	if (id !== undefined) return { action: name, input: { id, ...(input as object | undefined) } };
 	const key = moved[name];
 	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
@@ -173,8 +169,10 @@ function failureStatus(code: string | undefined): number {
 		case 'merge_stale':
 		case 'undo_expired':
 		case 'import_stale_vocabulary':
+		case 'view_name_taken':
 			return 409;
 		case 'worker_not_found':
+		case 'view_not_found':
 			return 404;
 		case 'database':
 		case 'stored_data_invalid':
@@ -194,19 +192,12 @@ function answerOf(
 	const reply = body as { value?: unknown; code?: string; message?: string };
 	if (!isMoved(name) || status !== 200) return { status, body };
 	if ('value' in reply) {
-		switch (name) {
-			case 'createWorker':
-				return { status: 201, body: { worker: reply.value } };
-			case 'saveWorker':
-			case 'editWorker':
-				return { status: 200, body: { worker: reply.value } };
-			case 'deleteWorker':
-				return { status: 200, body: { workerId: reply.value } };
-			case 'changeWorkers':
-				return { status: 200, body: {} };
-		}
+		if (name === 'changeWorkers') return { status, body: {} };
 		const key = moved[name];
-		return { status: 200, body: key ? { [key]: reply.value } : reply.value };
+		return {
+			status: name === 'createWorker' || name === 'createView' ? 201 : 200,
+			body: key ? { [key]: reply.value } : reply.value
+		};
 	}
 	return {
 		status: failureStatus(reply.code),
@@ -214,26 +205,21 @@ function answerOf(
 	};
 }
 
-/** `id` fills the address's `:id`; `query` is what follows its `?`. */
+/** `id` is the record the action is about; `query` is what follows the address's `?`. */
 export type CallOptions = { id?: string; query?: string; headers?: Record<string, string> };
 
 /** Where one action is sent. */
 export function addressOf(
 	name: CallName,
-	{ id, query }: CallOptions = {}
+	{ query }: CallOptions = {}
 ): { method: string; path: string } {
-	const [method, address] = calls[name].split(' ') as [string, string];
-	if (address.includes(':id') && !id) throw new Error(`${name} needs an id.`);
-	const path = address.replace(':id', id ?? '');
+	const [method, path] = calls[name].split(' ') as [string, string];
 	return { method, path: query ? `${path}?${query}` : path };
 }
 
 /** The part of a URL that says these actions, whatever the method. */
-function pattern(names: readonly CallName[], id?: string): RegExp {
-	const paths = names.map((name) => {
-		const address = calls[name].split(' ')[1] as string;
-		return address.replace(':id', id ?? '[^/?#]+');
-	});
+function pattern(names: readonly CallName[]): RegExp {
+	const paths = names.map((name) => addressOf(name).path);
 	return new RegExp(`^[a-z]+://[^/]+(?:${[...new Set(paths)].join('|')})(?:[?#].*)?$`);
 }
 
@@ -242,16 +228,13 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 /** Whether a request of the page's is this action, for one id if given. */
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
 	if (!calls[name].startsWith(`${request.method()} `)) return false;
-	if (!pattern([name], id).test(request.url())) return false;
+	if (!pattern([name]).test(request.url())) return false;
 	if (!isMoved(name)) return true;
-	const parsed = JSON.parse(request.postData() ?? '{}') as { action?: unknown; input?: unknown };
-	if (parsed?.action !== name) return false;
-	if (!id) return true;
-	return (
-		typeof parsed.input === 'object' &&
-		parsed.input !== null &&
-		(parsed.input as Record<string, unknown>).id === id
-	);
+	const sent = JSON.parse(request.postData() ?? '{}') as {
+		action?: string;
+		input?: { id?: string } | null;
+	};
+	return sent.action === name && (id === undefined || sent.input?.id === id);
 }
 
 /** Whether a request of the page's goes to the core at all. */
@@ -276,14 +259,14 @@ export async function call(
 	const { method, path } = addressOf(name, options);
 	const response = await request.fetch(path, {
 		method,
-		data: bodyOf(name, input, options),
+		data: bodyOf(name, input, options.id),
 		headers: options.headers
 	});
 	if (!isMoved(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
-		ok: () => status >= 200 && status < 300,
+		ok: () => status < 300,
 		json: async () => body,
 		text: async () => JSON.stringify(body)
 	});
@@ -296,7 +279,7 @@ export async function callInPage<Body = unknown>(
 	input?: unknown,
 	options: CallOptions = {}
 ): Promise<{ status: number; body: Body }> {
-	const sent = bodyOf(name, input, options);
+	const sent = bodyOf(name, input, options.id);
 	const { status, body } = await page.evaluate(
 		async ({ method, path, body }) => {
 			const headers: Record<string, string> = {};
@@ -329,7 +312,7 @@ export function onCall(
 	id?: string
 ): Promise<unknown> {
 	const list = [names].flat();
-	return target.route(pattern(list, id), async (route) => {
+	return target.route(pattern(list), async (route) => {
 		if (list.some((name) => isCall(route.request(), name, id))) await handler(route);
 		else await route.fallback();
 	});
@@ -338,10 +321,9 @@ export function onCall(
 /** Removes what `onCall` set for the same actions. */
 export function offCall(
 	target: Page | BrowserContext,
-	names: CallName | CallName[],
-	id?: string
+	names: CallName | CallName[]
 ): Promise<void> {
-	return target.unroute(pattern([names].flat(), id));
+	return target.unroute(pattern([names].flat()));
 }
 
 /** How a refused action answers. */

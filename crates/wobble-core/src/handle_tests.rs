@@ -916,3 +916,99 @@ fn a_restore_forgets_the_edits_made_before_it() {
 
     assert_eq!(response.body["code"], json!("undo_expired"));
 }
+
+#[test]
+fn successful_draft_writes_stay_out_of_the_log_while_failures_are_logged_without_content() {
+    let files = Files::new();
+    let path = files.path();
+    let logs = files.0.join("logs");
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("synthetic").unwrap();
+    let mut app = App::open_keyed(&path, Some(&key));
+    app.set_event_log(&logs);
+    let worksite = new_worksite(&app, &ids);
+    let dataset = app.handle(
+        &in_worksite("GET", "/api/dataset", &worksite, json!(null)),
+        &ids,
+    );
+    let mut attributes = serde_json::Map::new();
+    if let Some(defs) = dataset.body["attributes"].as_array() {
+        for def in defs {
+            let id = def["id"].as_str().unwrap().to_owned();
+            let empty = if def["kind"] == "category" {
+                json!("")
+            } else {
+                json!([])
+            };
+            attributes.insert(id, empty);
+        }
+    }
+    let secret = "Zed Draft Secret";
+    let valid_update = json!({
+        "name": secret,
+        "email": "",
+        "phone": "",
+        "assessment": "Unassessed",
+        "attributes": Value::Object(attributes),
+        "agitations": [],
+        "languages": [],
+        "relationships": [],
+        "notes": []
+    });
+
+    let log_file = logs.join("wobble.log");
+    let before = std::fs::read_to_string(&log_file).unwrap();
+
+    let save_call = json!({
+        "action": "saveDraft",
+        "worksite": worksite,
+        "input": {
+            "id": "new",
+            "update": valid_update,
+            "pendingNote": { "text": secret },
+            "base": null
+        }
+    });
+    assert!(app
+        .call_json(&save_call.to_string(), &ids)
+        .get("value")
+        .is_some());
+
+    let delete_call = json!({
+        "action": "deleteDraft",
+        "worksite": worksite,
+        "input": { "id": "new" }
+    });
+    assert!(app
+        .call_json(&delete_call.to_string(), &ids)
+        .get("value")
+        .is_some());
+
+    assert_eq!(
+        std::fs::read_to_string(&log_file).unwrap(),
+        before,
+        "quiet draft writes should not log"
+    );
+
+    let mut invalid_update = valid_update;
+    invalid_update["assessment"] = json!("Nonsense");
+    let failed_call = json!({
+        "action": "saveDraft",
+        "worksite": worksite,
+        "input": {
+            "id": "new",
+            "update": invalid_update,
+            "pendingNote": { "text": secret },
+            "base": null
+        }
+    });
+    let reply = app.call_json(&failed_call.to_string(), &ids);
+    assert_eq!(reply["code"], json!("invalid_worker"));
+
+    let logged = std::fs::read_to_string(&log_file).unwrap();
+    assert!(
+        logged.contains("WARN action name=saveDraft code=invalid_worker\n"),
+        "{logged}"
+    );
+    assert!(!logged.contains(secret), "{logged}");
+}

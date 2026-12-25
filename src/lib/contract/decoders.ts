@@ -2,13 +2,11 @@ import {
 	decodeDataFile,
 	decodeSafetyCopyPath,
 	decodeSettings,
-	decodeWorksiteId,
-	isRecord
+	decodeWorksiteId
 } from '#lib/client/api-decode.ts';
 import { decodeAutoBackupStatus } from '#lib/client/auto-backup-api.ts';
 import { decodeBootStatus } from '#lib/client/boot-api.ts';
 import { decodeWorksiteDataset } from '#lib/client/dataset-api.ts';
-import { decodeDraft } from '#lib/client/worker-drafts-api.ts';
 import { decodeSyncAccount, decodeSyncReply, decodeSyncStatus } from '#lib/client/sync-api.ts';
 
 type Decoder = (body: unknown, requestBody: unknown) => unknown;
@@ -17,7 +15,6 @@ type Decoder = (body: unknown, requestBody: unknown) => unknown;
  * Each entry is `METHOD path-pattern` (`:name` is one segment) → the decoder that the client
  * function applies to the 2xx body. Calls that do not decode (`requestVoid`) or trust the
  * generated TypeScript type directly are not listed.
- * The draft reply is unwrapped from `{ draft }` here, as the client's callback does.
  */
 const decoders: Record<string, Decoder> = {
 	'GET /api/auto-backup': decodeAutoBackupStatus,
@@ -29,7 +26,6 @@ const decoders: Record<string, Decoder> = {
 	'PUT /api/settings': (body) => decodeSettings(body),
 	'DELETE /api/settings': (body) => decodeSettings(body),
 	'POST /api/worksite': (body) => decodeWorksiteId(body),
-	'GET /api/worker-drafts/:id': (body) => decodeDraft(isRecord(body) ? body.draft : undefined),
 	'GET /api/data-file': (body) => decodeDataFile(body),
 	'GET /api/sync/status': (body) => decodeSyncStatus(body),
 	'GET /api/sync/account': (body) => decodeSyncAccount(body),
