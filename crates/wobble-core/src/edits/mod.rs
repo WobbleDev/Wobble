@@ -196,11 +196,12 @@ pub(crate) fn part(conn: &Connection) -> Result<()> {
 }
 
 /// What [`undo`] did with an edit, by part.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct Undone {
-    pub(crate) restored: u32,
+#[derive(Debug, Default, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Undone {
+    pub restored: u32,
     /// Parts left alone: something newer is stored, or what was replaced no longer fits.
-    pub(crate) kept: u32,
+    pub kept: u32,
 }
 
 /// Puts back what edit `id` changed, each part all or nothing, and tells Sync once. `locale` is

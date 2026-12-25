@@ -182,9 +182,6 @@ const ROUTES: &[&str] = &[
     "/api/configuration/abbreviations",
     "/api/worker-merge/preview",
     "/api/worker-merge",
-    "/api/workers",
-    "/api/workers/batch",
-    "/api/undo",
     "/api/dataset",
     "/api/views",
     "/api/runtime",
@@ -198,7 +195,6 @@ const ROUTES: &[&str] = &[
     "/api/logs",
     "/api/worker-drafts/:id",
     "/api/views/:id",
-    "/api/workers/:id",
 ];
 
 /// The route a path belongs to, and the id in its last segment when it has one. A path that
@@ -310,10 +306,10 @@ mod tests {
     #[test]
     fn routes_are_patterns_and_unknown_paths_are_not_echoed() {
         assert_eq!(route_of("/api/settings"), ("/api/settings", None));
-        assert_eq!(route_of("/api/workers"), ("/api/workers", None));
+        assert_eq!(route_of("/api/views"), ("/api/views", None));
         assert_eq!(
-            route_of("/api/workers/abc-123"),
-            ("/api/workers/:id", Some("abc-123"))
+            route_of("/api/views/abc-123"),
+            ("/api/views/:id", Some("abc-123"))
         );
         assert_eq!(
             route_of("/api/zed.testname@example.test"),

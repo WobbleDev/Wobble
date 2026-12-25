@@ -3,22 +3,6 @@
 	import DataTable from '#lib/features/workers/data-table/data-table.svelte';
 	import { columnsKey, createColumns } from '#lib/features/workers/data-table/columns/columns.ts';
 	import { core } from '#lib/client/generated/core.ts';
-	import {
-		addWorkerNote,
-		addWorkerRelationship,
-		assignWorkerAgitation,
-		createWorker as createWorkerRequest,
-		deleteWorker as deleteWorkerRequest,
-		deleteWorkerNote,
-		editWorkerNote,
-		removeWorkerRelationship,
-		saveWorkerBatch,
-		unassignWorkerAgitation,
-		updateWorkerAssessment,
-		updateWorkerAttribute,
-		updateWorkerField,
-		updateWorkerLanguages
-	} from '#lib/client/worker-writes-api.ts';
 	import type { Agitation, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
@@ -35,9 +19,11 @@
 	const activeWorksite = getActiveWorksite();
 	setWorkerEdits(
 		createWorkerEdits({
-			writeAssessment: updateWorkerAssessment,
-			writeText: updateWorkerField,
-			writeBatch: saveWorkerBatch,
+			writeAssessment: (id, value) =>
+				core.editWorker({ id, change: { kind: 'assessment', value } }).then((r) => r.edit),
+			writeText: (id, field, value) =>
+				core.editWorker({ id, change: { kind: 'text', field, value } }).then((r) => r.edit),
+			writeBatch: (changes) => core.changeWorkers({ changes }).then((r) => r.edit),
 			refresh: () => activeWorksite.refresh()
 		})
 	);
@@ -74,8 +60,8 @@
 	// A legacy link's q, sel and worker are ignored and stripped with the filter
 	// normalization; the open record comes from private renderer memory or a user action.
 
-	function deleteWorker(workerId: string) {
-		return deleteWorkerRequest(workerId);
+	function deleteWorker(id: string) {
+		return core.deleteWorker({ id }).then((r) => r.edit);
 	}
 
 	async function createAgitation(text: string): Promise<Agitation> {
@@ -83,7 +69,10 @@
 	}
 
 	function createWorker(name: string, attributes: WorkerAttributeValues) {
-		return createWorkerRequest(name, attributes);
+		return core.createWorker({ name, attributes }).then(({ value, edit }) => ({
+			worker: value,
+			edit
+		}));
 	}
 </script>
 
@@ -96,15 +85,34 @@
 		languages={data.languages}
 		{initialFilters}
 		{person}
-		onUpdateAttribute={updateWorkerAttribute}
-		onUpdateLanguages={updateWorkerLanguages}
-		onAddNote={addWorkerNote}
-		onDeleteNote={deleteWorkerNote}
-		onEditNote={editWorkerNote}
-		onAddRelationship={addWorkerRelationship}
-		onRemoveRelationship={removeWorkerRelationship}
-		onAssignAgitation={assignWorkerAgitation}
-		onUnassignAgitation={unassignWorkerAgitation}
+		onUpdateAttribute={(id, attributeId, value) =>
+			core
+				.editWorker({ id, change: { kind: 'attribute', attributeId, value } })
+				.then((r) => r.edit)}
+		onUpdateLanguages={(id, value) =>
+			core.editWorker({ id, change: { kind: 'languages', value } }).then((r) => r.edit)}
+		onAddNote={(id, note) =>
+			core.editWorker({ id, change: { kind: 'addNote', text: note.text } }).then((r) => r.edit)}
+		onDeleteNote={(id, noteId) =>
+			core.editWorker({ id, change: { kind: 'deleteNote', noteId } }).then((r) => r.edit)}
+		onEditNote={(id, edit) =>
+			core
+				.editWorker({ id, change: { kind: 'editNote', noteId: edit.id, text: edit.text } })
+				.then((r) => r.edit)}
+		onAddRelationship={(id, otherWorkerId) =>
+			core
+				.editWorker({ id, change: { kind: 'addRelationship', otherWorkerId } })
+				.then((r) => r.edit)}
+		onRemoveRelationship={(id, otherWorkerId) =>
+			core
+				.editWorker({ id, change: { kind: 'removeRelationship', otherWorkerId } })
+				.then((r) => r.edit)}
+		onAssignAgitation={(id, agitationId) =>
+			core.editWorker({ id, change: { kind: 'assignAgitation', agitationId } }).then((r) => r.edit)}
+		onUnassignAgitation={(id, agitationId) =>
+			core
+				.editWorker({ id, change: { kind: 'unassignAgitation', agitationId } })
+				.then((r) => r.edit)}
 		onCreateAgitation={createAgitation}
 		onCreateWorker={createWorker}
 		onDeleteWorker={deleteWorker}

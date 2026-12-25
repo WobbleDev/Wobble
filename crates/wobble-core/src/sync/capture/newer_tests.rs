@@ -4,10 +4,10 @@
 use serde_json::{json, Value};
 
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::db::{open_seeded, Db};
 use crate::handle::Request;
 use crate::id::RandomId;
-use crate::router::dispatch;
 use crate::sync::crypto::{SYNC_SCHEMA_VERSION, TEST_KNOWN_VERSION};
 
 const NEWER: u32 = SYNC_SCHEMA_VERSION + 1;

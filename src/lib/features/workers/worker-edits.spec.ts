@@ -5,14 +5,14 @@ import { m } from '#lib/paraglide/messages.js';
 import { worker } from '#lib/testing/builders.ts';
 import { createWorkerEdits } from './worker-edits.ts';
 
-const undoEdit = vi.hoisted(() =>
-	vi.fn<(edit: number) => Promise<{ restored: number; kept: number }>>(async () => ({
+const undo = vi.hoisted(() =>
+	vi.fn<(input: { edit: number }) => Promise<{ restored: number; kept: number }>>(async () => ({
 		restored: 1,
 		kept: 0
 	}))
 );
-vi.mock('#lib/client/worker-writes-api.ts', () => ({ undoEdit }));
-beforeEach(() => undoEdit.mockClear());
+vi.mock('#lib/client/generated/core.ts', () => ({ core: { undo } }));
+beforeEach(() => undo.mockClear());
 
 /** A core that holds one Worker's Assessment and numbers each kind of write apart. */
 function setup() {
@@ -50,7 +50,7 @@ describe('one Assessment edit', () => {
 		const undone = await report.undo!();
 		expect(undone).toMatchObject({ restored: 1, remaining: 0, error: null, refreshError: null });
 		expect(undone.keptMessage).toBeUndefined();
-		expect(undoEdit.mock.calls).toEqual([[7]]);
+		expect(undo.mock.calls).toEqual([[{ edit: 7 }]]);
 		expect(writeAssessment).toHaveBeenCalledTimes(1);
 		expect(refresh).toHaveBeenCalledTimes(2);
 	});
@@ -58,7 +58,7 @@ describe('one Assessment edit', () => {
 	it('says that a later edit was left in place, and has nothing left to retry', async () => {
 		const { refresh, edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
-		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+		undo.mockResolvedValueOnce({ restored: 0, kept: 1 });
 
 		const undone = await report.undo!();
 		expect(undone).toMatchObject({ restored: 0, remaining: 0, error: null });
@@ -69,13 +69,13 @@ describe('one Assessment edit', () => {
 		expect(refresh).toHaveBeenCalledTimes(2);
 
 		await report.undo!();
-		expect(undoEdit).toHaveBeenCalledTimes(1);
+		expect(undo).toHaveBeenCalledTimes(1);
 	});
 
 	it('says an edit the core has forgotten cannot be undone, and offers no second try', async () => {
 		const { edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
-		undoEdit.mockRejectedValueOnce(new ApiError(409, 'gone', 'undo_expired'));
+		undo.mockRejectedValueOnce(new ApiError(409, 'gone', 'undo_expired'));
 		expect(await report.undo!()).toMatchObject({
 			restored: 0,
 			remaining: 0,
@@ -87,7 +87,7 @@ describe('one Assessment edit', () => {
 	it('reports any other failed Undo as one to try again', async () => {
 		const { edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
-		undoEdit.mockRejectedValueOnce(new Error('offline'));
+		undo.mockRejectedValueOnce(new Error('offline'));
 		expect(await report.undo!()).toMatchObject({ restored: 0, remaining: 1, error: 'offline' });
 	});
 
@@ -122,7 +122,7 @@ describe('one text field edit', () => {
 		expect(refresh).toHaveBeenCalledTimes(1);
 
 		expect(await report.undo!()).toMatchObject({ restored: 1, remaining: 0, error: null });
-		expect(undoEdit.mock.calls).toEqual([[8]]);
+		expect(undo.mock.calls).toEqual([[{ edit: 8 }]]);
 		expect(writeText).toHaveBeenCalledTimes(1);
 		expect(refresh).toHaveBeenCalledTimes(2);
 	});
@@ -152,7 +152,7 @@ describe('an Assessment for several Workers', () => {
 
 		expect(writeBatch).toHaveBeenCalledTimes(1);
 		expect(writeAssessment).not.toHaveBeenCalled();
-		expect(undoEdit.mock.calls).toEqual([[9]]);
+		expect(undo.mock.calls).toEqual([[{ edit: 9 }]]);
 	});
 
 	it.each([
@@ -164,7 +164,7 @@ describe('an Assessment for several Workers', () => {
 	])('words what an Undo left: %o', async (answer, message) => {
 		const { edits } = setup();
 		const report = await edits.setAssessmentForAll([ada, bea], 'Leader');
-		undoEdit.mockResolvedValueOnce(answer);
+		undo.mockResolvedValueOnce(answer);
 
 		expect((await report.undo!()).keptMessage).toBe(message);
 	});

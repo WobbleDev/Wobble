@@ -487,9 +487,9 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
     let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
     let requests = vec![
         post("/api/worksite", json!({ "name": "Zed Worksite" })),
-        post("/api/workers", person.clone()),
-        req("PUT", "/api/workers/Zed%20Testname"),
-        req("DELETE", "/api/workers/zed.testname@example.test"),
+        post("/api/views", person.clone()),
+        req("PUT", "/api/views/Zed%20Testname"),
+        req("DELETE", "/api/views/zed.testname@example.test"),
         post("/api/zed.testname@example.test", person.clone()),
         post("/api/settings", person.clone()),
         post(
@@ -639,7 +639,8 @@ impl Assessed {
         let app = App::open(":memory:");
         let ids = CounterId::new();
         let worksite = new_worksite(&app, &ids);
-        let created = app.handle(
+        let created = assessed_dispatch(
+            &app,
             &in_worksite(
                 "POST",
                 "/api/workers",
@@ -683,8 +684,11 @@ impl Assessed {
 
     fn patch(&self, worksite: &str, worker: &str, body: Value) -> Response {
         let path = format!("/api/workers/{worker}");
-        self.app
-            .handle(&in_worksite("PATCH", &path, worksite, body), &self.ids)
+        assessed_dispatch(
+            &self.app,
+            &in_worksite("PATCH", &path, worksite, body),
+            &self.ids,
+        )
     }
 
     fn assess(&self, value: &str) -> Response {
@@ -713,6 +717,13 @@ impl Assessed {
                     .ok(),
             }
         })
+    }
+}
+
+fn assessed_dispatch(app: &App, request: &Request, ids: &CounterId) -> Response {
+    match &*app.state.borrow() {
+        AppState::Legacy(Ok(db)) => crate::actions::fixtures::dispatch(db, request, ids),
+        _ => panic!("an in-memory app has an open database"),
     }
 }
 
@@ -772,35 +783,33 @@ fn an_unchanged_assessment_is_answered_and_queues_nothing() {
 
 #[test]
 fn an_invalid_assessment_is_refused_and_nothing_is_written() {
-    let invalid = "Invalid assessment value.";
-    let shape = "Assessment patch must contain only the field and value.";
     let assessed = Assessed::new(true);
     let before = assessed.stored();
 
-    for (body, message) in [
-        (json!({ "field": "assessment", "value": "leader" }), invalid),
-        (
-            json!({ "field": "assessment", "value": "Leader " }),
-            invalid,
-        ),
-        (json!({ "field": "assessment", "value": "" }), invalid),
-        (json!({ "field": "assessment", "value": 42 }), invalid),
-        (json!({ "field": "assessment", "value": null }), invalid),
-        (json!({ "field": "assessment" }), invalid),
-        (
-            json!({ "field": "assessment", "value": "Leader", "note": "" }),
-            shape,
-        ),
+    for input in [
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "leader" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "Leader " } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": 42 } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": null } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "Leader", "note": "" } }),
     ] {
-        let reply = assessed.patch(&assessed.worksite, &assessed.worker, body.clone());
-
-        assert_eq!(reply.status, 400, "{body}");
-        assert_eq!(
-            reply.body,
-            json!({ "message": message, "code": "invalid_worker" }),
-            "{body}"
+        let reply = assessed.app.call(
+            crate::actions::Call {
+                action: "editWorker".to_owned(),
+                input: input.clone(),
+                worksite: Some(assessed.worksite.clone()),
+                locale: None,
+            },
+            &assessed.ids,
         );
-        assert_eq!(assessed.stored(), before, "{body}");
+
+        assert!(
+            matches!(reply, crate::actions::Reply::Failed(f) if f.code == "invalid_input"),
+            "{input}"
+        );
+        assert_eq!(assessed.stored(), before, "{input}");
     }
 }
 
@@ -868,7 +877,15 @@ fn a_restore_forgets_the_edits_made_before_it() {
     let app = App::open_keyed(&path, Some(&key));
     let worksite = new_worksite(&app, &ids);
     let body = json!({ "name": "Ada Example" });
-    let added = app.handle(&in_worksite("POST", "/api/workers", &worksite, body), &ids);
+    let added = app
+        .with_sync_db(|db| {
+            Ok(crate::actions::fixtures::dispatch(
+                db,
+                &in_worksite("POST", "/api/workers", &worksite, body),
+                &ids,
+            ))
+        })
+        .unwrap();
     let (_, edit) = added
         .headers
         .iter()
@@ -887,7 +904,15 @@ fn a_restore_forgets_the_edits_made_before_it() {
     }
 
     let body = json!({ "edit": edit });
-    let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);
+    let response = app
+        .with_sync_db(|db| {
+            Ok(crate::actions::fixtures::dispatch(
+                db,
+                &in_worksite("POST", "/api/undo", &worksite, body),
+                &ids,
+            ))
+        })
+        .unwrap();
 
     assert_eq!(response.body["code"], json!("undo_expired"));
 }

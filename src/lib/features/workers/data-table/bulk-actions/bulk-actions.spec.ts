@@ -9,10 +9,10 @@ import {
 } from './bulk-actions.ts';
 import { createWorkerEdits } from '../../worker-edits.ts';
 import type { BulkCopy } from './bulk-actions-copy.ts';
-import type { WorkerBatchEntry } from '#lib/client/worker-writes-api.ts';
+import type { WorkerBatchChange } from '#lib/client/generated/WorkerBatchChange.ts';
 
-const undoEdit = vi.hoisted(() => vi.fn());
-vi.mock('#lib/client/worker-writes-api.ts', () => ({ undoEdit }));
+const undo = vi.hoisted(() => vi.fn());
+vi.mock('#lib/client/generated/core.ts', () => ({ core: { undo } }));
 import type { DataTableEditReport } from '../features.ts';
 
 /** The English copy the component passes in, so the reports read as users see them. */
@@ -78,10 +78,10 @@ function undoOf(
 
 /** A core that takes a batch as one edit, numbered 9, and records it. */
 function endpoints() {
-	undoEdit.mockReset();
-	undoEdit.mockResolvedValue({ restored: 2, kept: 0 });
-	const saveBatch = vi.fn(async (patches: WorkerBatchEntry[]): Promise<number | null> =>
-		patches.length ? 9 : null
+	undo.mockReset();
+	undo.mockResolvedValue({ restored: 2, kept: 0 });
+	const saveBatch = vi.fn(async (changes: WorkerBatchChange[]): Promise<number | null> =>
+		changes.length ? 9 : null
 	);
 	const refresh = vi.fn(async () => {});
 	const bulk: BulkEndpoints = { saveBatch, refresh };
@@ -109,48 +109,80 @@ describe('the Workers table bulk appliers', () => {
 			'adds a Language without duplicating it',
 			(actions) => actions.addLanguage(two, spanish),
 			[
-				{ id: 'a', field: 'languages', value: ['es'] },
-				{ id: 'b', field: 'languages', value: ['pl', 'es'] }
+				{ kind: 'edit', id: 'a', change: { kind: 'languages', value: ['es'] } },
+				{ kind: 'edit', id: 'b', change: { kind: 'languages', value: ['pl', 'es'] } }
 			]
 		],
 		[
 			'removes a Language',
 			(actions) => actions.removeLanguage(two, polish),
 			[
-				{ id: 'a', field: 'languages', value: ['es'] },
-				{ id: 'b', field: 'languages', value: [] }
+				{ kind: 'edit', id: 'a', change: { kind: 'languages', value: ['es'] } },
+				{ kind: 'edit', id: 'b', change: { kind: 'languages', value: [] } }
 			]
 		],
 		[
 			'sets a Category',
 			(actions) => actions.setCategoryValue(two, department, 'boh'),
 			[
-				{ id: 'a', attributeId: 'department', value: 'boh' },
-				{ id: 'b', attributeId: 'department', value: 'boh' }
+				{
+					kind: 'edit',
+					id: 'a',
+					change: { kind: 'attribute', attributeId: 'department', value: 'boh' }
+				},
+				{
+					kind: 'edit',
+					id: 'b',
+					change: { kind: 'attribute', attributeId: 'department', value: 'boh' }
+				}
 			]
 		],
 		[
 			'adds a Tag',
 			(actions) => actions.addTag(two, shifts, 'brunch'),
 			[
-				{ id: 'a', attributeId: 'shifts', value: ['dinner', 'brunch'] },
-				{ id: 'b', attributeId: 'shifts', value: ['brunch'] }
+				{
+					kind: 'edit',
+					id: 'a',
+					change: { kind: 'attribute', attributeId: 'shifts', value: ['dinner', 'brunch'] }
+				},
+				{
+					kind: 'edit',
+					id: 'b',
+					change: { kind: 'attribute', attributeId: 'shifts', value: ['brunch'] }
+				}
 			]
 		],
 		[
 			'removes a Tag',
 			(actions) => actions.removeTag(two, shifts, 'dinner'),
 			[
-				{ id: 'a', attributeId: 'shifts', value: [] },
-				{ id: 'b', attributeId: 'shifts', value: ['brunch'] }
+				{
+					kind: 'edit',
+					id: 'a',
+					change: { kind: 'attribute', attributeId: 'shifts', value: [] }
+				},
+				{
+					kind: 'edit',
+					id: 'b',
+					change: { kind: 'attribute', attributeId: 'shifts', value: ['brunch'] }
+				}
 			]
 		],
 		[
 			'clears Tags',
 			(actions) => actions.clearTags(two, shifts),
 			[
-				{ id: 'a', attributeId: 'shifts', value: [] },
-				{ id: 'b', attributeId: 'shifts', value: [] }
+				{
+					kind: 'edit',
+					id: 'a',
+					change: { kind: 'attribute', attributeId: 'shifts', value: [] }
+				},
+				{
+					kind: 'edit',
+					id: 'b',
+					change: { kind: 'attribute', attributeId: 'shifts', value: [] }
+				}
 			]
 		]
 	];
@@ -167,7 +199,7 @@ describe('the Workers table bulk appliers', () => {
 
 		const undone = await undoOf(report)();
 
-		expect(undoEdit.mock.calls).toEqual([[9]]);
+		expect(undo.mock.calls).toEqual([[{ edit: 9 }]]);
 		expect(undone).toMatchObject({ restored: 2, total: 2, remaining: 0, error: null });
 		expect(undone.restoredWorkerIds).toEqual(['a', 'b']);
 		expect(saveBatch).toHaveBeenCalledTimes(1);
@@ -182,8 +214,8 @@ describe('the Workers table bulk appliers', () => {
 		expect(saveBatch.mock.calls).toEqual([
 			[
 				[
-					{ id: 'a', field: 'assessment', value: 'Hostile' },
-					{ id: 'b', field: 'assessment', value: 'Hostile' }
+					{ kind: 'edit', id: 'a', change: { kind: 'assessment', value: 'Hostile' } },
+					{ kind: 'edit', id: 'b', change: { kind: 'assessment', value: 'Hostile' } }
 				]
 			]
 		]);
@@ -194,7 +226,7 @@ describe('the Workers table bulk appliers', () => {
 	it('says how many Workers an Undo left, and names none of them as restored', async () => {
 		const { bulk } = endpoints();
 		const report = await createBulkActions(bulk, copy).clearTags(two, shifts);
-		undoEdit.mockResolvedValueOnce({ restored: 1, kept: 1 });
+		undo.mockResolvedValueOnce({ restored: 1, kept: 1 });
 
 		const undone = await undoOf(report)();
 
@@ -206,7 +238,7 @@ describe('the Workers table bulk appliers', () => {
 	it('names the Worker when the selection was one', async () => {
 		const { edits } = endpoints();
 		const report = await edits.setAssessmentForAll([worker('a')], 'Leader');
-		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+		undo.mockResolvedValueOnce({ restored: 0, kept: 1 });
 
 		expect((await undoOf(report)()).keptMessage).toBe(
 			'Worker a was changed again since, so that was left as it is.'
@@ -261,8 +293,8 @@ describe('the Workers table bulk appliers', () => {
 		expect(saveBatch.mock.calls).toEqual([
 			[
 				[
-					{ id: 'a', delete: true },
-					{ id: 'b', delete: true }
+					{ kind: 'delete', id: 'a' },
+					{ kind: 'delete', id: 'b' }
 				]
 			]
 		]);
@@ -278,7 +310,7 @@ describe('the Workers table bulk appliers', () => {
 		[[worker('a')], 0, 1, "Worker a couldn't be restored because of a later change."]
 	])('says when a deleted Worker could not be restored', async (workers, restored, kept, says) => {
 		const report = await createBulkActions(endpoints().bulk, copy).deleteWorkers(workers);
-		undoEdit.mockResolvedValueOnce({ restored, kept });
+		undo.mockResolvedValueOnce({ restored, kept });
 
 		const undone = await undoOf(report)();
 
@@ -306,8 +338,8 @@ describe('a single-Worker edit', () => {
 		const calls = { apply: 0, restore: 0, refresh: 0 };
 		let refreshFails = options.refreshFails ?? 0;
 		let restoreFails = options.restoreFails ?? 0;
-		undoEdit.mockReset();
-		undoEdit.mockImplementation(async () => {
+		undo.mockReset();
+		undo.mockImplementation(async () => {
 			calls.restore += 1;
 			if (restoreFails-- > 0) throw new Error('restore rejected');
 			return { restored: 1, kept: 0 };
@@ -413,7 +445,7 @@ describe('a single-Worker edit', () => {
 	it('runs what follows an Undo only when it put the change back', async () => {
 		const onUndone = vi.fn();
 		const kept = await runSingleEdit({ ...base, ...fakes(), onUndone });
-		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+		undo.mockResolvedValueOnce({ restored: 0, kept: 1 });
 		await undoOf(kept)();
 		expect(onUndone).not.toHaveBeenCalled();
 
@@ -423,7 +455,7 @@ describe('a single-Worker edit', () => {
 
 	it('says when a deleted Worker could not be restored', async () => {
 		const report = await runSingleEdit({ ...base, ...fakes(), removes: true });
-		undoEdit.mockResolvedValueOnce({ restored: 0, kept: 1 });
+		undo.mockResolvedValueOnce({ restored: 0, kept: 1 });
 
 		expect((await undoOf(report)()).keptMessage).toMatch(
 			/couldn't be restored because of a later change\.$/

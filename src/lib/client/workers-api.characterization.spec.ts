@@ -21,16 +21,6 @@ import {
 	saveWorkerDraft
 } from './worker-drafts-api.ts';
 import { mergeWorkers, previewWorkerMerge } from './worker-merge-api.ts';
-import {
-	createWorker,
-	deleteWorker,
-	editWorkerNote,
-	undoEdit,
-	saveWorkerBatch,
-	updateWorkerAssessment,
-	updateWorkerAttribute,
-	updateWorkerLanguages
-} from './worker-writes-api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -57,80 +47,6 @@ type Case = {
 
 // A refusal with no message of its own reads as the call's own fallback sentence.
 const cases: Case[] = [
-	{
-		name: 'updateWorkerAttribute',
-		call: () => updateWorkerAttribute('w 1', 'dept', 'front'),
-		method: 'PATCH',
-		path: '/api/workers/w%201',
-		body: { attributeId: 'dept', value: 'front' },
-		refused: 'Could not save attribute (HTTP 500).'
-	},
-	{
-		name: 'updateWorkerAssessment',
-		call: () => updateWorkerAssessment('w1', 'Leader'),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'assessment', value: 'Leader' },
-		refused: 'Could not save assessment (HTTP 500).'
-	},
-	{
-		name: 'saveWorkerBatch',
-		call: () => saveWorkerBatch([{ id: 'w1', delete: true }]),
-		method: 'POST',
-		path: '/api/workers/batch',
-		body: { patches: [{ id: 'w1', delete: true }] },
-		refused: 'Could not save the change (HTTP 500).'
-	},
-	{
-		name: 'updateWorkerLanguages',
-		call: () => updateWorkerLanguages('w1', ['greek']),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'languages', value: ['greek'] },
-		refused: 'Could not save languages (HTTP 500).'
-	},
-	{
-		name: 'undoEdit',
-		call: () => undoEdit(7),
-		method: 'POST',
-		path: '/api/undo',
-		body: { edit: 7 },
-		refused: 'Could not undo that change (HTTP 500).'
-	},
-	{
-		name: 'editWorkerNote',
-		call: () => editWorkerNote('w1', { id: 'n1', text: 'Edited' } as never),
-		method: 'PATCH',
-		path: '/api/workers/w1',
-		body: { field: 'notes', action: 'edit', value: { id: 'n1', text: 'Edited' } },
-		refused: 'Could not save the Note (HTTP 500).'
-	},
-	{
-		name: 'deleteWorker',
-		call: () => deleteWorker('w1'),
-		method: 'DELETE',
-		path: '/api/workers/w1',
-		body: undefined,
-		refused: 'Could not delete worker (HTTP 500).'
-	},
-	{
-		name: 'createWorker',
-		call: () => createWorker('Mary Wollstonecraft', { dept: 'front' }),
-		method: 'POST',
-		path: '/api/workers',
-		body: {
-			name: 'Mary Wollstonecraft',
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: { dept: 'front' },
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		},
-		refused: 'Could not add worker (HTTP 500).'
-	},
 	{
 		name: 'getWorkerDraft',
 		call: () => getWorkerDraft('new'),

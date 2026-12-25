@@ -1237,11 +1237,7 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 	const copied = await page.evaluate(() => navigator.clipboard.readText());
 
 	expect(copied).toContain(' INFO app_started ');
-	expect(copied).toMatch(
-		new RegExp(
-			` WARN request method=PUT route=${addressOf('saveWorker', { id: ':id' }).path} status=\\d+`
-		)
-	);
+	expect(copied).toMatch(/ WARN action name=saveWorker code=/);
 	expect(copied).toMatch(new RegExp(` route=${addressOf('restore').path} status=4\\d\\d`));
 	for (const secret of ['Zed', 'zed', 'testname', 'example.test', '/tmp/']) {
 		expect(copied).not.toContain(secret);

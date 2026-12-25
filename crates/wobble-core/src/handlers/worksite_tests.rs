@@ -1,5 +1,5 @@
 use super::*;
-use crate::router::dispatch;
+use crate::actions::fixtures::dispatch;
 use crate::test_support::{first_worksite, request, request_for, seeded};
 use crate::worksite_persistence::{find_worksite, list_worksites};
 use serde_json::json;

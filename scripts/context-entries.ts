@@ -49,8 +49,8 @@ export const entries: Record<string, ContextEntry> = {
 			},
 			{
 				part: 'client',
-				file: 'src/lib/client/worker-writes-api.ts',
-				symbol: 'updateWorkerAssessment'
+				file: 'src/lib/client/generated/core.ts',
+				symbol: 'editWorker'
 			},
 			{
 				part: 'core',

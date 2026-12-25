@@ -556,7 +556,7 @@ test.describe('Attribute Undo after selecting another Worker', () => {
 				await expect(attributeReading(ada, field)).toHaveText(before);
 				await attributeRow(ada, field).getByRole('button').click();
 				await editor(page).getByLabel(pick).check();
-				const sent = page.waitForRequest((sending) => sending.method() === 'PATCH');
+				const sent = page.waitForRequest((sending) => isCall(sending, 'editWorker'));
 				await editor(page).getByRole('button', { name: 'Save' }).click();
 				await sent;
 
@@ -935,7 +935,7 @@ test.describe('Phone entry (ticket 01)', () => {
 		const phonePatches: string[] = [];
 		page.on('request', (sent) => {
 			const body = sent.postData() ?? '';
-			if (sent.method() === 'PATCH' && body.includes('"field":"phone"')) {
+			if (isCall(sent, 'editWorker') && body.includes('"field":"phone"')) {
 				phonePatches.push(body);
 			}
 		});
@@ -1471,9 +1471,9 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 
 		await onCall(page, 'editWorker', async (route) => {
 			return route.fulfill({
-				status: 500,
+				status: 200,
 				contentType: 'application/json',
-				body: JSON.stringify({ message: 'Injected attribute failure' })
+				body: JSON.stringify({ code: 'unexpected', message: 'Injected attribute failure' })
 			});
 		});
 
@@ -2795,9 +2795,9 @@ test('saving for a Worker deleted elsewhere says so and keeps the typing', async
 	const ada = inspector(page, 'Ada Lovelace');
 	await onCall(page, 'editWorker', (route) =>
 		route.fulfill({
-			status: 404,
+			status: 200,
 			contentType: 'application/json',
-			body: JSON.stringify({ message: 'Worker not found.', code: 'worker_not_found' })
+			body: JSON.stringify({ code: 'worker_not_found', message: 'Worker not found.' })
 		})
 	);
 	await ada.getByRole('button', { name: 'Edit email' }).click();
