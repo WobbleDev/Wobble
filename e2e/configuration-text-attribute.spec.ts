@@ -168,7 +168,7 @@ test('the Type can change until the first Save, and moves like any other row', a
 	]);
 });
 
-test('grouping, Overview and import leave a text Attribute out', async ({ page, request }) => {
+test('grouping, Overview and bulk edit leave a text Attribute out', async ({ page, request }) => {
 	// First in the list, where a page that opens on the first Attribute would meet it.
 	const saved = await call(request, 'saveAttributes', [nickname, role]);
 	expect(saved.ok(), await saved.text()).toBeTruthy();
@@ -192,17 +192,6 @@ test('grouping, Overview and import leave a text Attribute out', async ({ page, 
 	await expect(page.getByRole('menuitem', { name: 'Role' })).toBeVisible();
 	await expect(page.getByRole('menu').getByText('Nickname')).toHaveCount(0);
 	await page.keyboard.press('Escape');
-
-	await page.getByRole('button', { name: 'Import contacts' }).click();
-	const importer = page.getByRole('dialog', { name: 'Import contacts from CSV' });
-	await importer.getByLabel('CSV file').setInputFiles({
-		name: 'contacts.csv',
-		mimeType: 'text/csv',
-		buffer: Buffer.from('Name,Nickname\nBo Example,Bee\n')
-	});
-	await expect(importer.getByText('1 of 2 columns mapped')).toBeVisible();
-	await expect(importer.getByRole('group').getByText('Role')).toBeVisible();
-	await expect(importer.getByRole('group').getByText('Nickname')).toHaveCount(0);
 });
 
 test('a Worksite with only a text field has the usual empty states', async ({ page, request }) => {

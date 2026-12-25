@@ -26,7 +26,8 @@ const labels: DiagnosticLabels = {
 		select_mode: 'Cannot be held together',
 		trailing_backslash: 'Trailing backslash',
 		invalid_escape: 'Invalid escape',
-		empty_path_segment: 'Empty path step'
+		empty_path_segment: 'Empty path step',
+		text_too_long: 'Longer than 200 characters'
 	}
 };
 
@@ -201,5 +202,64 @@ describe('attribute cells and duplicates in the review', () => {
 		expect(csv).toContain('5,Name,Possible duplicate');
 		expect(csv).not.toContain('Welding');
 		expect(csv).not.toContain('ada@example.test');
+	});
+});
+
+describe('text Attribute cells in the review', () => {
+	const nickname = {
+		id: 'nickname',
+		name: 'Nickname',
+		kind: 'text' as const,
+		answers: []
+	};
+	const overLong = 'a'.repeat(201);
+	const cells = [
+		['Worker 01', '', '', 'Café, "quoted"\nline 2'],
+		['Worker 02', '', '', overLong],
+		['Worker 03', '', '', '   ']
+	];
+	const read = (decisions = new Map()) =>
+		reviewRows(
+			cells.map((row, index) => mapContactCsvRow(row, index, columns)),
+			{
+				attributes: [nickname],
+				attributeColumns: { nickname: 3 },
+				csvRows: cells,
+				existing: [],
+				decisions
+			}
+		);
+
+	it('imports a valid text cell with line breaks as spaces and holds an over-long cell for review', () => {
+		const rows = read();
+		expect(rows.map((row) => row.disposition)).toEqual(['import', 'undecided', 'import']);
+		expect(rows[1]?.problems).toEqual([
+			{ column: 'attribute', code: 'text_too_long', attributeId: 'nickname' }
+		]);
+		expect(acceptedRows(rows, [nickname])).toEqual([
+			{
+				row: 2,
+				name: 'Worker 01',
+				email: '',
+				phone: '',
+				attributes: { nickname: 'Café, "quoted" line 2' }
+			},
+			{ row: 4, name: 'Worker 03', email: '', phone: '' }
+		]);
+	});
+
+	it('leaves out an over-long text cell when decided, without cutting it, and leaks no value to diagnostics', () => {
+		const rows = read(new Map([[3, { attribute: 'omit' as const }]]));
+		expect(rows[1]?.disposition).toBe('import');
+		expect(acceptedRows(rows, [nickname]).find((row) => row.row === 3)).toEqual({
+			row: 3,
+			name: 'Worker 02',
+			email: '',
+			phone: ''
+		});
+
+		const csv = diagnosticsCsv(rows, labels);
+		expect(csv).toContain('3,Attribute nickname,Longer than 200 characters');
+		expect(csv).not.toContain(overLong);
 	});
 });

@@ -14,9 +14,19 @@
  * Choices beyond that block: a nested path is its steps joined by `>` (\> is a literal
  * `>`); a backslash before any other character is an error; the cell is read whole, so one
  * error refuses the cell and imports nothing from it; a blank cell is no answers.
+ *
+ * A text Attribute's cell has no grammar: it is one line, as written.
  */
-import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
+import {
+	TEXT_ATTRIBUTE_MAX_CHARS,
+	type WorkerAttributeDefinition
+} from '#lib/domain-vocabulary.ts';
 import { resolveIds, shapeValue } from '#lib/shared/workers/select-mode.ts';
+
+/** `text` as one trimmed line, as the core stores it (`one_line` in `attribute_text.rs`). */
+function oneLine(text: string): string {
+	return text.replace(/[\n\r\v\f\u0085\u2028\u2029]+/g, ' ').trim();
+}
 
 /** One token: its one-based position in the cell, and its path steps (none when empty). */
 export type CellToken = { position: number; segments: string[] };
@@ -83,7 +93,9 @@ export type CellProblemCode =
 	| 'unknown_value'
 	| 'ambiguous_value'
 	/** The answers named cannot be held together under the Attribute's select modes. */
-	| 'select_mode';
+	| 'select_mode'
+	/** A text Attribute's cell is longer than the Attribute holds. */
+	| 'text_too_long';
 
 /**
  * `position` is the token's place in the cell; `text` is the token as the organizer wrote
@@ -94,6 +106,8 @@ export type CellProblem = { code: CellProblemCode; position?: number; text?: str
 export type AttributeCellReading = {
 	/** The answer ids the cell names that are fine to import, in cell order. */
 	ids: string[];
+	/** The line a text Attribute's cell holds, when there is one that is fine to import. */
+	text?: string;
 	/** Positions of empty tokens: no answer there. */
 	emptyPositions: number[];
 	problems: CellProblem[];
@@ -107,6 +121,17 @@ export function readAttributeCell(
 	cell: string,
 	attribute: WorkerAttributeDefinition
 ): AttributeCellReading {
+	if (attribute.kind === 'text') {
+		const text = oneLine(cell);
+		const nothing = { ids: [], emptyPositions: [], problems: [] };
+		if (text === '') return nothing;
+		// Refused, never cut.
+		if ([...text].length > TEXT_ATTRIBUTE_MAX_CHARS) {
+			return { ...nothing, problems: [{ code: 'text_too_long' }] };
+		}
+		return { ...nothing, text };
+	}
+
 	const parsed = parseAttributeCell(cell);
 	if (!parsed.ok) {
 		return {

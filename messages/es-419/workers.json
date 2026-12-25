@@ -343,6 +343,7 @@
 	"workers_import_problem_trailing_backslash": "Termina en una barra invertida",
 	"workers_import_problem_invalid_escape": "Barra invertida antes de otro carácter",
 	"workers_import_problem_empty_path_segment": "Paso vacío en una ruta",
+	"workers_import_problem_text_too_long": "Tiene más de {max} caracteres",
 	"workers_import_problem_possible_duplicate": "Posible duplicado",
 	"workers_import_cell_problem": "{attribute}: {problem}",
 	"workers_import_cell_problem_text": "{attribute}: {text}, {problem}",
