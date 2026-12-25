@@ -13,7 +13,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
-	import { getRuntimeInfo, type RuntimeInfo } from '#lib/client/settings-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
+	import type { RuntimeInfo } from '#lib/client/settings-api.ts';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -256,7 +257,7 @@
 		runtimeLoading = true;
 		runtimeError = null;
 		try {
-			runtimeValue = await getRuntimeInfo();
+			runtimeValue = await core.readRuntime(null);
 		} catch (error) {
 			runtimeError = dataErrorCopy(error, m.settings_data_error_read_details());
 		} finally {

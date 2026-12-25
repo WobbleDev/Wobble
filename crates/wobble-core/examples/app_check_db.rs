@@ -11,31 +11,25 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 use wobble_core::actions::{Call, Reply};
-use wobble_core::handle::{App, Request, Response};
+use wobble_core::handle::App;
 use wobble_core::id::RandomId;
 use wobble_core::sync::capture::enable_worksite_sync_on_db;
 use wobble_core::sync::SyncMode;
 
-fn call(app: &App, method: &str, path: &str, worksite: Option<&str>, body: Value) -> Response {
-    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-    if let Some(worksite) = worksite {
-        headers.push(("x-wobble-worksite".to_owned(), worksite.to_owned()));
-    }
-    let request = Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: (!body.is_null()).then(|| body.to_string()),
+/// Runs an action that must succeed.
+fn call(app: &App, action: &str, input: Value, worksite: Option<&str>) -> Reply {
+    let call = Call {
+        action: action.to_owned(),
+        input,
+        worksite: worksite.map(str::to_owned),
+        locale: None,
     };
-    let response = app.handle(&request, &RandomId);
+    let reply = app.call(call, &RandomId);
     assert!(
-        response.status < 300,
-        "{method} {path} answered {}: {}",
-        response.status,
-        response.body
+        matches!(reply, Reply::Done { .. }),
+        "{action} failed: {reply:?}"
     );
-    response
+    reply
 }
 
 fn text(value: &Value) -> &str {
@@ -51,19 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::locked(path);
     // The app logs each request, so the timing does too.
     app.set_event_log(format!("{path}.logs"));
-    let unlocked = app.call(
-        Call {
-            action: "unlock".to_owned(),
-            input: json!({ "passphrase": passphrase }),
-            worksite: None,
-            locale: None,
-        },
-        &RandomId,
-    );
-    assert!(
-        matches!(unlocked, Reply::Done { .. }),
-        "unlock failed: {unlocked:?}"
-    );
+    call(&app, "unlock", json!({ "passphrase": passphrase }), None);
 
     match (command.as_str(), rest) {
         ("enable-sync", []) => {
@@ -77,9 +59,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", json!({ "sync": "on" }));
         }
         ("time", [runs, reply_file]) => {
-            let dataset = call(&app, "GET", "/api/dataset", None, Value::Null).body;
+            let Reply::Done { value: dataset, .. } = call(&app, "loadDataset", Value::Null, None)
+            else {
+                unreachable!("`call` checks this");
+            };
             let worksite = text(&dataset["worksite"]["id"]).to_owned();
-            let worker = format!("/api/workers/{}", text(&dataset["workers"][0]["id"]));
+            let worker_id = text(&dataset["workers"][0]["id"]).to_owned();
             let queued = || {
                 app.with_sync_db(|db| {
                     Ok(db
@@ -96,13 +81,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut reply = None;
             for run in 0..runs.parse::<u32>()? {
                 let assessment = if run % 2 == 0 { "Leader" } else { "Supporter" };
-                let body = json!({ "field": "assessment", "value": assessment });
+                let input = json!({
+                    "id": worker_id,
+                    "change": { "kind": "assessment", "value": assessment }
+                });
                 let start = Instant::now();
-                call(&app, "PATCH", &worker, Some(&worksite), body);
+                call(&app, "editWorker", input, Some(&worksite));
                 edit_ms.push(start.elapsed().as_secs_f64() * 1000.0);
 
                 let start = Instant::now();
-                let response = call(&app, "GET", "/api/dataset", Some(&worksite), Value::Null);
+                let response = call(&app, "loadDataset", Value::Null, Some(&worksite));
                 dataset_ms.push(start.elapsed().as_secs_f64() * 1000.0);
                 reply = Some(response);
             }

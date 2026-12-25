@@ -11,17 +11,31 @@ fn req(method: &str, path: &str) -> Request {
     }
 }
 
-fn call_app(app: &App, action: &str, input: Value, ids: &CounterId) -> Value {
-    serde_json::to_value(app.call(
+fn call_action(
+    app: &App,
+    action: &str,
+    input: Value,
+    worksite: Option<&str>,
+    ids: &CounterId,
+) -> actions::Reply {
+    app.call(
         actions::Call {
             action: action.to_owned(),
             input,
-            worksite: None,
+            worksite: worksite.map(str::to_owned),
             locale: None,
         },
         ids,
-    ))
-    .unwrap()
+    )
+}
+
+fn load_dataset(app: &App, ids: &CounterId) -> actions::Reply {
+    call_action(app, "loadDataset", Value::Null, None, ids)
+}
+
+/// [`call_action`] with no Worksite named, answered as JSON.
+fn call_app(app: &App, action: &str, input: Value, ids: &CounterId) -> Value {
+    serde_json::to_value(call_action(app, action, input, None, ids)).unwrap()
 }
 
 fn is_done(reply: &Value) -> bool {
@@ -33,13 +47,12 @@ fn locked_app_rejects_datasets_with_stable_code_and_answers_boot_status() {
     let app = App::locked("/tmp/wobble-keyed-test-locked.sqlite");
     assert_eq!(app.db_path(), "/tmp/wobble-keyed-test-locked.sqlite");
     let ids = CounterId::new();
-    let rejected = app.handle(&req("GET", "/api/dataset"), &ids);
-    assert_eq!(rejected.status, 423);
-    assert_eq!(
-        rejected.body["code"],
-        serde_json::json!(crate::key::BOOT_LOCKED_CODE)
-    );
-    let message = rejected.body["message"].as_str().unwrap_or_default();
+    let rejected = match load_dataset(&app, &ids) {
+        actions::Reply::Failed(failure) => failure,
+        actions::Reply::Done { .. } => panic!("expected locked rejection"),
+    };
+    assert_eq!(rejected.code, crate::key::BOOT_LOCKED_CODE);
+    let message = rejected.message;
     assert!(message.to_lowercase().contains("unlock"), "{message}");
     assert!(!message.to_lowercase().contains("passphrase"));
     assert!(!message.to_lowercase().contains("key"));
@@ -104,9 +117,8 @@ fn create_requires_confirmed_credentials_and_initializes_no_worksite() {
         &ids,
     );
     assert!(is_done(&created), "{created}");
-    let dataset = app.handle(&req("GET", "/api/dataset"), &ids);
-    assert_eq!(dataset.status, 200);
-    assert_eq!(dataset.body["worksites"], json!([]));
+    let dataset = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(dataset["value"]["worksites"], json!([]), "{dataset}");
     let conflict = call_app(
         &app,
         "createData",
@@ -142,17 +154,14 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
         }
     }
     let app = App::locked(&path);
-    for route in [
-        "/api/dataset",
-        "/api/settings",
-        "/api/worksite",
-        "/api/data-file",
-    ] {
+    for route in ["/api/settings", "/api/data-file"] {
         let response = app.handle(&req("GET", route), &ids);
         assert_eq!(response.status, 423);
         assert_eq!(response.body["code"], "database_locked");
         assert!(!response.body.to_string().contains("Private Worksite"));
     }
+    let refused = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(refused["code"], json!("database_locked"), "{refused}");
     let wrong = call_app(
         &app,
         "unlock",
@@ -168,9 +177,9 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
     );
     assert!(is_done(&reply), "{reply}");
     assert!(!reply.to_string().contains("credential"));
-    let data = app.handle(&req("GET", "/api/dataset"), &ids);
-    assert_eq!(data.status, 200);
-    assert!(data.body.to_string().contains("Private Worksite"));
+    let data = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert!(is_done(&data), "{data}");
+    assert!(data.to_string().contains("Private Worksite"));
 }
 #[test]
 fn boot_rotation_requires_current_and_confirmed_new_credentials() {
@@ -244,7 +253,12 @@ fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
         app.boot_state(),
         crate::key::BootState::Failed { .. }
     ));
-    assert_ne!(app.handle(&req("GET", "/api/dataset"), &ids).status, 200);
+    let refused = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(
+        refused["code"],
+        json!("database_recovery_required"),
+        "{refused}"
+    );
     let unlock = call_app(
         &app,
         "unlock",
@@ -300,7 +314,8 @@ fn conversion_reports_actual_encrypted_live_and_recovery_paths() {
     std::fs::copy(&fixture, &path).unwrap(); // LEGACY-PLAINTEXT-FIXTURE: conversion input.
     let fixture_hash = crate::key::file_hash_hex(&fixture).unwrap();
     let app = App::locked(&path);
-    assert_eq!(app.handle(&req("GET", "/api/dataset"), &ids).status, 423);
+    let refused = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(refused["code"], json!("database_locked"), "{refused}");
     let reply = call_app(
         &app,
         "unlock",
@@ -368,11 +383,10 @@ fn failed_restore_reports_only_verified_pre_operation_recovery() {
     );
     assert_eq!(crate::key::file_hash_hex(&source).unwrap(), before);
     assert!(matches!(app.boot_state(), crate::key::BootState::Open));
-    assert!(app
-        .handle(&req("GET", "/api/dataset"), &ids)
-        .body
-        .to_string()
-        .contains("Original Worksite"));
+    assert!(matches!(
+        load_dataset(&app, &ids),
+        actions::Reply::Done { value, .. } if value.to_string().contains("Original Worksite")
+    ));
 }
 #[test]
 fn no_key_persistent_constructors_never_bootstrap_or_serve_plaintext() {
@@ -386,23 +400,24 @@ fn no_key_persistent_constructors_never_bootstrap_or_serve_plaintext() {
     assert_eq!(error.code(), Some("database_locked"));
     assert!(!std::path::Path::new(&path).exists());
     for app in [App::open(&path), App::open_keyed(&path, None)] {
-        assert_eq!(app.handle(&req("GET", "/api/dataset"), &ids).status, 423);
+        assert!(matches!(
+            load_dataset(&app, &ids),
+            actions::Reply::Failed(failure) if failure.code == "database_locked"
+        ));
     }
     assert!(!std::path::Path::new(&path).exists());
     let key = crate::key::Secret::from_passphrase("required credential").unwrap();
     let encrypted = App::open_keyed(&path, Some(&key));
-    assert_eq!(
-        encrypted.handle(&req("GET", "/api/dataset"), &ids).status,
-        200
-    );
+    assert!(matches!(
+        load_dataset(&encrypted, &ids),
+        actions::Reply::Done { .. }
+    ));
     let before = crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap();
     assert!(Db::open(&path).is_err());
-    assert_eq!(
-        App::open(&path)
-            .handle(&req("GET", "/api/dataset"), &ids)
-            .status,
-        423
-    );
+    assert!(matches!(
+        load_dataset(&App::open(&path), &ids),
+        actions::Reply::Failed(failure) if failure.code == "database_locked"
+    ));
     assert_eq!(
         crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap(),
         before
@@ -462,10 +477,6 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
     });
     let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
     let requests = vec![
-        post("/api/worksite", json!({ "name": "Zed Worksite" })),
-        post("/api/workers", person.clone()),
-        req("PUT", "/api/workers/Zed%20Testname"),
-        req("DELETE", "/api/workers/zed.testname@example.test"),
         post("/api/zed.testname@example.test", person.clone()),
         post("/api/settings", person.clone()),
         post("/api/backup", json!({ "path": backup_path })),
@@ -475,7 +486,7 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         app.handle(request, &ids);
     }
 
-    app.handle(&req("POST", "/api/worksite"), &ids);
+    call_action(&app, "createWorksite", Value::Null, None, &ids);
     let enabled = call_app(
         &app,
         "sync",
@@ -613,7 +624,8 @@ impl Assessed {
         let app = App::open(":memory:");
         let ids = CounterId::new();
         let worksite = new_worksite(&app, &ids);
-        let created = app.handle(
+        let created = assessed_dispatch(
+            &app,
             &in_worksite(
                 "POST",
                 "/api/workers",
@@ -657,8 +669,11 @@ impl Assessed {
 
     fn patch(&self, worksite: &str, worker: &str, body: Value) -> Response {
         let path = format!("/api/workers/{worker}");
-        self.app
-            .handle(&in_worksite("PATCH", &path, worksite, body), &self.ids)
+        assessed_dispatch(
+            &self.app,
+            &in_worksite("PATCH", &path, worksite, body),
+            &self.ids,
+        )
     }
 
     fn assess(&self, value: &str) -> Response {
@@ -690,10 +705,18 @@ impl Assessed {
     }
 }
 
+fn assessed_dispatch(app: &App, request: &Request, ids: &CounterId) -> Response {
+    match &*app.state.borrow() {
+        AppState::Legacy(Ok(db)) => crate::actions::fixtures::dispatch(db, request, ids),
+        _ => panic!("an in-memory app has an open database"),
+    }
+}
+
 fn new_worksite(app: &App, ids: &CounterId) -> String {
-    let created = app.handle(&req("POST", "/api/worksite"), ids);
-    assert_eq!(created.status, 201, "{}", created.body);
-    created.body["worksite"]["id"].as_str().unwrap().to_owned()
+    match call_action(app, "createWorksite", Value::Null, None, ids) {
+        actions::Reply::Done { value, .. } => value["id"].as_str().unwrap().to_owned(),
+        actions::Reply::Failed(failure) => panic!("createWorksite failed: {failure:?}"),
+    }
 }
 
 fn in_worksite(method: &str, path: &str, worksite: &str, body: Value) -> Request {
@@ -746,35 +769,33 @@ fn an_unchanged_assessment_is_answered_and_queues_nothing() {
 
 #[test]
 fn an_invalid_assessment_is_refused_and_nothing_is_written() {
-    let invalid = "Invalid assessment value.";
-    let shape = "Assessment patch must contain only the field and value.";
     let assessed = Assessed::new(true);
     let before = assessed.stored();
 
-    for (body, message) in [
-        (json!({ "field": "assessment", "value": "leader" }), invalid),
-        (
-            json!({ "field": "assessment", "value": "Leader " }),
-            invalid,
-        ),
-        (json!({ "field": "assessment", "value": "" }), invalid),
-        (json!({ "field": "assessment", "value": 42 }), invalid),
-        (json!({ "field": "assessment", "value": null }), invalid),
-        (json!({ "field": "assessment" }), invalid),
-        (
-            json!({ "field": "assessment", "value": "Leader", "note": "" }),
-            shape,
-        ),
+    for input in [
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "leader" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "Leader " } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": 42 } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": null } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "Leader", "note": "" } }),
     ] {
-        let reply = assessed.patch(&assessed.worksite, &assessed.worker, body.clone());
-
-        assert_eq!(reply.status, 400, "{body}");
-        assert_eq!(
-            reply.body,
-            json!({ "message": message, "code": "invalid_worker" }),
-            "{body}"
+        let reply = assessed.app.call(
+            crate::actions::Call {
+                action: "editWorker".to_owned(),
+                input: input.clone(),
+                worksite: Some(assessed.worksite.clone()),
+                locale: None,
+            },
+            &assessed.ids,
         );
-        assert_eq!(assessed.stored(), before, "{body}");
+
+        assert!(
+            matches!(reply, crate::actions::Reply::Failed(f) if f.code == "invalid_input"),
+            "{input}"
+        );
+        assert_eq!(assessed.stored(), before, "{input}");
     }
 }
 
@@ -842,7 +863,15 @@ fn a_restore_forgets_the_edits_made_before_it() {
     let app = App::open_keyed(&path, Some(&key));
     let worksite = new_worksite(&app, &ids);
     let body = json!({ "name": "Ada Example" });
-    let added = app.handle(&in_worksite("POST", "/api/workers", &worksite, body), &ids);
+    let added = app
+        .with_sync_db(|db| {
+            Ok(crate::actions::fixtures::dispatch(
+                db,
+                &in_worksite("POST", "/api/workers", &worksite, body),
+                &ids,
+            ))
+        })
+        .unwrap();
     let (_, edit) = added
         .headers
         .iter()
@@ -860,7 +889,15 @@ fn a_restore_forgets_the_edits_made_before_it() {
     assert!(is_done(&restored), "{restored}");
 
     let body = json!({ "edit": edit });
-    let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);
+    let response = app
+        .with_sync_db(|db| {
+            Ok(crate::actions::fixtures::dispatch(
+                db,
+                &in_worksite("POST", "/api/undo", &worksite, body),
+                &ids,
+            ))
+        })
+        .unwrap();
 
     assert_eq!(response.body["code"], json!("undo_expired"));
 }
@@ -984,29 +1021,31 @@ fn successful_draft_writes_stay_out_of_the_log_while_failures_are_logged_without
     let mut app = App::open_keyed(&path, Some(&key));
     app.set_event_log(&logs);
     let worksite = new_worksite(&app, &ids);
-    let dataset = app.handle(
-        &in_worksite("GET", "/api/dataset", &worksite, json!(null)),
-        &ids,
-    );
-    let mut attributes = serde_json::Map::new();
-    if let Some(defs) = dataset.body["attributes"].as_array() {
-        for def in defs {
-            let id = def["id"].as_str().unwrap().to_owned();
+    let actions::Reply::Done { value, .. } =
+        call_action(&app, "loadDataset", Value::Null, Some(&worksite), &ids)
+    else {
+        panic!("loadDataset failed");
+    };
+    let attributes: serde_json::Map<String, Value> = value["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|def| {
             let empty = if def["kind"] == "category" {
                 json!("")
             } else {
                 json!([])
             };
-            attributes.insert(id, empty);
-        }
-    }
+            (def["id"].as_str().unwrap().to_owned(), empty)
+        })
+        .collect();
     let secret = "Zed Draft Secret";
     let valid_update = json!({
         "name": secret,
         "email": "",
         "phone": "",
         "assessment": "Unassessed",
-        "attributes": Value::Object(attributes),
+        "attributes": attributes,
         "agitations": [],
         "languages": [],
         "relationships": [],

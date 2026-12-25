@@ -35,7 +35,7 @@ export type WorksiteWorkerSeed = {
  * holds many, while a preview's reset on a fresh backend must give back the same ids.
  */
 export async function worksiteScopedId(request: APIRequestContext, name: string): Promise<string> {
-	const reply = await call(request, 'readWorksite');
+	const reply = await call(request, 'loadDataset');
 	const { worksite } = (await reply.json()) as { worksite: { id: string } };
 	return `${name}-${worksite.id}`;
 }

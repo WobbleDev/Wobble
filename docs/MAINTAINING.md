@@ -234,15 +234,15 @@ source; do not copy it here, because two copies drift.
 
 ### 7. Delete a Worksite
 
-`src/lib/features/configuration/worksite-danger-zone.svelte` is the control, and
-`src/lib/client/configuration-api.ts` sends the deletion. Deleting is a hard cascade — read
-the local decision record on Worksite deletion before touching it.
+`src/lib/features/configuration/worksite-danger-zone.svelte` is the control; it calls
+`core.deleteWorksite(null)`. Deleting is a hard cascade — read the local decision record on Worksite
+deletion before touching it.
 
 ### 8. Switch the Active Worksite
 
 Three files: `src/lib/shell/navigation-rail.svelte` (the control),
-`src/lib/client/worksite-api.ts` (the request), and `crates/wobble-core/src/persistence/worksite.rs`
-(what the core does with it).
+`src/lib/shell/active-worksite.ts` (which calls `core.chooseWorksite`), and
+`crates/wobble-core/src/persistence/worksite.rs` (what the core does with it).
 
 ### 9. Add an action
 
@@ -256,9 +256,8 @@ Three files: `src/lib/shell/navigation-rail.svelte` (the control),
 
 ### 10. Save an edit
 
-An edit to a Worksite is a `save` action, or `edits::save` around an older route. That opens the
-one transaction, records every row the edit changes, tells Sync from the record and keeps it for
-Undo. So the edit itself opens no transaction and never calls Sync. In debug and test builds,
+An edit to a Worksite is a `save` action, which runs inside `edits::save`. That opens the one
+transaction, records every row the edit changes, tells Sync from the record and keeps it for Undo. So the edit itself opens no transaction and never calls Sync. In debug and test builds,
 changing a recorded table any other way fails with the table's name; `Exempt` in
 `crates/wobble-core/src/edits/record.rs` lists what may.
 

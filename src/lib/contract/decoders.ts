@@ -1,17 +1,5 @@
-import {
-	decodeDataFile,
-	decodeImportResult,
-	decodeSettings,
-	decodeWorksiteId,
-	isRecord
-} from '#lib/client/api-decode.ts';
+import { decodeDataFile, decodeSettings } from '#lib/client/api-decode.ts';
 import { decodeAutoBackupStatus } from '#lib/client/auto-backup-api.ts';
-import { decodeWorksiteDataset } from '#lib/client/dataset-api.ts';
-
-/** A contact import body: the accepted rows with the Attribute ids the review saw. */
-function isReviewedImport(requestBody: unknown) {
-	return isRecord(requestBody) && Array.isArray(requestBody.contacts);
-}
 
 type Decoder = (body: unknown, requestBody: unknown) => unknown;
 
@@ -24,13 +12,9 @@ const decoders: Record<string, Decoder> = {
 	'GET /api/auto-backup': decodeAutoBackupStatus,
 	'PUT /api/auto-backup': decodeAutoBackupStatus,
 	'POST /api/auto-backup/run': decodeAutoBackupStatus,
-	'GET /api/dataset': (body) => decodeWorksiteDataset(body),
 	'GET /api/settings': (body) => decodeSettings(body),
 	'PUT /api/settings': (body) => decodeSettings(body),
 	'DELETE /api/settings': (body) => decodeSettings(body),
-	'POST /api/worksite': (body) => decodeWorksiteId(body),
-	'POST /api/workers': (body, requestBody) =>
-		Array.isArray(requestBody) || isReviewedImport(requestBody) ? decodeImportResult(body) : body,
 	'GET /api/data-file': (body) => decodeDataFile(body)
 };
 

@@ -1,5 +1,4 @@
 import { error as httpError } from '@sveltejs/kit';
-import { startupStatus } from '#lib/shell/startup-status.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { LayoutLoad } from './$types';
 import { core } from '#lib/client/generated/core.ts';
@@ -71,7 +70,7 @@ export const load: LayoutLoad = async () => {
 		const loaded = await activeWorksite.load();
 		confirmSavedLocale(loaded, preferredLanguages);
 		return { ...loaded, boot };
-	} catch (error: unknown) {
-		throw httpError(startupStatus(error), m.error_start_body());
+	} catch {
+		throw httpError(500, m.error_start_body());
 	}
 };

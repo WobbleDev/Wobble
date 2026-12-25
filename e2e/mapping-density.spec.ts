@@ -65,7 +65,9 @@ for (const appearance of densityCases) {
 				const settings = () => ({ ...captured.dataset.settings, density: appearance.value });
 				await replayMappingSettings(page, settings);
 				await onCall(page, 'loadDataset', (route) =>
-					route.fulfill({ json: { ...captured.dataset, settings: settings() } })
+					route.fulfill({
+						json: { value: { ...captured.dataset, settings: settings() }, edit: null }
+					})
 				);
 				await page.setViewportSize(size);
 				await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

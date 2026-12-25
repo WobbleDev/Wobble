@@ -561,55 +561,6 @@ fn language_name_requires_a_non_blank_string() {
     assert!(!is_language_name(&json!(42)));
 }
 
-#[test]
-fn committee_goal_accepts_whole_numbers_from_one_to_one_hundred() {
-    assert!(is_committee_goal(&json!(1)));
-    assert!(is_committee_goal(&json!(5)));
-    assert!(is_committee_goal(&json!(100)));
-}
-
-#[test]
-fn committee_goal_rejects_non_integers_out_of_range_values_and_non_numbers() {
-    assert!(!is_committee_goal(&json!(0)));
-    assert!(!is_committee_goal(&json!(101)));
-    assert!(!is_committee_goal(&json!(1.5)));
-    assert!(!is_committee_goal(&json!(-1)));
-    assert!(!is_committee_goal(&json!("5")));
-    // Number.NaN and Number.POSITIVE_INFINITY have no JSON representation.
-    assert!(!is_committee_goal(&Value::Null));
-}
-
-#[test]
-fn committee_goal_accepts_integer_valued_floats_like_js() {
-    // JS is_committee_goal = Number.isInteger(value) && 1 <= value <= 100.
-    assert!(is_committee_goal(&json!(5.0))); // Number.isInteger(5.0) === true
-    assert!(is_committee_goal(&json!(1e2))); // 100.0
-    assert!(!is_committee_goal(&json!(1.5)));
-    assert!(!is_committee_goal(&json!(0.0)));
-}
-
-#[test]
-fn import_contacts_require_a_non_empty_batch_of_named_contacts() {
-    assert!(!is_worker_import_contacts(&json!([])));
-    assert!(is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin" }])
-    ));
-    assert!(!is_worker_import_contacts(&json!([{ "name": "   " }])));
-    assert!(!is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin" }, { "name": "" }])
-    ));
-}
-
-#[test]
-fn import_contacts_reject_non_string_but_present_contact_details() {
-    assert!(!is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin", "email": 42 }])
-    ));
-    assert!(is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin", "phone": "(555) 010-0199" }])
-    ));
-}
-
 // The asymmetries the TS guards rely on, pinned so a tidy-up cannot erase them.
 
 #[test]
@@ -683,13 +634,6 @@ fn worker_notes_reject_an_unparseable_edited_at() {
             "timestamp": "2026-01-01T00:00:00.000Z",
             "editedAt": "yesterday"
         }
-    ])));
-}
-
-#[test]
-fn import_contacts_allow_extra_keys() {
-    assert!(is_worker_import_contacts(&json!([
-        { "name": "Rosalind Franklin", "extra": true }
     ])));
 }
 

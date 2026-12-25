@@ -3,7 +3,7 @@ import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError, readErrorCode } from './api-error.ts';
 import { isTauriTransport } from './transport.ts';
 
-/** Optional per-call overrides. `worksite` pins the call to a specific Active Worksite (or none). */
+/** `worksite` names another Worksite than the remembered one; null names none. */
 export type CallOptions = { worksite?: string | null };
 
 /**
@@ -28,7 +28,7 @@ export async function save<T>(
 	const request = {
 		action,
 		input,
-		worksite: options && 'worksite' in options ? options.worksite : readStoredActiveWorksiteId(),
+		worksite: options?.worksite === undefined ? readStoredActiveWorksiteId() : options.worksite,
 		locale: appliedLocale()
 	};
 	const reply = isTauriTransport() ? await invokeCall(request) : await postCall(request);

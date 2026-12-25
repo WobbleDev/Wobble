@@ -20,7 +20,7 @@ function gate() {
 
 async function makeWorksite(request: APIRequestContext, name: string) {
 	const created = await call(request, 'createWorksite');
-	expect(created.status(), await created.text()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite } = (await created.json()) as { worksite: { id: string } };
 	const headers = { [activeWorksiteHeaderName]: worksite.id };
 	const named = await call(request, 'changeWorksite', { name }, { headers });
@@ -216,7 +216,7 @@ test('a click on the open page’s link reads again after a failed re-read', asy
 	const page = await openWorkers(browser, baseURL!, worksite.id);
 
 	await onCall(page, 'loadDataset', (route) =>
-		route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+		route.fulfill({ json: { code: 'unexpected', message: 'Read failed.' } })
 	);
 	await makeLeader(page);
 	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();

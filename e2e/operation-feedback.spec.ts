@@ -145,9 +145,9 @@ test('a failed write keeps the cell value and says so in plain words', async ({
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 	await onCall(page, 'editWorker', async (route) => {
 		return route.fulfill({
-			status: 500,
+			status: 200,
 			contentType: 'application/json',
-			body: JSON.stringify({ message: 'Injected failure' })
+			body: JSON.stringify({ code: 'unexpected', message: 'Injected failure' })
 		});
 	});
 

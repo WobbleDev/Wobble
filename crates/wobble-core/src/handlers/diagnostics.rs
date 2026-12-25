@@ -12,7 +12,6 @@ const LIFECYCLE: [(&str, &str); 2] = [("POST", "/api/backup"), ("POST", "/api/au
 /// Logs one answered request, if it is worth a line: a lifecycle route always, anything else
 /// only when it failed. The locked answer a boot screen gets for every poll is not a failure.
 pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Response) {
-    let (route, id) = route_of(&request.path);
     let lifecycle = LIFECYCLE
         .iter()
         .any(|(method, path)| *method == request.method && *path == request.path);
@@ -27,14 +26,11 @@ pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Respons
     };
     let mut fields = vec![
         Field::word("method", method_word(&request.method)),
-        Field::word("route", route),
+        Field::word("route", route_of(&request.path)),
         Field::number("status", u64::from(response.status)),
     ];
     if let Some(code) = response.body.get("code").and_then(|code| code.as_str()) {
         fields.push(Field::code("code", code));
-    }
-    if let Some(id) = id {
-        fields.push(Field::id("id", id));
     }
     log.record(level, "request", &fields);
 

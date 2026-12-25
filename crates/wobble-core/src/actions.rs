@@ -7,7 +7,10 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::handle;
-use crate::handlers::{attributes, configuration, data, drafts, views, vocabulary, worker_merge};
+use crate::handlers::{
+    attributes, configuration, data, datasets, drafts, runtime, undo, views, vocabulary,
+    worker_merge, workers, worksite,
+};
 use crate::id::IdSource;
 use crate::key::Secret;
 use crate::request_worksite::resolve_named_worksite;
@@ -20,7 +23,7 @@ use crate::{edits, Error};
 /// - `unlock` creates or opens the database, so it also runs while locked. Sync starts after it.
 /// - `swap` closes the open database and puts another file in its place. Sync pauses.
 /// - `read` changes nothing.
-/// - `save` edits the Worksite inside [`edits::save_value`], so Undo and Sync both get it.
+/// - `save` edits the Worksite inside [`edits::save`], so Undo and Sync both get it.
 /// - `change` writes in its own transaction (Undo itself, a new Worksite, settings, a backup).
 ///   It runs without a Worksite too, so one that needs it refuses for itself.
 /// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
@@ -34,12 +37,26 @@ fn actions(a: &mut impl Actions) {
     a.read("syncAccount", sync::api::read_account);
     a.read("syncStatus", sync::api::read_status);
     a.change("sync", sync::api::run_command);
+    a.read("loadDataset", datasets::load_dataset);
+    a.read("countWorkers", worksite::count_workers);
+    a.change("createWorksite", worksite::create_worksite);
+    a.change("chooseWorksite", worksite::choose_worksite);
+    a.save("changeWorksite", worksite::change_worksite);
+    a.replace("deleteWorksite", worksite::delete_worksite);
+    a.read("readRuntime", runtime::read_runtime);
     a.read("listAgitations", vocabulary::list_agitations);
     a.save("addAgitation", vocabulary::add_agitation);
     a.save("saveAgitations", vocabulary::save_agitations);
     a.read("listLanguages", vocabulary::list_languages);
     a.save("addLanguage", vocabulary::add_language);
     a.save("saveLanguages", vocabulary::save_languages);
+    a.save("createWorker", workers::create_worker);
+    a.save("importWorkers", workers::import_workers);
+    a.save("saveWorker", workers::save_worker);
+    a.save("editWorker", workers::edit_worker);
+    a.save("changeWorkers", workers::change_workers);
+    a.save("deleteWorker", workers::delete_worker);
+    a.change("undo", undo::undo);
     a.read("readDraft", drafts::read_draft);
     a.change("saveDraft", drafts::save_draft);
     a.change("deleteDraft", drafts::delete_draft);
@@ -111,7 +128,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// The Active Worksite, or the refusal of a call that has none.
+    /// The Worksite this works on, for an action that cannot do without one.
     pub(crate) fn active(&self) -> Answer<&Worksite> {
         self.worksite
             .as_ref()
@@ -220,7 +237,6 @@ pub enum Effect {
 /// The effect of a route that is not an action yet. Its mark moves to the list when it does.
 pub fn route_effect(method: &str, path: &str) -> Effect {
     match (method, path) {
-        ("DELETE", "/api/worksite") => Effect::ReplacesData,
         ("GET", _) => Effect::Read,
         _ => Effect::Save,
     }
@@ -463,7 +479,7 @@ impl Actions for Dispatch<'_> {
         let done = self.context(false).and_then(|ctx| {
             ctx.active()?;
             let input = input(&self.call)?;
-            edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
+            edits::save(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));
     }

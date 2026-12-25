@@ -117,10 +117,10 @@ pub(crate) fn delete_view(ctx: &Ctx, input: DeleteView) -> Answer<String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::actions::fixtures::dispatch;
     use crate::actions::{call, Call};
     use crate::db::Db;
     use crate::id::CounterId;
-    use crate::router::dispatch;
     use crate::test_support::{first_worksite, request, request_for, seeded};
     use serde_json::{json, Value};
 

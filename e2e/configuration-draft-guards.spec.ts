@@ -2,7 +2,8 @@ import { expect, test } from './fixtures.ts';
 import { openConfiguration } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { Page } from '@playwright/test';
-import { isCall, isRead, nameOf } from './calls.ts';
+import { observeWrites } from './api.ts';
+import { isCall } from './calls.ts';
 
 /**
  * The ways out of a dirty Configuration draft. Every one of them asks the same
@@ -41,17 +42,7 @@ test('a dirty Configuration holds a rail navigation until answered', async ({ pa
 	await makeDirty(page);
 
 	// Any write while the draft is dirty would mean the draft left with the page.
-	const writes: string[] = [];
-	page.on('request', (request) => {
-		// The Abbreviation suggestions are a read, not a write.
-		if (
-			request.method() !== 'GET' &&
-			!isRead(nameOf(request)) &&
-			!isCall(request, 'suggestAbbreviations')
-		) {
-			writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
-		}
-	});
+	const writes = observeWrites(page);
 
 	await page.getByRole('link', { name: 'Workers', exact: true }).click();
 

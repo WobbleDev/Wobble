@@ -101,7 +101,7 @@ test('an edit still saves when the remembered Worksite id is gone from the datab
 		// The fixture names a real Worksite on every request; drop that so the page's own memory is
 		// what is sent.
 		await page.context().setExtraHTTPHeaders({});
-		// The fixture's init script re-stores its own id on every load; this one runs after it.
+		// The fixture's init script stores its own id; this one runs after it.
 		await page.addInitScript(() =>
 			localStorage.setItem('wobble.active-worksite-id', 'worksite-gone')
 		);

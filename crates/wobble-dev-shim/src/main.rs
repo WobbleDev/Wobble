@@ -483,26 +483,57 @@ mod tests {
     fn two_tests_at_once_never_see_each_others_workers() {
         let cores = &mut Cores::Memory(HashMap::new());
         for name in ["first", "second"] {
-            let (status, _) = ask(cores, Some(name), "POST", "/api/worksite", "");
-            assert_eq!(status, 201);
+            let (status, _) = ask(
+                cores,
+                Some(name),
+                "POST",
+                "/call",
+                r#"{"action":"createWorksite","input":null}"#,
+            );
+            assert_eq!(status, 200);
         }
         for (name, worker) in [("first", "Ada Lovelace"), ("second", "Grace Hopper")] {
-            let body = format!(r#"{{"name":"{worker}"}}"#);
-            let (status, reply) = ask(cores, Some(name), "POST", "/api/workers", &body);
-            assert_eq!(status, 201, "{reply}");
+            let body = format!(r#"{{"action":"createWorker","input":{{"name":"{worker}"}}}}"#);
+            let (status, reply) = ask(cores, Some(name), "POST", super::ACTION_PATH, &body);
+            assert_eq!(status, 200, "{reply}");
+            assert!(reply.contains(r#""value""#), "{reply}");
         }
 
-        let (_, first) = ask(cores, Some("first"), "GET", "/api/dataset", "");
+        let (_, first) = ask(
+            cores,
+            Some("first"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(first.contains("Ada Lovelace") && !first.contains("Grace Hopper"));
-        let (_, second) = ask(cores, Some("second"), "GET", "/api/dataset", "");
+        let (_, second) = ask(
+            cores,
+            Some("second"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(second.contains("Grace Hopper") && !second.contains("Ada Lovelace"));
 
         // A dropped database starts again empty, and the other keeps its data.
         let (status, _) = ask(cores, Some("first"), "DELETE", DATABASE_PATH, "");
         assert_eq!(status, 200);
-        let (_, first) = ask(cores, Some("first"), "GET", "/api/dataset", "");
+        let (_, first) = ask(
+            cores,
+            Some("first"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(!first.contains("Ada Lovelace"));
-        let (_, second) = ask(cores, Some("second"), "GET", "/api/dataset", "");
+        let (_, second) = ask(
+            cores,
+            Some("second"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(second.contains("Grace Hopper"));
     }
 
@@ -518,7 +549,13 @@ mod tests {
         );
         assert_eq!(status, 200);
         assert!(boot.contains(r#""state":"open""#) && boot.contains(r#""encrypted":true"#));
-        let (status, _) = ask(cores, None, "GET", "/api/dataset", "");
+        let (status, _) = ask(
+            cores,
+            None,
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert_eq!(status, 400);
     }
 

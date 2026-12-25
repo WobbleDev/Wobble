@@ -9,7 +9,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { getWorksiteDataset } from '#lib/client/dataset-api.ts';
-	import { importContacts } from '#lib/client/worker-writes-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { filterParamsKey } from '../data-table/filters/url-filters.svelte.ts';
@@ -45,7 +45,8 @@
 				workers: dataset.workers.map(({ id, name, email, phone }) => ({ id, name, email, phone }))
 			};
 		},
-		importRows: importContacts,
+		importRows: (contacts, attributeIds) =>
+			core.importWorkers({ contacts, attributeIds }).then((r) => r.value),
 		refresh: () => activeWorksite.refresh(),
 		async openCreated(worksiteId, ids) {
 			openCreatedWorkers(

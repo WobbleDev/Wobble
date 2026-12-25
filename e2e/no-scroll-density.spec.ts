@@ -286,7 +286,10 @@ for (const density of densityCases) {
 		const { dataset, urls } = captured;
 		await onCall(page, 'loadDataset', (route) =>
 			route.fulfill({
-				json: { ...dataset, settings: { ...dataset.settings, density: density.value } }
+				json: {
+					value: { ...dataset, settings: { ...dataset.settings, density: density.value } },
+					edit: null
+				}
 			})
 		);
 		// The first paint of a returning organizer already has the saved density (the app

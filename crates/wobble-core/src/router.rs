@@ -5,12 +5,9 @@ use serde_json::{json, Value};
 
 use crate::db::Db;
 use crate::handle::{Request, Response};
-use crate::handlers::{
-    auto_backup, backup, data, datasets, runtime, settings, undo, workers, worksite,
-};
+use crate::handlers::{auto_backup, backup, data, settings};
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
-use crate::request_worksite::request_locale;
 use crate::{edits, Error};
 
 /// Dispatches one request against an open database. Every (method, path) outside the
@@ -23,35 +20,11 @@ pub fn dispatch(db: &Db, request: &Request, id_source: &impl IdSource) -> Respon
 pub(crate) fn dispatch_keyed(
     db: &Db,
     request: &Request,
-    id_source: &impl IdSource,
+    _id_source: &impl IdSource,
     secret: Option<&crate::key::Secret>,
 ) -> Response {
     let _guard = edits::guard(db.conn());
-    // The data controls replace or destroy what Undo would put back, so they end it first.
-    if matches!(
-        (request.method.as_str(), request.path.as_str()),
-        ("DELETE", "/api/worksite")
-    ) {
-        db.history().borrow_mut().clear();
-    }
     let handled = match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
-        ("GET", "/api/worksite") => worksite::get_worksite(db, request),
-        ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
-        ("DELETE", "/api/worksite") => worksite::delete_worksite_route(db, request),
-        ("PUT", "/api/worksite") => edits::save(db, request_locale(request), || {
-            worksite::put_worksite(db, request)
-        }),
-        ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
-        ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
-            workers::post_worker(db, request, id_source)
-        }),
-        ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
-            workers::post_batch(db, request, id_source)
-        }),
-        ("POST", "/api/undo") => undo::post_undo(db, request),
-        ("GET", "/api/dataset") => datasets::get_dataset(db, request),
-        ("GET", "/api/runtime") => runtime::get_runtime(db),
         ("GET", "/api/settings") => settings::get_settings(db),
         ("PUT", "/api/settings") => settings::put_settings(db, request),
         ("DELETE", "/api/settings") => settings::delete_settings(db),
@@ -60,24 +33,7 @@ pub(crate) fn dispatch_keyed(
         ("PUT", "/api/auto-backup") => auto_backup::put_auto_backup(db, request),
         ("POST", "/api/auto-backup/run") => auto_backup::post_run(db, request, secret),
         ("GET", "/api/data-file") => data::get_data_file(db),
-        (method, path) => match path
-            .strip_prefix("/api/workers/")
-            .filter(|worker_id| !worker_id.is_empty())
-        {
-            Some(worker_id) => match method {
-                "PUT" => edits::save(db, request_locale(request), || {
-                    workers::put_worker(db, request, worker_id)
-                }),
-                "PATCH" => edits::save(db, request_locale(request), || {
-                    workers::patch_worker(db, request, worker_id, id_source)
-                }),
-                "DELETE" => edits::save(db, request_locale(request), || {
-                    workers::delete_worker_route(db, request, worker_id)
-                }),
-                _ => return json_response(501, json!({ "message": "Not implemented." })),
-            },
-            None => return json_response(501, json!({ "message": "Not implemented." })),
-        },
+        _ => return json_response(501, json!({ "message": "Not implemented." })),
     };
 
     handled.unwrap_or_else(|error: Error| error_response(&error))
@@ -130,15 +86,13 @@ pub(crate) fn read_payload(request: &Request) -> std::result::Result<Value, Resp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{first_worksite, request, seeded, HEADER};
+    use crate::test_support::{request, seeded};
 
     #[test]
     fn unported_routes_and_methods_stay_501() {
         let (db, ids) = seeded();
 
         for (method, path) in [
-            ("GET", "/api/workers"),
-            ("POST", "/api/runtime"),
             ("DELETE", "/api/worksite/active"),
             ("PATCH", "/api/settings"),
             ("GET", "/api/settings/extra"),
@@ -148,19 +102,5 @@ mod tests {
             assert_eq!(response.body, json!({ "message": "Not implemented." }));
             assert!(response.headers.is_empty());
         }
-    }
-
-    #[test]
-    fn an_empty_worksite_header_behaves_like_no_header() {
-        let (db, ids) = seeded();
-        let first = first_worksite(&db);
-        dispatch(&db, &request("POST", "/api/worksite", None), &ids);
-
-        let mut empty_header = request("GET", "/api/worksite", None);
-        empty_header
-            .headers
-            .push((HEADER.to_owned(), String::new()));
-        let response = dispatch(&db, &empty_header, &ids);
-        assert_eq!(response.body["worksite"]["id"], json!(first));
     }
 }

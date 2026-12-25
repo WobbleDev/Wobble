@@ -5,7 +5,7 @@ import { expect, test, TEST_PASSPHRASE } from './fixtures.ts';
 import { createWorker, readStoredActiveWorksiteId } from './api.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { addressOf, call, isCall, offCall, onCall, waitForCall } from './calls.ts';
+import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -831,7 +831,7 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 	await appReady(page);
 
 	// Nothing worksite-scoped remains; the settings registry and schema are kept.
-	const worksite = (await (await call(request, 'readWorksite')).json()) as {
+	const worksite = (await (await call(request, 'loadDataset')).json()) as {
 		worksite: unknown;
 	};
 	expect(worksite.worksite).toBeNull();
@@ -1262,11 +1262,7 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 	const copied = await page.evaluate(() => navigator.clipboard.readText());
 
 	expect(copied).toContain(' INFO app_started ');
-	expect(copied).toMatch(
-		new RegExp(
-			` WARN request method=PUT route=${addressOf('saveWorker', { id: ':id' }).path} status=\\d+`
-		)
-	);
+	expect(copied).toMatch(/ WARN action name=saveWorker code=/);
 	expect(copied).toMatch(/ WARN action name=restore code=[a-z_]+/);
 	for (const secret of ['Zed', 'zed', 'testname', 'example.test', '/tmp/']) {
 		expect(copied).not.toContain(secret);

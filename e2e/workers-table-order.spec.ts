@@ -591,7 +591,7 @@ test.describe('npm run preview:scenario', () => {
 			const { status } = await callInPage(opened.page, 'noSuchAction');
 			expect(status).toBe(501);
 			// Outside the window nothing names the database, as in another browser on the printed link.
-			const remove = addressOf('deleteWorker', { id: 'any' });
+			const remove = addressOf('deleteWorker');
 			const outside = await fetch(opened.url + remove.path, { method: remove.method });
 			expect(outside.status).toBe(400);
 			expect(reached).toEqual([]);

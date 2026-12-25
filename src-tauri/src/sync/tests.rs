@@ -156,6 +156,12 @@ fn action(name: &str, input: Value) -> Call {
 fn unlock() -> Call {
     action("unlock", json!({"passphrase":"local"}))
 }
+fn delete_worksite(ws: String) -> Call {
+    let mut call = action("deleteWorksite", Value::Null);
+    call.worksite = Some(ws);
+    call
+}
+
 enum Target {
     Route(Request),
     Action(Call),
@@ -163,15 +169,6 @@ enum Target {
 async fn call_ok(desktop: &Desktop, call: Call) {
     let (reply, _) = desktop.call(call).await.unwrap();
     assert!(matches!(reply, Reply::Done { .. }), "{reply:?}");
-}
-async fn send_target(desktop: &Desktop, target: Target) {
-    match target {
-        Target::Route(req) => {
-            let (reply, _) = desktop.dispatch(req).await.unwrap();
-            assert_eq!(reply.status, 200, "{:?}", reply.body);
-        }
-        Target::Action(call) => call_ok(desktop, call).await,
-    }
 }
 fn enroll(db: &Db) -> wobble_core::Result<String> {
     let ws = create_worksite(db.conn(), &RandomId)?.id;
@@ -293,19 +290,12 @@ async fn concurrent_sync_drains_before_rotate_and_delete() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, ws) = fixture(&temp, true).await;
-        let mut delete = post("/api/worksite", Value::Null);
-        delete.method = "DELETE".into();
-        delete.headers.push(("x-wobble-worksite".into(), ws));
+        let delete = delete_worksite(ws);
         let rotate = action(
             "changePassphrase",
             json!({"current":"local","next":"next","confirm":"next"}),
         );
-        exercise_barriers(
-            &desktop,
-            &mock,
-            [Target::Action(rotate), Target::Route(delete)],
-        )
-        .await;
+        exercise_barriers(&desktop, &mock, [rotate, delete]).await;
     })
     .await
     .expect("test timed out");
@@ -323,21 +313,16 @@ async fn concurrent_sync_drains_before_restore_and_erase() {
             json!({"path":backup,"sourcePassphrase":"backup"}),
         );
         let erase = action("erase", json!({"confirm":"erase"}));
-        exercise_barriers(
-            &desktop,
-            &mock,
-            [Target::Action(restore), Target::Action(erase)],
-        )
-        .await;
+        exercise_barriers(&desktop, &mock, [restore, erase]).await;
     })
     .await
     .expect("test timed out");
 }
 
-async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Target; 2]) {
+async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Call; 2]) {
     assert!(mock.0.lock().unwrap().is_empty());
     call_ok(desktop, unlock()).await;
-    for (index, target) in actions.into_iter().enumerate() {
+    for (index, call) in actions.into_iter().enumerate() {
         if desktop.coordinator.worker_count().await == 0 {
             let barrier = desktop.coordinator.quiesce().await;
             desktop.core.with_db(enroll).unwrap();
@@ -356,7 +341,7 @@ async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Target; 2])
             .with_file_name("arti-state");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("marker"), b"cache").unwrap();
-        send_target(desktop, target).await;
+        call_ok(desktop, call).await;
         assert!(!root.exists());
         traffic.await.unwrap();
         assert!(mock
@@ -659,10 +644,9 @@ async fn synced() -> Synced {
         mock.count("/2/files/upload") == 1 && mock.count("/2/files/list_folder/longpoll") == 1
     })
     .await;
-    let mut add = post("/api/workers", json!({"name":"Synthetic Queued"}));
-    add.headers.push(("x-wobble-worksite".into(), ws.clone()));
-    let (reply, _) = desktop.dispatch(add).await.unwrap();
-    assert!(reply.status < 300, "{:?}", reply.body);
+    let mut create = action("createWorker", json!({"name":"Synthetic Queued"}));
+    create.worksite = Some(ws.clone());
+    call_ok(&desktop, create).await;
     let queued = outbox(&desktop, &ws);
     assert!(queued.len() > 1, "the Worker is not queued");
     Synced {
@@ -725,14 +709,7 @@ impl Operation {
                 "changePassphrase",
                 json!({"current":"local","next":"next","confirm":"next"}),
             )),
-            Self::DeleteWorksite => {
-                let mut delete = post("/api/worksite", Value::Null);
-                delete.method = "DELETE".into();
-                delete
-                    .headers
-                    .push(("x-wobble-worksite".into(), s.ws.clone()));
-                Target::Route(delete)
-            }
+            Self::DeleteWorksite => Target::Action(delete_worksite(s.ws.clone())),
             Self::Erase => Target::Action(action("erase", json!({"confirm":"erase"}))),
         }
     }

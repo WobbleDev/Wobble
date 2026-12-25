@@ -229,7 +229,7 @@ function stylesheetProbe() {
 	};
 }
 
-/** Starts Vite and Chromium with the scenario's data behind `/api`. `open()` shows the screen. */
+/** Starts Vite and Chromium with the scenario's data behind `/api` and `/call`. `open()` shows the screen. */
 export async function openScenario(
 	scenario: Scenario | CoreScenario,
 	{ headless, ...options }: ScreenOptions & { headless: boolean }

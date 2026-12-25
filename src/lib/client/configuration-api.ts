@@ -1,5 +1,4 @@
 import type { AttributeAnswer, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { jsonInit, requestVoid } from './request-json.ts';
 
 /** An Attribute answer in a Save payload; `mergedInto` folds it into the surviving answer's id. */
 type AttributeAnswerWrite = AttributeAnswer & { mergedInto?: string };
@@ -22,28 +21,4 @@ export function attributeWrites(
 		kind: attribute.kind,
 		options: attribute.answers
 	}));
-}
-
-export async function deleteWorksite(): Promise<void> {
-	await requestVoid(
-		'/api/worksite',
-		{ method: 'DELETE' },
-		(status) => `Could not delete the worksite (HTTP ${status}).`
-	);
-}
-
-export async function saveWorksiteName(name: string): Promise<void> {
-	await requestVoid(
-		'/api/worksite',
-		jsonInit('PUT', { name }),
-		(status) => `Could not save the worksite name (HTTP ${status}).`
-	);
-}
-
-export async function saveWorksiteCommitteeGoal(committeeGoal: number): Promise<void> {
-	await requestVoid(
-		'/api/worksite',
-		jsonInit('PUT', { committeeGoal }),
-		(status) => `Could not save the committee coverage goal (HTTP ${status}).`
-	);
 }

@@ -1,6 +1,7 @@
 //! The Phone rule at the request boundary (ADR-0021): a strict single-field patch
 //! stores a complete formatted number or nothing, and refuses anything else.
 
+use crate::common::http::load_dataset;
 use crate::common::{remove_database, temp_db_path};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -32,16 +33,24 @@ impl Harness {
     }
 
     fn handle(&self, method: &str, path: &str, body: Option<Value>) -> Response {
-        self.app.handle(
-            &Request {
-                method: method.to_owned(),
-                path: path.to_owned(),
-                query: String::new(),
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: body.map(|body| serde_json::to_string(&body).expect("a JSON body")),
-            },
-            &self.ids,
-        )
+        let request = Request {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            query: String::new(),
+            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+            body: body.map(|body| serde_json::to_string(&body).expect("a JSON body")),
+        };
+        if path.starts_with("/api/workers") || path == "/api/undo" {
+            self.app
+                .with_sync_db(|db| {
+                    Ok(wobble_core::actions::fixtures::dispatch(
+                        db, &request, &self.ids,
+                    ))
+                })
+                .expect("open db")
+        } else {
+            self.app.handle(&request, &self.ids)
+        }
     }
 
     /// Creates one Worker through the route and answers its minted id.
@@ -54,11 +63,14 @@ impl Harness {
             .to_owned()
     }
 
-    /// The stored Phone of this Worker, read back through the dataset route.
+    fn dataset(&self) -> Value {
+        load_dataset(&self.app, None, &self.ids)
+    }
+
+    /// The stored Phone of this Worker, read back through the dataset action.
     fn stored_phone(&self, worker_id: &str) -> String {
-        let dataset = self.handle("GET", "/api/dataset", None);
-        assert_eq!(dataset.status, 200, "{}", dataset.body);
-        dataset.body["workers"]
+        let dataset = self.dataset();
+        dataset["workers"]
             .as_array()
             .expect("the Worksite's workers")
             .iter()
@@ -72,8 +84,8 @@ impl Harness {
 impl Harness {
     /// A whole-record update body with every field defaulted and this Phone.
     fn update_body(&self, name: &str, phone: &str) -> Value {
-        let dataset = self.handle("GET", "/api/dataset", None);
-        let attributes: serde_json::Map<String, Value> = dataset.body["attributes"]
+        let dataset = self.dataset();
+        let attributes: serde_json::Map<String, Value> = dataset["attributes"]
             .as_array()
             .expect("the Worksite's attributes")
             .iter()
@@ -259,9 +271,8 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
         .collect();
     assert_eq!(rows, [1, 2, 3, 4, 5, 6, 7]);
 
-    let dataset = harness.handle("GET", "/api/dataset", None);
-    assert_eq!(dataset.status, 200, "{}", dataset.body);
-    let phones: BTreeMap<String, String> = dataset.body["workers"]
+    let dataset = harness.dataset();
+    let phones: BTreeMap<String, String> = dataset["workers"]
         .as_array()
         .expect("the Worksite's workers")
         .iter()

@@ -6,8 +6,8 @@
  */
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ApiError } from '#lib/client/api-error.ts';
-import type { ImportResult } from '#lib/client/api-decode.ts';
-import type { ImportRowContact } from '#lib/client/worker-writes-api.ts';
+import type { ImportReply } from '#lib/client/generated/ImportReply.ts';
+import type { ImportWorkerRow } from '#lib/client/generated/ImportWorkerRow.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import {
 	acceptedRows,
@@ -38,7 +38,7 @@ export type ImportSnapshot = {
 
 export type ContactImportHost = {
 	snapshot(): Promise<ImportSnapshot>;
-	importRows(rows: ImportRowContact[], attributeIds: string[]): Promise<ImportResult>;
+	importRows(rows: ImportWorkerRow[], attributeIds: string[]): Promise<ImportReply>;
 	refresh(): Promise<void>;
 	openCreated(worksiteId: string | null, ids: string[]): Promise<void> | void;
 };
@@ -204,7 +204,7 @@ export function createContactImport(host: ContactImportHost) {
 	let refreshing = $state(false);
 	let error = $state<ImportError | null>(null);
 	let refreshFailed = $state(false);
-	let result = $state<ImportResult | null>(null);
+	let result = $state<ImportReply | null>(null);
 	/** The rows the commit carried, kept so the completion can state what it did. */
 	let committedBlankPhones = $state(0);
 	let committedSkipped = $state(0);

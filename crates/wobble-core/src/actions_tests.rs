@@ -310,6 +310,21 @@ fn each_kind_tells_sync_what_to_do() {
     }
 }
 
+/// A read listed as anything else would wake Sync on every page load, and would show nothing
+/// when the remembered Worksite is gone.
+#[test]
+fn loading_a_worksite_is_a_read_and_deleting_one_pauses_sync() {
+    for (action, effect) in [
+        ("loadDataset", Effect::Read),
+        ("countWorkers", Effect::Read),
+        ("readRuntime", Effect::Read),
+        ("changeWorksite", Effect::Save),
+        ("deleteWorksite", Effect::ReplacesData),
+    ] {
+        assert_eq!(action_effect(action), Some(effect), "{action}");
+    }
+}
+
 #[test]
 #[should_panic(expected = "is listed as a read, but it wrote")]
 fn a_read_that_writes_fails_its_test() {

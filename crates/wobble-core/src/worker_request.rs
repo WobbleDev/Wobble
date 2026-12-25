@@ -1,525 +1,120 @@
-//! Worker request decoding: turns update and patch JSON bodies into typed, validated changes.
+//! Worker domain validation: normalizes and checks typed Worker updates and changes.
+
+use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::domain::assessment::AssessmentOption;
 use crate::domain::worker_text::is_worker_name;
+pub use crate::domain::worker_text::WorkerTextField;
 use crate::phone::{normalize_phone, phone_for_whole_record_update};
 use crate::serialization::{
-    is_agitation_ids, is_language_ids, is_worker_attribute_value, is_worker_email, is_worker_update,
+    is_worker_attribute_value, is_worker_attribute_values, is_worker_email, is_worker_notes,
 };
+use crate::service::WorkerUpdate;
 
-/// `invalidWorkerUpdateMessage`: shared by the create and update routes.
-const INVALID_WORKER_UPDATE_MESSAGE: &str = "Request must contain valid editable worker fields.";
+/// Shared refusal for a whole-record create or save whose values fail domain checks.
+pub const INVALID_WORKER_UPDATE_MESSAGE: &str =
+    "Request must contain valid editable worker fields.";
 
-/// `WorkerUpdateDecodeResult`: a validated update, or the one shared message.
-#[derive(Debug, PartialEq)]
-pub enum WorkerUpdateDecode {
-    /// The update, with name, email, and phone trim-normalized.
-    Ok { update: Value },
-    /// The payload was not a valid worker update.
-    Invalid { message: String },
-}
-
-pub use crate::domain::worker_text::WorkerTextField;
-
-/// Which Note change a `field: "notes"` patch asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerNoteAction {
-    Add,
-    Edit,
-    Delete,
-}
-
-impl WorkerNoteAction {
-    /// The action a patch names, or `None` for anything else.
-    pub fn from_action(action: &str) -> Option<Self> {
-        match action {
-            "add" => Some(WorkerNoteAction::Add),
-            "edit" => Some(WorkerNoteAction::Edit),
-            "delete" => Some(WorkerNoteAction::Delete),
-            _ => None,
-        }
-    }
-}
-
-/// Which Relationship change a `field: "relationships"` patch asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerRelationshipAction {
-    Add,
-    Remove,
-}
-
-impl WorkerRelationshipAction {
-    /// The action a patch names, or `None` for anything else.
-    pub fn from_action(action: &str) -> Option<Self> {
-        match action {
-            "add" => Some(WorkerRelationshipAction::Add),
-            "remove" => Some(WorkerRelationshipAction::Remove),
-            _ => None,
-        }
-    }
-}
-
-/// Which Agitation change a `field: "agitations"` patch with an `action` asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkerAgitationAction {
-    Assign,
-    Unassign,
-}
-
-impl WorkerAgitationAction {
-    /// The action a patch names, or `None` for anything else.
-    pub fn from_action(action: &str) -> Option<Self> {
-        match action {
-            "assign" => Some(WorkerAgitationAction::Assign),
-            "unassign" => Some(WorkerAgitationAction::Unassign),
-            _ => None,
-        }
-    }
-}
-
-/// `WorkerPatch`: the one shape `dispatchWorkerPatch` expects.
-#[derive(Debug, PartialEq)]
-pub enum WorkerPatch {
-    Assessment {
-        value: AssessmentOption,
-    },
-    Agitations {
-        value: Vec<String>,
-    },
-    /// One Agitation assigned or unassigned: its id, already proved a non-empty string.
-    Agitation {
-        action: WorkerAgitationAction,
-        value: String,
-    },
-    Languages {
-        value: Vec<String>,
-    },
-    Attribute {
-        attribute_id: String,
-        value: Value,
-    },
-    /// One free-text field, already trimmed and validated.
-    Text {
-        field: WorkerTextField,
-        value: String,
-    },
-    /// One Note change, with the action's own normalized payload: `{text}`
-    /// for Add, `{id}` for Delete, and the whole Note for Restore.
-    Note {
-        action: WorkerNoteAction,
-        value: Value,
-    },
-    /// One Relationship change: the other Worker's id, already proved a non-empty
-    /// string. The core normalizes the pair, so both directions name the same row.
-    Relationship {
-        action: WorkerRelationshipAction,
-        value: String,
-    },
-}
-
-/// `WorkerPatchDecodeResult`.
-#[derive(Debug, PartialEq)]
-pub enum WorkerPatchDecode {
-    Ok { patch: WorkerPatch },
-    Invalid { message: String },
-}
-
-/// `decodeWorkerUpdate`: validates an untrusted update against the Worksite's
-/// Attribute definitions, then trims the free-text fields.
-pub fn decode_worker_update(value: &Value, attributes: &[Value]) -> WorkerUpdateDecode {
-    if !is_worker_update(value, attributes) {
-        return WorkerUpdateDecode::Invalid {
-            message: INVALID_WORKER_UPDATE_MESSAGE.to_owned(),
-        };
-    }
-
-    let mut update = value.clone();
-    if let Some(fields) = update.as_object_mut() {
-        // The guard above proved each of these is a string. Phone additionally keeps a
-        // clean number in its stored shape; anything else stays trimmed, because a
-        // Worker whose stored Phone predates the format must remain editable.
-        for field in WorkerTextField::ALL {
-            let key = field.key();
-            let text = fields.get(key).and_then(Value::as_str).unwrap_or_default();
-            let normalized = match field {
-                WorkerTextField::Phone => phone_for_whole_record_update(text),
-                _ => text.trim().to_owned(),
-            };
-            fields.insert(key.to_owned(), Value::String(normalized));
-        }
-    }
-
-    WorkerUpdateDecode::Ok { update }
-}
-
-/// `hasOnlyKeys`: every key of the payload is allowed. A non-object (an array,
-/// which the patch decoder accepts at the top) has no keys, so it passes.
-fn has_only_keys(payload: &Value, allowed: &[&str]) -> bool {
-    match payload {
-        Value::Object(fields) => fields.keys().all(|key| allowed.contains(&key.as_str())),
-        _ => true,
-    }
-}
-
-/// The strings of a validated id list (non-empty strings, unique).
-fn id_list(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .map(|ids| {
-            ids.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Every rejection of a free-text field patch that is not about the value itself.
-const INVALID_TEXT_FIELD_MESSAGE: &str = "Request must include a field and value.";
-
-/// The refusal of a Phone value the strict field patch cannot store.
+/// Refusal for a Phone value the strict field edit cannot store.
 const INVALID_PHONE_MESSAGE: &str = "Worker phone must be a 10-digit US or Canada number.";
 
-/// `decodeWorkerTextPatch`: one of the Worker's free-text fields, trimmed and, for
-/// Name, Email and Phone, validated. Email may be emptied; a Name may not be, and a
-/// Phone is empty or a complete number stored formatted.
-fn decode_worker_text_patch(value: &Value) -> WorkerPatchDecode {
-    let invalid = || WorkerPatchDecode::Invalid {
-        message: INVALID_TEXT_FIELD_MESSAGE.to_owned(),
-    };
+/// True when every string is distinct.
+fn has_unique_strings(items: &[String]) -> bool {
+    let mut seen = HashSet::with_capacity(items.len());
+    items.iter().all(|item| seen.insert(item.as_str()))
+}
 
-    if !has_only_keys(value, &["field", "value"]) {
-        return invalid();
+/// Validates and normalizes a whole-record Worker update against the Worksite's Attribute
+/// definitions: checks Attributes, Agitations, Languages, Relationships and Notes, then trims
+/// free-text fields and normalizes a clean Phone number while preserving legacy Phone text.
+pub fn normalize_worker_update(
+    mut update: WorkerUpdate,
+    attributes: &[Value],
+) -> Result<WorkerUpdate, &'static str> {
+    if !is_worker_attribute_values(&update.attributes, attributes)
+        || validate_agitation_ids(&update.agitations).is_err()
+        || validate_language_ids(&update.languages).is_err()
+        || !has_unique_strings(&update.relationships)
+        || !is_worker_notes(&update.notes)
+    {
+        return Err(INVALID_WORKER_UPDATE_MESSAGE);
     }
 
-    let Some(field) = value
-        .get("field")
-        .and_then(Value::as_str)
-        .and_then(WorkerTextField::from_field)
-    else {
-        return invalid();
-    };
-    let Some(text) = value.get("value").and_then(Value::as_str) else {
-        return invalid();
-    };
+    update.name = update.name.trim().to_owned();
+    update.email = update.email.trim().to_owned();
+    update.phone = phone_for_whole_record_update(&update.phone);
+    Ok(update)
+}
 
-    let text = text.trim();
-
+/// Trims and validates one free-text field edit. Email may be emptied; Name may not be, and
+/// Phone is empty or a 10-digit US/Canada number stored formatted.
+pub fn validate_text_field(field: WorkerTextField, value: &str) -> Result<String, &'static str> {
+    let text = value.trim();
     match field {
-        WorkerTextField::Name if !is_worker_name(text) => WorkerPatchDecode::Invalid {
-            message: "Worker name cannot be empty.".to_owned(),
-        },
-        WorkerTextField::Email if !is_worker_email(text) => WorkerPatchDecode::Invalid {
-            message: "Worker email must look like an email address.".to_owned(),
-        },
-        WorkerTextField::Phone => match normalize_phone(text) {
-            Some(value) => WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Text { field, value },
-            },
-            None => WorkerPatchDecode::Invalid {
-                message: INVALID_PHONE_MESSAGE.to_owned(),
-            },
-        },
-        _ => WorkerPatchDecode::Ok {
-            patch: WorkerPatch::Text {
-                field,
-                value: text.to_owned(),
-            },
-        },
+        WorkerTextField::Name if !is_worker_name(text) => Err("Worker name cannot be empty."),
+        WorkerTextField::Email if !is_worker_email(text) => {
+            Err("Worker email must look like an email address.")
+        }
+        WorkerTextField::Phone => normalize_phone(text).ok_or(INVALID_PHONE_MESSAGE),
+        _ => Ok(text.to_owned()),
     }
 }
 
-/// Every rejection of a Note patch that is not about its text.
-const INVALID_NOTE_PATCH_MESSAGE: &str = "Request must include a valid note change.";
-
-/// `decodeWorkerNotePatch`: one Note change. Add takes `{text}` and
-/// trims the text; Delete takes `{id}`; Restore takes a whole Note, whose id and
-/// `timestamp` it puts back as they were. The core mints the Note's id, its
-/// `timestamp` and, on an edit, its `editedAt`.
-fn decode_worker_note_patch(payload: &Value) -> WorkerPatchDecode {
-    let invalid = || WorkerPatchDecode::Invalid {
-        message: INVALID_NOTE_PATCH_MESSAGE.to_owned(),
-    };
-
-    if !has_only_keys(payload, &["field", "action", "value"]) {
-        return invalid();
-    }
-
-    let Some(action) = payload
-        .get("action")
-        .and_then(Value::as_str)
-        .and_then(WorkerNoteAction::from_action)
-    else {
-        return invalid();
-    };
-    let Some(value) = payload.get("value").and_then(Value::as_object) else {
-        return invalid();
-    };
-
-    match action {
-        WorkerNoteAction::Add => {
-            if value.keys().any(|key| !matches!(key.as_str(), "text")) {
-                return invalid();
-            }
-
-            let Some(text) = value.get("text").and_then(Value::as_str) else {
-                return invalid();
-            };
-            let text = text.trim();
-            if text.is_empty() {
-                return WorkerPatchDecode::Invalid {
-                    message: "A note needs text.".to_owned(),
-                };
-            }
-
-            WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Note {
-                    action,
-                    value: serde_json::json!({ "text": text }),
-                },
-            }
-        }
-        WorkerNoteAction::Edit => {
-            if value
-                .keys()
-                .any(|key| !matches!(key.as_str(), "id" | "text"))
-            {
-                return invalid();
-            }
-
-            let Some(id) = value
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty())
-            else {
-                return invalid();
-            };
-            let Some(text) = value.get("text").and_then(Value::as_str) else {
-                return invalid();
-            };
-            let text = text.trim();
-            if text.is_empty() {
-                return WorkerPatchDecode::Invalid {
-                    message: "A note needs text.".to_owned(),
-                };
-            }
-
-            WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Note {
-                    action,
-                    value: serde_json::json!({ "id": id, "text": text }),
-                },
-            }
-        }
-        WorkerNoteAction::Delete => {
-            if value.keys().any(|key| key.as_str() != "id") {
-                return invalid();
-            }
-
-            let Some(id) = value.get("id").and_then(Value::as_str) else {
-                return invalid();
-            };
-            if id.is_empty() {
-                return invalid();
-            }
-
-            WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Note {
-                    action,
-                    value: serde_json::json!({ "id": id }),
-                },
-            }
-        }
+/// Trims and validates Note text.
+pub fn validate_note_text(text: &str) -> Result<String, &'static str> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        Err("A note needs text.")
+    } else {
+        Ok(trimmed.to_owned())
     }
 }
 
-/// Every rejection of a Relationship patch that is not about its pair.
-const INVALID_RELATIONSHIP_PATCH_MESSAGE: &str =
-    "Request must include a valid relationship change.";
-
-/// `decodeWorkerRelationshipPatch`: one Relationship change, either direction. The
-/// payload is the other Worker's id; whether that Worker exists, is not this one and
-/// is not already related is the service's business, judged against the Worksite.
-fn decode_worker_relationship_patch(payload: &Value) -> WorkerPatchDecode {
-    let invalid = || WorkerPatchDecode::Invalid {
-        message: INVALID_RELATIONSHIP_PATCH_MESSAGE.to_owned(),
-    };
-
-    if !has_only_keys(payload, &["field", "action", "value"]) {
-        return invalid();
-    }
-
-    let Some(action) = payload
-        .get("action")
-        .and_then(Value::as_str)
-        .and_then(WorkerRelationshipAction::from_action)
-    else {
-        return invalid();
-    };
-    let Some(value) = payload.get("value").and_then(Value::as_object) else {
-        return invalid();
-    };
-    if value.keys().any(|key| key.as_str() != "id") {
-        return invalid();
-    }
-    let Some(id) = value
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-    else {
-        return invalid();
-    };
-
-    WorkerPatchDecode::Ok {
-        patch: WorkerPatch::Relationship {
-            action,
-            value: id.to_owned(),
-        },
+/// Ensures an identifier carried by a field change is non-empty.
+pub fn validate_non_empty_id<'a>(
+    id: &'a str,
+    message: &'static str,
+) -> Result<&'a str, &'static str> {
+    if id.is_empty() {
+        Err(message)
+    } else {
+        Ok(id)
     }
 }
 
-/// `decodeWorkerAgitationPatch`: one Agitation assigned or unassigned, as
-/// `{ field, action, value: { id } }`. Whether that Agitation belongs to this Worksite is
-/// the service's business.
-fn decode_worker_agitation_patch(payload: &Value) -> WorkerPatchDecode {
-    let invalid = || WorkerPatchDecode::Invalid {
-        message: "Request must include a valid agitation change.".to_owned(),
-    };
-
-    if !has_only_keys(payload, &["field", "action", "value"]) {
-        return invalid();
-    }
-
-    let Some(action) = payload
-        .get("action")
-        .and_then(Value::as_str)
-        .and_then(WorkerAgitationAction::from_action)
-    else {
-        return invalid();
-    };
-    let Some(value) = payload.get("value").and_then(Value::as_object) else {
-        return invalid();
-    };
-    if value.keys().any(|key| key.as_str() != "id") {
-        return invalid();
-    }
-    let Some(id) = value
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-    else {
-        return invalid();
-    };
-
-    WorkerPatchDecode::Ok {
-        patch: WorkerPatch::Agitation {
-            action,
-            value: id.to_owned(),
-        },
+/// Agitation ids must be non-empty and unique.
+pub fn validate_agitation_ids(ids: &[String]) -> Result<(), &'static str> {
+    if ids.iter().all(|id| !id.is_empty()) && has_unique_strings(ids) {
+        Ok(())
+    } else {
+        Err("Invalid agitations value.")
     }
 }
 
-/// `decodeWorkerPatch`: routes an untrusted patch to its kind, keeping each
-/// kind's rejection message byte-identical to the route it replaced.
-pub fn decode_worker_patch(value: &Value, attributes: &[Value]) -> WorkerPatchDecode {
-    if !value.is_object() && !value.is_array() {
-        return WorkerPatchDecode::Invalid {
-            message: "Request must include a patch object.".to_owned(),
-        };
+/// Language ids must be non-empty and unique.
+pub fn validate_language_ids(ids: &[String]) -> Result<(), &'static str> {
+    if ids.iter().all(|id| !id.is_empty()) && has_unique_strings(ids) {
+        Ok(())
+    } else {
+        Err("Invalid languages value.")
     }
+}
 
-    match value.get("field").and_then(Value::as_str) {
-        Some(field) if WorkerTextField::from_field(field).is_some() => {
-            decode_worker_text_patch(value)
-        }
-        Some("notes") => decode_worker_note_patch(value),
-        Some("relationships") => decode_worker_relationship_patch(value),
-        Some("assessment") => {
-            if !has_only_keys(value, &["field", "value"]) {
-                return WorkerPatchDecode::Invalid {
-                    message: "Assessment patch must contain only the field and value.".to_owned(),
-                };
-            }
-
-            let assessment = value
-                .get("value")
-                .and_then(Value::as_str)
-                .and_then(AssessmentOption::parse);
-            match assessment {
-                Some(assessment) => WorkerPatchDecode::Ok {
-                    patch: WorkerPatch::Assessment { value: assessment },
-                },
-                None => WorkerPatchDecode::Invalid {
-                    message: "Invalid assessment value.".to_owned(),
-                },
-            }
-        }
-        Some("agitations") if value.get("action").is_some() => decode_worker_agitation_patch(value),
-        Some("agitations") => {
-            let valid = value.get("value").is_some_and(is_agitation_ids);
-            if !has_only_keys(value, &["field", "value"]) || !valid {
-                return WorkerPatchDecode::Invalid {
-                    message: "Invalid agitations value.".to_owned(),
-                };
-            }
-
-            WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Agitations {
-                    value: value.get("value").map(id_list).unwrap_or_default(),
-                },
-            }
-        }
-        Some("languages") => {
-            let valid = value.get("value").is_some_and(is_language_ids);
-            if !has_only_keys(value, &["field", "value"]) || !valid {
-                return WorkerPatchDecode::Invalid {
-                    message: "Invalid languages value.".to_owned(),
-                };
-            }
-
-            WorkerPatchDecode::Ok {
-                patch: WorkerPatch::Languages {
-                    value: value.get("value").map(id_list).unwrap_or_default(),
-                },
-            }
-        }
-        _ => {
-            if !has_only_keys(value, &["attributeId", "value"]) {
-                return WorkerPatchDecode::Invalid {
-                    message: "Request must include an attribute ID and value.".to_owned(),
-                };
-            }
-
-            let Some(attribute_id) = value.get("attributeId").and_then(Value::as_str) else {
-                return WorkerPatchDecode::Invalid {
-                    message: "Request must include an attribute ID and value.".to_owned(),
-                };
-            };
-            let Some(attribute_value) = value.get("value") else {
-                return WorkerPatchDecode::Invalid {
-                    message: "Request must include an attribute ID and value.".to_owned(),
-                };
-            };
-
-            let attribute = attributes.iter().find(|candidate| {
-                candidate.get("id").and_then(Value::as_str) == Some(attribute_id)
-            });
-            match attribute {
-                Some(attribute) if is_worker_attribute_value(attribute_value, attribute) => {
-                    WorkerPatchDecode::Ok {
-                        patch: WorkerPatch::Attribute {
-                            attribute_id: attribute_id.to_owned(),
-                            value: attribute_value.clone(),
-                        },
-                    }
-                }
-                _ => WorkerPatchDecode::Invalid {
-                    message: format!("Invalid value for worker attribute \"{attribute_id}\"."),
-                },
-            }
-        }
+/// Validates a single Attribute value against the Worksite's Attribute definitions.
+pub fn validate_attribute_value(
+    attribute_id: &str,
+    value: &Value,
+    attributes: &[Value],
+) -> Result<(), String> {
+    let attribute = attributes
+        .iter()
+        .find(|candidate| candidate.get("id").and_then(Value::as_str) == Some(attribute_id));
+    match attribute {
+        Some(attribute) if is_worker_attribute_value(value, attribute) => Ok(()),
+        _ => Err(format!(
+            "Invalid value for worker attribute \"{attribute_id}\"."
+        )),
     }
 }
 

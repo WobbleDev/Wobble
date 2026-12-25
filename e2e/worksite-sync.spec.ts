@@ -276,7 +276,7 @@ test('Settings Privacy Used by badge switches Active Worksite and opens Configur
 	});
 	expect(enabled.ok()).toBe(true);
 	const created = await call(request, 'createWorksite');
-	expect(created.status()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite: second } = (await created.json()) as {
 		worksite: { id: string; name: string };
 	};
@@ -319,7 +319,7 @@ test('restored replace join with unlinked Dropbox links then replaces without mi
 	const { ticket } = (await invited.json()) as { ticket: string };
 
 	const created = await call(request, 'createWorksite');
-	expect(created.status()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite: second } = (await created.json()) as {
 		worksite: { id: string; name: string };
 	};
@@ -503,7 +503,7 @@ test('join activation failure retries without repeating join and keeps the origi
 	await onCall(page, 'chooseWorksite', async (route) => {
 		activateAttempts += 1;
 		if (activateAttempts === 1) {
-			await route.fulfill({ status: 503, body: 'Activation unavailable' });
+			await route.fulfill({ json: { code: 'unexpected', message: 'Activation unavailable' } });
 			return;
 		}
 		await route.fallback();
@@ -653,7 +653,7 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	const { ticket } = (await invited.json()) as { ticket: string };
 
 	const created = await call(request, 'createWorksite');
-	expect(created.status()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite: second } = (await created.json()) as {
 		worksite: { id: string; name: string };
 	};

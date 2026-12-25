@@ -21,7 +21,7 @@ test('sets the committee coverage goal in Configuration and persists it', async 
 
 	await expect
 		.poll(async () => {
-			const response = await call(request, 'readWorksite');
+			const response = await call(request, 'loadDataset');
 			return (await response.json()).worksite.committeeGoal;
 		})
 		.toBe(3);

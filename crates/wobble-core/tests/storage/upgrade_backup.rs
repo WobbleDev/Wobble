@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::common::http::request;
+use crate::common::http::{load_dataset, run};
 use crate::common::{remove_database, temp_db_path, upgrade_backups_beside};
 use rusqlite::types::Value as Cell;
 use rusqlite::Connection;
@@ -209,12 +209,6 @@ fn write_v28(path: &str) -> Vec<String> {
     rows
 }
 
-fn get(app: &App, path: &str) -> Value {
-    let reply = app.handle(&request("GET", path, Some(WORKSITE), None), &RandomId);
-    assert_eq!(reply.status, 200, "{path}: {}", reply.body);
-    reply.body
-}
-
 #[test]
 fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
     let folder = Folder::new("upgrade");
@@ -239,19 +233,16 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
 
     // The app reads it all back, with sync off, and reopening writes no second backup.
     let app = App::open_keyed(&path, Some(&installation_key()));
-    let dataset = get(&app, "/api/dataset");
+    let dataset = load_dataset(&app, Some(WORKSITE), &RandomId);
     assert_eq!(dataset["workers"].as_array().unwrap().len(), 2);
     assert_eq!(dataset["worksite"]["name"], json!("Upgrade Fixture"));
-    let done = |action: &str, input: Value| match call(&app, action, input) {
-        Reply::Done { value, .. } => value,
-        failed => panic!("{action} failed: {failed:?}"),
-    };
-    let views = done("listViews", Value::Null);
+    let views = run(&app, "listViews", Value::Null, Some(WORKSITE), &RandomId);
     assert_eq!(views[0]["name"], json!("By name"));
-    let draft = done("readDraft", json!({ "id": "worker-rosalind" }));
+    let id = json!({ "id": "worker-rosalind" });
+    let draft = run(&app, "readDraft", id, Some(WORKSITE), &RandomId);
     assert_eq!(draft["pendingNote"]["text"], json!("half a note"));
-    let sync_status = done("syncStatus", Value::Null);
-    assert_eq!(sync_status["mode"], json!("off"));
+    let sync = run(&app, "syncStatus", Value::Null, Some(WORKSITE), &RandomId);
+    assert_eq!(sync["mode"], json!("off"));
     drop(app);
     assert_eq!(upgrade_backups_beside(&path), backups);
 }
@@ -455,7 +446,7 @@ fn an_unsupported_backup_is_named_as_such_and_changes_nothing() {
             matches!(&reply, Reply::Failed(failure) if failure.code == code),
             "v{version}: {reply:?}"
         );
-        get(&app, "/api/dataset");
+        load_dataset(&app, Some(WORKSITE), &RandomId);
         drop(app);
         assert!(contents(&folder) == before, "v{version}: a file changed");
     }

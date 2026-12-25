@@ -8,10 +8,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use wobble_core::db::{open_seeded_legacy_fixture, Db};
+use wobble_core::actions::fixtures::dispatch;
+use wobble_core::db::open_seeded_legacy_fixture;
 use wobble_core::handle::{App, Response};
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 use crate::common::http::request;
 use crate::common::{remove_database, temp_db_path};
@@ -64,11 +64,10 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
 
     let ids = CounterId::new();
     let db = open_seeded_legacy_fixture(&db_path, &ids).expect("seeded file-backed database opens");
-    let worksite_id = first_worksite_id(&db);
 
     let mut fixtures = Vec::new();
-    let mut record = |method: &str, path: &str, worksite: Option<&str>, body: Option<Value>| {
-        let req = request(method, path, worksite, body.clone());
+    let mut record = |method: &str, path: &str, body: Option<Value>| {
+        let req = request(method, path, None, body.clone());
         let resp = dispatch(&db, &req, &ids);
         assert!(
             (200..=299).contains(&resp.status),
@@ -83,122 +82,25 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
             path: path.to_owned(),
             request_body: body.unwrap_or(Value::Null),
             status: resp.status,
-            body: reply.clone(),
+            body: reply,
         });
-        reply
     };
 
-    record("GET", "/api/worksite/counts", None, None);
-    record("GET", "/api/worksite", Some(&worksite_id), None);
-    record("POST", "/api/worksite", None, Some(json!({})));
-    record("GET", "/api/dataset", Some(&worksite_id), None);
-    record("GET", "/api/settings", None, None);
-    record(
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "dark" })),
-    );
-    record("DELETE", "/api/settings", None, None);
-    record("GET", "/api/auto-backup", None, None);
+    record("GET", "/api/settings", None);
+    record("PUT", "/api/settings", Some(json!({ "theme": "dark" })));
+    record("DELETE", "/api/settings", None);
+    record("GET", "/api/auto-backup", None);
     record(
         "PUT",
         "/api/auto-backup",
-        None,
         Some(json!({ "enabled": true, "frequency": "daily" })),
     );
     record(
         "POST",
         "/api/auto-backup/run",
-        None,
         Some(json!({ "force": false })),
     );
-    record("GET", "/api/runtime", None, None);
-    record("GET", "/api/data-file", None, None);
-    let added = record(
-        "POST",
-        "/api/workers",
-        Some(&worksite_id),
-        Some(json!({ "name": "Ada Lovelace" })),
-    );
-    // Setup, not examples: Agitations, Languages, Configuration preview/abbreviations and
-    // Attributes are actions, which this file does not record.
-    for (method, path, body) in [
-        ("POST", "/api/agitations", json!({ "text": "Scheduling" })),
-        ("POST", "/api/languages", json!({ "name": "Spanish" })),
-    ] {
-        let request = request(method, path, Some(&worksite_id), Some(body));
-        wobble_core::actions::fixtures::dispatch(&db, &request, &ids);
-    }
-    // The Attribute edit needs an answer to choose. Adding one is setup, not an example:
-    // the frontend spec makes its own.
-    let answer_id = "department-nursing";
-    let mut attributes = dispatch(
-        &db,
-        &request("GET", "/api/dataset", Some(&worksite_id), None),
-        &ids,
-    )
-    .body["attributes"]
-        .take();
-    attributes[0]["options"] = json!([{ "id": answer_id, "value": "Nursing" }]);
-    let attribute_id = attributes[0]["id"].clone();
-    let saved = wobble_core::actions::fixtures::dispatch(
-        &db,
-        &request(
-            "PUT",
-            "/api/attributes",
-            Some(&worksite_id),
-            Some(attributes),
-        ),
-        &ids,
-    );
-    assert_eq!(saved.status, 200, "{}", saved.body);
-
-    let worker_path = format!(
-        "/api/workers/{}",
-        added["worker"]["id"].as_str().expect("the added Worker")
-    );
-    record(
-        "PATCH",
-        &worker_path,
-        Some(&worksite_id),
-        Some(json!({ "attributeId": attribute_id, "value": answer_id })),
-    );
-    record(
-        "PATCH",
-        &worker_path,
-        Some(&worksite_id),
-        Some(json!({ "field": "assessment", "value": "Supporter" })),
-    );
-    // The edit to undo is setup, not an example. Its number depends on what else the process
-    // has saved, so the fixture names it 1, as a database's first edit is.
-    let renamed = dispatch(
-        &db,
-        &request(
-            "PATCH",
-            &worker_path,
-            Some(&worksite_id),
-            Some(json!({ "field": "name", "value": "Ada Byron" })),
-        ),
-        &ids,
-    );
-    let edit: u64 = renamed
-        .headers
-        .iter()
-        .find(|(name, _)| name == "x-wobble-edit")
-        .and_then(|(_, id)| id.parse().ok())
-        .expect("the saved edit's number");
-    record("POST", "/api/undo", None, Some(json!({ "edit": edit })));
-    let assess = json!({ "id": added["worker"]["id"], "field": "assessment", "value": "Leader" });
-    record(
-        "POST",
-        "/api/workers/batch",
-        Some(&worksite_id),
-        Some(json!({ "patches": [assess] })),
-    );
-
-    let undone = fixtures.iter_mut().find(|f| f.path == "/api/undo");
-    undone.expect("the Undo example").request_body = json!({ "edit": 1 });
+    record("GET", "/api/data-file", None);
 
     drop(db);
     remove_database(&db_path);
@@ -206,30 +108,13 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     fixtures
 }
 
-fn first_worksite_id(db: &Db) -> String {
-    db.conn()
-        .query_row(
-            "SELECT id FROM worksites ORDER BY rowid LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .expect("seeded worksite exists")
-}
-
-/// One error reply of each kind: a validation error, a missing record, a conflict, a locked
-/// database and a database from a newer version.
+/// The error replies of a locked database and of a database from a newer version.
 fn capture_refusals() -> Vec<ResponseFixture> {
     let db_path = temp_db_path("contract-refusals.sqlite");
     remove_database(&db_path);
 
     let ids = CounterId::new();
     let db = open_seeded_legacy_fixture(&db_path, &ids).expect("seeded file-backed database opens");
-    let worksite_id = first_worksite_id(&db);
-    let send = |method: &str, path: &str, body: Value| {
-        let req = request(method, path, Some(&worksite_id), Some(body));
-        dispatch(&db, &req, &ids)
-    };
-
     let mut fixtures = Vec::new();
     let mut keep = |method: &str, path: &str, body: Value, status: u16, resp: Response| {
         assert_eq!(resp.status, status, "{method} {path}: {}", resp.body);
@@ -242,27 +127,6 @@ fn capture_refusals() -> Vec<ResponseFixture> {
         });
     };
 
-    let added = send("POST", "/api/workers", json!({ "name": "Ada Lovelace" }));
-    let worker_path = format!(
-        "/api/workers/{}",
-        added.body["worker"]["id"]
-            .as_str()
-            .expect("the added Worker")
-    );
-    let body = json!({ "field": "attribute", "attributeId": "department", "value": "" });
-    let resp = send("PATCH", &worker_path, body.clone());
-    keep("PATCH", &worker_path, body, 400, resp);
-
-    // No edit is numbered 0.
-    let body = json!({ "edit": 0 });
-    let resp = send("POST", "/api/undo", body.clone());
-    keep("POST", "/api/undo", body, 409, resp);
-
-    let path = "/api/workers/no-such-worker";
-    let body = json!({ "field": "assessment", "value": "Supporter" });
-    let resp = send("PATCH", path, body.clone());
-    keep("PATCH", path, body, 404, resp);
-
     // Mark the file as written by a newer version, then meet it as the app does at start-up.
     db.conn()
         .execute(
@@ -273,8 +137,8 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     drop(db);
     let app = App::locked(&db_path);
 
-    let resp = app.handle(&request("GET", "/api/dataset", None, None), &ids);
-    keep("GET", "/api/dataset", Value::Null, 423, resp);
+    let resp = app.handle(&request("GET", "/api/settings", None, None), &ids);
+    keep("GET", "/api/settings", Value::Null, 423, resp);
 
     remove_database(&db_path);
     fixtures
