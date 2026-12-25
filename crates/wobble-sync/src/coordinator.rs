@@ -16,6 +16,8 @@ struct Running {
     unlocked: bool,
     stopped: bool,
     tasks: JoinSet<()>,
+    /// The retry of held changes. Apart from `tasks`, which counts the workers.
+    retry: JoinSet<()>,
 }
 pub struct SyncCoordinator<H> {
     host: H,
@@ -85,6 +87,7 @@ impl<H: Host> SyncCoordinator<H> {
     pub async fn quiesce(&self) -> Quiesced<'_, H> {
         let mut state = self.running.lock().await;
         state.tasks.shutdown().await;
+        state.retry.shutdown().await;
         if let Some(tor) = &self.tor {
             let _ = tor.drain().await;
         }
@@ -134,19 +137,23 @@ impl<H: Host> SyncCoordinator<H> {
 impl<H: Host> Quiesced<'_, H> {
     fn spawn_workers(&mut self) -> Result<()> {
         if self.state.unlocked && !self.state.stopped {
-            // An update may let this build read what an earlier one had to hold. Before the
-            // workers start, so it happens even with nothing new to fetch.
-            let host = &self.owner.host;
-            for site in host.with_db(|db| list_synced_worksites(db.conn()))? {
-                let ws = site.worksite_id;
-                // A failure leaves them held for the next apply or unlock.
-                if host
-                    .with_db(|db| retry_held_envelopes_on_db(db, &ws))
-                    .unwrap_or(false)
-                {
-                    host.sync_updated(&ws);
+            // An update may let this build read what an earlier one had to hold. Here and not
+            // in a worker, so it happens for a Worksite with none. A task, because it can take
+            // seconds and the caller may be an unlock waiting to reply.
+            let host = self.owner.host.clone();
+            let sites = host.with_db(|db| list_synced_worksites(db.conn()))?;
+            self.state.retry.spawn(async move {
+                for site in sites {
+                    let ws = site.worksite_id;
+                    // A failure leaves them held for the next apply or unlock.
+                    if host
+                        .with_db(|db| retry_held_envelopes_on_db(db, &ws))
+                        .unwrap_or(false)
+                    {
+                        host.sync_updated(&ws);
+                    }
                 }
-            }
+            });
             if let Some(tor) = &self.owner.tor {
                 for site in self
                     .owner

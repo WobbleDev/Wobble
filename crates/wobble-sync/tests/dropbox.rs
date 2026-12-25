@@ -1208,8 +1208,7 @@ async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
     .expect("test timed out");
 }
 
-#[tokio::test]
-async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
+async fn held_is_applied_after_the_unlock_reply(linked: bool) {
     timeout(Duration::from_secs(10), async {
         let s = Server::start().await;
         let (a, b) = (Peer::new("a"), Peer::new("b"));
@@ -1229,14 +1228,33 @@ async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
             Ok(())
         })
         .unwrap();
-        let cb = b.coordinator(&s);
+        let cb = if linked {
+            b.coordinator(&s)
+        } else {
+            // Dropbox not linked: the Worksite has no worker.
+            SyncCoordinator::new(b.clone(), |_, _| Ok(None))
+        };
         cb.start_after_unlock().await.unwrap();
+        // This test's runtime has one thread, so nothing spawned has run yet: the unlock
+        // answered without waiting for what is held.
+        assert_eq!(b.held(), 1);
+        assert_eq!(cb.worker_count().await, usize::from(linked));
+        until(|| b.held() == 0).await;
         assert_eq!(b.name(), "Held");
-        assert_eq!(b.held(), 0);
         cb.shutdown().await.unwrap();
     })
     .await
     .expect("test timed out");
+}
+
+#[tokio::test]
+async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
+    held_is_applied_after_the_unlock_reply(true).await;
+}
+
+#[tokio::test]
+async fn what_was_held_is_tried_again_for_a_worksite_with_no_worker() {
+    held_is_applied_after_the_unlock_reply(false).await;
 }
 
 #[tokio::test]
