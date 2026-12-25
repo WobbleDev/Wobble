@@ -59,7 +59,9 @@
 	const activeWorksite = getActiveWorksite();
 	const draftState = new ConfigurationDraftState(
 		untrack(() => ({
-			attributes,
+			get attributes() {
+				return attributes;
+			},
 			agitations,
 			languages,
 			worksite,

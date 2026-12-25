@@ -522,6 +522,38 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
 }
 
 #[test]
+fn a_save_that_never_saw_a_stored_attribute_is_refused_instead_of_deleting_it() {
+    let (db, ids) = seeded();
+    let role = json!({ "id": "role", "name": "Role", "kind": "category", "options": [] });
+    let note = json!({ "id": "note", "name": "Note", "kind": "text", "options": [] });
+    expect_done(save_attributes_call(&db, &ids, None, json!([role, note])));
+    let save = |attributes: Value, known: Value| {
+        call(
+            &db,
+            Call {
+                action: "saveAttributes".to_owned(),
+                input: json!({ "attributes": attributes, "known": known }),
+                worksite: None,
+                locale: None,
+            },
+            &ids,
+        )
+    };
+    let stored =
+        || dispatch(&db, &request("loadDataset", "", None), &ids).body["attributes"].clone();
+    let before = stored();
+
+    let refused = expect_failed(save(json!([role]), json!(["role"])));
+    assert_eq!(refused.code, "stale_configuration_preview");
+    assert_eq!(stored(), before);
+
+    // The page that knows it may keep it, or remove it.
+    expect_done(save(json!([note, role]), json!(["role"])));
+    expect_done(save(json!([role]), json!(["role", "note"])));
+    assert_eq!(stored().as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn invalid_hierarchies_are_refused_through_the_request_boundary_without_writes() {
     let (db, ids) = seeded();
     expect_done(save_attributes_call(

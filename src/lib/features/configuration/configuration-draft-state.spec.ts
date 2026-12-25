@@ -12,6 +12,7 @@ import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { UnsavedChanges } from '#lib/shared/app/unsaved-changes.svelte.ts';
 import { scriptFetch } from '#lib/testing/http.ts';
+import { attributeTypeChoices, createAttribute } from './attribute-draft.ts';
 import { ConfigurationDraftState } from './configuration-draft-state.svelte.ts';
 
 function openDraft(refresh: () => Promise<void> = async () => {}) {
@@ -70,6 +71,43 @@ describe('ConfigurationDraftState', () => {
 		expect(draft.worksiteName).toBe('Depot');
 		expect(draft.draftCommitteeGoal).toBe('10');
 		expect(draft.hasUnsavedDraft).toBe(false);
+	});
+
+	it('takes Attributes added and removed elsewhere, and keeps what is unsaved', () => {
+		const field = (id: string, name: string): WorkerAttributeDefinition => ({
+			id,
+			name,
+			kind: 'text',
+			answers: []
+		});
+		const draft = openDraft();
+		const [a, b, c, late] = ['a', 'b', 'c', 'late'].map((id) => field(id, id.toUpperCase()));
+		draft.takeStoredAttributes([a, b, c]);
+		expect(draft.hasUnsavedDraft).toBe(false);
+
+		// Renamed A, deleted B, added New; elsewhere A and C went and Late arrived.
+		draft.draftAttributes[0].name = 'Renamed';
+		draft.deleteAttribute('b');
+		draft.draftAttributes = [...draft.draftAttributes, createAttribute('new', 'New', 'text')];
+		draft.takeStoredAttributes([b, late]);
+
+		expect(draft.draftAttributes.map(({ name }) => name)).toEqual(['Renamed', 'New', 'LATE']);
+		expect(draft.savedConfiguration.map(({ id }) => id)).toEqual(['a', 'b', 'late']);
+
+		// A field this page is still saving is not added twice, and a half-typed value is kept.
+		draft.draftAttributes[2].newOption = 'Half typed';
+		draft.takeStoredAttributes([b, field('new', 'New')]);
+		expect(draft.draftAttributes.map(({ name }) => name)).toEqual(['Renamed', 'New', 'LATE']);
+	});
+
+	it('offers Text only until the first Save, and only while there are no values', () => {
+		const attribute = createAttribute('team', 'Team', 'category');
+		expect(attributeTypeChoices(attribute, false)).toEqual(['category', 'tag', 'text']);
+		expect(attributeTypeChoices(attribute, true)).toEqual(['category', 'tag']);
+		expect(attributeTypeChoices({ ...attribute, newOption: 'Red' }, false)).not.toContain('text');
+		const answers = [{ id: 'red', value: 'Red' }];
+		expect(attributeTypeChoices({ ...attribute, answers }, false)).not.toContain('text');
+		expect(attributeTypeChoices({ ...attribute, type: 'text' }, true)).toEqual(['text']);
 	});
 
 	it('keeps the draft and shows the error when a save fails', async () => {
@@ -595,7 +633,8 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 								{ id: 'b', value: 'Maintenance', abbreviation: 'MX', abbreviationOrigin: 'edited' }
 							]
 						}
-					]
+					],
+					known: ['dept']
 				}
 			}
 		]);

@@ -4,4 +4,11 @@ import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition';
 /**
  * An ordinary save, which cannot resolve a lossy change and refuses one.
  */
-export type SaveAttributes = { attributes: Array<WorkerAttributeDefinition> };
+export type SaveAttributes = {
+	attributes: Array<WorkerAttributeDefinition>;
+	/**
+	 * The ids of the Attributes the page started from. One stored since then, by another
+	 * device, is refused as stale instead of being removed because the list lacks it.
+	 */
+	known?: Array<string>;
+};

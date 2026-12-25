@@ -481,8 +481,9 @@
 			{@render reorderHandle(
 				'relative z-[2] -mx-1.5 size-6 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 coarse:opacity-100'
 			)}
+			<!-- Above the row's button while a value is placed, so a refusal can say why. -->
 			<div
-				class="relative min-w-0"
+				class={cn('relative min-w-0', placement.source && 'z-[2]')}
 				data-placement-attribute={attribute.id}
 				data-placement-parent=""
 			>

@@ -314,6 +314,7 @@ export function previewSummarySentence(
 	// Removing only text fields leaves nothing to choose.
 	if (
 		totals.affectedWorkers > 0 &&
+		changes.length > 0 &&
 		changes.every((change) => change.operation === 'remove' && textIds.includes(change.id))
 	) {
 		return m.configuration_preview_text_deleted({
