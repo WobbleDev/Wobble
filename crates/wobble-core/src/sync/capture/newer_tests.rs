@@ -210,6 +210,7 @@ fn a_newer_change_is_held_through_a_restart_and_applies_after_the_update() {
     let newer = a.reseal(&a.drain()[0], NEWER);
     let mut damaged = newer.clone();
     *damaged.last_mut().unwrap() ^= 1;
+    let applied = b.count("sync_envelopes_seen WHERE delta_for_gc=1");
     let refused = b.receive(&damaged).unwrap_err();
     assert_eq!(refused.code(), Some("sync_decrypt_failed"));
     assert_eq!(b.count("sync_pending_envelopes"), 0);
@@ -220,7 +221,8 @@ fn a_newer_change_is_held_through_a_restart_and_applies_after_the_update() {
     ));
     assert_eq!(b.status(), (true, false));
     assert!(!b.has_worker("Test Nia"));
-    assert_eq!(b.count("sync_envelopes_seen WHERE delta_for_gc=1"), 0);
+    let now = b.count("sync_envelopes_seen WHERE delta_for_gc=1");
+    assert_eq!(now, applied);
 
     // This device's own edits still save and queue.
     b.add_worker("Test Bo");
@@ -252,12 +254,9 @@ fn a_device_holding_a_newer_change_keeps_the_history_it_builds_on() {
     apply_peer_ack(b.db.conn(), &b.ws, &ack).unwrap();
 
     let ids = gc_candidates(b.db.conn(), &b.ws).unwrap();
-    assert_eq!(ids.len(), 1);
+    assert_eq!(ids.len(), 2, "the copy B joined with, and Test Early");
     let compact = || compact_for_gc(b.db.conn(), &b.ws, &ids).unwrap();
-    assert!(
-        compact().is_none(),
-        "A's change still builds on that history"
-    );
+    assert!(!compact(), "A's change still builds on that history");
     as_build(NEWER, || assert!(b.retry()));
     assert!(b.has_worker("Test Nia"));
 }

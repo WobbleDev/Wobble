@@ -39,6 +39,12 @@ impl Folder {
         self.history.push(meta(&name, bytes.len()));
         self.files.insert(name, bytes);
     }
+    /// Someone deletes a file by hand.
+    pub fn lose(&mut self, bytes: &[u8]) {
+        let name = format!("{}.wbld", blake3::hash(bytes).to_hex());
+        assert!(self.files.remove(&name).is_some());
+        self.history.push(json!({".tag":"deleted","name":name}));
+    }
     pub fn wipe(&mut self) {
         self.files.clear();
         self.history.clear()
@@ -71,6 +77,7 @@ pub struct State {
     pub deleted: Vec<String>,
     pub fail_account: bool,
     pub fail_snapshot: bool,
+    pub fail_delete: bool,
 }
 pub struct Server {
     pub port: u16,
@@ -448,7 +455,9 @@ impl State {
                     .skip(start)
                     .take(limit)
                     .filter(|v| {
-                        v[".tag"] == "deleted" || f.files.contains_key(v["name"].as_str().unwrap())
+                        // A first listing says nothing of what was deleted before it.
+                        v[".tag"] == "deleted" && method.ends_with("continue")
+                            || f.files.contains_key(v["name"].as_str().unwrap())
                     })
                     .cloned()
                     .collect();
@@ -460,6 +469,9 @@ impl State {
                 )
             }
             "files/delete_batch" => {
+                if std::mem::take(&mut self.fail_delete) {
+                    return err(500, "injected");
+                }
                 for entry in arg["entries"].as_array().unwrap() {
                     let n = entry["path"].as_str().unwrap().trim_start_matches('/');
                     if let Some(bytes) = f.files.remove(n) {

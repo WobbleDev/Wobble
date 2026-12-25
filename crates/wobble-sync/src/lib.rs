@@ -9,6 +9,7 @@ use async_trait::async_trait;
 pub use coordinator::SyncCoordinator;
 pub use dropbox::DropboxApiTransport;
 use std::{
+    collections::BTreeSet,
     future::Future,
     pin::Pin,
     time::{SystemTime, UNIX_EPOCH},
@@ -73,7 +74,9 @@ pub struct Page {
     pub envelopes: Vec<Vec<u8>>,
     pub cursor: Option<String>,
     pub more: bool,
-    pub deleted: bool,
+    /// The files in it, also those not read.
+    pub listed: BTreeSet<[u8; 32]>,
+    pub deleted: Vec<[u8; 32]>,
 }
 
 #[async_trait]

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::sync::crypto::is_newer;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 /// Outcome of applying a remote `DataEnvelope` to a Worksite.
@@ -547,11 +548,9 @@ fn apply_delta(
         },
     };
 
-    conn.execute(
-        "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id, delta_for_gc) VALUES (?1, ?2, 1)",
-        params![worksite_id, verified_id.as_slice()],
-    )?;
+    record_change(conn, worksite_id, &verified_id)?;
     record_peer_activity(conn, worksite_id, &body.author_device_id)?;
+    author_has(conn, worksite_id, &body.author_device_id, &body.crdt_bytes)?;
     drop_held(conn, worksite_id, &verified_id)?;
     if header.epoch < epoch {
         owe_snapshot(conn, worksite_id, &verified_id, header.epoch)?;
@@ -636,6 +635,31 @@ pub fn accept_direct_ack(
         return Err(invalid());
     }
     record_peer_ack(conn, ws, ack)
+}
+
+/// Whoever wrote a change has it, and sends no ack for it.
+fn author_has(conn: &Connection, ws: &str, author: &str, delta: &[u8]) -> Result<()> {
+    let Ok(meta) = loro::LoroDoc::decode_import_blob_meta(delta, true) else {
+        return Ok(());
+    };
+    let blob: Vec<u8> = conn.query_row(
+        "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id=?1",
+        [ws],
+        |r| r.get(0),
+    )?;
+    let mut acks = PeerAckFrontiers::decode(&blob)?;
+    let mut held = match acks.vvs.get(author) {
+        Some(bytes) => VersionVector::decode(bytes)
+            .map_err(|e| Error::Message(format!("Corrupt peer VersionVector: {e}")))?,
+        None => VersionVector::default(),
+    };
+    held.merge(&meta.partial_end_vv);
+    acks.vvs.insert(author.to_owned(), held.encode());
+    conn.execute(
+        "UPDATE sync_worksite_state SET peer_ack_frontiers_blob=?1 WHERE worksite_id=?2",
+        params![acks.encode()?, ws],
+    )?;
+    Ok(())
 }
 
 /// Records a peer's ack. Only an active peer can have signed it, an ack never lowers what
@@ -759,13 +783,21 @@ pub fn try_compact_local_history_at_f_ack(
     worksite_id: &str,
     f_ack: &Frontiers,
 ) -> Result<bool> {
+    compact(conn, worksite_id, &load_crdt(conn, worksite_id)?, f_ack)
+}
+
+fn compact(
+    conn: &Connection,
+    worksite_id: &str,
+    crdt: &WorksiteCrdt,
+    f_ack: &Frontiers,
+) -> Result<bool> {
     let (acks_blob, last): (Vec<u8>, Vec<u8>) = conn.query_row(
         "SELECT peer_ack_frontiers_blob, last_compacted_frontier \
          FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let crdt = load_crdt(conn, worksite_id)?;
     if !last.is_empty() {
         let last = Frontiers::decode(&last)
             .map_err(|e| Error::Message(format!("Corrupt last_compacted_frontier: {e}")))?;
@@ -804,6 +836,11 @@ pub fn try_compact_local_history_at_f_ack(
 }
 
 pub fn seal_snapshot(conn: &Connection, ws: &str) -> Result<Vec<u8>> {
+    seal_replacement(conn, ws, &[])
+}
+
+/// A snapshot that names the files it replaces, which may then be deleted.
+pub fn seal_replacement(conn: &Connection, ws: &str, replaced: &[[u8; 32]]) -> Result<Vec<u8>> {
     require_active(conn, ws)?;
     let (epoch, id, key, _) = load_current_epoch_material(conn, ws)?;
     let snapshot = load_crdt(conn, ws)?.export_full_snapshot()?;
@@ -814,10 +851,11 @@ pub fn seal_snapshot(conn: &Connection, ws: &str) -> Result<Vec<u8>> {
         &key,
         &device(conn)?,
         ws,
-        vec![],
+        replaced.to_vec(),
         snapshot,
     )?;
     record_seen(conn, ws, &hash)?;
+    note_replaced(conn, ws, replaced)?;
     Ok(bytes)
 }
 
@@ -886,7 +924,12 @@ fn apply_snapshot(conn: &Connection, ws: &str, bytes: &[u8]) -> Result<ApplyData
         project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?)?)?;
         store_crdt(conn, ws, &incoming)?;
     }
-    record_seen(conn, ws, &hash)?;
+    if news {
+        record_change(conn, ws, &hash)?;
+    } else {
+        record_seen(conn, ws, &hash)?;
+    }
+    note_replaced(conn, ws, &body.parents)?;
     note_snapshot(conn, ws, &hash)?;
     record_peer_activity(conn, ws, &author)?;
     // One sealed at this epoch with all we have already gives a new member what we owed it.
@@ -943,6 +986,10 @@ pub fn snapshot_published(conn: &Connection, ws: &str) -> Result<()> {
 
 pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
     require_active(conn, ws)?;
+    f_ack(conn, ws, &load_crdt(conn, ws)?)
+}
+
+fn f_ack(conn: &Connection, ws: &str, crdt: &WorksiteCrdt) -> Result<Option<Frontiers>> {
     let (_, _, _, registry) = load_current_epoch_material(conn, ws)?;
     let blob: Vec<u8> = conn.query_row(
         "SELECT peer_ack_frontiers_blob FROM sync_worksite_state WHERE worksite_id=?1",
@@ -951,7 +998,6 @@ pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
     )?;
     let acks = PeerAckFrontiers::decode(&blob)?;
     let local = device(conn)?;
-    let crdt = load_crdt(conn, ws)?;
     let mut common = crdt.oplog_vv();
     for id in registry
         .active_peers
@@ -969,39 +1015,55 @@ pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
     Ok((!f.is_empty()).then_some(f))
 }
 
-/// GC is conservative. Only previously verified deltas can be deleted, and only
-/// when every active peer covers our entire local log at the time of compaction.
-pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<Vec<u8>>> {
+/// Drops the history that every active device has from this device's copy. Says whether it did:
+/// only then are the deltas in `ids`, all applied here, no longer needed by anyone.
+pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<bool> {
     atomically(conn, |conn| {
-        if has_outbox(conn, ws)? {
-            return Ok(None);
-        }
         // What is held may build on history that compaction would drop.
-        let holds: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
-            [ws],
-            |r| r.get(0),
-        )?;
-        if holds {
-            return Ok(None);
+        if has_outbox(conn, ws)? || holds_envelopes(conn, ws)? {
+            return Ok(false);
         }
-        let Some(f) = compute_f_ack(conn, ws)? else {
-            return Ok(None);
-        };
+        require_active(conn, ws)?;
         let doc = load_crdt(conn, ws)?;
+        let Some(f) = f_ack(conn, ws, &doc)? else {
+            return Ok(false);
+        };
         if !doc.covers(&f, &doc.oplog_frontiers()) {
-            return Ok(None);
+            return Ok(false);
         }
         for id in ids {
             if !envelope_seen(conn, ws, id)? {
-                return Ok(None);
+                return Ok(false);
             }
         }
-        if !try_compact_local_history_at_f_ack(conn, ws, &f)? {
-            return Ok(None);
-        }
-        seal_snapshot(conn, ws).map(Some)
+        compact(conn, ws, &doc, &f)
     })
+}
+
+/// Whether this device is the one that tidies the shared folder: the longest-standing one still
+/// in the Worksite, which could read every file in it. Those in the first registry this device
+/// held were there before it, as an id never joins twice. The folder waits while that device is
+/// away, as compaction does, and removing a device starts a new folder.
+pub fn tidies_folder(conn: &Connection, ws: &str) -> Result<bool> {
+    let (_, _, _, registry) = load_current_epoch_material(conn, ws)?;
+    let me = device(conn)?.device_id;
+    let store = load_key_store(conn, ws)?;
+    let first = store.epochs.values().next();
+    Ok(first.is_some_and(|first| {
+        let mut there = first.registry.active_peers.keys();
+        !there.any(|peer| *peer != me && registry.active_peer(peer).is_some())
+    }))
+}
+
+/// The files another device may still need: changes and snapshots this device read or sent that
+/// no snapshot said it replaces. One that is not in the folder went missing.
+pub fn needed_files(conn: &Connection, ws: &str) -> Result<BTreeSet<[u8; 32]>> {
+    let mut stmt = conn.prepare(
+        "SELECT envelope_id FROM sync_envelopes_seen WHERE worksite_id=?1
+           AND (auxiliary_for_gc=2 OR delta_for_gc!=0 AND auxiliary_for_gc!=3)",
+    )?;
+    let rows = stmt.query_map([ws], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn gc_candidates(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
@@ -1009,16 +1071,27 @@ pub fn gc_candidates(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
     let rows = stmt.query_map([ws], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
+/// Marks a snapshot in the folder. It is superseded, like an old ack, which has 1.
 fn note_snapshot(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<()> {
     conn.execute(
-        "UPDATE sync_envelopes_seen SET auxiliary_for_gc=1 WHERE worksite_id=?1 AND envelope_id=?2",
+        "UPDATE sync_envelopes_seen SET auxiliary_for_gc=2 WHERE worksite_id=?1 AND envelope_id=?2",
         params![ws, id],
     )?;
     Ok(())
 }
+/// Marks files that a snapshot said it replaces, so that nobody takes them for lost.
+pub(super) fn note_replaced(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<()> {
+    let mut stmt = conn.prepare(
+        "UPDATE sync_envelopes_seen SET auxiliary_for_gc=3 WHERE worksite_id=?1 AND envelope_id=?2",
+    )?;
+    for id in ids {
+        stmt.execute(params![ws, id])?;
+    }
+    Ok(())
+}
 /// Only include these in a successful delta compaction, after publishing its replacement.
 pub fn superseded_files(conn: &Connection, ws: &str) -> Result<Vec<[u8; 32]>> {
-    let mut stmt=conn.prepare("SELECT envelope_id FROM sync_envelopes_seen WHERE worksite_id=?1 AND auxiliary_for_gc=1 LIMIT 400")?;
+    let mut stmt=conn.prepare("SELECT envelope_id FROM sync_envelopes_seen WHERE worksite_id=?1 AND auxiliary_for_gc!=0 LIMIT 400")?;
     let rows = stmt.query_map([ws], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

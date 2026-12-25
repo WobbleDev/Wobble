@@ -523,7 +523,9 @@ fn install_approval(
             arti,
             replace,
         )?;
-        record_seen(conn, ws, &hash)
+        record_change(conn, ws, &hash)?;
+        // It never was in the folder.
+        note_replaced(conn, ws, &[hash])
     })?;
     Ok(())
 }
