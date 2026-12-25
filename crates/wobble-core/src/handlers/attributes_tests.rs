@@ -1,8 +1,8 @@
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::assembly::read_workers;
 use crate::attribute_persistence::get_worker_attributes;
 use crate::id::CounterId;
-use crate::router::dispatch;
 use crate::test_support::{first_worksite, request, seeded};
 use crate::worksite_persistence::{delete_worksite, resolve_active_worksite};
 use serde_json::json;

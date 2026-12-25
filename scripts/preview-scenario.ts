@@ -155,18 +155,18 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 	};
 
 	let core = await start();
-	let proxy: ProxyOptions | undefined;
+	const proxies: ProxyOptions[] = [];
 	const connect = (context: BrowserContext) =>
 		activateWorksite(context, core.worksite.id, core.app.headers);
 	return {
-		proxy: {
+		proxy: (): ProxyOptions => ({
 			target: core.app.url,
 			changeOrigin: true,
 			// Kept, because a reset starts a shim on another port.
 			configure: (_server: unknown, live: ProxyOptions) => {
-				proxy = live;
+				proxies.push(live);
 			}
-		} satisfies ProxyOptions,
+		}),
 		async connect(context: BrowserContext) {
 			await connect(context);
 			await followActiveWorksite(context, core.app.headers);
@@ -175,7 +175,7 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 		async reset(context: BrowserContext) {
 			await core.dispose();
 			core = await start();
-			proxy!.target = core.app.url;
+			for (const live of proxies) live.target = core.app.url;
 			await connect(context);
 		},
 		dataset: async () => (await call(core.app.request, 'loadDataset')).json(),
@@ -253,7 +253,7 @@ export async function openScenario(
 				host: '127.0.0.1',
 				port,
 				strictPort: true,
-				proxy: { '/api': source.proxy }
+				proxy: { '/api': source.proxy(), '^/call$': source.proxy() }
 			}
 		});
 		closers.push(() => server.close());

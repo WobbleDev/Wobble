@@ -6,7 +6,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::vocabulary;
+use crate::handlers::{drafts, views, vocabulary};
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
@@ -25,6 +25,13 @@ fn actions(a: &mut impl Actions) {
     a.read("listLanguages", vocabulary::list_languages);
     a.save("addLanguage", vocabulary::add_language);
     a.save("saveLanguages", vocabulary::save_languages);
+    a.read("readDraft", drafts::read_draft);
+    a.change("saveDraft", drafts::save_draft);
+    a.change("deleteDraft", drafts::delete_draft);
+    a.read("listViews", views::list_views);
+    a.save("createView", views::create_view);
+    a.save("changeView", views::change_view);
+    a.save("deleteView", views::delete_view);
 }
 
 #[cfg(not(feature = "ts"))]
@@ -51,9 +58,8 @@ pub(crate) type Answer<T> = Result<T, Failure>;
 pub(crate) trait Actions {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
-    // The first action of each kind takes its `allow` out.
-    #[allow(dead_code)]
     fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
+    // The first action of each kind takes its `allow` out.
     #[allow(dead_code)]
     fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
 }
@@ -248,7 +254,6 @@ impl<'a> Dispatch<'a> {
             .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
     }
 
-    #[allow(dead_code)]
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
         answer(self.context(false).and_then(|ctx| {
             let input = self.input()?;

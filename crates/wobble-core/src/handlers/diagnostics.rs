@@ -64,7 +64,8 @@ pub(crate) fn log_action(log: &EventLog, name: Option<&'static str>, saves: bool
         Reply::Done { .. } => None,
         Reply::Failed(failure) => Some(failure.code),
     };
-    if code == Some("database_locked") || (code.is_none() && !saves) {
+    let quiet_success = matches!(name, Some("saveDraft" | "deleteDraft"));
+    if code == Some("database_locked") || (code.is_none() && (!saves || quiet_success)) {
         return;
     }
     let level = if code.is_some() {

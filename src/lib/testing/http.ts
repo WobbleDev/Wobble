@@ -13,6 +13,7 @@ export type ScriptedCall = {
 	method: string;
 	path: string;
 	body: unknown;
+	worksite?: string | null;
 };
 
 /** The reply one scripted route returns; a missing status means 200 and a missing body `null`. */
@@ -25,6 +26,7 @@ export type ScriptedReply = {
 export type ScriptedRouteRequest = {
 	body: unknown;
 	url: URL;
+	worksite?: string | null;
 };
 
 function readBody(body: BodyInit | null | undefined): unknown {
@@ -54,15 +56,16 @@ export function scriptFetch(
 		let body = readBody(init.body);
 		// An action is keyed `"CALL name"`, its body is the input and its reply the value.
 		const action = path === '/call';
+		let worksite: string | null | undefined;
 		if (action) {
-			const call = body as { action: string; input: unknown };
-			[method, path, body] = ['CALL', call.action, call.input];
+			const call = body as { action: string; input: unknown; worksite?: string | null };
+			[method, path, body, worksite] = ['CALL', call.action, call.input, call.worksite];
 		}
-		calls.push({ method, path, body });
+		calls.push(action ? { method, path, body, worksite } : { method, path, body });
 
 		const route = routes[`${method} ${path}`];
 		if (!route) throw new Error(`No scripted response for ${method} ${path}`);
-		const reply = await route({ body, url });
+		const reply = await route(action ? { body, url, worksite } : { body, url });
 		const answered = action && (reply.status ?? 200) < 300;
 		const sent = answered ? { value: reply.body ?? null, edit: null } : (reply.body ?? null);
 		return jsonResponse(sent, reply.status);

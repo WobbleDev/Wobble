@@ -48,7 +48,7 @@
 		type DataTableRenderItem
 	} from './rows/virtualizer.svelte.ts';
 	import { nameColumnRem, WIDE_ATTRIBUTES_MIN } from './columns/workers-table-width.ts';
-	import { createView, deleteView, listViews, updateView } from '#lib/client/views-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { createSavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 	import SavedViewReviewDialog from '#lib/features/saved-views/saved-view-review-dialog.svelte';
 	import { applyTableView, captureTableView, tableViewPort } from './views/table-view.ts';
@@ -192,10 +192,10 @@
 	const savedViews = createSavedViews({
 		kind: 'workers',
 		api: {
-			list: listViews,
-			create: createView,
-			update: updateView,
-			remove: deleteView
+			list: () => core.listViews(null),
+			create: (name, snapshot) => core.createView({ name, snapshot }).then((r) => r.value),
+			update: (id, change) => core.changeView({ id, ...change }).then((r) => r.value),
+			remove: (id) => core.deleteView({ id }).then(() => undefined)
 		},
 		vocabulary: () => ({ attributes, languages, agitations }),
 		capture: () => captureTableView(tableViewPort(table), { attributes, languages, agitations }),

@@ -56,6 +56,21 @@ describe('an action', () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it('lets options.worksite override the stored Active Worksite', async () => {
+		vi.stubGlobal('localStorage', { getItem: () => 'ws-stored' });
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(jsonResponse({ value: 'w1', edit: null }))
+			.mockResolvedValueOnce(jsonResponse({ value: null, edit: null }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		await core.deleteDraft({ id: 'w1' }, { worksite: 'ws-pinned' });
+		await core.readDraft({ id: 'w1' }, { worksite: null });
+
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body).worksite).toBe('ws-pinned');
+		expect(JSON.parse(fetchMock.mock.calls[1][1].body).worksite).toBeNull();
+	});
+
 	it('hands on the details of a failure, and refuses a reply that is neither', async () => {
 		initApiTransport('tauri');
 		invoke.mockResolvedValueOnce({ code: 'changed', message: 'No.', details: { now: 2 } });

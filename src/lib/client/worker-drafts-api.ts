@@ -1,33 +1,10 @@
-import type { DraftReply } from '#lib/client/generated/DraftReply.ts';
 import type { PendingNoteDraft } from '#lib/client/generated/PendingNoteDraft.ts';
 import type { WorkerDraft } from '#lib/client/generated/WorkerDraft.ts';
 import type { WorkerDraftInput } from '#lib/client/generated/WorkerDraftInput.ts';
-import { isRecord } from './api-decode.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
-import { activeWorksiteHeaderName, jsonInit, requestJson, requestVoid } from './request-json.ts';
+import { core } from './generated/core.ts';
 
 export type { PendingNoteDraft, WorkerDraft, WorkerDraftInput };
-
-export function decodeDraft(value: unknown): WorkerDraft | null {
-	const draft = value as DraftReply['draft'] | undefined;
-	if (draft === null || draft === undefined) return null;
-	return {
-		update: draft.update,
-		pendingNote: { text: draft.pendingNote.text },
-		base: draft.base === null ? null : draft.base,
-		updatedAt: draft.updatedAt
-	};
-}
-
-/** The stored draft for one Worker (or the sentinel "new"), or null. */
-export function getWorkerDraft(workerId: string): Promise<WorkerDraft | null> {
-	return requestJson(
-		`/api/worker-drafts/${encodeURIComponent(workerId)}`,
-		{ method: 'GET' },
-		(status) => `Could not load the draft (HTTP ${status}).`,
-		(value) => decodeDraft(isRecord(value) ? value.draft : undefined)
-	);
-}
 
 /*
  * Draft writes go one at a time per Worker. Each replaces the whole stored draft and the
@@ -86,17 +63,13 @@ async function drain(key: string, queue: Queue): Promise<void> {
 function writeDraft(
 	workerId: string,
 	draft: WorkerDraftInput | null,
-	init: RequestInit,
-	fallbackMessage: (status: number) => string
+	send: (worksiteId: string | null) => Promise<void>
 ): Promise<void> {
 	// Read now: a write that waits still belongs to the Worksite it was made in.
 	const worksiteId = readStoredActiveWorksiteId();
-	const headers = new Headers(init.headers);
-	if (worksiteId !== null) headers.set(activeWorksiteHeaderName, worksiteId);
-	const path = `/api/worker-drafts/${encodeURIComponent(workerId)}`;
 	const write: Write = {
 		draft: draft && { ...draft, updatedAt: new Date().toISOString() },
-		send: () => requestVoid(path, { ...init, headers }, fallbackMessage)
+		send: () => send(worksiteId)
 	};
 
 	return enqueue(`${worksiteId}/${workerId}`, write);
@@ -150,20 +123,22 @@ export async function settleDraftWrites(limitMs = 2000): Promise<void> {
 
 /** Writes (or replaces) one Worker's draft. */
 export function saveWorkerDraft(workerId: string, draft: WorkerDraftInput): Promise<void> {
-	return writeDraft(
-		workerId,
-		draft,
-		jsonInit('PUT', draft),
-		(status) => `Could not save the draft (HTTP ${status}).`
-	);
+	return writeDraft(workerId, draft, async (worksite) => {
+		await core.saveDraft(
+			{
+				id: workerId,
+				update: draft.update,
+				pendingNote: draft.pendingNote,
+				...(draft.base ? { base: draft.base } : {})
+			},
+			{ worksite }
+		);
+	});
 }
 
 /** Forgets one Worker's draft. */
 export function deleteWorkerDraft(workerId: string): Promise<void> {
-	return writeDraft(
-		workerId,
-		null,
-		{ method: 'DELETE' },
-		(status) => `Could not discard the draft (HTTP ${status}).`
-	);
+	return writeDraft(workerId, null, async (worksite) => {
+		await core.deleteDraft({ id: workerId }, { worksite });
+	});
 }

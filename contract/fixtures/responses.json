@@ -41,15 +41,6 @@
   },
   {
     "method": "GET",
-    "path": "/api/views",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "views": []
-    }
-  },
-  {
-    "method": "GET",
     "path": "/api/dataset",
     "requestBody": null,
     "status": 200,
@@ -328,15 +319,6 @@
     }
   },
   {
-    "method": "GET",
-    "path": "/api/worker-drafts/new",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "draft": null
-    }
-  },
-  {
     "method": "POST",
     "path": "/api/configuration/preview",
     "requestBody": {
@@ -571,39 +553,6 @@
     "body": {
       "code": "worker_not_found",
       "message": "Worker not found."
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/views",
-    "requestBody": {
-      "name": "Supporters",
-      "snapshot": {
-        "kind": "workers",
-        "version": 1,
-        "workers": {
-          "filters": {
-            "agitations": [],
-            "assessments": [
-              "Supporter"
-            ],
-            "languages": [],
-            "population": {
-              "answers": {},
-              "exactAnswers": {},
-              "missing": []
-            }
-          },
-          "hiddenColumns": [],
-          "order": [],
-          "sort": []
-        }
-      }
-    },
-    "status": 409,
-    "body": {
-      "code": "view_name_taken",
-      "message": "Another view in this Worksite has that name."
     }
   },
   {

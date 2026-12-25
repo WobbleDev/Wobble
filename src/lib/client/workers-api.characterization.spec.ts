@@ -14,12 +14,6 @@ import {
 	saveWorksiteName,
 	suggestAbbreviations
 } from './configuration-api.ts';
-import {
-	decodeDraft,
-	deleteWorkerDraft,
-	getWorkerDraft,
-	saveWorkerDraft
-} from './worker-drafts-api.ts';
 import { mergeWorkers, previewWorkerMerge } from './worker-merge-api.ts';
 import {
 	createWorker,
@@ -132,30 +126,6 @@ const cases: Case[] = [
 		refused: 'Could not add worker (HTTP 500).'
 	},
 	{
-		name: 'getWorkerDraft',
-		call: () => getWorkerDraft('new'),
-		method: 'GET',
-		path: '/api/worker-drafts/new',
-		body: undefined,
-		refused: 'Could not load the draft (HTTP 500).'
-	},
-	{
-		name: 'saveWorkerDraft',
-		call: () => saveWorkerDraft('w1', { update, pendingNote: { text: 'half a note' }, base: null }),
-		method: 'PUT',
-		path: '/api/worker-drafts/w1',
-		body: { update, pendingNote: { text: 'half a note' }, base: null },
-		refused: 'Could not save the draft (HTTP 500).'
-	},
-	{
-		name: 'deleteWorkerDraft',
-		call: () => deleteWorkerDraft('w1'),
-		method: 'DELETE',
-		path: '/api/worker-drafts/w1',
-		body: undefined,
-		refused: 'Could not discard the draft (HTTP 500).'
-	},
-	{
 		name: 'saveAttributes',
 		call: () =>
 			saveAttributes([
@@ -263,26 +233,6 @@ describe('workers-api wire contract', () => {
 			})
 		});
 		await expect(testCase.call()).rejects.toThrow('Core says no.');
-	});
-});
-
-describe('stored Worker drafts', () => {
-	it('reads no draft as null', async () => {
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => ({ body: { draft: null } }) });
-		await expect(getWorkerDraft('w1')).resolves.toBeNull();
-		expect(decodeDraft(undefined)).toBeNull();
-	});
-
-	it('decodes a stored draft with its pending note, base and stamp', async () => {
-		const draft = {
-			update,
-			pendingNote: { text: 'half a note' },
-			base: { ...update, name: 'Mary Shelley' },
-			updatedAt: '2026-01-02T03:04:05Z'
-		};
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => ({ body: { draft } }) });
-		await expect(getWorkerDraft('w1')).resolves.toEqual(draft);
-		expect(decodeDraft({ ...draft, base: null })?.base).toBeNull();
 	});
 });
 
