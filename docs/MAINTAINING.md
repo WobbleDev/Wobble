@@ -130,7 +130,7 @@ their Worker bodies include the new one.
 
 Then run `npm run verify`.
 `contract/vocabulary.json` changes only for a field with a fixed set of choices.
-A new route is needed only if the existing Worker routes cannot carry the field. CSV import does not
+A new action is needed only if the existing Worker actions cannot carry the field. CSV import does not
 pick the field up by itself; see `src/lib/features/workers/contact-import/`.
 
 ### 2. Change an Assessment colour
@@ -158,7 +158,7 @@ its code. Add it to the sidebar's list in `src/lib/shell/navigation-rail.svelte`
 
 - `npx tauri dev` — start the desktop app.
 - `npm test` — the fast TypeScript tests.
-- `npm run test:rust` — format, clippy, and the Rust tests (including `contract_responses.rs` across the `core`, `sync`, and `storage` binaries).
+- `npm run test:rust` — format, clippy, and the Rust tests in the `core`, `sync`, and `storage` binaries.
 - `npm run check` — the type check.
 - `npm run lint` — formatting and style.
 - `npm run test:e2e` — the four Playwright suites (`ui`, `regular`, `mapping`, `isolated`). All

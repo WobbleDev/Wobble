@@ -37,7 +37,7 @@ fn unanswered() -> Value {
 }
 
 fn delete(peer: &Peer, worker: &str) -> u64 {
-    number(&call(peer, "deleteWorker", &worker, None))
+    number(&call(peer, "deleteWorker", worker, None))
 }
 
 pub(crate) fn undo(peer: &Peer, edit: u64) -> Value {

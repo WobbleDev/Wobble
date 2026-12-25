@@ -66,7 +66,7 @@ fn a_failed_insert_keeps_the_workers_existing_agitations() {
         &db,
         &request(
             "editWorker",
-            &WORKER,
+            WORKER,
             Some(json!({ "field": "agitations", "value": [hours.id] })),
         ),
         &ids,

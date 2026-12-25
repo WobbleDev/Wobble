@@ -468,7 +468,7 @@ pub(crate) fn read_attribute_migration_inputs(
 
 /// `replaceWorkerAttributes`: rejects a foreign id, then reconciles the Worksite's
 /// attributes and their values with `definitions`, and returns the stored configuration the
-/// replace left behind. The caller holds the transaction: the route runs this in
+/// replace left behind. The caller holds the transaction: the action runs this in
 /// `edits::save`.
 pub fn replace_worker_attributes(
     conn: &Connection,

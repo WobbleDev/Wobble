@@ -43,7 +43,7 @@ impl Harness {
             .expect("open db")
     }
 
-    /// Creates one Worker through the route and answers its minted id.
+    /// Creates one Worker through an action and answers its minted id.
     fn create_worker(&self, name: &str) -> String {
         let created = self.handle("createWorker", "", Some(json!({ "name": name })));
         assert_eq!(created.status, 201, "{}", created.body);

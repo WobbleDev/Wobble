@@ -15,7 +15,7 @@ const globToRegExp = (glob) =>
 // Any mention of a settings action counts, so a list, a variable or `addressOf` cannot hide one.
 // 'restore' and 'erase' are ordinary words, so they count only as an argument of a helper.
 const stateOwning =
-	/api\/(restore|erase)|(['"`])(read|save|reset)Settings\2|\b(call|callInPage|onCall|waitForCall|isCall|failNext|addressOf)(<[^(]*>)?\([^'"`]*(['"`]\w+['"`],\s*)*['"`](restore|erase)['"`]/;
+	/(['"`])(read|save|reset)Settings\1|\b(call|callInPage|onCall|waitForCall|isCall|failNext|addressOf)(<[^(]*>)?\([^'"`]*(['"`]\w+['"`],\s*)*['"`](restore|erase)['"`]/;
 
 let failed = false;
 /** Judges the specs directly in `e2e/`, reading files by their name there. */
@@ -28,7 +28,7 @@ const check = (names, read, prefix) => {
 	for (const file of names) {
 		if (!file.endsWith('.spec.ts') || isolated.some((pattern) => pattern.test(file))) continue;
 		// Keep settings, Restore and Erase requests in state-owning suites, whether named as
-		// an action of `e2e/calls.ts` or written as an address. Regular specs emulate
+		// an action of `e2e/calls.ts`. Regular specs emulate
 		// appearance per page.
 		if (stateOwning.test(read(file))) {
 			console.error(

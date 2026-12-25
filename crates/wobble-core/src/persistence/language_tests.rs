@@ -72,7 +72,7 @@ fn a_failed_insert_keeps_the_workers_existing_languages() {
         &db,
         &request(
             "editWorker",
-            &WORKER,
+            WORKER,
             Some(json!({ "field": "languages", "value": [second.id] })),
         ),
         &ids,

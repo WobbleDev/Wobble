@@ -3,7 +3,7 @@
 //! Covers:
 //! 1. Concurrent offline edits (attribute delete/move, Single<->Multi flip, colliding
 //!    agitation/language names, concurrent `worker_merge` cycles and their Undo, active
-//!    `worker_drafts` preservation) merging cleanly and passing `GET /api/dataset` without 500.
+//!    `worker_drafts` preservation) merging cleanly and passing `loadDataset` without 500.
 //! 2. Streaming zstd zip-bomb rejection, selective sealed-box stripping rejection, benign
 //!    concurrent rotation merge (`n + 2` ordered by `signer_device_id`), mutual/cross-branch
 //!    revocation halt (`peer_conflict_halted`), MAC-bound `JoinRequest` + signed `JoinApproval`,
@@ -369,7 +369,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
             &db_b,
             &req(
                 "saveDraft",
-                &NEW_WORKER_DRAFT_ID,
+                NEW_WORKER_DRAFT_ID,
                 &worksite_id,
                 Some(json!({
                     "update": {
@@ -679,7 +679,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         ApplyDataOutcome::Duplicate
     );
 
-    // === VERIFY ZERO HTTP 500s ON GET /api/dataset ON BOTH PEERS ===
+    // === VERIFY ZERO HTTP failures ON loadDataset ON BOTH PEERS ===
     let dataset_a = dispatch(&db_a, &req("loadDataset", "", &worksite_id, None), &ids_a);
     let dataset_b = dispatch(&db_b, &req("loadDataset", "", &worksite_id, None), &ids_b);
     assert_eq!(
@@ -748,7 +748,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         "draft must not self-reference after w2 merged into w1"
     );
 
-    // Saving the reconciled local draft via PUT /api/workers/{w1} succeeds cleanly with HTTP 200!
+    // Saving the reconciled local draft via saveWorker succeeds cleanly!
     let save_draft_resp = dispatch(
         &db_b,
         &req(

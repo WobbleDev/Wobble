@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use serde_json::Value;
+#[allow(unused_imports)] // not every test target builds requests
 pub use wobble_core::actions::fixtures::request;
 use wobble_core::actions::{Call, Reply};
 use wobble_core::handle::App;

@@ -132,7 +132,7 @@ pub fn save_worker_languages(
 }
 
 /// `createLanguage`: an already-listed name wins and keeps its stored spelling,
-/// otherwise a new row is minted. No trim here — the route trims.
+/// otherwise a new row is minted. No trim here — the action trims.
 pub fn create_language(
     conn: &Connection,
     worksite: &Worksite,

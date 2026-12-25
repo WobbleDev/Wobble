@@ -68,7 +68,7 @@ impl Peer {
     pub fn patch(&self, worker: &str, field: &str, value: Value) {
         self.call(
             "editWorker",
-            &worker,
+            worker,
             Some(json!({ "field": field, "value": value })),
         );
     }

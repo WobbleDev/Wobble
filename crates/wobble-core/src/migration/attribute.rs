@@ -371,7 +371,7 @@ pub fn proposed_abbreviations(
 ///   otherwise reject a name swap;
 /// - `??` is nullish: a stored JSON `null` falls back to the *previous* kind's empty
 ///   value, while the write condition still compares against the raw stored value;
-/// - the route's trim is repeated here (idempotent).
+/// - the action's trim is repeated here (idempotent).
 ///
 /// `lists_current` is whether this Worksite's generated Short forms already match the
 /// bundled lists' revision (ADR 0046, ticket 05): when it does not, this regenerates
@@ -419,7 +419,7 @@ pub fn compute_attribute_migration_plan_in(
 
     let worksite_values = worksite_value_names(definitions);
     for (position, attribute) in definitions.iter().enumerate() {
-        // The TS trims again here even though the route already trimmed (idempotent).
+        // The TS trims again here even though the action already trimmed (idempotent).
         let name = attribute.name.trim().to_owned();
         // A folded answer (one carrying `mergedInto`) leaves the list: the definition keeps
         // only the survivors, and every holder of a folded id is remapped to its survivor.

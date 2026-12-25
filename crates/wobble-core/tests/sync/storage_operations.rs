@@ -252,7 +252,7 @@ fn id_of(value: &Value) -> String {
     value["id"].as_str().expect("an id").to_owned()
 }
 
-/// A Worksite with rows in every shared table and in `worker_drafts`, made through the routes.
+/// A Worksite with rows in every shared table and in `worker_drafts`, made through actions.
 fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
     let ws = id_of(&send(db, ids, "createWorksite", "", None, None)["worksite"]);
     let ws_header = Some(ws.as_str());

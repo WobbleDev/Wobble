@@ -1,5 +1,5 @@
 use crate::actions::fixtures::dispatch;
-use crate::actions::fixtures::{Request, Response};
+use crate::actions::fixtures::Response;
 use crate::db::Db;
 use crate::id::CounterId;
 use crate::test_support::{first_worksite, request, seeded};

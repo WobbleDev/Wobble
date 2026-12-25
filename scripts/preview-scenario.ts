@@ -229,7 +229,7 @@ function stylesheetProbe() {
 	};
 }
 
-/** Starts Vite and Chromium with the scenario's data behind `/api` and `/call`. `open()` shows the screen. */
+/** Starts Vite and Chromium with the scenario's data behind `/call`. `open()` shows the screen. */
 export async function openScenario(
 	scenario: Scenario | CoreScenario,
 	{ headless, ...options }: ScreenOptions & { headless: boolean }
@@ -253,7 +253,7 @@ export async function openScenario(
 				host: '127.0.0.1',
 				port,
 				strictPort: true,
-				proxy: { '/api': source.proxy(), '^/call$': source.proxy() }
+				proxy: { '^/call$': source.proxy() }
 			}
 		});
 		closers.push(() => server.close());

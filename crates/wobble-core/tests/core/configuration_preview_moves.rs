@@ -6,8 +6,8 @@
 //! consumed ids, and the same reconciliation the Save applies.
 
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::Response;
 use wobble_core::actions::fixtures::{dispatch, request};
-use wobble_core::actions::fixtures::{Request, Response};
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::{CounterId, IdSource};
 use wobble_core::worksite_persistence::resolve_active_worksite;

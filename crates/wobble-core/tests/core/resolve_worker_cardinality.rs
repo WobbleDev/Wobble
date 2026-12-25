@@ -7,8 +7,8 @@
 //! stale base are refused, and the reverse conversion stays lossless.
 
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::Response;
 use wobble_core::actions::fixtures::{dispatch, request};
-use wobble_core::actions::fixtures::{Request, Response};
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::{CounterId, IdSource};
 
@@ -184,12 +184,12 @@ impl Fixture {
     }
 
     fn save_worker_draft(&self, worker_id: &str, body: Value) {
-        let response = self.send("saveDraft", &worker_id, Some(body));
+        let response = self.send("saveDraft", worker_id, Some(body));
         assert_eq!(response.status, 200, "{:?}", response.body);
     }
 
     fn worker_draft(&self, worker_id: &str) -> Value {
-        let response = self.send("readDraft", &worker_id, None);
+        let response = self.send("readDraft", worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }

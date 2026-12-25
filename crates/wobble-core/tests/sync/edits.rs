@@ -1,5 +1,5 @@
 //! Every Worker edit that is captured for Sync. Each case creates its data on peer A,
-//! shares it, makes one edit through the router, shares again and reads what both peers
+//! shares it, makes one edit through an action, shares again and reads what both peers
 //! stored. The tests after the table cover an edit that must queue nothing, one whose capture
 //! fails and a value from a peer that a request would be refused for.
 

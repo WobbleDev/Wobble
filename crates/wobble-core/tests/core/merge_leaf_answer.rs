@@ -109,7 +109,7 @@ impl Fixture {
     fn save_draft(&self, worker_id: &str, update: Value, base: Value, note: &str) {
         let response = self.send(
             "saveDraft",
-            &worker_id,
+            worker_id,
             Some(json!({
                 "update": update,
                 "pendingNote": { "text": note },
@@ -120,7 +120,7 @@ impl Fixture {
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("readDraft", &worker_id, None);
+        let response = self.send("readDraft", worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }

@@ -1,83 +1,27 @@
 /**
- * Browser tests and app checks name what the core is asked to do, not where. This table is
- * the one place that knows each action's method and address (the lint rule holds `e2e/` to
- * that). `scripts/check-app.mjs` imports it too, so it imports nothing but types.
+ * Browser tests name what the core is asked to do, by the action's name alone. This file is the
+ * one place that knows where a name is sent (the lint rule holds `e2e/` to that). Scripts import
+ * it too, so it imports nothing but types.
  */
 import type { APIRequestContext, APIResponse, BrowserContext, Page, Route } from '@playwright/test';
+import type { core } from '../src/lib/client/generated/core.ts';
 
-export const calls = {
-	listLanguages: 'POST /call',
-	addLanguage: 'POST /call',
-	saveLanguages: 'POST /call',
-	listAgitations: 'POST /call',
-	addAgitation: 'POST /call',
-	saveAgitations: 'POST /call',
-
-	createWorker: 'POST /call',
-	importWorkers: 'POST /call',
-	saveWorker: 'POST /call',
-	editWorker: 'POST /call',
-	deleteWorker: 'POST /call',
-	changeWorkers: 'POST /call',
-	undo: 'POST /call',
-
-	readDraft: 'POST /call',
-	saveDraft: 'POST /call',
-	deleteDraft: 'POST /call',
-	listViews: 'POST /call',
-	createView: 'POST /call',
-	changeView: 'POST /call',
-	deleteView: 'POST /call',
-
-	saveAttributes: 'POST /call',
-	saveConfiguration: 'POST /call',
-	previewConfiguration: 'POST /call',
-	suggestAbbreviations: 'POST /call',
-	previewMerge: 'POST /call',
-	mergeWorkers: 'POST /call',
-
-	loadDataset: 'POST /call',
-	countWorkers: 'POST /call',
-	createWorksite: 'POST /call',
-	chooseWorksite: 'POST /call',
-	changeWorksite: 'POST /call',
-	deleteWorksite: 'POST /call',
-	readRuntime: 'POST /call',
-
-	readSettings: 'POST /call',
-	saveSettings: 'POST /call',
-	resetSettings: 'POST /call',
-	backUp: 'POST /call',
-	readAutoBackup: 'POST /call',
-	changeAutoBackup: 'POST /call',
-	runAutoBackup: 'POST /call',
-	readDataFile: 'POST /call',
-	readLogs: 'POST /call',
-
-	bootStatus: 'POST /call',
-	createData: 'POST /call',
-	unlock: 'POST /call',
-	changePassphrase: 'POST /call',
-	restore: 'POST /call',
-	erase: 'POST /call',
-	syncAccount: 'POST /call',
-	syncStatus: 'POST /call',
-	sync: 'POST /call',
-
-	// The dev shim's own.
-	dropDatabase: 'DELETE /api/shim/database',
-	syncFixture: 'POST /api/sync/fixture',
-	// An address the core has no route for.
-	noSuchAction: 'GET /api/not-a-route'
+/** The dev shim's own addresses, which are not actions of the core. */
+const own = {
+	dropDatabase: 'DELETE /shim/database',
+	syncFixture: 'POST /shim/sync-fixture'
 } as const;
 
-export type CallName = keyof typeof calls;
+/** An action of the core, one of the shim's own, or a name the core does not have. */
+export type CallName = keyof typeof core | keyof typeof own | 'noSuchAction';
 
-/** Whether this action goes through `POST /call`. */
-const isMoved = (name: CallName): boolean => calls[name] === 'POST /call';
+/** Whether this name goes to the core, through `POST /call`. */
+const isAction = (name: CallName): boolean => !(name in own);
 
-/** What the tests call the list or the record that a moved action takes and answers. */
-const moved: Partial<Record<CallName, string>> = {
+const sentTo = (name: CallName): string => own[name as keyof typeof own] ?? 'POST /call';
+
+/** What the tests call the list or the record that an action takes and answers. */
+const keys: Partial<Record<CallName, string>> = {
 	createWorker: 'worker',
 	saveWorker: 'worker',
 	editWorker: 'worker',
@@ -190,9 +134,9 @@ function bodyOf(name: CallName, input: unknown, id?: string): unknown {
 		case 'changeWorkers':
 			return { action: name, input: toChangeWorkers(input) };
 	}
-	if (!isMoved(name)) return input;
+	if (!isAction(name)) return input;
 	if (id !== undefined) return { action: name, input: { id, ...(input as object | undefined) } };
-	const key = moved[name];
+	const key = keys[name];
 	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
 
@@ -227,17 +171,17 @@ function failureStatus(code: string | undefined): number {
 	}
 }
 
-/** A moved action's answer as the tests read it: a status, and the value under its key (or directly). */
+/** An action's answer as the tests read it: a status, and the value under its key (or directly). */
 function answerOf(
 	name: CallName,
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
 	const reply = body as { value?: unknown; code?: string; message?: string };
-	if (!isMoved(name) || status !== 200) return { status, body };
+	if (!isAction(name) || status !== 200) return { status, body };
 	if ('value' in reply) {
 		if (name === 'changeWorkers') return { status, body: {} };
-		const key = moved[name];
+		const key = keys[name];
 		return {
 			status: name === 'createWorker' || name === 'createView' ? 201 : 200,
 			body: key ? { [key]: reply.value } : reply.value
@@ -257,7 +201,7 @@ export function addressOf(
 	name: CallName,
 	{ query }: CallOptions = {}
 ): { method: string; path: string } {
-	const [method, path] = calls[name].split(' ') as [string, string];
+	const [method, path] = sentTo(name).split(' ') as [string, string];
 	return { method, path: query ? `${path}?${query}` : path };
 }
 
@@ -271,9 +215,9 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 
 /** Whether a request of the page's is this action, for one id if given. */
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
-	if (!calls[name].startsWith(`${request.method()} `)) return false;
+	if (!sentTo(name).startsWith(`${request.method()} `)) return false;
 	if (!pattern([name]).test(request.url())) return false;
-	if (!isMoved(name)) return true;
+	if (!isAction(name)) return true;
 	const sent = JSON.parse(request.postData() ?? '{}') as {
 		action?: string;
 		input?: { id?: string } | null;
@@ -284,13 +228,17 @@ export function isCall(request: Sent, name: CallName, id?: string): boolean {
 /** Whether a request of the page's goes to the core at all. */
 export function isCoreRequest(request: Sent): boolean {
 	const { pathname } = new URL(request.url());
-	return pathname === '/call' || pathname.startsWith('/api/');
+	return pathname === '/call' || pathname.startsWith('/shim/');
 }
 
-/** The action a request is, or its method and address if the table has no name for it. */
+/** The action a request is, or its method and address if it is not one. */
 export function nameOf(request: Sent): string {
-	const name = (Object.keys(calls) as CallName[]).find((name) => isCall(request, name));
-	return name ?? `${request.method()} ${new URL(request.url()).pathname}`;
+	const { pathname } = new URL(request.url());
+	if (request.method() === 'POST' && pathname === '/call') {
+		return (JSON.parse(request.postData() ?? '{}') as { action: string }).action;
+	}
+	const name = (Object.keys(own) as CallName[]).find((name) => isCall(request, name));
+	return name ?? `${request.method()} ${pathname}`;
 }
 
 /** Makes a real call. `input` is sent as it is, so a string can be a malformed body. */
@@ -306,7 +254,7 @@ export async function call(
 		data: bodyOf(name, input, options.id),
 		headers: options.headers
 	});
-	if (!isMoved(name)) return response;
+	if (!isAction(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
@@ -383,7 +331,7 @@ export function failNext(
 	return onCall(page, name, (route) => {
 		if (failed) return route.fallback();
 		failed = true;
-		if (isMoved(name)) {
+		if (isAction(name)) {
 			return route.fulfill({
 				status: 200,
 				json: { code: code ?? 'unexpected', message: message ?? 'Injected failure' }

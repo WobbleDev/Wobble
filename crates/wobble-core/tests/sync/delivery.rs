@@ -155,22 +155,22 @@ fn make_edits(a: &Peer, ada: &str, bea: &str, cam: &str) {
     let agitation = a.call("addAgitation", "", Some(json!({ "text": "Pay" })));
     let agitation = json!({ "id": agitation["agitation"]["id"] });
     let assign = json!({ "field": "agitations", "action": "assign", "value": agitation });
-    a.call("editWorker", &ada, Some(assign));
+    a.call("editWorker", ada, Some(assign));
     let language = a.call("addLanguage", "", Some(json!({ "name": "Tagalog" })));
     a.patch(&dee, "languages", json!([language["language"]["id"]]));
     let answer = json!({ "attributeId": "dept", "value": "d-foh" });
-    a.call("editWorker", &ada, Some(answer));
+    a.call("editWorker", ada, Some(answer));
     let note = json!({ "text": "Asked about the schedule" });
     let add_note = json!({ "field": "notes", "action": "add", "value": note });
     a.call("editWorker", &dee, Some(add_note));
-    a.call("deleteWorker", &cam, None);
+    a.call("deleteWorker", cam, None);
     relationship(a, ada, "remove", bea);
 }
 
 fn relationship(peer: &Peer, worker: &str, action: &str, other: &str) {
     let value = json!({ "id": other });
     let body = json!({ "field": "relationships", "action": action, "value": value });
-    peer.call("editWorker", &worker, Some(body));
+    peer.call("editWorker", worker, Some(body));
 }
 
 /// Every edit number `REPEATS` times, shuffled by `seed` (Fisher-Yates over SplitMix64,

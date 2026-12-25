@@ -82,7 +82,7 @@ pub fn select_worksite(conn: &Connection, id: &str) -> Result<Option<Worksite>> 
 
 /// `createWorksite`: the first unused default name, then the seeded attributes,
 /// all inside one immediate transaction. `Transaction::new_unchecked` keeps the
-/// `&Connection` signature the router can supply; the connection is single-threaded
+/// `&Connection` signature an action can supply; the connection is single-threaded
 /// here, so the missing nested-transaction guard costs nothing.
 pub fn create_worksite(conn: &Connection, id_source: &impl IdSource) -> Result<Worksite> {
     create_worksite_with_template(conn, id_source, WorksiteTemplateLocale::En)

@@ -1,6 +1,5 @@
 //! The actions the page calls, each listed once in [`actions`]. One visitor over the list runs
-//! the named action; another writes the TypeScript the page calls them with. A route that has
-//! not moved here yet is still in `router.rs`.
+//! the named action; another writes the TypeScript the page calls them with.
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;

@@ -150,12 +150,12 @@ impl Fixture {
     }
 
     fn save_draft(&self, worker_id: &str, body: Value) {
-        let response = self.send("saveDraft", &worker_id, Some(body));
+        let response = self.send("saveDraft", worker_id, Some(body));
         assert_eq!(response.status, 200, "{:?}", response.body);
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("readDraft", &worker_id, None);
+        let response = self.send("readDraft", worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }

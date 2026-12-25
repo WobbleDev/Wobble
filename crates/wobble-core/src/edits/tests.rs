@@ -158,7 +158,7 @@ fn a_change_sync_cannot_send_is_refused() {
     assert_eq!(rows(&db, "SELECT count(*) FROM sync_outbox"), queued);
 }
 
-/// A new Worker through the route, as New Worker saves them, with an empty value for every
+/// A new Worker through an action, as New Worker saves them, with an empty value for every
 /// Attribute.
 fn new_worker(db: &Db, ids: &CounterId) -> (String, u64) {
     let body = json!({ "name": "Ada Example" });

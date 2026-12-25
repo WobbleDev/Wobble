@@ -75,7 +75,7 @@ fn reviewed_save(peer: &Peer, definitions: Value, resolutions: Value) -> Value {
 fn choose(peer: &Peer, worker: &str, attribute: &str, value: Value) {
     peer.call(
         "editWorker",
-        &worker,
+        worker,
         Some(json!({ "attributeId": attribute, "value": value })),
     );
 }
