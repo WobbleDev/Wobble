@@ -4,7 +4,7 @@ import { openWorkers } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { openWorkersTable } from './workers-table-page.ts';
-import { call, nameOf } from './calls.ts';
+import { call, isRead, nameOf } from './calls.ts';
 
 /** The Workers table's checkbox for one Worker, by the name its label carries. */
 function checkbox(page: Page, name: string) {
@@ -365,7 +365,8 @@ test('a refused bulk change saves nothing for anyone and says so', async ({ page
 	};
 	const sent: string[] = [];
 	page.on('request', (made) => {
-		if (made.method() !== 'GET') sent.push(nameOf(made));
+		const name = nameOf(made);
+		if (made.method() !== 'GET' && !isRead(name)) sent.push(name);
 	});
 
 	const bar = page.getByTestId('bulk-bar');

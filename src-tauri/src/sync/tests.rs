@@ -145,8 +145,33 @@ fn post(path: &str, body: Value) -> Request {
         body: Some(body.to_string()),
     }
 }
-fn unlock() -> Request {
-    post("/api/boot-unlock", json!({"passphrase":"local"}))
+fn action(name: &str, input: Value) -> Call {
+    Call {
+        action: name.into(),
+        input,
+        worksite: None,
+        locale: None,
+    }
+}
+fn unlock() -> Call {
+    action("unlock", json!({"passphrase":"local"}))
+}
+enum Target {
+    Route(Request),
+    Action(Call),
+}
+async fn call_ok(desktop: &Desktop, call: Call) {
+    let (reply, _) = desktop.call(call).await.unwrap();
+    assert!(matches!(reply, Reply::Done { .. }), "{reply:?}");
+}
+async fn send_target(desktop: &Desktop, target: Target) {
+    match target {
+        Target::Route(req) => {
+            let (reply, _) = desktop.dispatch(req).await.unwrap();
+            assert_eq!(reply.status, 200, "{:?}", reply.body);
+        }
+        Target::Action(call) => call_ok(desktop, call).await,
+    }
 }
 fn enroll(db: &Db) -> wobble_core::Result<String> {
     let ws = create_worksite(db.conn(), &RandomId)?.id;
@@ -211,11 +236,6 @@ async fn wait_for(mut done: impl FnMut() -> bool) {
     .await
     .unwrap()
 }
-async fn dispatch(desktop: &Desktop, req: Request) {
-    let (reply, _) = desktop.dispatch(req).await.unwrap();
-    assert_eq!(reply.status, 200, "{:?}", reply.body);
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn locked_failed_unlock_and_off_do_not_start_sync() {
     timeout(HANG, async {
@@ -223,12 +243,12 @@ async fn locked_failed_unlock_and_off_do_not_start_sync() {
         let (desktop, mock, _) = fixture(&temp, false).await;
         assert_eq!(desktop.coordinator.worker_count().await, 0);
         let (err, _) = desktop
-            .dispatch(post("/api/boot-unlock", json!({"passphrase":"wrong"})))
+            .call(action("unlock", json!({"passphrase":"wrong"})))
             .await
             .unwrap();
-        assert_ne!(err.status, 200);
+        assert!(matches!(err, Reply::Failed(_)), "{err:?}");
         assert_eq!(desktop.coordinator.worker_count().await, 0);
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         assert_eq!(desktop.coordinator.worker_count().await, 0);
         assert!(mock.0.lock().unwrap().is_empty());
     })
@@ -244,11 +264,16 @@ async fn concurrent_sync_drains_before_rotate_and_delete() {
         let mut delete = post("/api/worksite", Value::Null);
         delete.method = "DELETE".into();
         delete.headers.push(("x-wobble-worksite".into(), ws));
-        let rotate = post(
-            "/api/boot-change-passphrase",
+        let rotate = action(
+            "changePassphrase",
             json!({"current":"local","next":"next","confirm":"next"}),
         );
-        exercise_barriers(&desktop, &mock, [rotate, delete]).await;
+        exercise_barriers(
+            &desktop,
+            &mock,
+            [Target::Action(rotate), Target::Route(delete)],
+        )
+        .await;
     })
     .await
     .expect("test timed out");
@@ -261,21 +286,26 @@ async fn concurrent_sync_drains_before_restore_and_erase() {
         let (desktop, mock, _) = fixture(&temp, true).await;
         let backup = temp.0.join("source.sqlite");
         drop(OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap()).unwrap());
-        let restore = post(
-            "/api/restore",
+        let restore = action(
+            "restore",
             json!({"path":backup,"sourcePassphrase":"backup"}),
         );
-        let erase = post("/api/erase", json!({"confirm":"erase"}));
-        exercise_barriers(&desktop, &mock, [restore, erase]).await;
+        let erase = action("erase", json!({"confirm":"erase"}));
+        exercise_barriers(
+            &desktop,
+            &mock,
+            [Target::Action(restore), Target::Action(erase)],
+        )
+        .await;
     })
     .await
     .expect("test timed out");
 }
 
-async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Request; 2]) {
+async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Target; 2]) {
     assert!(mock.0.lock().unwrap().is_empty());
-    dispatch(desktop, unlock()).await;
-    for (index, req) in actions.into_iter().enumerate() {
+    call_ok(desktop, unlock()).await;
+    for (index, target) in actions.into_iter().enumerate() {
         if desktop.coordinator.worker_count().await == 0 {
             let barrier = desktop.coordinator.quiesce().await;
             desktop.core.with_db(enroll).unwrap();
@@ -294,7 +324,7 @@ async fn exercise_barriers(desktop: &Desktop, mock: &Mock, actions: [Request; 2]
             .with_file_name("arti-state");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("marker"), b"cache").unwrap();
-        dispatch(desktop, req).await;
+        send_target(desktop, target).await;
         assert!(!root.exists());
         traffic.await.unwrap();
         assert!(mock
@@ -322,7 +352,7 @@ async fn tauri_exit_is_bounded_and_idempotent_on_stalled_dropbox() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, ws) = fixture(&temp, true).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         // Activation stalls on the outbox snapshot. Exit must retry that exact file once.
         wait_for(|| mock.count("/2/files/upload") == 1).await;
         let entry = desktop
@@ -363,7 +393,7 @@ async fn hung_page_timeout_also_closes_the_database() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, _, _) = fixture(&temp, false).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         let shell = FakeShell::default();
         let host = TauriHost {
             shell: shell.clone(),
@@ -383,10 +413,10 @@ async fn boot_create_starts_first_enrollment_and_quit_flush() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock) = shell_fixture(temp.0.join("new.sqlite")).await;
-        dispatch(
+        call_ok(
             &desktop,
-            post(
-                "/api/boot-create",
+            action(
+                "createData",
                 json!({"passphrase":"local","confirm":"local"}),
             ),
         )
@@ -409,14 +439,16 @@ async fn lifecycle_error_and_panic_resume_the_worker() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, true).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         wait_for(|| mock.count("/2/files/upload") == 1).await;
-        let invalid = post("/api/erase", json!({"confirm":"wrong"}));
-        let (reply, _) = desktop.dispatch(invalid).await.unwrap();
-        assert_ne!(reply.status, 200);
+        let (reply, _) = desktop
+            .call(action("erase", json!({"confirm":"wrong"})))
+            .await
+            .unwrap();
+        assert!(matches!(reply, Reply::Failed(_)), "{reply:?}");
         wait_for(|| mock.count("/2/files/upload") == 2).await;
         let failure = desktop
-            .dispatch_with(post("/api/restore", Value::Null), |_, _| {
+            .call_with(action("restore", Value::Null), |_, _| {
                 panic!("injected lifecycle failure")
             })
             .await;
@@ -433,7 +465,7 @@ async fn a_save_moved_to_call_still_wakes_sync() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, _, ws) = fixture(&temp, false).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         let send = |action: &str, input: Value| Call {
             action: action.to_owned(),
             input,
@@ -446,7 +478,7 @@ async fn a_save_moved_to_call_still_wakes_sync() {
             .await
             .unwrap();
         assert!(desktop.core.woken.lock().unwrap().is_empty());
-        let reply = desktop
+        let (reply, _) = desktop
             .call(send("addLanguage", json!({ "name": "Welsh" })))
             .await
             .unwrap();
@@ -462,7 +494,7 @@ async fn last_direct_disable_removes_cache_without_bootstrapping() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, ws) = fixture(&temp, false).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         let barrier = desktop.coordinator.quiesce().await;
         let root = temp.0.join("arti-state");
         std::fs::create_dir_all(&root).unwrap();
@@ -491,16 +523,13 @@ async fn locked_desktop_rejects_transport_before_launch() {
         let temp = Temp::new();
         let desktop = Desktop::new(App::locked(temp.0.join("workers.sqlite").to_str().unwrap()));
         let (res, _) = desktop
-            .dispatch(Request {
-                method: "POST".into(),
-                path: "/api/sync".into(),
-                headers: vec![],
-                query: String::new(),
-                body: Some(r#"{"action":"link"}"#.into()),
-            })
+            .call(action("sync", json!({"action":"link"})))
             .await
             .unwrap();
-        assert_eq!(res.body["code"], "sync_locked");
+        assert!(
+            matches!(res, Reply::Failed(ref f) if f.code == "sync_locked"),
+            "{res:?}"
+        );
         assert_eq!(desktop.coordinator.worker_count().await, 0);
     })
     .await
@@ -512,7 +541,7 @@ async fn dropped_quiesce_guard_resumes_sync_workers() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, true).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         wait_for(|| mock.count("/2/files/upload") == 1).await;
         {
             let _guard = desktop.coordinator.quiesce().await;
@@ -530,7 +559,7 @@ async fn pending_direct_join_keeps_arti_state_until_cleared() {
     timeout(HANG, async {
         let temp = Temp::new();
         let (desktop, _, ws) = fixture(&temp, false).await;
-        dispatch(&desktop, unlock()).await;
+        call_ok(&desktop, unlock()).await;
         let root = temp.0.join("arti-state");
         std::fs::create_dir_all(&root).unwrap();
         let invite_id = desktop
@@ -593,7 +622,7 @@ struct Synced {
 async fn synced() -> Synced {
     let temp = Temp::new();
     let (desktop, mock, ws) = fixture(&temp, true).await;
-    dispatch(&desktop, unlock()).await;
+    call_ok(&desktop, unlock()).await;
     wait_for(|| {
         mock.count("/2/files/upload") == 1 && mock.count("/2/files/list_folder/longpoll") == 1
     })
@@ -642,48 +671,50 @@ fn worker_names(desktop: &Desktop) -> Vec<String> {
 }
 
 impl Operation {
-    /// A request this operation accepts.
-    fn request(self, s: &Synced) -> Request {
+    /// A request or action this operation accepts.
+    fn target(self, s: &Synced) -> Target {
         match self {
-            Self::Export => post(
+            Self::Export => Target::Route(post(
                 "/api/backup",
                 json!({"path":s.temp.0.join("export.sqlite")}),
-            ),
+            )),
             Self::Restore => {
                 let backup = s.temp.0.join("source.sqlite");
                 drop(
                     OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap())
                         .unwrap(),
                 );
-                post(
-                    "/api/restore",
+                Target::Action(action(
+                    "restore",
                     json!({"path":backup,"sourcePassphrase":"backup"}),
-                )
+                ))
             }
-            Self::PassphraseChange => post(
-                "/api/boot-change-passphrase",
+            Self::PassphraseChange => Target::Action(action(
+                "changePassphrase",
                 json!({"current":"local","next":"next","confirm":"next"}),
-            ),
+            )),
             Self::DeleteWorksite => {
                 let mut delete = post("/api/worksite", Value::Null);
                 delete.method = "DELETE".into();
                 delete
                     .headers
                     .push(("x-wobble-worksite".into(), s.ws.clone()));
-                delete
+                Target::Route(delete)
             }
-            Self::Erase => post("/api/erase", json!({"confirm":"erase"})),
+            Self::Erase => Target::Action(action("erase", json!({"confirm":"erase"}))),
         }
     }
 
-    /// A request that fails inside the operation itself, and the status it fails with.
-    fn failing_request(self, s: &Synced) -> (Request, u16) {
-        let mut request = self.request(s);
-        let status = match self {
+    /// A request or action that fails inside the operation itself, and the code/status it fails with.
+    fn failing_target(self, s: &Synced) -> (Target, u16, Option<&'static str>) {
+        let mut target = self.target(s);
+        let (status, code) = match self {
             Self::Export => {
                 let missing = s.temp.0.join("missing").join("export.sqlite");
-                request.body = Some(json!({ "path": missing }).to_string());
-                400
+                if let Target::Route(ref mut request) = target {
+                    request.body = Some(json!({ "path": missing }).to_string());
+                }
+                (400, None)
             }
             // The backup passes the first checks, so this fails with the live database closed.
             Self::Restore => {
@@ -695,12 +726,13 @@ impl Operation {
                     .conn()
                     .execute_batch("DROP TABLE app_settings;")
                     .unwrap();
-                500
+                (500, Some("restore_failed"))
             }
             Self::PassphraseChange => {
-                request.body =
-                    Some(json!({"current":"wrong","next":"next","confirm":"next"}).to_string());
-                401
+                if let Target::Action(ref mut call) = target {
+                    call.input = json!({"current":"wrong","next":"next","confirm":"next"});
+                }
+                (401, Some("boot_wrong_key"))
             }
             // Both delete the Worksite's row, which the database is made to refuse.
             Self::DeleteWorksite | Self::Erase => {
@@ -714,38 +746,65 @@ impl Operation {
                         Ok(())
                     })
                     .unwrap();
-                500
+                (500, matches!(self, Self::Erase).then_some("erase_failed"))
             }
         };
-        (request, status)
+        (target, status, code)
     }
 }
 
-/// Dispatches a request and stops inside its handler, which holds the database lock. Send
+enum HeldOutcome {
+    Route(Response),
+    Action(Reply),
+}
+
+/// Dispatches a target and stops inside its handler, which holds the database lock. Send
 /// `true` to run the real operation, or `false` to leave the database untouched. The returned
 /// future is not polled again until the caller awaits it, so dropping it instead abandons the
 /// operation with nothing after the handler done.
 async fn hold(
     desktop: &Desktop,
-    request: Request,
+    target: Target,
 ) -> (
-    Pin<Box<impl Future<Output = Result<(Response, Option<bool>), &'static str>> + '_>>,
+    Pin<Box<impl Future<Output = Result<HeldOutcome, &'static str>> + '_>>,
     Sender<bool>,
 ) {
     let (entered, inside) = tokio::sync::oneshot::channel();
     let (release, run) = channel();
-    let mut dispatched = Box::pin(desktop.dispatch_with(request, move |app, request| {
-        entered.send(()).unwrap();
-        if run.recv().unwrap() {
-            app.handle(request, &RandomId)
-        } else {
-            Response {
-                status: 503,
-                headers: vec![],
-                body: Value::Null,
-            }
+    let mut dispatched = Box::pin(async move {
+        match target {
+            Target::Route(request) => desktop
+                .dispatch_with(request, move |app, request| {
+                    entered.send(()).unwrap();
+                    if run.recv().unwrap() {
+                        app.handle(request, &RandomId)
+                    } else {
+                        Response {
+                            status: 503,
+                            headers: vec![],
+                            body: Value::Null,
+                        }
+                    }
+                })
+                .await
+                .map(|(response, _)| HeldOutcome::Route(response)),
+            Target::Action(call) => desktop
+                .call_with(call, move |app, call| {
+                    entered.send(()).unwrap();
+                    if run.recv().unwrap() {
+                        app.call(call, &RandomId)
+                    } else {
+                        Reply::Failed(wobble_core::actions::Failure {
+                            code: "cancelled",
+                            message: "Cancelled.".to_owned(),
+                            details: None,
+                        })
+                    }
+                })
+                .await
+                .map(|(reply, _)| HeldOutcome::Action(reply)),
         }
-    }));
+    });
     tokio::select! {
         biased;
         _ = &mut dispatched => panic!("the request finished without reaching its handler"),
@@ -756,7 +815,7 @@ async fn hold(
 
 async fn holds_sync_still(operation: Operation) {
     let s = synced().await;
-    let (dispatched, release) = hold(&s.desktop, operation.request(&s)).await;
+    let (dispatched, release) = hold(&s.desktop, operation.target(&s)).await;
 
     // The stalled upload and subscription are dropped, and nothing replaces them.
     wait_for(|| s.mock.1.open.load(Ordering::SeqCst) == 0).await;
@@ -776,8 +835,10 @@ async fn holds_sync_still(operation: Operation) {
 
     s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
     release.send(true).unwrap();
-    let (reply, _) = dispatched.await.unwrap();
-    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    match dispatched.await.unwrap() {
+        HeldOutcome::Route(reply) => assert_eq!(reply.status, 200, "{:?}", reply.body),
+        HeldOutcome::Action(reply) => assert!(matches!(reply, Reply::Done { .. }), "{reply:?}"),
+    }
 
     if operation == Operation::PassphraseChange {
         wait_for(|| s.queued.iter().all(|path| s.mock.count(path) > 0)).await;
@@ -791,13 +852,32 @@ async fn holds_sync_still(operation: Operation) {
 
 async fn resumes_after_failure(operation: Operation) {
     let s = synced().await;
-    let (request, status) = operation.failing_request(&s);
+    let (target, status, code) = operation.failing_target(&s);
     s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
-    let (reply, _) = s.desktop.dispatch(request).await.unwrap();
-    assert_eq!(reply.status, status, "{:?}", reply.body);
-    if operation == Operation::Restore {
-        // It got as far as taking a safety copy.
-        assert!(reply.body["recoveryPath"].is_string(), "{:?}", reply.body);
+    match target {
+        Target::Route(request) => {
+            let (reply, _) = s.desktop.dispatch(request).await.unwrap();
+            assert_eq!(reply.status, status, "{:?}", reply.body);
+        }
+        Target::Action(call) => {
+            let (reply, _) = s.desktop.call(call).await.unwrap();
+            let Reply::Failed(failure) = reply else {
+                panic!("expected failure, got {reply:?}");
+            };
+            if let Some(expected) = code {
+                assert_eq!(failure.code, expected, "{failure:?}");
+            }
+            if operation == Operation::Restore {
+                // It got as far as taking a safety copy.
+                assert!(
+                    failure
+                        .details
+                        .as_ref()
+                        .is_some_and(|d| d["recoveryPath"].is_string()),
+                    "{failure:?}"
+                );
+            }
+        }
     }
 
     assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
@@ -810,17 +890,19 @@ async fn resumes_after_failure(operation: Operation) {
 }
 
 /// Export leaves Sync running: it only locks the database while it copies.
-async fn export_while_syncing(request: impl FnOnce(&Synced) -> (Request, u16)) {
+async fn export_while_syncing(target: impl FnOnce(&Synced) -> (Target, u16)) {
     let s = synced().await;
-    let (request, status) = request(&s);
-    let (dispatched, release) = hold(&s.desktop, request).await;
+    let (target, status) = target(&s);
+    let (dispatched, release) = hold(&s.desktop, target).await;
 
     assert!(s.desktop.core.app.try_lock().is_err());
     assert!(s.mock.1.open.load(Ordering::SeqCst) > 0);
     assert_eq!(s.desktop.coordinator.worker_count().await, 1);
 
     release.send(true).unwrap();
-    let (reply, _) = dispatched.await.unwrap();
+    let HeldOutcome::Route(reply) = dispatched.await.unwrap() else {
+        panic!("expected export route outcome");
+    };
     assert_eq!(reply.status, status, "{:?}", reply.body);
     assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
     assert_eq!(outbox(&s.desktop, &s.ws), s.queued);
@@ -831,7 +913,7 @@ async fn export_while_syncing(request: impl FnOnce(&Synced) -> (Request, u16)) {
 /// in a new `Desktop`. `written` says whether the handler had done its work by then.
 async fn quit_partway(operation: Operation, written: bool) {
     let s = synced().await;
-    let (dispatched, release) = hold(&s.desktop, operation.request(&s)).await;
+    let (dispatched, release) = hold(&s.desktop, operation.target(&s)).await;
     release.send(written).unwrap();
     // Dropping the pause restarts Sync, which waits here for the handler to release the database.
     drop(dispatched);
@@ -845,9 +927,9 @@ async fn quit_partway(operation: Operation, written: bool) {
     } else {
         "local"
     };
-    dispatch(
+    call_ok(
         &desktop,
-        post("/api/boot-unlock", json!({ "passphrase": passphrase })),
+        action("unlock", json!({ "passphrase": passphrase })),
     )
     .await;
 
@@ -892,9 +974,12 @@ storage_tests! {
     failed_passphrase_change_resumes_sync => resumes_after_failure(Operation::PassphraseChange);
     failed_worksite_deletion_resumes_sync => resumes_after_failure(Operation::DeleteWorksite);
     failed_erase_resumes_sync => resumes_after_failure(Operation::Erase);
-    export_leaves_sync_running => export_while_syncing(|s| (Operation::Export.request(s), 200));
+    export_leaves_sync_running => export_while_syncing(|s| (Operation::Export.target(s), 200));
     failed_export_leaves_sync_running =>
-        export_while_syncing(|s| Operation::Export.failing_request(s));
+        export_while_syncing(|s| {
+            let (target, status, _) = Operation::Export.failing_target(s);
+            (target, status)
+        });
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]

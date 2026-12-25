@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use http::{Request, Response};
+use wobble_core::actions::{Call, Failure, Reply};
 use wobble_core::handle::{App, Request as ForwardedRequest, Response as ForwardedResponse};
 use wobble_core::id::{CounterId, IdSource, RandomId};
-use wobble_core::key::BOOT_STATUS_PATH;
 use wobble_core::request_worksite::ACTIVE_WORKSITE_HEADER_NAME;
 
 /// The `WOBBLE_DB_PATH` that keeps every database in memory.
@@ -229,23 +229,56 @@ fn serve_static(static_dir: &Path, path: &str) -> Response {
 
 /// Runs one action. A test names its Worksite in a header, as for a route, so a call that names
 /// none takes that one. An unknown action answers 501, which every browser test fails on.
-fn serve_action(app: &App, request: &ForwardedRequest, ids: &ShimIds) -> Response {
+fn serve_action(app: &App, request: &ForwardedRequest, ids: &ShimIds, memory: bool) -> Response {
     let body = request.body.as_deref().unwrap_or_default();
-    let mut call: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-    let named = request
-        .headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(ACTIVE_WORKSITE_HEADER_NAME));
-    if let (Some((_, id)), true) = (named, call.is_object() && call["worksite"].is_null()) {
-        call["worksite"] = id.as_str().into();
-    }
-    let reply = app.call_json(&call.to_string(), ids);
-    let status = if reply["code"] == "unknown_action" {
+    let reply = match serde_json::from_str::<Call>(body) {
+        Ok(mut call) => {
+            if call.worksite.is_none() {
+                call.worksite = request
+                    .headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(ACTIVE_WORKSITE_HEADER_NAME))
+                    .map(|(_, id)| id.clone());
+            }
+            if memory && call.action == "bootStatus" {
+                // The core calls an in-memory database unencrypted, which the start-up screen refuses.
+                Reply::Done {
+                    value: serde_json::json!({ "state": "open", "encrypted": true }),
+                    edit: None,
+                }
+            } else if !memory
+                && std::env::var("WOBBLE_SYNC_FIXTURE").as_deref() == Ok("1")
+                && matches!(call.action.as_str(), "syncAccount" | "syncStatus" | "sync")
+            {
+                use wobble_core::sync::api;
+                app.with_sync_db(|db| {
+                    Ok(api::call_fixture(
+                        db,
+                        &call.action,
+                        &call.input,
+                        call.worksite.as_deref(),
+                    ))
+                })
+                .unwrap_or_else(|e| {
+                    Reply::Failed(api::sync_failure(e.code().unwrap_or("sync_invalid")))
+                })
+            } else {
+                app.call(call, ids)
+            }
+        }
+        Err(_) => Reply::Failed(Failure {
+            code: "invalid_input",
+            message: "The request is not valid.".to_owned(),
+            details: None,
+        }),
+    };
+    let status = if matches!(&reply, Reply::Failed(failure) if failure.code == "unknown_action") {
         501
     } else {
         200
     };
-    json_response(status, &reply.to_string())
+    let body = serde_json::to_string(&reply).expect("a reply serializes");
+    json_response(status, &body)
 }
 
 /// Answers from the in-memory core the request names, or drops it.
@@ -269,7 +302,7 @@ fn serve_memory(
         let app = cores
             .entry(name.clone())
             .or_insert_with(|| App::open(MEMORY_DB_PATH));
-        return serve_action(app, request, ids);
+        return serve_action(app, request, ids, true);
     }
     if request.method == "DELETE" && request.path == DATABASE_PATH {
         cores.remove(name);
@@ -278,12 +311,7 @@ fn serve_memory(
     let app = cores
         .entry(name.clone())
         .or_insert_with(|| App::open(MEMORY_DB_PATH));
-    let mut response = app.handle(request, ids);
-    // The core calls an in-memory database unencrypted, which the start-up screen refuses.
-    if request.path == BOOT_STATUS_PATH {
-        response.body["encrypted"] = true.into();
-    }
-    to_http_response(response)
+    to_http_response(app.handle(request, ids))
 }
 
 /// Answers one request: `/api/*` through a core, everything else from the static build.
@@ -329,7 +357,7 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
         Cores::Memory(cores) => return serve_memory(cores, &forwarded, ids),
     };
     if action {
-        return serve_action(app, &forwarded, ids);
+        return serve_action(app, &forwarded, ids, false);
     }
 
     // Only the disposable Playwright store can simulate an external lifecycle transition.
@@ -356,18 +384,6 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
             Ok(api::SyncReply::default().response())
         });
         return to_http_response(response.unwrap_or_else(|_| api::failure("sync_invalid")));
-    }
-    if std::env::var("WOBBLE_SYNC_FIXTURE").as_deref() == Ok("1")
-        && matches!(
-            forwarded.path.as_str(),
-            "/api/sync" | "/api/sync/account" | "/api/sync/status"
-        )
-    {
-        use wobble_core::sync::api;
-        return to_http_response(
-            app.with_sync_db(|db| api::dispatch(db, &forwarded, true, true))
-                .unwrap_or_else(|e| api::failure(e.code().unwrap_or("sync_invalid"))),
-        );
     }
     to_http_response(app.handle(&forwarded, ids))
 }
@@ -493,7 +509,13 @@ mod tests {
     #[test]
     fn a_memory_database_boots_open_and_must_be_named() {
         let cores = &mut Cores::Memory(HashMap::new());
-        let (status, boot) = ask(cores, Some("only"), "GET", "/api/boot-status", "");
+        let (status, boot) = ask(
+            cores,
+            Some("only"),
+            "POST",
+            "/call",
+            r#"{"action":"bootStatus"}"#,
+        );
         assert_eq!(status, 200);
         assert!(boot.contains(r#""state":"open""#) && boot.contains(r#""encrypted":true"#));
         let (status, _) = ask(cores, None, "GET", "/api/dataset", "");

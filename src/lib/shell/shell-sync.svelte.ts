@@ -1,6 +1,7 @@
 import { onMount, setContext, tick, untrack } from 'svelte';
 import { page } from '$app/state';
-import { listenForSync, syncAccount, syncAction, syncStatus } from '#lib/client/sync-api.ts';
+import { core } from '#lib/client/generated/core.ts';
+import { listenForSync } from './sync-events.ts';
 import { activeWorksite } from '#lib/shell/active-worksite.ts';
 import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 import { createWorksiteSync, worksiteSyncKey } from '#lib/shared/app/worksite-sync.svelte.ts';
@@ -20,9 +21,9 @@ export function createShellSync(worksiteId: () => string | undefined) {
 		active: () => worksiteId() ?? '',
 		loaded: () => worksiteId() ?? '',
 		listen: listenForSync,
-		status: syncStatus,
-		account: syncAccount,
-		action: syncAction,
+		status: () => core.syncStatus(null),
+		account: () => core.syncAccount(null),
+		action: (command) => core.sync(command),
 		activate: (id) => activeWorksite.open(id),
 		refresh: () => activeWorksite.refresh()
 	});

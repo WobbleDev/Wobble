@@ -2,7 +2,7 @@ import { expect, test } from './fixtures.ts';
 import { openConfiguration } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { Page } from '@playwright/test';
-import { isCall } from './calls.ts';
+import { isCall, isRead, nameOf } from './calls.ts';
 
 /**
  * The ways out of a dirty Configuration draft. Every one of them asks the same
@@ -44,7 +44,11 @@ test('a dirty Configuration holds a rail navigation until answered', async ({ pa
 	const writes: string[] = [];
 	page.on('request', (request) => {
 		// The Abbreviation suggestions are a read, not a write.
-		if (request.method() !== 'GET' && !isCall(request, 'suggestAbbreviations')) {
+		if (
+			request.method() !== 'GET' &&
+			!isRead(nameOf(request)) &&
+			!isCall(request, 'suggestAbbreviations')
+		) {
 			writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
 		}
 	});

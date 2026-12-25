@@ -126,18 +126,3 @@ export type { ConfigurationResolutions } from '#lib/client/generated/Configurati
 export function emptyValue(kind: WorkerAttributeKind): WorkerAttributeValue {
 	return kind === 'category' ? '' : [];
 }
-
-import type { SyncMode } from './client/generated/SyncMode.ts';
-import type { LifecycleState } from './client/generated/LifecycleState.ts';
-export const syncModes = [
-	'off',
-	'always_available_dropbox',
-	'direct_arti'
-] as const satisfies readonly SyncMode[];
-export const syncLifecycle = [
-	'active',
-	'disconnected_after_restore',
-	'needs_relink',
-	'peer_conflict_halted',
-	'revoked'
-] as const satisfies readonly LifecycleState[];

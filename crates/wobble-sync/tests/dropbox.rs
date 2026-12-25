@@ -11,10 +11,8 @@ use tokio::{
 };
 use wobble_core::{
     db::{open_seeded, Db},
-    handle::Request,
     id::RandomId,
     persistence::worksite::*,
-    router::dispatch,
     sync::{capture::*, crypto::*},
 };
 use wobble_sync::{
@@ -1124,18 +1122,26 @@ impl Peer {
     fn site_id(&self, db: &Db) -> wobble_core::Result<String> {
         Ok(list_synced_worksites(db.conn())?.remove(0).worksite_id)
     }
-    /// What `/api/sync/status` tells the app.
+    /// What `syncStatus` tells the app.
     fn status(&self) -> serde_json::Value {
         let ws = self.site().worksite_id;
-        let request = Request {
-            method: "GET".into(),
-            path: "/api/sync/status".into(),
-            query: String::new(),
-            headers: vec![("x-wobble-worksite".into(), ws)],
-            body: None,
-        };
-        self.with_db(|db| Ok(dispatch(db, &request, &RandomId).body))
-            .unwrap()
+        self.with_db(|db| {
+            let reply = wobble_core::actions::call(
+                db,
+                wobble_core::actions::Call {
+                    action: "syncStatus".into(),
+                    input: serde_json::Value::Null,
+                    worksite: Some(ws),
+                    locale: None,
+                },
+                &RandomId,
+            );
+            match reply {
+                wobble_core::actions::Reply::Done { value, .. } => Ok(value),
+                other => panic!("syncStatus failed: {other:?}"),
+            }
+        })
+        .unwrap()
     }
     /// As many held envelopes as there is room for, from an epoch so far ahead that nothing
     /// here ever tries to read them.

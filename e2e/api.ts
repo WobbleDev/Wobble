@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import type { DatasetReply } from '../src/lib/client/generated/DatasetReply.ts';
 import { wireWorkerAttributes } from './answer-wire.ts';
-import { call, nameOf, onCall } from './calls.ts';
+import { call, isRead, nameOf, onCall } from './calls.ts';
 
 /** The request header that names the Active Worksite (mirrors `#lib/client/request-json.ts`). */
 export const activeWorksiteHeaderName = 'x-wobble-worksite';
@@ -160,6 +160,7 @@ export function observeWrites(page: Page): string[] {
 	page.on('request', (request) => {
 		if (request.method() === 'GET') return;
 		const name = nameOf(request);
+		if (isRead(name)) return;
 		if (name !== 'previewConfiguration' && name !== 'suggestAbbreviations') writes.push(name);
 	});
 	return writes;

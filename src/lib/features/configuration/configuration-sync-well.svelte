@@ -6,7 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { syncAction, syncAccount } from '#lib/client/sync-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -32,8 +32,8 @@
 	let syncSectionEl = $state<HTMLElement | null>(null);
 	const activeWorksite = getActiveWorksite();
 	const form = createSyncControls({
-		account: syncAccount,
-		action: syncAction,
+		account: () => core.syncAccount(null),
+		action: (command) => core.sync(command),
 		reload: sync.load,
 		activate: (id) => activeWorksite.open(id)
 	});

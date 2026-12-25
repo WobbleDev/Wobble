@@ -53,14 +53,15 @@ export const calls = {
 	backUp: 'POST /api/backup',
 	readDataFile: 'GET /api/data-file',
 
-	bootStatus: 'GET /api/boot-status',
-	createData: 'POST /api/boot-create',
-	unlock: 'POST /api/boot-unlock',
-	changePassphrase: 'POST /api/boot-change-passphrase',
-	restore: 'POST /api/restore',
-	erase: 'POST /api/erase',
-	syncStatus: 'GET /api/sync/status',
-	sync: 'POST /api/sync',
+	bootStatus: 'POST /call',
+	createData: 'POST /call',
+	unlock: 'POST /call',
+	changePassphrase: 'POST /call',
+	restore: 'POST /call',
+	erase: 'POST /call',
+	syncAccount: 'POST /call',
+	syncStatus: 'POST /call',
+	sync: 'POST /call',
 
 	// The dev shim's own.
 	dropDatabase: 'DELETE /api/shim/database',
@@ -71,35 +72,67 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
-/** What the tests call the list or the record that a moved action takes and answers. */
-const moved: Partial<Record<CallName, string>> = {
+/** What the tests call the list or the record that a moved action takes and answers.
+ * `null` marks an action that returns a flat unkeyed value. */
+const moved: Partial<Record<CallName, string | null>> = {
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
 	listAgitations: 'agitations',
 	addAgitation: 'agitation',
-	saveAgitations: 'agitations'
+	saveAgitations: 'agitations',
+	bootStatus: null,
+	createData: null,
+	unlock: null,
+	changePassphrase: null,
+	restore: null,
+	erase: null,
+	syncAccount: null,
+	syncStatus: null,
+	sync: null
 };
+
+const reads = new Set<CallName>([
+	'bootStatus',
+	'syncStatus',
+	'syncAccount',
+	'listLanguages',
+	'listAgitations'
+]);
+
+/** Whether an action is a read (even when sent over `POST /call`). */
+export function isRead(name: string): boolean {
+	return reads.has(name as CallName);
+}
 
 /** The body of a request for this action. */
 function bodyOf(name: CallName, input: unknown): unknown {
+	if (!(name in moved)) return input;
 	const key = moved[name];
-	if (!key) return input;
-	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
+	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
 
-/** A moved action's answer as the tests read it: a status, and the value under its key. */
+/** Maps a `/call` failure code to the HTTP status existing E2E assertions expect. */
+function failureStatus(code: string | undefined): number {
+	if (code === 'no_active_worksite' || code === 'boot_state_conflict') return 409;
+	if (code === 'database_locked') return 423;
+	if (code === 'boot_wrong_key') return 401;
+	if (code?.startsWith('sync_') || code?.startsWith('email_')) return 409;
+	return 400;
+}
+
+/** A moved action's answer as the tests read it: a status, and the value (under its key, if keyed). */
 function answerOf(
 	name: CallName,
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
+	if (!(name in moved) || status !== 200) return { status, body };
 	const reply = body as { value?: unknown; code?: string; message?: string };
 	const key = moved[name];
-	if (!key || status !== 200) return { status, body };
-	if ('value' in reply) return { status, body: { [key]: reply.value } };
+	if ('value' in reply) return { status, body: key ? { [key]: reply.value } : reply.value };
 	return {
-		status: reply.code === 'no_active_worksite' ? 409 : 400,
+		status: failureStatus(reply.code),
 		body: { message: reply.message }
 	};
 }

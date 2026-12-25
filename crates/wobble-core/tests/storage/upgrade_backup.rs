@@ -245,7 +245,19 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
     assert_eq!(views["views"][0]["name"], json!("By name"));
     let draft = get(&app, "/api/worker-drafts/worker-rosalind");
     assert_eq!(draft["draft"]["pendingNote"]["text"], json!("half a note"));
-    assert_eq!(get(&app, "/api/sync/status")["mode"], json!("off"));
+    let sync_status = app.call(
+        wobble_core::actions::Call {
+            action: "syncStatus".to_owned(),
+            input: Value::Null,
+            worksite: None,
+            locale: None,
+        },
+        &RandomId,
+    );
+    let wobble_core::actions::Reply::Done { value, .. } = sync_status else {
+        panic!("syncStatus failed: {sync_status:?}");
+    };
+    assert_eq!(value["mode"], json!("off"));
     drop(app);
     assert_eq!(upgrade_backups_beside(&path), backups);
 }
@@ -297,10 +309,37 @@ fn a_backup_that_cannot_be_written_stops_the_upgrade_and_leaves_the_database_alo
 
 fn restore(app: &App, source: &str) -> wobble_core::handle::Response {
     let body = json!({ "path": source, "sourcePassphrase": "upgrade backup installation fixture" });
-    app.handle(
-        &request("POST", "/api/restore", None, Some(body)),
+    let reply = app.call(
+        wobble_core::actions::Call {
+            action: "restore".to_owned(),
+            input: body,
+            worksite: None,
+            locale: None,
+        },
         &RandomId,
-    )
+    );
+    match reply {
+        wobble_core::actions::Reply::Done { value, .. } => wobble_core::handle::Response {
+            status: 200,
+            headers: Vec::new(),
+            body: value,
+        },
+        wobble_core::actions::Reply::Failed(failure) => {
+            let mut body = json!({ "code": failure.code, "message": failure.message });
+            if let Some(details) = failure.details {
+                if let Some(obj) = details.as_object() {
+                    for (k, v) in obj {
+                        body[k] = v.clone();
+                    }
+                }
+            }
+            wobble_core::handle::Response {
+                status: 400,
+                headers: Vec::new(),
+                body,
+            }
+        }
+    }
 }
 
 #[test]
@@ -391,16 +430,34 @@ fn an_unsupported_database_is_named_as_such_and_left_byte_for_byte() {
             };
             // A second try gets the same answer: the first one left nothing half done.
             for _ in 0..2 {
-                let reply = app.handle(
-                    &request("POST", "/api/boot-unlock", None, Some(body.clone())),
+                let reply = app.call(
+                    wobble_core::actions::Call {
+                        action: "unlock".to_owned(),
+                        input: body.clone(),
+                        worksite: None,
+                        locale: None,
+                    },
                     &RandomId,
                 );
-                assert_eq!(reply.status, 409, "{case}: {}", reply.body);
-                assert_eq!(reply.body["code"], json!(code), "{case}: {}", reply.body);
-                assert_eq!(reply.body.get("recoveryPath"), None, "{case}");
-                let status = app.handle(&request("GET", "/api/boot-status", None, None), &RandomId);
-                assert_eq!(status.body["state"], json!("locked"), "{case}");
-                assert_eq!(status.body["markerPending"], json!(false), "{case}");
+                let wobble_core::actions::Reply::Failed(failure) = reply else {
+                    panic!("{case}: expected failure, got {reply:?}");
+                };
+                assert_eq!(failure.code, code, "{case}: {}", failure.message);
+                assert_eq!(failure.details, None, "{case}");
+                let status = app.call(
+                    wobble_core::actions::Call {
+                        action: "bootStatus".to_owned(),
+                        input: Value::Null,
+                        worksite: None,
+                        locale: None,
+                    },
+                    &RandomId,
+                );
+                let wobble_core::actions::Reply::Done { value: status, .. } = status else {
+                    panic!("{case}: bootStatus failed: {status:?}");
+                };
+                assert_eq!(status["state"], json!("locked"), "{case}");
+                assert_eq!(status["markerPending"], json!(false), "{case}");
             }
             drop(app);
             let after = contents(&folder);

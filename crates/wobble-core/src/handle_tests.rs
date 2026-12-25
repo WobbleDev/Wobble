@@ -11,6 +11,23 @@ fn req(method: &str, path: &str) -> Request {
     }
 }
 
+fn call_app(app: &App, action: &str, input: Value, ids: &CounterId) -> Value {
+    serde_json::to_value(app.call(
+        actions::Call {
+            action: action.to_owned(),
+            input,
+            worksite: None,
+            locale: None,
+        },
+        ids,
+    ))
+    .unwrap()
+}
+
+fn is_done(reply: &Value) -> bool {
+    reply.get("value").is_some()
+}
+
 #[test]
 fn locked_app_rejects_datasets_with_stable_code_and_answers_boot_status() {
     let app = App::locked("/tmp/wobble-keyed-test-locked.sqlite");
@@ -26,18 +43,18 @@ fn locked_app_rejects_datasets_with_stable_code_and_answers_boot_status() {
     assert!(message.to_lowercase().contains("unlock"), "{message}");
     assert!(!message.to_lowercase().contains("passphrase"));
     assert!(!message.to_lowercase().contains("key"));
-    let status = app.handle(&req("GET", "/api/boot-status"), &ids);
-    assert_eq!(status.status, 200);
-    assert_eq!(status.body["state"], serde_json::json!("locked"));
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert!(is_done(&status), "{status}");
+    assert_eq!(status["value"]["state"], serde_json::json!("locked"));
 }
 
 #[test]
 fn open_app_answers_boot_status_as_open() {
     let app = App::open(":memory:");
     let ids = CounterId::new();
-    let status = app.handle(&req("GET", "/api/boot-status"), &ids);
-    assert_eq!(status.status, 200);
-    assert_eq!(status.body["state"], serde_json::json!("open"));
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert!(is_done(&status), "{status}");
+    assert_eq!(status["value"]["state"], serde_json::json!("open"));
 }
 struct Files(std::path::PathBuf);
 impl Files {
@@ -71,44 +88,32 @@ fn create_requires_confirmed_credentials_and_initializes_no_worksite() {
     let app = App::locked(&path);
     let ids = CounterId::new();
     for (passphrase, confirm) in [("", ""), ("   ", "   "), ("new", "different")] {
-        assert_eq!(
-            app.handle(
-                &post(
-                    "/api/boot-create",
-                    json!({"passphrase":passphrase,"confirm":confirm})
-                ),
-                &ids
-            )
-            .status,
-            400
+        let reply = call_app(
+            &app,
+            "createData",
+            json!({"passphrase":passphrase,"confirm":confirm}),
+            &ids,
         );
+        assert_eq!(reply["code"], json!("boot_invalid_request"), "{reply}");
         assert!(!std::path::Path::new(&path).exists());
     }
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"  exact á secret  ","confirm":"  exact á secret  "})
-            ),
-            &ids
-        )
-        .status,
-        200
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"  exact á secret  ","confirm":"  exact á secret  "}),
+        &ids,
     );
+    assert!(is_done(&created), "{created}");
     let dataset = app.handle(&req("GET", "/api/dataset"), &ids);
     assert_eq!(dataset.status, 200);
     assert_eq!(dataset.body["worksites"], json!([]));
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"other","confirm":"other"})
-            ),
-            &ids
-        )
-        .status,
-        409
+    let conflict = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"other","confirm":"other"}),
+        &ids,
     );
+    assert_eq!(conflict["code"], json!("boot_state_conflict"), "{conflict}");
 }
 #[test]
 fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
@@ -117,7 +122,13 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
     let ids = CounterId::new();
     {
         let app = App::locked(&path);
-        assert_eq!(app.handle(&post("/api/boot-create", json!({"passphrase":"  private á credential  ","confirm":"  private á credential  "})), &ids).status, 200);
+        let created = call_app(
+            &app,
+            "createData",
+            json!({"passphrase":"  private á credential  ","confirm":"  private á credential  "}),
+            &ids,
+        );
+        assert!(is_done(&created), "{created}");
         let state = app.state.borrow();
         if let AppState::Encrypted(open) = &*state {
             open.db()
@@ -142,26 +153,21 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
         assert_eq!(response.body["code"], "database_locked");
         assert!(!response.body.to_string().contains("Private Worksite"));
     }
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-unlock",
-                json!({"passphrase":"private á credential"})
-            ),
-            &ids
-        )
-        .status,
-        401
-    );
-    let response = app.handle(
-        &post(
-            "/api/boot-unlock",
-            json!({"passphrase":"  private á credential  "}),
-        ),
+    let wrong = call_app(
+        &app,
+        "unlock",
+        json!({"passphrase":"private á credential"}),
         &ids,
     );
-    assert_eq!(response.status, 200);
-    assert!(!response.body.to_string().contains("credential"));
+    assert_eq!(wrong["code"], json!(crate::key::WRONG_KEY_CODE), "{wrong}");
+    let reply = call_app(
+        &app,
+        "unlock",
+        json!({"passphrase":"  private á credential  "}),
+        &ids,
+    );
+    assert!(is_done(&reply), "{reply}");
+    assert!(!reply.to_string().contains("credential"));
     let data = app.handle(&req("GET", "/api/dataset"), &ids);
     assert_eq!(data.status, 200);
     assert!(data.body.to_string().contains("Private Worksite"));
@@ -172,61 +178,46 @@ fn boot_rotation_requires_current_and_confirmed_new_credentials() {
     let path = files.path();
     let ids = CounterId::new();
     let app = App::locked(&path);
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"old","confirm":"old"})
-            ),
-            &ids
-        )
-        .status,
-        200
-    );
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-change-passphrase",
-                json!({"current":"wrong","next":"new","confirm":"new"})
-            ),
-            &ids
-        )
-        .status,
-        401
-    );
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-change-passphrase",
-                json!({"current":"old","next":"new","confirm":"different"})
-            ),
-            &ids
-        )
-        .status,
-        400
-    );
-    assert!(matches!(app.boot_state(), crate::key::BootState::Open));
-    let response = app.handle(
-        &post(
-            "/api/boot-change-passphrase",
-            json!({"current":"old","next":"new","confirm":"new"}),
-        ),
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"old","confirm":"old"}),
         &ids,
     );
-    assert_eq!(response.status, 200);
-    assert!(std::path::Path::new(response.body["safetyCopyPath"].as_str().unwrap()).exists());
+    assert!(is_done(&created), "{created}");
+    let wrong = call_app(
+        &app,
+        "changePassphrase",
+        json!({"current":"wrong","next":"new","confirm":"new"}),
+        &ids,
+    );
+    assert_eq!(wrong["code"], json!(crate::key::WRONG_KEY_CODE), "{wrong}");
+    let mismatch = call_app(
+        &app,
+        "changePassphrase",
+        json!({"current":"old","next":"new","confirm":"different"}),
+        &ids,
+    );
+    assert_eq!(
+        mismatch["code"],
+        json!("boot_invalid_request"),
+        "{mismatch}"
+    );
+    assert!(matches!(app.boot_state(), crate::key::BootState::Open));
+    let reply = call_app(
+        &app,
+        "changePassphrase",
+        json!({"current":"old","next":"new","confirm":"new"}),
+        &ids,
+    );
+    assert!(is_done(&reply), "{reply}");
+    assert!(std::path::Path::new(reply["value"]["safetyCopyPath"].as_str().unwrap()).exists());
     drop(app);
     let app = App::locked(&path);
-    assert_eq!(
-        app.handle(&post("/api/boot-unlock", json!({"passphrase":"old"})), &ids)
-            .status,
-        401
-    );
-    assert_eq!(
-        app.handle(&post("/api/boot-unlock", json!({"passphrase":"new"})), &ids)
-            .status,
-        200
-    );
+    let old = call_app(&app, "unlock", json!({"passphrase":"old"}), &ids);
+    assert_eq!(old["code"], json!(crate::key::WRONG_KEY_CODE), "{old}");
+    let next = call_app(&app, "unlock", json!({"passphrase":"new"}), &ids);
+    assert!(is_done(&next), "{next}");
 }
 #[test]
 fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
@@ -234,19 +225,15 @@ fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
     let path = files.path();
     let ids = CounterId::new();
     let app = App::locked(&path);
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({
-                    "passphrase":"marker credential", "confirm":"marker credential"
-                })
-            ),
-            &ids
-        )
-        .status,
-        200
+    let created = call_app(
+        &app,
+        "createData",
+        json!({
+            "passphrase":"marker credential", "confirm":"marker credential"
+        }),
+        &ids,
     );
+    assert!(is_done(&created), "{created}");
     drop(app);
     let live_before = crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap();
     let marker = crate::key::marker_path(std::path::Path::new(&path));
@@ -258,19 +245,15 @@ fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
         crate::key::BootState::Failed { .. }
     ));
     assert_ne!(app.handle(&req("GET", "/api/dataset"), &ids).status, 200);
-    assert_ne!(
-        app.handle(
-            &post(
-                "/api/boot-unlock",
-                json!({
-                    "passphrase":"marker credential"
-                })
-            ),
-            &ids
-        )
-        .status,
-        200
+    let unlock = call_app(
+        &app,
+        "unlock",
+        json!({
+            "passphrase":"marker credential"
+        }),
+        &ids,
     );
+    assert!(!is_done(&unlock), "{unlock}");
     assert_eq!(std::fs::read(&marker).unwrap(), unknown);
     assert_eq!(
         crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap(),
@@ -286,17 +269,13 @@ fn window_preference_is_unavailable_until_authenticated() {
     let ids = CounterId::new();
     assert_eq!(app.unlocked_window_preference().unwrap(), None);
     assert!(!std::path::Path::new(&path).exists());
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"window credential","confirm":"window credential"})
-            ),
-            &ids
-        )
-        .status,
-        200
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"window credential","confirm":"window credential"}),
+        &ids,
     );
+    assert!(is_done(&created), "{created}");
     assert_eq!(app.unlocked_window_preference().unwrap(), Some(true));
     let response = app.handle(
         &Request {
@@ -322,19 +301,18 @@ fn conversion_reports_actual_encrypted_live_and_recovery_paths() {
     let fixture_hash = crate::key::file_hash_hex(&fixture).unwrap();
     let app = App::locked(&path);
     assert_eq!(app.handle(&req("GET", "/api/dataset"), &ids).status, 423);
-    let response = app.handle(
-        &post(
-            "/api/boot-unlock",
-            json!({"passphrase":"converted credential","confirm":"converted credential"}),
-        ),
+    let reply = call_app(
+        &app,
+        "unlock",
+        json!({"passphrase":"converted credential","confirm":"converted credential"}),
         &ids,
     );
-    assert_eq!(response.status, 200, "{}", response.body);
-    assert_eq!(response.body["encrypted"], true);
-    let live = response.body["conversion"]["databasePath"]
+    assert!(is_done(&reply), "{reply}");
+    assert_eq!(reply["value"]["encrypted"], true);
+    let live = reply["value"]["conversion"]["databasePath"]
         .as_str()
         .unwrap();
-    let recovery = response.body["conversion"]["recoveryPath"]
+    let recovery = reply["value"]["conversion"]["recoveryPath"]
         .as_str()
         .unwrap();
     assert_eq!(
@@ -347,7 +325,7 @@ fn conversion_reports_actual_encrypted_live_and_recovery_paths() {
         assert!(crate::key::verify_copy_keyed(std::path::Path::new(value), None).is_err());
     }
     assert_eq!(crate::key::file_hash_hex(&fixture).unwrap(), fixture_hash);
-    assert!(!response.body.to_string().contains("converted credential"));
+    assert!(!reply.to_string().contains("converted credential"));
 }
 
 #[test]
@@ -374,16 +352,15 @@ fn failed_restore_reports_only_verified_pre_operation_recovery() {
     }
     let before = crate::key::file_hash_hex(&source).unwrap();
     let app = App::open_keyed(&path, Some(&install));
-    let response = app.handle(
-        &post(
-            "/api/restore",
-            json!({"path":source,"sourcePassphrase":"backup"}),
-        ),
+    let reply = call_app(
+        &app,
+        "restore",
+        json!({"path":source,"sourcePassphrase":"backup"}),
         &ids,
     );
-    assert_eq!(response.status, 500);
-    assert!(response.body.get("safetyCopyPath").is_none());
-    let recovery = std::path::Path::new(response.body["recoveryPath"].as_str().unwrap());
+    assert!(!is_done(&reply), "{reply}");
+    assert!(reply.get("value").is_none());
+    let recovery = std::path::Path::new(reply["details"]["recoveryPath"].as_str().unwrap());
     assert!(crate::key::verify_copy_keyed(recovery, Some(&install)).is_ok());
     assert_eq!(
         crate::replacement::records(recovery, Some(&install)).unwrap(),
@@ -492,55 +469,53 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         req("DELETE", "/api/workers/zed.testname@example.test"),
         post("/api/zed.testname@example.test", person.clone()),
         post("/api/settings", person.clone()),
-        post(
-            "/api/sync",
-            json!({ "action": "enable", "mode": "direct_arti" }),
-        ),
-        post(
-            "/api/sync",
-            json!({ "action": "renameDevice", "name": "Zed Testname" }),
-        ),
-        post(
-            "/api/sync",
-            json!({ "action": "invite", "target": "zed.testname@example.test" }),
-        ),
-        req("GET", "/api/sync/account"),
-        req("GET", "/api/sync/status"),
-        post(
-            "/api/restore",
-            json!({ "path": backup_path, "sourcePassphrase": "passphrase for zed" }),
-        ),
         post("/api/backup", json!({ "path": backup_path })),
-        post(
-            "/api/boot-unlock",
-            json!({ "passphrase": "passphrase for zed" }),
-        ),
         post("/api/auto-backup/run", json!({ "force": true })),
-        post("/api/erase", json!({ "confirm": "Zed Testname" })),
     ];
     for request in &requests {
-        let reply = app.handle(request, &ids);
-        if request.path == "/api/sync" {
-            if let Some(ticket) = reply.body["ticket"].as_str() {
-                app.handle(
-                    &post(
-                        "/api/sync",
-                        json!({ "action": "inspect", "ticket": ticket }),
-                    ),
-                    &ids,
-                );
-            }
-        }
+        app.handle(request, &ids);
     }
 
     app.handle(&req("POST", "/api/worksite"), &ids);
+    let enabled = call_app(
+        &app,
+        "sync",
+        json!({ "action": "enable", "mode": "direct_arti" }),
+        &ids,
+    );
+    assert!(is_done(&enabled), "{enabled}");
     for (action, input) in [
+        (
+            "sync",
+            json!({ "action": "renameDevice", "name": "Zed Testname" }),
+        ),
+        (
+            "sync",
+            json!({ "action": "invite", "target": "zed.testname@example.test" }),
+        ),
+        ("syncAccount", Value::Null),
+        ("syncStatus", Value::Null),
+        (
+            "restore",
+            json!({ "path": backup_path, "sourcePassphrase": "passphrase for zed" }),
+        ),
+        ("unlock", json!({ "passphrase": "passphrase for zed" })),
+        ("erase", json!({ "confirm": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname", "x": 1 })),
         ("Zed Testname", person.clone()),
     ] {
-        let call = json!({ "action": action, "input": input, "worksite": null });
-        app.call_json(&call.to_string(), &ids);
+        let reply = call_app(&app, action, input, &ids);
+        if action == "sync" {
+            if let Some(ticket) = reply["value"]["ticket"].as_str() {
+                call_app(
+                    &app,
+                    "sync",
+                    json!({ "action": "inspect", "ticket": ticket }),
+                    &ids,
+                );
+            }
+        }
     }
     let logged = std::fs::read_to_string(logs.join("wobble.log")).unwrap();
     for line in [
@@ -875,16 +850,15 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .find(|(name, _)| name == "x-wobble-edit")
         .unwrap();
     let edit: u64 = edit.parse().unwrap();
-    for (path, body) in [
-        ("/api/backup", json!({ "path": backup })),
-        (
-            "/api/restore",
-            json!({ "path": backup, "sourcePassphrase": "installation" }),
-        ),
-    ] {
-        let response = app.handle(&post(path, body), &ids);
-        assert_eq!(response.status, 200, "{path}: {}", response.body);
-    }
+    let backup_resp = app.handle(&post("/api/backup", json!({ "path": backup })), &ids);
+    assert_eq!(backup_resp.status, 200, "{}", backup_resp.body);
+    let restored = call_app(
+        &app,
+        "restore",
+        json!({ "path": backup, "sourcePassphrase": "installation" }),
+        &ids,
+    );
+    assert!(is_done(&restored), "{restored}");
 
     let body = json!({ "edit": edit });
     let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);

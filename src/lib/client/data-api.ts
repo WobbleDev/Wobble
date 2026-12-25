@@ -1,8 +1,6 @@
-import type { EraseReceipt } from './generated/EraseReceipt.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { ApiError } from './api-error.ts';
-import { decodeDataFile, decodeSafetyCopyPath, isRecord, type DataFileInfo } from './api-decode.ts';
-import { storeActiveWorksiteId } from './active-worksite-storage.ts';
+import { decodeDataFile, isRecord, type DataFileInfo } from './api-decode.ts';
 import { jsonInit, requestJson, requestVoid } from './request-json.ts';
 
 /** What Settings shows for a data-control failure: the UI copy and the core's detail. */
@@ -99,51 +97,9 @@ export async function pickRestorePath(): Promise<string | null> {
 	return typeof chosen === 'string' ? chosen : null;
 }
 
-/**
- * Asks the core to swap the chosen backup in (C05). The reply names the safety copy the
- * core wrote beside the database before it swapped, so the dialog can show where it is.
- */
+/** The source credential passed to Restore. */
 export type RestoreCredential =
 	{ kind: 'encrypted'; sourcePassphrase: string } | { kind: 'legacy' };
-
-export async function restoreBackup(path: string, credential: RestoreCredential): Promise<string> {
-	const safetyCopy = await requestJson(
-		'/api/restore',
-		jsonInit('POST', {
-			path,
-			...(credential.kind === 'legacy'
-				? { legacy: true }
-				: { sourcePassphrase: credential.sourcePassphrase })
-		}),
-		(status) => m.settings_data_error_http_restore({ status }),
-		decodeSafetyCopyPath
-	);
-	// The restored file holds its own Worksites, so the id this browser remembered may
-	// name one that is gone; a write naming it would be refused. Forget it, as erase does,
-	// and the server falls back to the first restored Worksite.
-	storeActiveWorksiteId(null);
-	return safetyCopy;
-}
-
-/**
- * Asks the core to erase every Worksite (C05). It writes the safety copy first and keeps
- * the schema and the settings; the reply names the copy.
- */
-export function eraseAllData(receipt?: (copies: string[]) => void): Promise<string> {
-	return requestJson(
-		'/api/erase',
-		jsonInit('POST', { confirm: 'erase' }),
-		(status) => m.settings_data_error_http_erase({ status }),
-		(value) => {
-			const path = decodeSafetyCopyPath(value);
-			const copies = (value as EraseReceipt).unstrippedSafetyCopies ?? [];
-			if (!Array.isArray(copies) || !copies.every((p) => typeof p === 'string'))
-				throw new Error('Invalid safety copy receipt.');
-			receipt?.(copies);
-			return path;
-		}
-	);
-}
 
 /**
  * Reveals the database file in the desktop shell's file manager.

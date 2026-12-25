@@ -522,16 +522,20 @@ fn switching_worksites_keeps_the_undo_and_deleting_a_worksite_ends_it() {
 }
 
 #[test]
-fn erase_and_restore_end_the_undo() {
-    for (path, body) in [
-        ("/api/erase", json!({ "confirm": "erase" })),
-        ("/api/restore", json!({ "path": "/nowhere" })),
-    ] {
-        let f = fixture();
-        let (a, b, ..) = pair(&f);
-        let (_, done) = f.merge(&a, &b, NONE());
-        // The in-memory database refuses both, but the number is gone before it answers.
-        f.call("POST", path, Some(body));
-        assert_eq!(f.undo(&done["edit"]).1["code"], "undo_expired", "{path}");
-    }
+fn erase_ends_the_undo() {
+    let f = fixture();
+    let (a, b, ..) = pair(&f);
+    let (_, done) = f.merge(&a, &b, NONE());
+    // The in-memory database refuses erase, but the number is gone before it answers.
+    crate::actions::call(
+        &f.db,
+        crate::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "erase" }),
+            worksite: None,
+            locale: None,
+        },
+        &f.ids,
+    );
+    assert_eq!(f.undo(&done["edit"]).1["code"], "undo_expired");
 }

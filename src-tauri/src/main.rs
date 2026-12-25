@@ -32,6 +32,21 @@ fn remembered_window_flags() -> StateFlags {
     StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN
 }
 
+fn apply_window_restoration(window: &tauri::WebviewWindow, preference: Option<bool>) {
+    let restoration = window.state::<WindowRestoration>();
+    if let Some(remember) = preference {
+        if !restoration.applied.swap(true, Ordering::AcqRel)
+            && remember
+            && restoration
+                .snapshot
+                .as_ref()
+                .is_some_and(|saved| saved.restore(window).is_err())
+        {
+            eprintln!("Wobble could not restore the remembered window.");
+        }
+    }
+}
+
 /// Keep blocking SQLite work off both the UI thread and async executor.
 #[tauri::command(async)]
 async fn api_request(
@@ -52,18 +67,7 @@ async fn api_request(
 
     let desktop = window.state::<Arc<Desktop>>().inner().clone();
     let (response, preference) = desktop.dispatch(request).await?;
-    let restoration = window.state::<WindowRestoration>();
-    if let Some(remember) = preference {
-        if !restoration.applied.swap(true, Ordering::AcqRel)
-            && remember
-            && restoration
-                .snapshot
-                .as_ref()
-                .is_some_and(|saved| saved.restore(&window).is_err())
-        {
-            eprintln!("Wobble could not restore the remembered window.");
-        }
-    }
+    apply_window_restoration(&window, preference);
     Ok(response)
 }
 
@@ -71,7 +75,9 @@ async fn api_request(
 #[tauri::command(async)]
 async fn call(window: tauri::WebviewWindow, request: Call) -> Result<Reply, &'static str> {
     let desktop = window.state::<Arc<Desktop>>().inner().clone();
-    desktop.call(request).await
+    let (reply, preference) = desktop.call(request).await?;
+    apply_window_restoration(&window, preference);
+    Ok(reply)
 }
 
 type Gate = QuitGate<TauriHost>;

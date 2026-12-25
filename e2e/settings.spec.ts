@@ -801,7 +801,9 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 
 	const response = await erasing;
 	expect(response.status()).toBe(200);
-	const { safetyCopyPath } = (await response.json()) as { safetyCopyPath: string };
+	const {
+		value: { safetyCopyPath }
+	} = (await response.json()) as { value: { safetyCopyPath: string } };
 	expect(safetyCopyPath.startsWith(`${database}.pre-erase-`)).toBe(true);
 	expect(safetyCopyPath.endsWith('.sqlite')).toBe(true);
 	expect(existsSync(safetyCopyPath)).toBe(true);
@@ -1242,7 +1244,7 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 			` WARN request method=PUT route=${addressOf('saveWorker', { id: ':id' }).path} status=\\d+`
 		)
 	);
-	expect(copied).toMatch(new RegExp(` route=${addressOf('restore').path} status=4\\d\\d`));
+	expect(copied).toMatch(/ WARN action name=restore code=[a-z_]+/);
 	for (const secret of ['Zed', 'zed', 'testname', 'example.test', '/tmp/']) {
 		expect(copied).not.toContain(secret);
 	}

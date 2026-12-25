@@ -253,7 +253,7 @@ export async function openScenario(
 				host: '127.0.0.1',
 				port,
 				strictPort: true,
-				proxy: { '/api': source.proxy }
+				proxy: { '/api': source.proxy, '^/call$': source.proxy }
 			}
 		});
 		closers.push(() => server.close());

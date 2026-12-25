@@ -94,20 +94,23 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
 }
 
 #[test]
-fn erase_and_restore_forget_the_edits() {
-    for path in ["/api/erase", "/api/restore"] {
-        let db = open_seeded(":memory:", &CounterId::new()).unwrap();
-        let added = number(&save(&db, "en", || insert_worker(&db, "added")).unwrap());
+fn erase_forgets_the_edits() {
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let added = number(&save(&db, "en", || insert_worker(&db, "added")).unwrap());
 
-        // Refused here for want of a confirmation, which the edits do not survive either.
-        dispatch(
-            &db,
-            &request("POST", path, Some(json!({}))),
-            &CounterId::new(),
-        );
+    // Refused here for want of a confirmation, which the edits do not survive either.
+    crate::actions::call(
+        &db,
+        crate::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "no" }),
+            worksite: None,
+            locale: None,
+        },
+        &CounterId::new(),
+    );
 
-        assert_eq!(undo(&db, "en", added).unwrap(), None, "{path}");
-    }
+    assert_eq!(undo(&db, "en", added).unwrap(), None);
 }
 
 /// Undo binds what the record holds, so a number has to come back as one.

@@ -4,7 +4,8 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { getContext } from 'svelte';
 	import { storeActiveWorksiteId } from '#lib/client/active-worksite-storage.ts';
-	import { dataErrorCopy, eraseAllData, type DataErrorCopy } from '#lib/client/data-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
+	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -38,7 +39,9 @@
 		erasing = true;
 		eraseError = null;
 		try {
-			eraseSafetyCopy = await eraseAllData((paths) => (unstripped = paths));
+			const receipt = await core.erase({ confirm: 'erase' });
+			unstripped = receipt.unstrippedSafetyCopies ?? [];
+			eraseSafetyCopy = receipt.safetyCopyPath;
 			storeActiveWorksiteId(null);
 		} catch (error) {
 			eraseError = dataErrorCopy(error, m.settings_data_error_erase());

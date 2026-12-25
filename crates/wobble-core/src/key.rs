@@ -88,7 +88,6 @@ pub const DOWNGRADE_CODE: &str = "unsupported_encrypted_file";
 pub const DOWNGRADE_MESSAGE: &str =
     "This file cannot be opened by the unencrypted storage reader. It was left unchanged.";
 pub const LOCKED_MESSAGE: &str = "The database is locked. Unlock it to continue.";
-pub const BOOT_STATUS_PATH: &str = "/api/boot-status";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeFailure {
@@ -935,16 +934,6 @@ pub enum BootState {
         reason: String,
         recovery_path: Option<String>,
     },
-}
-
-pub fn is_boot_route(method: &str, path: &str) -> bool {
-    matches!(
-        (method, path),
-        ("GET", "/api/boot-status")
-            | ("POST", "/api/boot-unlock")
-            | ("POST", "/api/boot-create")
-            | ("POST", "/api/boot-change-passphrase")
-    )
 }
 
 pub fn locked_rejection() -> (u16, &'static str, &'static str) {

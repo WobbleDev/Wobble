@@ -579,10 +579,6 @@ fn downgrade_guard_fails_closed_without_truncation() {
 
 #[test]
 fn locked_routes_reject_with_stable_code() {
-    assert!(is_boot_route("GET", "/api/boot-status"));
-    assert!(is_boot_route("POST", "/api/boot-unlock"));
-    assert!(!is_boot_route("GET", "/api/dataset"));
-    assert!(!is_boot_route("GET", "/api/worksite"));
     let (status, code, message) = locked_rejection();
     assert_eq!(status, 423);
     assert_eq!(code, BOOT_LOCKED_CODE);

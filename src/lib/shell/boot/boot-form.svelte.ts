@@ -1,6 +1,6 @@
 import { recoveryPathFromError } from '#lib/client/data-api.ts';
 import { ApiError } from '#lib/client/api-error.ts';
-import type { BootStatus } from '#lib/client/boot-api.ts';
+import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
 
 export type BootFailure =
 	'required' | 'confirm' | 'wrong' | 'recovery' | 'too-old' | 'too-new' | 'failed';

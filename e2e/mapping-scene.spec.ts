@@ -16,7 +16,7 @@ import subgrouped from './fixtures/mapping-reset-zoom-subgrouped.json' with { ty
 import { randomUUID } from 'node:crypto';
 import { settled, waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
-import { call, onCall } from './calls.ts';
+import { call, isRead, nameOf, onCall } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -694,7 +694,9 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		const seeded = await seedFixture(request);
 		const writes: string[] = [];
 		page.on('request', (call) => {
-			if (writeMethods.includes(call.method())) writes.push(`${call.method()} ${call.url()}`);
+			if (writeMethods.includes(call.method()) && !isRead(nameOf(call))) {
+				writes.push(`${call.method()} ${call.url()}`);
+			}
 		});
 
 		await openMapping(page);

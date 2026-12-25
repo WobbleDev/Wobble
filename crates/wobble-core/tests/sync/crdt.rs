@@ -5,7 +5,6 @@
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
-use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
@@ -20,7 +19,7 @@ use wobble_core::sync::crypto::{
 };
 use wobble_core::sync::SyncMode;
 
-use crate::peers::{exchange, first_worksite, pair, pair_after, request, Peer};
+use crate::peers::{exchange, first_worksite, pair, pair_after, Peer};
 
 fn rename_state(ws_name: &str, workers: &[(&str, &str)]) -> WorksiteCrdt {
     let crdt = WorksiteCrdt::new().unwrap();
@@ -855,25 +854,50 @@ fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
         [],
     )
     .unwrap();
-    let before = a.call("GET", "/api/sync/status", None);
-    a.add_worker("Private");
-    let response = dispatch(
+    let before = match wobble_core::actions::call(
         &a.db,
-        &request(
-            "POST",
-            "/api/sync",
-            &a.ws,
-            Some(
-                json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
-            ),
-        ),
+        wobble_core::actions::Call {
+            action: "syncStatus".to_owned(),
+            input: Value::Null,
+            worksite: Some(a.ws.clone()),
+            locale: None,
+        },
+        &RandomId,
+    ) {
+        wobble_core::actions::Reply::Done { value, .. } => value,
+        other => panic!("syncStatus failed: {other:?}"),
+    };
+    a.add_worker("Private");
+    let refused = wobble_core::actions::call(
+        &a.db,
+        wobble_core::actions::Call {
+            action: "sync".to_owned(),
+            input: json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
+            worksite: Some(a.ws.clone()),
+            locale: None,
+        },
         &RandomId,
     );
-    assert_eq!(response.status, 409);
+    assert!(
+        matches!(refused, wobble_core::actions::Reply::Failed(_)),
+        "{refused:?}"
+    );
     assert!(wobble_core::sync::capture::list_synced_worksites(conn)
         .unwrap()
         .is_empty());
-    let copy = a.call("POST", "/api/sync", Some(json!({"action":"localOnly"})));
+    let copy = match wobble_core::actions::call(
+        &a.db,
+        wobble_core::actions::Call {
+            action: "sync".to_owned(),
+            input: json!({"action":"localOnly"}),
+            worksite: Some(a.ws.clone()),
+            locale: None,
+        },
+        &RandomId,
+    ) {
+        wobble_core::actions::Reply::Done { value, .. } => value,
+        other => panic!("localOnly failed: {other:?}"),
+    };
     let new_ws = copy["worksiteId"].as_str().unwrap();
     assert_ne!(new_ws, a.ws);
     for (name, path) in [

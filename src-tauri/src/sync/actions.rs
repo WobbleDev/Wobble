@@ -1,6 +1,6 @@
 use super::{Core, Desktop};
 use wobble_core::{
-    handle::{Request, Response},
+    actions::{Call, Reply},
     sync::{
         api::{self, Action, SyncCommand, SyncReply},
         capture::{self, list_synced_worksites},
@@ -29,86 +29,106 @@ fn code(e: Error) -> &'static str {
         _ => "sync_unavailable",
     }
 }
+fn done<T: serde::Serialize>(value: T) -> Reply {
+    match serde_json::to_value(value) {
+        Ok(value) => Reply::Done { value, edit: None },
+        Err(_) => failed("sync_invalid"),
+    }
+}
+
+fn failed(code: &'static str) -> Reply {
+    Reply::Failed(api::sync_failure(code))
+}
+
 impl Desktop {
-    pub(super) async fn sync_route(&self, r: Request) -> Response {
-        if r.method == "GET" {
-            let mut response = self
+    pub(super) async fn sync_call(&self, call: Call) -> Reply {
+        match call.action.as_str() {
+            "syncAccount" => match self
                 .core
-                .with_db(|db| api::dispatch(db, &r, false, !KEY.is_empty()))
-                .unwrap_or_else(|e| api::failure(code(e)));
-            if let Some(ws) = response.body["worksiteId"].as_str().map(str::to_owned) {
-                let ws = ws.as_str();
-                if response.body["mode"] != "off"
+                .with_db(|db| api::account_value(db, !KEY.is_empty()))
+            {
+                Ok(account) => done(account),
+                Err(e) => failed(code(e)),
+            },
+            "syncStatus" => {
+                let mut status = match self
+                    .core
+                    .with_db(|db| api::status_value(db, call.worksite.as_deref()))
+                {
+                    Ok(status) => status,
+                    Err(e) => return failed(code(e)),
+                };
+                if status.mode != SyncMode::Off
                     && self
                         .core
                         .retrying
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .contains(ws)
+                        .contains(&status.worksite_id)
                 {
-                    response.body["retrying"] = true.into();
+                    status.retrying = true;
                 }
                 let reachable = self
                     .core
                     .reachable
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(ws)
+                    .get(&status.worksite_id)
                     .cloned()
                     .unwrap_or_default();
-                if let Some(peers) = response.body["peers"].as_array_mut() {
-                    for peer in peers {
-                        if let Some(id) = peer["deviceId"].as_str() {
-                            peer["reachable"] = reachable.contains(id).into();
+                for peer in &mut status.peers {
+                    peer.reachable = reachable.contains(&peer.device_id);
+                }
+                done(status)
+            }
+            "sync" => {
+                let command: SyncCommand = match serde::Deserialize::deserialize(&call.input) {
+                    Ok(command) => command,
+                    Err(_) => return failed("sync_invalid"),
+                };
+                let worksite = call.worksite.as_deref();
+                if matches!(command, SyncCommand::Inspect { .. }) {
+                    let reply = self.core.with_db(|db| {
+                        let action = api::parse(db, worksite, command)?;
+                        api::local(db, action, false)
+                    });
+                    return match reply {
+                        Ok(reply) => done(reply),
+                        Err(e) => failed(code(e)),
+                    };
+                }
+                let mut guard = self.coordinator.quiesce().await;
+                if self.exiting.load(std::sync::atomic::Ordering::Acquire) {
+                    guard.stop();
+                    return failed("sync_unavailable");
+                }
+                let result = match self.core.with_db(|db| api::parse(db, worksite, command)) {
+                    Ok(action) => {
+                        tokio::select! {
+                            _ = self.cancel_actions.notified() => {
+                                guard.stop();
+                                return failed("sync_unavailable");
+                            }
+                            result = tokio::time::timeout(
+                                std::time::Duration::from_secs(180),
+                                self.execute(action),
+                            ) => result.unwrap_or(Err(Error::Timeout)),
                         }
                     }
-                }
-            }
-            return response;
-        }
-        if r.method == "POST" && r.path == "/api/sync" {
-            let is_inspect = r
-                .body
-                .as_deref()
-                .and_then(|body| serde_json::from_str::<api::SyncCommand>(body).ok())
-                .is_some_and(|command| matches!(command, api::SyncCommand::Inspect { .. }));
-            if is_inspect {
-                let reply = self.core.with_db(|db| {
-                    let action = api::parse(db, &r)?;
-                    api::local(db, action, false)
-                });
-                return match reply {
-                    Ok(reply) => reply.response(),
-                    Err(e) => api::failure(code(e)),
+                    Err(e) => Err(e),
                 };
-            }
-        }
-        if r.method != "POST" || r.path != "/api/sync" {
-            return api::failure("sync_invalid");
-        }
-        let mut guard = self.coordinator.quiesce().await;
-        if self.exiting.load(std::sync::atomic::Ordering::Acquire) {
-            guard.stop();
-            return api::failure("sync_unavailable");
-        }
-        let result = match self.core.with_db(|db| api::parse(db, &r)) {
-            Ok(action) => {
-                tokio::select! {
-                _=self.cancel_actions.notified()=>{guard.stop();return api::failure("sync_unavailable");}
-                result=tokio::time::timeout(std::time::Duration::from_secs(180), self.execute(action))=>result.unwrap_or(Err(Error::Timeout)),
+                let cleanup = self.coordinator.purge_if_unused().await;
+                let resumed = guard.resume();
+                match result.and_then(|reply| {
+                    cleanup?;
+                    resumed?;
+                    Ok(reply)
+                }) {
+                    Ok(reply) => done(reply),
+                    Err(e) => failed(code(e)),
                 }
             }
-            Err(e) => Err(e),
-        };
-        let cleanup = self.coordinator.purge_if_unused().await;
-        let resumed = guard.resume();
-        match result.and_then(|reply| {
-            cleanup?;
-            resumed?;
-            Ok(reply)
-        }) {
-            Ok(reply) => reply.response(),
-            Err(e) => api::failure(code(e)),
+            _ => failed("sync_invalid"),
         }
     }
     fn dropbox(&self) -> Result<DropboxApiTransport<Core>> {

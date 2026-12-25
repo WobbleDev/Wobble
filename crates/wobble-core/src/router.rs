@@ -30,15 +30,11 @@ pub(crate) fn dispatch_keyed(
     // The data controls replace or destroy what Undo would put back, so they end it first.
     if matches!(
         (request.method.as_str(), request.path.as_str()),
-        ("DELETE", "/api/worksite") | ("POST", "/api/restore") | ("POST", "/api/erase")
+        ("DELETE", "/api/worksite")
     ) {
         db.history().borrow_mut().clear();
     }
     let handled = match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
-            Ok(crate::sync::api::dispatch(db, request, false, false)
-                .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
-        }
         ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
         ("GET", "/api/worksite") => worksite::get_worksite(db, request),
         ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
@@ -81,11 +77,6 @@ pub(crate) fn dispatch_keyed(
         ("PUT", "/api/auto-backup") => auto_backup::put_auto_backup(db, request),
         ("POST", "/api/auto-backup/run") => auto_backup::post_run(db, request, secret),
         ("GET", "/api/data-file") => data::get_data_file(db),
-        ("POST", "/api/restore") if secret.is_some() => Err(Error::coded(
-            "database_recovery_required",
-            "Restore must run through the database lifecycle owner.",
-        )),
-        ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
         (method, path) => {
             // The dynamic routes, both keyed by a Worker id.
             if let Some(worker_id) = path

@@ -7,15 +7,7 @@ use crate::handle::{Request, Response};
 
 /// The routes that change what the installation holds or how it is protected. Each is logged
 /// whatever the outcome, so a support reader sees that a Restore ran, and how it ended.
-const LIFECYCLE: [(&str, &str); 7] = [
-    ("POST", "/api/boot-create"),
-    ("POST", "/api/boot-unlock"),
-    ("POST", "/api/boot-change-passphrase"),
-    ("POST", "/api/restore"),
-    ("POST", "/api/erase"),
-    ("POST", "/api/backup"),
-    ("POST", "/api/auto-backup/run"),
-];
+const LIFECYCLE: [(&str, &str); 2] = [("POST", "/api/backup"), ("POST", "/api/auto-backup/run")];
 
 /// Logs one answered request, if it is worth a line: a lifecycle route always, anything else
 /// only when it failed. The locked answer a boot screen gets for every poll is not a failure.

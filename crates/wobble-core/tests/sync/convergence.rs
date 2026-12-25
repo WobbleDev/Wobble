@@ -1231,17 +1231,19 @@ fn export_backup_scrubs_freelist_while_rotation_preserves_and_restore_disconnect
     let backup_path = dir.0.join("exported-backup.sqlite");
     {
         let app = wobble_core::handle::App::locked(live_path.to_str().unwrap());
-        let unlock = app.handle(
-            &Request {
-                method: "POST".to_owned(),
-                path: "/api/boot-unlock".to_owned(),
-                query: String::new(),
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: Some(json!({ "passphrase": pass_old_str }).to_string()),
+        let unlock = app.call(
+            wobble_core::actions::Call {
+                action: "unlock".to_owned(),
+                input: json!({ "passphrase": pass_old_str }),
+                worksite: None,
+                locale: None,
             },
             &ids,
         );
-        assert_eq!(unlock.status, 200, "{:?}", unlock.body);
+        assert!(
+            matches!(unlock, wobble_core::actions::Reply::Done { .. }),
+            "{unlock:?}"
+        );
 
         let backup_resp = app.handle(
             &Request {

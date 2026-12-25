@@ -116,8 +116,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     );
     record("GET", "/api/runtime", None, None);
     record("GET", "/api/data-file", None, None);
-    record("GET", "/api/sync/status", Some(&worksite_id), None);
-    record("GET", "/api/sync/account", None, None);
     let added = record(
         "POST",
         "/api/workers",
@@ -219,12 +217,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         "/api/workers/batch",
         Some(&worksite_id),
         Some(json!({ "patches": [assess] })),
-    );
-    record(
-        "POST",
-        "/api/erase",
-        None,
-        Some(json!({ "confirm": "erase" })),
     );
 
     let undone = fixtures.iter_mut().find(|f| f.path == "/api/undo");
@@ -328,12 +320,6 @@ fn capture_refusals() -> Vec<ResponseFixture> {
 
     let resp = app.handle(&request("GET", "/api/dataset", None, None), &ids);
     keep("GET", "/api/dataset", Value::Null, 423, resp);
-
-    let passphrase = "synthetic contract passphrase";
-    let body = json!({ "passphrase": passphrase, "confirm": passphrase });
-    let req = request("POST", "/api/boot-unlock", None, Some(body.clone()));
-    let resp = app.handle(&req, &ids);
-    keep("POST", "/api/boot-unlock", body, 409, resp);
 
     remove_database(&db_path);
     fixtures

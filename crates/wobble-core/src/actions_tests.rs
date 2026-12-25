@@ -89,6 +89,7 @@ fn a_save_that_fails_after_writing_rolls_back() {
     let reply = dispatch(
         |a| a.save("writeThenFail", write_then_fail),
         &db,
+        None,
         named("writeThenFail", Value::Null, None),
         &ids,
     );
@@ -125,6 +126,15 @@ fn a_save_naming_a_missing_worksite_is_refused_and_a_read_falls_back() {
 fn no_two_actions_have_the_same_name() {
     struct Names(Vec<&'static str>);
     impl Actions for Names {
+        fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
         fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
             self.0.push(name);
         }
@@ -142,6 +152,71 @@ fn no_two_actions_have_the_same_name() {
     actions(&mut names);
     let unique: BTreeSet<_> = names.0.iter().collect();
     assert_eq!(unique.len(), names.0.len(), "{:?}", names.0);
+}
+
+#[test]
+fn locked_app_refuses_every_non_boot_action_and_allows_boot_actions() {
+    struct Listed(Vec<(&'static str, bool)>);
+    impl Actions for Listed {
+        fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, true));
+        }
+        fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, true));
+        }
+        fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, false));
+        }
+        fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+        fn save<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+        fn change<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+        fn replace<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+    }
+    let mut listed = Listed(Vec::new());
+    actions(&mut listed);
+    let app = handle::App::locked("/tmp/wobble-locked-completeness.sqlite");
+    let ids = CounterId::new();
+    for (name, allows_locked) in listed.0 {
+        let reply = app.call(named(name, Value::Null, None), &ids);
+        if allows_locked {
+            if name == "bootStatus" {
+                assert!(
+                    matches!(reply, Reply::Done { .. }),
+                    "bootStatus failed while locked: {reply:?}"
+                );
+            } else {
+                assert!(
+                    !matches!(
+                        reply,
+                        Reply::Failed(Failure {
+                            code: "database_locked",
+                            ..
+                        })
+                    ),
+                    "{name} returned database_locked while locked: {reply:?}"
+                );
+            }
+        } else {
+            assert!(
+                matches!(
+                    reply,
+                    Reply::Failed(Failure {
+                        code: "database_locked",
+                        ..
+                    })
+                ),
+                "{name} did not return database_locked while locked: {reply:?}"
+            );
+        }
+    }
 }
 
 fn undo_it(ctx: &Ctx, edit: u64) -> Answer<()> {
@@ -164,6 +239,7 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     let undone = dispatch(
         |a| a.change("undo", undo_it),
         &db,
+        None,
         named("undo", added["edit"].clone(), None),
         &ids,
     );
@@ -174,6 +250,7 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     let gone = dispatch(
         |a| a.replace("delete", delete),
         &db,
+        None,
         named("delete", Value::Null, None),
         &ids,
     );
@@ -185,6 +262,7 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     let made = dispatch(
         |a| a.change("create", new_worksite),
         &db,
+        None,
         named("create", Value::Null, None),
         &ids,
     );
@@ -196,13 +274,22 @@ fn each_kind_tells_sync_what_to_do() {
     fn nothing(_: &Ctx, _: ()) -> Answer<()> {
         Ok(())
     }
+    fn boot_nothing(_: &mut AppCtx, _: ()) -> Answer<()> {
+        Ok(())
+    }
     fn list(a: &mut Find) {
+        a.boot_read("boot_read", boot_nothing);
+        a.unlock("unlock", boot_nothing);
+        a.swap("swap", boot_nothing);
         a.read("read", nothing);
         a.save("save", nothing);
         a.change("change", nothing);
         a.replace("replace", nothing);
     }
     for (name, effect) in [
+        ("boot_read", Effect::Read),
+        ("unlock", Effect::Unlocks),
+        ("swap", Effect::ReplacesData),
         ("read", Effect::Read),
         ("save", Effect::Save),
         ("change", Effect::Save),
@@ -219,6 +306,7 @@ fn a_read_that_writes_fails_its_test() {
     dispatch(
         |a| a.read("addLanguage", vocabulary::add_language),
         &db,
+        None,
         named("addLanguage", json!({ "name": "Welsh" }), None),
         &ids,
     );
@@ -235,11 +323,9 @@ fn an_action_gets_the_language_of_the_call_or_english() {
         (Some(" "), "en"),
         (None, "en"),
     ] {
-        let call = Call {
-            locale: locale.map(str::to_owned),
-            ..named("language", Value::Null, None)
-        };
-        let reply = dispatch(|a| a.read("language", language), &db, call, &ids);
+        let mut call = named("language", Value::Null, None);
+        call.locale = locale.map(str::to_owned);
+        let reply = dispatch(|a| a.read("language", language), &db, None, call, &ids);
         assert!(matches!(reply, Reply::Done { value, .. } if value == json!(expected)));
     }
 }

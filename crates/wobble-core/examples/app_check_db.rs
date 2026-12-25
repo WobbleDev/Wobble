@@ -10,6 +10,7 @@
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use wobble_core::actions::{Call, Reply};
 use wobble_core::handle::{App, Request, Response};
 use wobble_core::id::RandomId;
 use wobble_core::sync::capture::enable_worksite_sync_on_db;
@@ -50,12 +51,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::locked(path);
     // The app logs each request, so the timing does too.
     app.set_event_log(format!("{path}.logs"));
-    call(
-        &app,
-        "POST",
-        "/api/boot-unlock",
-        None,
-        json!({ "passphrase": passphrase }),
+    let unlocked = app.call(
+        Call {
+            action: "unlock".to_owned(),
+            input: json!({ "passphrase": passphrase }),
+            worksite: None,
+            locale: None,
+        },
+        &RandomId,
+    );
+    assert!(
+        matches!(unlocked, Reply::Done { .. }),
+        "unlock failed: {unlocked:?}"
     );
 
     match (command.as_str(), rest) {

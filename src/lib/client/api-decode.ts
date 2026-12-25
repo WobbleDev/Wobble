@@ -66,16 +66,6 @@ export function decodeDataFile(value: unknown): DataFileInfo {
 	return { path, sizeBytes, modifiedAt };
 }
 
-/** Narrows a successful restore or erase body to the safety copy it wrote. */
-export function decodeSafetyCopyPath(value: unknown): string {
-	const path = isRecord(value) ? value.safetyCopyPath : undefined;
-	if (typeof path !== 'string' || path.length === 0) {
-		throw new Error('Server returned an invalid safety copy path.');
-	}
-
-	return path;
-}
-
 /** Narrows a successful settings body to the AppSettings it carries. */
 export function decodeSettings(value: unknown): AppSettings {
 	const settings = isRecord(value) ? value.settings : undefined;

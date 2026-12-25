@@ -170,10 +170,6 @@ impl EventLog {
 /// The routes the app has, with each id-carrying one written as a pattern, so a log line names
 /// a route and never the id-or-name-shaped text a request put in its path.
 const ROUTES: &[&str] = &[
-    "/api/boot-status",
-    "/api/boot-create",
-    "/api/boot-unlock",
-    "/api/boot-change-passphrase",
     "/api/worksite/counts",
     "/api/worksite/active",
     "/api/worksite",
@@ -193,8 +189,6 @@ const ROUTES: &[&str] = &[
     "/api/auto-backup/run",
     "/api/auto-backup",
     "/api/data-file",
-    "/api/restore",
-    "/api/erase",
     "/api/logs",
     "/api/worker-drafts/:id",
     "/api/views/:id",
