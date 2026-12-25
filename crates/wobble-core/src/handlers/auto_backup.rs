@@ -1,24 +1,22 @@
 //! Automatic backup: a scheduled safety copy of the database, written beside it.
 //!
 //! The person turns it on and picks daily or weekly. While the app is open the page asks
-//! `POST /api/auto-backup/run` now and then; the core decides whether a copy is due, so a
-//! second window or a restart never doubles up. Each copy is `<database>.pre-auto-<stamp>.sqlite`,
-//! made the same way the manual export and the safety copies are (a verified, keyed copy), and
-//! the newest [`crate::safety_copies::KEEP_PER_KIND`] survive. A failed copy is remembered and
-//! reported with fixed copy: no path, no operating-system text. The failure clears on the next
-//! copy that works.
+//! `runAutoBackup` now and then; the core decides whether a copy is due, so a second window or
+//! a restart never doubles up. Each copy is `<database>.pre-auto-<stamp>.sqlite`, made the same
+//! way the manual export and the safety copies are (a verified, keyed copy), and the newest
+//! [`crate::safety_copies::KEEP_PER_KIND`] survive. A failed copy is remembered and reported
+//! with fixed copy: no path, no operating-system text. The failure clears on the next copy that
+//! works.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
 
+use crate::actions::{Answer, Ctx};
 use crate::db::Db;
 use crate::error::Result;
-use crate::handle::{Request, Response};
-use crate::router::{json_response, message_response, read_payload};
 use crate::safety_copies::{self, AUTO_KIND};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum AutoBackupFrequency {
@@ -56,10 +54,36 @@ pub struct AutoBackupStatus {
     pub failure: Option<AutoBackupFailure>,
 }
 
+/// Reply of `runAutoBackup`: the current status and whether a copy was attempted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct AutoBackupRun {
+    pub auto_backup: AutoBackupStatus,
+    pub ran: bool,
+}
+
+/// Input of `changeAutoBackup`: one change at a time.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) enum ChangeAutoBackup {
+    Enabled(bool),
+    Frequency(AutoBackupFrequency),
+}
+
+/// Input of `runAutoBackup`. `force` is Back up now; without it a copy is written only when due.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct RunAutoBackup {
+    force: bool,
+}
+
 const ENABLED_KEY: &str = "autoBackup";
 const FREQUENCY_KEY: &str = "autoBackupFrequency";
 /// The epoch second of the last failed copy. Not part of the settings registry: it is
-/// internal state, never accepted from `PUT /api/settings` and never put on its wire.
+/// internal state, never accepted from `saveSettings` and never put on its wire.
 const FAILED_AT_KEY: &str = "autoBackupFailedAt";
 
 const FREQUENCIES: [&str; 2] = ["daily", "weekly"];
@@ -70,8 +94,6 @@ const RETRY_AFTER_FAILURE_SECS: i64 = 3600;
 
 const FAILURE_CODE: &str = "auto_backup_failed";
 const FAILURE_MESSAGE: &str = "The automatic backup could not be written.";
-const INVALID_MESSAGE: &str =
-    "Send enabled (true or false) and/or frequency (daily or weekly) to change the automatic backup.";
 
 fn interval_secs(frequency: &str) -> i64 {
     match frequency {
@@ -208,55 +230,21 @@ fn status(db: &Db) -> Result<AutoBackupStatus> {
     })
 }
 
-fn status_response(db: &Db, ran: Option<bool>) -> Result<Response> {
-    let mut body = json!({ "autoBackup": status(db)? });
-    if let Some(ran) = ran {
-        body["ran"] = json!(ran);
-    }
-    Ok(Response {
-        status: 200,
-        headers: crate::router::no_store_headers(),
-        body,
-    })
+/// Reads the current automatic backup status.
+pub(crate) fn read_auto_backup(ctx: &Ctx, _: ()) -> Answer<AutoBackupStatus> {
+    Ok(status(ctx.db)?)
 }
 
-/// `GET /api/auto-backup`.
-pub(crate) fn get_status(db: &Db) -> Result<Response> {
-    status_response(db, None)
-}
-
-/// `PUT /api/auto-backup` with `enabled` and/or `frequency`. Anything else is a 400.
-pub(crate) fn put_auto_backup(db: &Db, request: &Request) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
+/// Turns it on or off, or changes how often, and returns the fresh status.
+pub(crate) fn change_auto_backup(ctx: &Ctx, input: ChangeAutoBackup) -> Answer<AutoBackupStatus> {
+    let (key, value) = match input {
+        ChangeAutoBackup::Enabled(true) => (ENABLED_KEY, "true"),
+        ChangeAutoBackup::Enabled(false) => (ENABLED_KEY, "false"),
+        ChangeAutoBackup::Frequency(AutoBackupFrequency::Daily) => (FREQUENCY_KEY, "daily"),
+        ChangeAutoBackup::Frequency(AutoBackupFrequency::Weekly) => (FREQUENCY_KEY, "weekly"),
     };
-    let Value::Object(fields) = &payload else {
-        return Ok(message_response(400, INVALID_MESSAGE));
-    };
-    let enabled_value = fields.get("enabled");
-    let frequency_value = fields.get("frequency");
-    let known = usize::from(enabled_value.is_some()) + usize::from(frequency_value.is_some());
-    if known == 0 || known != fields.len() {
-        return Ok(message_response(400, INVALID_MESSAGE));
-    }
-    let enabled_text = match enabled_value {
-        None => None,
-        Some(Value::Bool(value)) => Some(value.to_string()),
-        Some(_) => return Ok(message_response(400, INVALID_MESSAGE)),
-    };
-    let frequency_text = match frequency_value {
-        None => None,
-        Some(Value::String(value)) if FREQUENCIES.contains(&value.as_str()) => Some(value.clone()),
-        Some(_) => return Ok(message_response(400, INVALID_MESSAGE)),
-    };
-    if let Some(value) = enabled_text {
-        write_key(db.conn(), ENABLED_KEY, &value)?;
-    }
-    if let Some(value) = frequency_text {
-        write_key(db.conn(), FREQUENCY_KEY, &value)?;
-    }
-    status_response(db, None)
+    write_key(ctx.db.conn(), key, value)?;
+    Ok(status(ctx.db)?)
 }
 
 /// Whether a copy is due now: enabled, nothing newer than the interval, and not just failed.
@@ -280,7 +268,7 @@ fn due(db: &Db, path: &std::path::Path) -> Result<bool> {
 }
 
 /// Writes one copy named by `stamp`, prunes, and records the outcome. A failure is stored and
-/// answered as a 200 status carrying it: the page shows it, the route did its job.
+/// answered as a status carrying it: the page shows it, the action did its job.
 fn write_copy(
     db: &Db,
     path: &std::path::Path,
@@ -306,46 +294,30 @@ fn run_at(
     force: bool,
     secret: Option<&crate::key::Secret>,
     stamp: Option<&str>,
-) -> Result<Response> {
+) -> Result<AutoBackupRun> {
+    let answer = |ran| -> Result<AutoBackupRun> {
+        Ok(AutoBackupRun {
+            auto_backup: status(db)?,
+            ran,
+        })
+    };
     let Some(path) = db.path() else {
-        return status_response(db, Some(false));
+        return answer(false);
     };
     if !force && !due(db, path)? {
-        return status_response(db, Some(false));
+        return answer(false);
     }
     let stamp = match stamp {
         Some(stamp) => stamp.to_owned(),
         None => super::data::timestamp(db.conn())?,
     };
     write_copy(db, path, &stamp, secret)?;
-    status_response(db, Some(true))
+    answer(true)
 }
 
-/// `POST /api/auto-backup/run`, with `{force: true}` for "Back up now". Without it, a copy is
-/// written only when one is due.
-pub(crate) fn post_run(
-    db: &Db,
-    request: &Request,
-    secret: Option<&crate::key::Secret>,
-) -> Result<Response> {
-    let force = if request
-        .body
-        .as_deref()
-        .is_none_or(|body| body.trim().is_empty())
-    {
-        false
-    } else {
-        let payload = match read_payload(request) {
-            Ok(payload) => payload,
-            Err(response) => return Ok(response),
-        };
-        match payload.get("force") {
-            None => false,
-            Some(Value::Bool(force)) => *force,
-            Some(_) => return Ok(json_response(400, json!({ "message": INVALID_MESSAGE }))),
-        }
-    };
-    run_at(db, force, secret, None)
+/// Runs an automatic backup when due, or unconditionally when `force` is true.
+pub(crate) fn run_auto_backup(ctx: &Ctx, input: RunAutoBackup) -> Answer<AutoBackupRun> {
+    Ok(run_at(ctx.db, input.force, ctx.secret, None)?)
 }
 
 #[cfg(test)]

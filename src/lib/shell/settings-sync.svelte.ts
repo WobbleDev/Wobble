@@ -1,4 +1,4 @@
-import { getAppSettings, resetAppSettings, saveAppSettings } from '#lib/client/settings-api.ts';
+import { core } from '#lib/client/generated/core.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { cacheAppearance } from '#lib/client/appearance-cache.ts';
 import { cacheLanguage } from '#lib/i18n/language-cache.ts';
@@ -24,7 +24,7 @@ export function resolveIsDark(theme: AppSettings['theme'], systemPrefersDark: bo
 	return theme === 'dark' || (theme === 'system' && systemPrefersDark);
 }
 
-/** The one setting a registry update carries; the core accepts exactly one key per PUT. */
+/** The one setting a registry update carries; the core accepts exactly one key per save. */
 function settingKey(update: AppSettingsUpdate): keyof AppSettings {
 	return Object.keys(update)[0] as keyof AppSettings;
 }
@@ -87,7 +87,7 @@ export function createSettingsSync(initial: AppSettings) {
 				const next = pendingUpdates[0];
 
 				try {
-					const nextSettings = await saveAppSettings(next);
+					const nextSettings = await core.saveSettings(next);
 
 					/* A newer click on the same setting may have replaced this entry while the
 					   request was in flight: remove only the one that was sent, keep the newer
@@ -132,7 +132,7 @@ export function createSettingsSync(initial: AppSettings) {
 		localChangeRevision += 1;
 
 		try {
-			const nextSettings = await resetAppSettings();
+			const nextSettings = await core.resetSettings(null);
 
 			pendingUpdates = [];
 			appSettings = nextSettings;
@@ -277,7 +277,7 @@ export function createSettingsSync(initial: AppSettings) {
 			const requestRevision = localChangeRevision;
 
 			try {
-				const nextSettings = await getAppSettings();
+				const nextSettings = await core.readSettings(null);
 
 				// A poll that began before a local save or reset is older than it: applying it
 				// would overwrite the newer value, and a later refused save would roll back to it.

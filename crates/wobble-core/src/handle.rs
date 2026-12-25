@@ -9,7 +9,7 @@ use crate::db::Db;
 use crate::id::IdSource;
 use crate::Error;
 
-/// Success body for `GET /api/logs`: whether a log file is active and its newest lines.
+/// Success body for `readLogs`: whether a log file is active and its newest lines.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -370,35 +370,13 @@ impl App {
         self.log = Some(log);
     }
 
-    /// `GET /api/logs`: the newest lines of the diagnostics log (`?lines=`, default 200).
-    /// Answered in any boot state, since a locked or failed database is when the log matters.
-    fn recent_log(&self, request: &Request) -> Response {
-        let count = request
-            .query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("lines="))
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(200);
-        let lines = self
-            .log
-            .as_ref()
-            .map(|log| log.recent(count))
-            .unwrap_or_default();
-        let body = serde_json::to_value(RecentLogs {
-            available: self.log.is_some(),
-            lines,
-        })
-        .expect("RecentLogs serializes");
-        Response {
-            status: 200,
-            headers: crate::router::no_store_headers(),
-            body,
-        }
-    }
-
     /// Runs one action. The log names the action and the failure's code, never the input.
+    /// `readLogs` is answered in any boot state, since a locked or failed database is when the
+    /// log matters.
     pub fn call(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {
+        if call.action == "readLogs" {
+            return crate::handlers::diagnostics::read_logs(self.log.as_ref());
+        }
         let name = actions::listed_name(&call.action);
         let effect = actions::action_effect(&call.action);
         let saves = effect.is_some_and(|effect| effect != actions::Effect::Read);
@@ -439,16 +417,13 @@ impl App {
             }
             AppState::Legacy(Ok(db)) => actions::call(db, call, id_source),
             AppState::Encrypted(opened) => match opened.db() {
-                Ok(db) => actions::call(db, call, id_source),
+                Ok(db) => actions::call_with_secret(db, Some(opened.secret()), call, id_source),
                 Err(_) => recovery(),
             },
         }
     }
 
     pub fn handle(&self, request: &Request, id_source: &impl IdSource) -> Response {
-        if request.method == "GET" && request.path == "/api/logs" {
-            return self.recent_log(request);
-        }
         let response = self.handle_request(request, id_source);
         if let Some(log) = &self.log {
             crate::handlers::diagnostics::log_exchange(log, request, &response);

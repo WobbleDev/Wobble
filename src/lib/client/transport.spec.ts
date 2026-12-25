@@ -17,8 +17,8 @@ describe('sendApiRequest', () => {
 		const fetchMock = vi.fn().mockResolvedValue(response);
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(sendApiRequest('/api/settings', { method: 'GET' })).resolves.toBe(response);
-		expect(fetchMock).toHaveBeenCalledWith('/api/settings', { method: 'GET' });
+		await expect(sendApiRequest('/api/dataset', { method: 'GET' })).resolves.toBe(response);
+		expect(fetchMock).toHaveBeenCalledWith('/api/dataset', { method: 'GET' });
 	});
 
 	it('invokes api_request on the tauri transport and synthesises the reply', async () => {
@@ -58,11 +58,11 @@ describe('sendApiRequest', () => {
 		invoke.mockResolvedValue({ status: 200, headers: [], body: { settings: {} } });
 
 		// The settings load passes `{ cache: 'no-store' }` and nothing else.
-		const response = await sendApiRequest('/api/settings', { cache: 'no-store' });
+		const response = await sendApiRequest('/api/erase', { cache: 'no-store' });
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'GET',
-			path: '/api/settings',
+			path: '/api/erase',
 			query: '',
 			headers: [],
 			body: null
@@ -81,8 +81,8 @@ describe('initApiTransport', () => {
 		initApiTransport();
 
 		expect(isTauriTransport()).toBe(false);
-		await expect(sendApiRequest('/api/settings', {})).resolves.toBe(response);
-		expect(fetchMock).toHaveBeenCalledWith('/api/settings', {});
+		await expect(sendApiRequest('/api/erase', {})).resolves.toBe(response);
+		expect(fetchMock).toHaveBeenCalledWith('/api/erase', {});
 		expect(invoke).not.toHaveBeenCalled();
 	});
 
@@ -92,11 +92,11 @@ describe('initApiTransport', () => {
 
 		initApiTransport();
 		expect(isTauriTransport()).toBe(true);
-		await sendApiRequest('/api/settings', {});
+		await sendApiRequest('/api/erase', {});
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'GET',
-			path: '/api/settings',
+			path: '/api/erase',
 			query: '',
 			headers: [],
 			body: null

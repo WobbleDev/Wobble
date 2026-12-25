@@ -1,20 +1,40 @@
-//! What the app writes to the diagnostics log about a request: its method, the route it
-//! matched, the status it got and the error code, and nothing else. See [`crate::event_log`].
+//! What the app writes to the diagnostics log about a request or action: its method/name, the
+//! route it matched, the status it got and the error code, and nothing else. See
+//! [`crate::event_log`]. Also implements `readLogs`.
 
-use crate::actions::Reply;
+use crate::actions::{answer, Answer, Ctx, Reply};
 use crate::event_log::{method_word, route_of, EventLog, Field, Level};
-use crate::handle::{Request, Response};
+use crate::handle::{RecentLogs, Request, Response};
+
+/// How many lines Copy recent logs takes.
+const RECENT_LINES: usize = 200;
+
+/// `readLogs`: the newest lines of the diagnostics log.
+pub(crate) fn read_logs(log: Option<&EventLog>) -> Reply {
+    answer(Ok((
+        RecentLogs {
+            available: log.is_some(),
+            lines: log.map(|log| log.recent(RECENT_LINES)).unwrap_or_default(),
+        },
+        None,
+    )))
+}
+
+pub(crate) fn no_logs(_: &Ctx, _: ()) -> Answer<RecentLogs> {
+    Ok(RecentLogs {
+        available: false,
+        lines: Vec::new(),
+    })
+}
 
 /// The routes that change what the installation holds or how it is protected. Each is logged
 /// whatever the outcome, so a support reader sees that a Restore ran, and how it ended.
-const LIFECYCLE: [(&str, &str); 7] = [
+const LIFECYCLE: [(&str, &str); 5] = [
     ("POST", "/api/boot-create"),
     ("POST", "/api/boot-unlock"),
     ("POST", "/api/boot-change-passphrase"),
     ("POST", "/api/restore"),
     ("POST", "/api/erase"),
-    ("POST", "/api/backup"),
-    ("POST", "/api/auto-backup/run"),
 ];
 
 /// Logs one answered request, if it is worth a line: a lifecycle route always, anything else
@@ -41,16 +61,6 @@ pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Respons
         fields.push(Field::code("code", code));
     }
     log.record(level, "request", &fields);
-
-    // A scheduled copy that could not be written answers 200 with the failure in its body.
-    if request.path == "/api/auto-backup/run"
-        && response
-            .body
-            .pointer("/autoBackup/failure")
-            .is_some_and(|failure| !failure.is_null())
-    {
-        log.record(Level::Warn, "auto_backup_failed", &[]);
-    }
 }
 
 /// Logs one action: every save, and anything else only when it failed. A stored draft is not
@@ -75,4 +85,16 @@ pub(crate) fn log_action(log: &EventLog, name: Option<&'static str>, saves: bool
         fields.push(Field::code("code", code));
     }
     log.record(level, "action", &fields);
+
+    // A scheduled copy that could not be written answers Done with the failure in its value.
+    if name == Some("runAutoBackup") {
+        if let Reply::Done { value, .. } = reply {
+            if value
+                .pointer("/autoBackup/failure")
+                .is_some_and(|failure| !failure.is_null())
+            {
+                log.record(Level::Warn, "auto_backup_failed", &[]);
+            }
+        }
+    }
 }

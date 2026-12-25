@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::db::Db;
 use crate::handle::{Request, Response};
-use crate::handlers::{auto_backup, backup, data, settings};
+use crate::handlers::data;
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
 use crate::{edits, Error};
@@ -36,14 +36,6 @@ pub(crate) fn dispatch_keyed(
             Ok(crate::sync::api::dispatch(db, request, false, false)
                 .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
         }
-        ("GET", "/api/settings") => settings::get_settings(db),
-        ("PUT", "/api/settings") => settings::put_settings(db, request),
-        ("DELETE", "/api/settings") => settings::delete_settings(db),
-        ("POST", "/api/backup") => backup::post_backup_keyed(db, request, secret),
-        ("GET", "/api/auto-backup") => auto_backup::get_status(db),
-        ("PUT", "/api/auto-backup") => auto_backup::put_auto_backup(db, request),
-        ("POST", "/api/auto-backup/run") => auto_backup::post_run(db, request, secret),
-        ("GET", "/api/data-file") => data::get_data_file(db),
         ("POST", "/api/restore") if secret.is_some() => Err(Error::coded(
             "database_recovery_required",
             "Restore must run through the database lifecycle owner.",
@@ -84,11 +76,6 @@ pub(crate) fn error_response(error: &Error) -> Response {
     }
 }
 
-/// `Cache-Control: no-store`, which both settings handlers set.
-pub(crate) fn no_store_headers() -> Vec<(String, String)> {
-    vec![("Cache-Control".to_owned(), "no-store".to_owned())]
-}
-
 /// `readJsonRequest` plus its 400: a malformed body is every route's first check.
 /// An absent body is the empty string, which fails to parse exactly as JS did.
 pub(crate) fn read_payload(request: &Request) -> std::result::Result<Value, Response> {
@@ -110,8 +97,8 @@ mod tests {
 
         for (method, path) in [
             ("DELETE", "/api/worksite/active"),
-            ("PATCH", "/api/settings"),
-            ("GET", "/api/settings/extra"),
+            ("PATCH", "/api/erase"),
+            ("GET", "/api/erase/extra"),
         ] {
             let response = dispatch(&db, &request(method, path, None), &ids);
             assert_eq!(response.status, 501, "{method} {path}");

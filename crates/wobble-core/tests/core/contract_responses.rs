@@ -88,28 +88,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         reply
     };
 
-    record("GET", "/api/settings", None, None);
-    record(
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "dark" })),
-    );
-    record("DELETE", "/api/settings", None, None);
-    record("GET", "/api/auto-backup", None, None);
-    record(
-        "PUT",
-        "/api/auto-backup",
-        None,
-        Some(json!({ "enabled": true, "frequency": "daily" })),
-    );
-    record(
-        "POST",
-        "/api/auto-backup/run",
-        None,
-        Some(json!({ "force": false })),
-    );
-    record("GET", "/api/data-file", None, None);
     record("GET", "/api/sync/status", Some(&worksite_id), None);
     record("GET", "/api/sync/account", None, None);
     record(
@@ -164,8 +142,8 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     drop(db);
     let app = App::locked(&db_path);
 
-    let resp = app.handle(&request("GET", "/api/settings", None, None), &ids);
-    keep("GET", "/api/settings", Value::Null, 423, resp);
+    let resp = app.handle(&request("GET", "/api/sync/account", None, None), &ids);
+    keep("GET", "/api/sync/account", Value::Null, 423, resp);
 
     let passphrase = "synthetic contract passphrase";
     let body = json!({ "passphrase": passphrase, "confirm": passphrase });

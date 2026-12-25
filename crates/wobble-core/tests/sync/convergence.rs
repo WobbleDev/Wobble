@@ -1226,7 +1226,7 @@ fn export_backup_scrubs_freelist_while_rotation_preserves_and_restore_disconnect
         )
         .unwrap();
 
-    // 1. Export backup through the real encrypted App POST /api/backup route.
+    // 1. Export backup through the real encrypted App `backUp` action.
     drop(open_db);
     let backup_path = dir.0.join("exported-backup.sqlite");
     {
@@ -1243,17 +1243,19 @@ fn export_backup_scrubs_freelist_while_rotation_preserves_and_restore_disconnect
         );
         assert_eq!(unlock.status, 200, "{:?}", unlock.body);
 
-        let backup_resp = app.handle(
-            &Request {
-                method: "POST".to_owned(),
-                path: "/api/backup".to_owned(),
-                query: String::new(),
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: Some(json!({ "path": backup_path.to_str().unwrap() }).to_string()),
+        let backup_reply = app.call(
+            wobble_core::actions::Call {
+                action: "backUp".to_owned(),
+                input: json!({ "path": backup_path.to_str().unwrap() }),
+                worksite: None,
+                locale: None,
             },
             &ids,
         );
-        assert_eq!(backup_resp.status, 200, "{:?}", backup_resp.body);
+        assert!(
+            matches!(backup_reply, wobble_core::actions::Reply::Done { .. }),
+            "{backup_reply:?}"
+        );
     }
 
     // The export is vacuumed and holds none of the private rows. The raw byte scan of freed

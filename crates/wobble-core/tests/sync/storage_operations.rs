@@ -527,13 +527,19 @@ fn fill(db: &Db) -> Filled {
     let ids = CounterId::new();
     let worksite_a = add_worksite(db, &ids, "a");
     let worksite_b = add_worksite(db, &ids, "b");
-    send(
+    let reply = wobble_core::actions::call(
         db,
+        wobble_core::actions::Call {
+            action: "saveSettings".to_owned(),
+            input: json!({ "theme": "dark" }),
+            worksite: None,
+            locale: None,
+        },
         &ids,
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "dark" })),
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
     );
 
     let conn = db.conn();
@@ -626,13 +632,19 @@ fn restoring_a_full_copy_takes_its_records_and_leaves_its_sync_secrets_behind() 
         Some(&filled.worksite_b),
         None,
     );
-    send(
+    let reply = wobble_core::actions::call(
         db,
+        wobble_core::actions::Call {
+            action: "saveSettings".to_owned(),
+            input: json!({ "theme": "light" }),
+            worksite: None,
+            locale: None,
+        },
         &ids,
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "light" })),
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
     );
     db.conn()
         .execute("UPDATE schema_migrations SET applied_at = 'live'", [])
@@ -777,13 +789,19 @@ fn an_exported_copy_holds_no_planted_secret_as_raw_bytes() {
     let (_, db, filled) = filled_unencrypted(&dir);
     let exported = dir.0.join("export.sqlite");
 
-    send(
+    let reply = wobble_core::actions::call(
         &db,
+        wobble_core::actions::Call {
+            action: "backUp".to_owned(),
+            input: json!({ "path": exported.to_str().unwrap() }),
+            worksite: None,
+            locale: None,
+        },
         &CounterId::new(),
-        "POST",
-        "/api/backup",
-        None,
-        Some(json!({ "path": exported.to_str().unwrap() })),
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
     );
 
     assert!(

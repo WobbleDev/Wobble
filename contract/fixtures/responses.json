@@ -1,130 +1,6 @@
 [
   {
     "method": "GET",
-    "path": "/api/settings",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "settings": {
-        "colorBlindAssessments": false,
-        "dateFormat": "system",
-        "density": "standard",
-        "increaseContrast": false,
-        "language": "system",
-        "reduceMotion": "system",
-        "rememberWindow": true,
-        "textSize": "100",
-        "theme": "system",
-        "timeFormat": "system"
-      }
-    }
-  },
-  {
-    "method": "PUT",
-    "path": "/api/settings",
-    "requestBody": {
-      "theme": "dark"
-    },
-    "status": 200,
-    "body": {
-      "settings": {
-        "colorBlindAssessments": false,
-        "dateFormat": "system",
-        "density": "standard",
-        "increaseContrast": false,
-        "language": "system",
-        "reduceMotion": "system",
-        "rememberWindow": true,
-        "textSize": "100",
-        "theme": "dark",
-        "timeFormat": "system"
-      }
-    }
-  },
-  {
-    "method": "DELETE",
-    "path": "/api/settings",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "settings": {
-        "colorBlindAssessments": false,
-        "dateFormat": "system",
-        "density": "standard",
-        "increaseContrast": false,
-        "language": "system",
-        "reduceMotion": "system",
-        "rememberWindow": true,
-        "textSize": "100",
-        "theme": "system",
-        "timeFormat": "system"
-      }
-    }
-  },
-  {
-    "method": "GET",
-    "path": "/api/auto-backup",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "autoBackup": {
-        "available": true,
-        "enabled": false,
-        "failure": null,
-        "frequency": "daily",
-        "lastBackupAt": null
-      }
-    }
-  },
-  {
-    "method": "PUT",
-    "path": "/api/auto-backup",
-    "requestBody": {
-      "enabled": true,
-      "frequency": "daily"
-    },
-    "status": 200,
-    "body": {
-      "autoBackup": {
-        "available": true,
-        "enabled": true,
-        "failure": null,
-        "frequency": "daily",
-        "lastBackupAt": null
-      }
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/auto-backup/run",
-    "requestBody": {
-      "force": false
-    },
-    "status": 200,
-    "body": {
-      "autoBackup": {
-        "available": true,
-        "enabled": true,
-        "failure": null,
-        "frequency": "daily",
-        "lastBackupAt": "2026-01-02T03:04:05Z"
-      },
-      "ran": true
-    }
-  },
-  {
-    "method": "GET",
-    "path": "/api/data-file",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "modifiedAt": "2026-01-02T03:04:05Z",
-      "path": "/fixture/workers.sqlite",
-      "sizeBytes": 4096
-    }
-  },
-  {
-    "method": "GET",
     "path": "/api/sync/status",
     "requestBody": null,
     "status": 200,
@@ -186,7 +62,7 @@
   },
   {
     "method": "GET",
-    "path": "/api/settings",
+    "path": "/api/sync/account",
     "requestBody": null,
     "status": 423,
     "body": {

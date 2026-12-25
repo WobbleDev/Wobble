@@ -1,5 +1,4 @@
-import { decodeDataFile, decodeSafetyCopyPath, decodeSettings } from '#lib/client/api-decode.ts';
-import { decodeAutoBackupStatus } from '#lib/client/auto-backup-api.ts';
+import { decodeSafetyCopyPath } from '#lib/client/api-decode.ts';
 import { decodeBootStatus } from '#lib/client/boot-api.ts';
 import { decodeSyncAccount, decodeSyncReply, decodeSyncStatus } from '#lib/client/sync-api.ts';
 
@@ -11,14 +10,7 @@ type Decoder = (body: unknown, requestBody: unknown) => unknown;
  * generated TypeScript type directly are not listed.
  */
 const decoders: Record<string, Decoder> = {
-	'GET /api/auto-backup': decodeAutoBackupStatus,
-	'PUT /api/auto-backup': decodeAutoBackupStatus,
-	'POST /api/auto-backup/run': decodeAutoBackupStatus,
 	'GET /api/boot-status': (body) => decodeBootStatus(body),
-	'GET /api/settings': (body) => decodeSettings(body),
-	'PUT /api/settings': (body) => decodeSettings(body),
-	'DELETE /api/settings': (body) => decodeSettings(body),
-	'GET /api/data-file': (body) => decodeDataFile(body),
 	'GET /api/sync/status': (body) => decodeSyncStatus(body),
 	'GET /api/sync/account': (body) => decodeSyncAccount(body),
 	'POST /api/sync': (body) => decodeSyncReply(body),

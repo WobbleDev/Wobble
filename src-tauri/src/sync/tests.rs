@@ -693,14 +693,20 @@ fn worker_names(desktop: &Desktop) -> Vec<String> {
         .unwrap()
 }
 
+fn back_up(path: &std::path::Path) -> Entry {
+    Entry::Action(Call {
+        action: "backUp".to_owned(),
+        input: json!({ "path": path }),
+        worksite: None,
+        locale: None,
+    })
+}
+
 impl Operation {
     /// A route request or action call this operation accepts.
     fn request(self, s: &Synced) -> Entry {
         match self {
-            Self::Export => Entry::Route(post(
-                "/api/backup",
-                json!({"path":s.temp.0.join("export.sqlite")}),
-            )),
+            Self::Export => back_up(&s.temp.0.join("export.sqlite")),
             Self::Restore => {
                 let backup = s.temp.0.join("source.sqlite");
                 drop(
@@ -726,10 +732,7 @@ impl Operation {
         let mut entry = self.request(s);
         let status = match self {
             Self::Export => {
-                let missing = s.temp.0.join("missing").join("export.sqlite");
-                if let Entry::Route(request) = &mut entry {
-                    request.body = Some(json!({ "path": missing }).to_string());
-                }
+                entry = back_up(&s.temp.0.join("missing").join("export.sqlite"));
                 400
             }
             // The backup passes the first checks, so this fails with the live database closed.

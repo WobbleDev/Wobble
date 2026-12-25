@@ -323,7 +323,7 @@ if (existsSync('bad-' + name) || process.env.FAIL === name) process.exit(3);
 	it.each([
 		['a phone number', `const phone = '${['(312) 867', '4413'].join('-')}';`, /phone pattern/],
 		['an old name', ['short', 'Form'].join(''), /contracted name/],
-		['a settings write', `'/api/${'settings'}'`, /belong in isolated suites/]
+		['a settings write', `'save${'Settings'}'`, /belong in isolated suites/]
 	])('still refuses %s in a new file that verify did not read', async (what, text, message) => {
 		const root = clone();
 		write(root, what === 'a settings write' ? 'e2e/new.spec.ts' : 'src/new.ts', `${text}\n`);

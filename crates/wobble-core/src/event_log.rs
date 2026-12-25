@@ -160,14 +160,8 @@ const ROUTES: &[&str] = &[
     "/api/boot-create",
     "/api/boot-unlock",
     "/api/boot-change-passphrase",
-    "/api/settings",
-    "/api/backup",
-    "/api/auto-backup/run",
-    "/api/auto-backup",
-    "/api/data-file",
     "/api/restore",
     "/api/erase",
-    "/api/logs",
 ];
 
 /// The route a path is, or `unknown` when the app has no such route, whatever the path contains.
@@ -262,8 +256,8 @@ mod tests {
 
     #[test]
     fn unknown_paths_are_not_echoed() {
-        assert_eq!(route_of("/api/settings"), "/api/settings");
-        assert_eq!(route_of("/api/settings/abc-123"), "unknown");
+        assert_eq!(route_of("/api/restore"), "/api/restore");
+        assert_eq!(route_of("/api/restore/abc-123"), "unknown");
         assert_eq!(route_of("/api/zed.testname@example.test"), "unknown");
         assert_eq!(route_of("/somewhere/else"), "unknown");
     }

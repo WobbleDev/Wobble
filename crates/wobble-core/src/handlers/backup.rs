@@ -1,13 +1,10 @@
-//! The backup route: copy the open database to a path the caller chose.
+//! The backup action: copy the open database to a path the caller chose.
 
-use serde_json::{json, Value};
+use serde::Deserialize;
 
-use crate::db::Db;
-use crate::error::{Error, Result};
-use crate::handle::{Request, Response};
-use crate::router::{coded_message_response, json_response, message_response, read_payload};
+use crate::actions::{Answer, Ctx, Failure};
+use crate::error::Error;
 
-/// `POST /api/backup` — the only route with no Node handler to port (F01).
 const BACKUP_PATH_REQUIRED_MESSAGE: &str = "A backup path is required.";
 
 const BACKUP_DESTINATION_INVALID_CODE: &str = "backup_destination_invalid";
@@ -18,16 +15,22 @@ const BACKUP_SAME_FILE_MESSAGE: &str = "The backup must use a different destinat
 const BACKUP_FAILED_CODE: &str = "backup_failed";
 const BACKUP_FAILED_MESSAGE: &str = "The backup could not be written.";
 
-/// The 400 for a destination that can never work: a folder that is missing or unwritable, a
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct BackUp {
+    pub path: String,
+}
+
+/// The failure for a destination that can never work: a folder that is missing or unwritable, a
 /// symlink or a file with SQLite sidecars beside it, or the live database itself. Checked
 /// before any write, with copy that carries no path and no OS text.
 fn refuse_destination(
     conn: &rusqlite::Connection,
     destination: &std::path::Path,
-) -> Option<Response> {
+) -> Option<Failure> {
     let invalid = || {
-        Some(coded_message_response(
-            400,
+        Some(Failure::new(
             BACKUP_DESTINATION_INVALID_CODE,
             BACKUP_DESTINATION_INVALID_MESSAGE,
         ))
@@ -61,8 +64,7 @@ fn refuse_destination(
         && target.exists()
         && same_file::is_same_file(std::path::Path::new(&live), &target).unwrap_or(false)
     {
-        return Some(coded_message_response(
-            400,
+        return Some(Failure::new(
             BACKUP_SAME_FILE_CODE,
             BACKUP_SAME_FILE_MESSAGE,
         ));
@@ -70,59 +72,55 @@ fn refuse_destination(
     None
 }
 
-/// `POST /api/backup` — F01's Export backup, and the one route with no Node handler to
-/// port. Handle-to-handle copy streams from the open connection into an open handle,
-/// so the source is never moved, renamed or deleted; a copy that fails (an unwritable
-/// path, a full disk) bubbles up as the 500 `dispatch` builds from the error.
-/// Path-based backup() is forbidden for encrypted generations (review F1): the
-/// destination is opened first, keyed when the generation is encrypted, and the
-/// copy runs handle-to-handle. This route serves the plaintext legacy generation
-/// (None key) behind the 03-05 barrier; 04 threads the installation credential.
-pub(crate) fn post_backup_keyed(
-    db: &Db,
-    request: &Request,
-    secret: Option<&crate::key::Secret>,
-) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-
-    // A missing, empty, blank or non-string path is the same complaint; `get` on a
-    // non-object payload is `None`, so an array or scalar lands here too.
-    match payload.get("path").and_then(Value::as_str) {
-        Some(path) if !path.trim().is_empty() => {
-            let destination = std::path::Path::new(path);
-            if let Some(refusal) = refuse_destination(db.conn(), destination) {
-                return Ok(refusal);
-            }
-            match crate::replacement::export_connection(db.conn(), destination, secret, true) {
-                Ok(()) => Ok(json_response(200, json!({}))),
-                // A plain message here is raw OS or SQLite text, paths included: the page gets
-                // fixed copy and a code instead.
-                Err(Error::Message(_)) => Ok(coded_message_response(
-                    500,
-                    BACKUP_FAILED_CODE,
-                    BACKUP_FAILED_MESSAGE,
-                )),
-                Err(error) => Err(error),
-            }
-        }
-        _ => Ok(message_response(400, BACKUP_PATH_REQUIRED_MESSAGE)),
+/// Export backup: handle-to-handle copy streams from the open connection into an open handle,
+/// so the source is never moved, renamed or deleted. The destination is opened first, keyed
+/// when the generation is encrypted, and the copy runs handle-to-handle.
+pub(crate) fn back_up(ctx: &Ctx, input: BackUp) -> Answer<()> {
+    if input.path.trim().is_empty() {
+        return Err(Failure::new("invalid_input", BACKUP_PATH_REQUIRED_MESSAGE));
+    }
+    let destination = std::path::Path::new(&input.path);
+    if let Some(refusal) = refuse_destination(ctx.db.conn(), destination) {
+        return Err(refusal);
+    }
+    match crate::replacement::export_connection(ctx.db.conn(), destination, ctx.secret, true) {
+        Ok(()) => Ok(()),
+        // A plain message here is raw OS or SQLite text, paths included: the page gets
+        // fixed copy and a code instead.
+        Err(Error::Message(_)) => Err(Failure::new(BACKUP_FAILED_CODE, BACKUP_FAILED_MESSAGE)),
+        Err(error) => Err(error.into()),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+
     use super::*;
-    use crate::actions::fixtures::dispatch;
-    use crate::test_support::{request, seeded};
+    use crate::actions::{call, Call};
+    use crate::db::Db;
+    use crate::id::CounterId;
+    use crate::test_support::seeded;
     use crate::worksite_persistence::list_worksites;
+
+    fn send(db: &Db, ids: &CounterId, input: Value) -> Value {
+        serde_json::to_value(call(
+            db,
+            Call {
+                action: "backUp".to_owned(),
+                input,
+                worksite: None,
+                locale: None,
+            },
+            ids,
+        ))
+        .unwrap()
+    }
 
     /// The source is `:memory:`, so this also pins that `backup()` needs no source path:
     /// it streams whatever the open connection holds into a standalone v12 file.
     #[test]
-    fn post_backup_copies_the_database_and_never_moves_it() {
+    fn back_up_copies_the_database_and_never_moves_it() {
         let (db, ids) = seeded();
         let target = std::path::PathBuf::from(crate::test_support::temp_db_path(
             "wobble-backup-test.sqlite",
@@ -134,17 +132,12 @@ mod tests {
         };
         remove_target();
 
-        let response = dispatch(
+        let reply = send(
             &db,
-            &request(
-                "POST",
-                "/api/backup",
-                Some(json!({ "path": target.to_str().unwrap_or_default() })),
-            ),
             &ids,
+            json!({ "path": target.to_str().unwrap_or_default() }),
         );
-        assert_eq!(response.status, 200);
-        assert_eq!(response.body, json!({}));
+        assert_eq!(reply, json!({ "value": null, "edit": null }));
 
         // The copy opens on its own and holds the seeded Worksite.
         let source_worksites = list_worksites(db.conn()).unwrap();
@@ -155,67 +148,45 @@ mod tests {
         assert_eq!(copied[0].id, source_worksites[0].id);
         assert_eq!(copied[0].name, source_worksites[0].name);
 
-        // The original still answers, unmoved.
-        let source = dispatch(&db, &request("GET", "/api/worksite", None), &ids);
-        assert_eq!(source.status, 200);
-        assert_eq!(source.body["worksite"]["id"], json!(source_worksites[0].id));
+        // The original still holds the same Worksite, unmoved.
+        let remaining = list_worksites(db.conn()).unwrap();
+        assert_eq!(remaining[0].id, source_worksites[0].id);
 
         remove_target();
     }
 
     #[test]
-    fn post_backup_requires_a_non_empty_path() {
+    fn back_up_requires_a_non_empty_path() {
         let (db, ids) = seeded();
 
-        for body in [
+        for input in [
             json!({}),
             json!({ "path": "" }),
             json!({ "path": "   " }),
             json!({ "path": 42 }),
             json!({ "path": null }),
             json!([]),
+            json!({ "path": "/tmp/a.sqlite", "extra": true }),
         ] {
-            let response = dispatch(
-                &db,
-                &request("POST", "/api/backup", Some(body.clone())),
-                &ids,
-            );
-            assert_eq!(response.status, 400, "{body}");
-            assert_eq!(
-                response.body,
-                json!({ "message": "A backup path is required." }),
-                "{body}"
-            );
+            let reply = send(&db, &ids, input.clone());
+            assert_eq!(reply["code"], json!("invalid_input"), "{input}: {reply}");
+            assert!(reply.get("value").is_none(), "{input}");
         }
-
-        let mut malformed = request("POST", "/api/backup", None);
-        malformed.body = Some("{ not json".to_owned());
-        let response = dispatch(&db, &malformed, &ids);
-        assert_eq!(response.status, 400);
-        assert_eq!(
-            response.body,
-            json!({ "message": "Request body must contain valid JSON." })
-        );
     }
 
-    /// A destination that can never work is a coded 400 with fixed copy: no path, no OS text.
+    /// A destination that can never work is refused with fixed copy: no path, no OS text.
     #[test]
-    fn post_backup_refuses_a_missing_folder_with_a_coded_400() {
+    fn back_up_refuses_a_missing_folder_with_a_coded_failure() {
         let (db, ids) = seeded();
 
-        let response = dispatch(
+        let reply = send(
             &db,
-            &request(
-                "POST",
-                "/api/backup",
-                Some(json!({ "path": "/wobble-no-such-directory/backup.sqlite" })),
-            ),
             &ids,
+            json!({ "path": "/wobble-no-such-directory/backup.sqlite" }),
         );
 
-        assert_eq!(response.status, 400);
         assert_eq!(
-            response.body,
+            reply,
             json!({
                 "message": "The backup cannot be written there. Choose a different folder.",
                 "code": "backup_destination_invalid"
@@ -223,9 +194,51 @@ mod tests {
         );
     }
 
+    /// A copy that fails while it is written answers fixed copy too.
+    #[test]
+    fn a_backup_that_cannot_be_written_carries_no_path_or_os_text() {
+        let (db, ids) = seeded();
+        let name = format!("{}.sqlite", "long".repeat(100));
+
+        let reply = send(
+            &db,
+            &ids,
+            json!({ "path": std::env::temp_dir().join(name) }),
+        );
+
+        assert_eq!(
+            reply,
+            json!({ "message": BACKUP_FAILED_MESSAGE, "code": BACKUP_FAILED_CODE })
+        );
+    }
+
+    #[test]
+    fn back_up_refuses_the_live_database_file() {
+        let path = crate::test_support::temp_db_path("wobble-backup-same-file.sqlite");
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{path}{suffix}"));
+        }
+        let ids = CounterId::new();
+        let db = crate::db::open_seeded_legacy_fixture(&path, &ids).unwrap();
+        // Leave WAL mode so sidecars do not trip `backup_destination_invalid` first.
+        let _: String = db
+            .conn()
+            .query_row("PRAGMA journal_mode = DELETE;", [], |row| row.get(0))
+            .unwrap();
+
+        let reply = send(&db, &ids, json!({ "path": path }));
+        assert_eq!(reply["code"], json!(BACKUP_SAME_FILE_CODE));
+        assert_eq!(reply["message"], json!(BACKUP_SAME_FILE_MESSAGE));
+
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{path}{suffix}"));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
-    fn post_backup_refuses_a_symlink_destination() {
+    fn back_up_refuses_a_symlink_destination() {
         let (db, ids) = seeded();
         let target = std::path::PathBuf::from(crate::test_support::temp_db_path(
             "wobble-backup-link-target.sqlite",
@@ -237,19 +250,14 @@ mod tests {
         std::fs::write(&target, b"x").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        let response = dispatch(
+        let reply = send(
             &db,
-            &request(
-                "POST",
-                "/api/backup",
-                Some(json!({ "path": link.to_str().unwrap_or_default() })),
-            ),
             &ids,
+            json!({ "path": link.to_str().unwrap_or_default() }),
         );
 
         let _ = std::fs::remove_file(&link);
         let _ = std::fs::remove_file(&target);
-        assert_eq!(response.status, 400);
-        assert_eq!(response.body["code"], json!("backup_destination_invalid"));
+        assert_eq!(reply["code"], json!("backup_destination_invalid"));
     }
 }

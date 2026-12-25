@@ -4,10 +4,9 @@
 	import FileDown from '@lucide/svelte/icons/file-down';
 	import Upload from '@lucide/svelte/icons/upload';
 	import { getContext, onMount } from 'svelte';
-	import { autoBackupFrequencies, type AutoBackupFrequency } from '#lib/client/auto-backup-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import {
 		dataErrorCopy,
-		exportBackup,
 		pickBackupPath,
 		pickRestorePath,
 		restoreBackup
@@ -19,7 +18,12 @@
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import { createRestoreFlow } from '../restore-flow.svelte.ts';
-	import { autoBackupContextKey, type AutoBackup } from '../auto-backup.svelte.ts';
+	import {
+		autoBackupContextKey,
+		autoBackupFrequencies,
+		type AutoBackup,
+		type AutoBackupFrequency
+	} from '../auto-backup.svelte.ts';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
 	import { formatTimestamp } from '#lib/shared/text/format.ts';
 	import Picker from '../picker.svelte';
@@ -66,7 +70,7 @@
 			const path = await pickBackupPath();
 			if (path === null) return;
 
-			await exportBackup(path);
+			await core.backUp({ path });
 			exportSaved = path;
 		} catch (error) {
 			exportError = dataErrorCopy(error, m.settings_data_error_export()).message;

@@ -1,4 +1,4 @@
-import type { RuntimeInfo } from '#lib/client/settings-api.ts';
+import type { RuntimeReply } from '#lib/client/generated/RuntimeReply.ts';
 import type { DataErrorCopy } from '#lib/client/data-api.ts';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -8,14 +8,14 @@ import { m } from '#lib/paraglide/messages.js';
  * when the read did not land. A failed read stays an error, not an empty identity.
  */
 export type RuntimeReading = {
-	value: RuntimeInfo | null;
+	value: RuntimeReply | null;
 	loading: boolean;
 	error: DataErrorCopy | null;
 };
 
 /* The running installation's identity; unresolved values take the injected label. */
 export function aboutRows(
-	runtime: RuntimeInfo | null,
+	runtime: RuntimeReply | null,
 	unavailable: string
 ): { key: string; value: string }[] {
 	return [
@@ -30,7 +30,7 @@ export function aboutRows(
 }
 
 /* Exactly the details the page shows, so Copy never invents a value. */
-export function diagnosticText(runtime: RuntimeInfo | null, unavailable: string): string {
+export function diagnosticText(runtime: RuntimeReply | null, unavailable: string): string {
 	return aboutRows(runtime, unavailable)
 		.map((row) => `${row.key}: ${row.value}`)
 		.join('\n');

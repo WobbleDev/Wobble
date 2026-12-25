@@ -219,12 +219,31 @@ pub(crate) fn app_post(live: &Path, path: &str, body: Value) -> wobble_core::han
 }
 
 pub(crate) fn export_backup(live: &Path, destination: &Path) {
-    let backup = app_post(
-        live,
-        "/api/backup",
-        json!({ "path": destination.to_str().unwrap() }),
+    let ids = CounterId::new();
+    let app = App::locked(live.to_str().unwrap());
+    let unlock = app.handle(
+        &request(
+            "POST",
+            "/api/boot-unlock",
+            None,
+            Some(json!({ "passphrase": PASS })),
+        ),
+        &ids,
     );
-    assert_eq!(backup.status, 200, "{:?}", backup.body);
+    assert_eq!(unlock.status, 200, "{:?}", unlock.body);
+    let reply = app.call(
+        wobble_core::actions::Call {
+            action: "backUp".to_owned(),
+            input: json!({ "path": destination.to_str().unwrap() }),
+            worksite: None,
+            locale: None,
+        },
+        &ids,
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
+    );
 }
 
 fn assert_stripped(conn: &Connection, ws: &str) {
