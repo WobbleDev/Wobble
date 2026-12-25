@@ -102,6 +102,7 @@ export function describeAnswerValue(
 	attribute: WorkerAttributeDefinition,
 	value: WorkerAttributeValue
 ): string {
+	if (attribute.kind === 'text' && typeof value === 'string' && value) return value;
 	const ids = Array.isArray(value) ? value : value === '' ? [] : [value];
 	const labels = ids
 		.filter((id) => attribute.answers.some((answer) => answer.id === id))

@@ -69,6 +69,7 @@
 	function attributeValue(attributeId: string, value: unknown): string {
 		const attribute = attributes.find((candidate) => candidate.id === attributeId);
 		if (!attribute) return '';
+		if (attribute.kind === 'text') return String(value ?? '') || m.common_none();
 		const ids = heldIdsOf(attribute, value as WorkerAttributeValue);
 		return ids.length === 0
 			? m.common_none()
@@ -134,7 +135,7 @@
 					checked={chosen === choice}
 					onchange={() => choose(choice)}
 				/>
-				<span class="min-w-0 break-words">{values[index] || m.common_none()}</span>
+				<span class="min-w-0 wrap-anywhere">{values[index] || m.common_none()}</span>
 			</label>
 		{/each}
 	</fieldset>

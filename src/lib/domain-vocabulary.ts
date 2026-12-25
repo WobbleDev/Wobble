@@ -125,9 +125,12 @@ export function emptyValue(kind: WorkerAttributeKind): WorkerAttributeValue {
 	return kind === 'tag' ? [] : '';
 }
 
+/** The longest text, in characters, as the core counts them. */
+export const TEXT_ATTRIBUTE_MAX_CHARS = 200;
+
 /**
- * The Attributes a screen shows: those with answers to choose from. The app does not show or
- * edit a text Attribute yet, but keeps it, so whatever saves takes the whole list.
+ * The Attributes with answers to choose from. Grouping, filters, Overview, bulk changes and
+ * import work on these only; whatever shows or saves a Worker takes the whole list.
  */
 export function choiceAttributes(
 	attributes: readonly WorkerAttributeDefinition[]

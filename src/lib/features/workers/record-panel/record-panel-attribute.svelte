@@ -5,7 +5,7 @@
 	 * One ordinary Attribute in the record panel: its label, the current reading, and
 	 * an editor that opens as a popover from the reading, so the rows around it never
 	 * move. Single-Select holds one answer or none; Multi-Select holds several
-	 * distinct answers or none. Answers save one
+	 * distinct answers or none; a text is one line. Answers save one
 	 * Attribute through `core.editWorker` and report through the status line,
 	 * with Undo. An open editor's choices are part of the Worker draft (ADR-0023), so
 	 * moving off the record keeps them and coming back reopens them.
@@ -17,12 +17,14 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Popover from '#lib/components/ui/popover/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
 	import { cn } from '#lib/utils.ts';
 	import { pickAnswer, storesList } from '#lib/shared/workers/select-mode.ts';
-	import type {
-		Worker,
-		WorkerAttributeDefinition,
-		WorkerAttributeValue
+	import {
+		TEXT_ATTRIBUTE_MAX_CHARS,
+		type Worker,
+		type WorkerAttributeDefinition,
+		type WorkerAttributeValue
 	} from '#lib/domain-vocabulary.ts';
 	import { answerChoices, describeAnswerValue, heldAnswerIds } from '../answers.ts';
 	import { runSingleEdit } from '../data-table/bulk-actions/bulk-actions.ts';
@@ -57,6 +59,7 @@
 
 	const panelDraft = getPanelDraft();
 	const choices = $derived(answerChoices(attribute));
+	const isText = $derived(attribute.kind === 'text');
 
 	let editing = $state(false);
 	let draft = $state<WorkerAttributeValue>('');
@@ -69,6 +72,10 @@
 
 	/** What the record holds, in the shape this row's editor uses. */
 	function savedValue(): WorkerAttributeValue {
+		if (isText) {
+			const text = worker.attributes[attribute.id];
+			return typeof text === 'string' ? text : '';
+		}
 		const held = heldAnswerIds(worker, attribute);
 		return Array.isArray(held) ? [...held] : held;
 	}
@@ -137,6 +144,7 @@
 
 	/** What Save sends: known answer ids only, with no duplicates. */
 	function nextValue(): WorkerAttributeValue {
+		if (isText) return typeof draft === 'string' ? draft.trim() : '';
 		if (!storesList(attribute)) return typeof draft === 'string' ? draft : '';
 		const values = Array.isArray(draft) ? draft : [];
 		return [...new Set(values)].filter((id) =>
@@ -156,6 +164,15 @@
 		if (saving) return true;
 
 		const next = nextValue();
+		// Checked here too: New Worker asks the core only when the Worker is created.
+		if (isText && [...(next as string)].length > TEXT_ATTRIBUTE_MAX_CHARS) {
+			errorMessage = m.workers_text_too_long({
+				field: attribute.name,
+				max: TEXT_ATTRIBUTE_MAX_CHARS
+			});
+			focusEditor();
+			return false;
+		}
 		if (mode === 'pending') {
 			onPendingChange?.(next);
 			editing = false;
@@ -222,7 +239,7 @@
 				)}
 				aria-label={m.workers_edit_attribute({ field: attribute.name })}
 			>
-				<span class="prose-value min-w-0 text-sm break-words">{reading}</span>
+				<span class="prose-value min-w-0 text-sm wrap-anywhere">{reading}</span>
 			</Popover.Trigger>
 			<Popover.Content
 				align="start"
@@ -253,7 +270,14 @@
 				>
 					<fieldset class="grid min-w-0 gap-1.5">
 						<legend class="sr-only">{attribute.name}</legend>
-						{#if !storesList(attribute)}
+						{#if isText}
+							<Input
+								value={typeof draft === 'string' ? draft : ''}
+								oninput={(event) => (draft = event.currentTarget.value)}
+								aria-label={attribute.name}
+								aria-invalid={errorMessage ? true : undefined}
+							/>
+						{:else if !storesList(attribute)}
 							<div
 								role="radiogroup"
 								aria-label={attribute.name}

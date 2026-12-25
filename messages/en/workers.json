@@ -46,6 +46,7 @@
 	"workers_agitation_search": "Search agitations",
 	"workers_agitations_heading": "Agitations",
 	"workers_assessment_action": "assessment",
+	"workers_text_too_long": "{field} must be {max} characters or fewer.",
 	"workers_assessment_invalid": "Select a valid assessment.",
 	"workers_assessment_save_failed": "Could not save assessment.",
 	"workers_attributes_heading": "Attributes",

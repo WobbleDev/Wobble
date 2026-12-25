@@ -59,13 +59,15 @@
 	type Props = {
 		workers: readonly Worker[];
 		attributes: readonly WorkerAttributeDefinition[];
+		/** What a Worker's card and tooltip list: `attributes` and the text ones. */
+		cardAttributes: readonly WorkerAttributeDefinition[];
 		languages: readonly Language[];
 		agitations: readonly Agitation[];
 		/** The private person-specific partition of the active Worksite. */
 		person: PersonPartition;
 	};
 
-	let { workers, attributes, languages, agitations, person }: Props = $props();
+	let { workers, attributes, cardAttributes, languages, agitations, person }: Props = $props();
 
 	const view = new MapViewState(
 		untrack(() => ({
@@ -266,6 +268,13 @@
 		layoutNodes: () => layoutGraph.nodes,
 		populationFilters: () => populationFilters
 	});
+	/** The grouping's own list, with the text Attributes back in their configured places. */
+	const tooltipAttributes = $derived(
+		cardAttributes.map(
+			(attribute) =>
+				grouping.tooltipAttributes.find((candidate) => candidate.id === attribute.id) ?? attribute
+		)
+	);
 
 	const workerNames = $derived(new Map(workers.map((worker) => [worker.id, worker.name])));
 
@@ -509,7 +518,7 @@
 			{worksiteId}
 			{previewId}
 			nodes={grouping.projectedLayoutNodes}
-			attributes={grouping.tooltipAttributes}
+			attributes={tooltipAttributes}
 			groupingAttribute={grouping.groupingAttribute}
 			subGroupingAttribute={grouping.effectiveSubGroupingAttribute}
 			{viewModel}
@@ -729,7 +738,7 @@
 			<WorkerDossier
 				worker={selectedWorker}
 				neighbours={selectedNeighbours}
-				{attributes}
+				attributes={cardAttributes}
 				{languages}
 				isolated={view.isolatedInEffect}
 				onSelectNeighbour={handleSelect}

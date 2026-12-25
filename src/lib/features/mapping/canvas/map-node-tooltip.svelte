@@ -32,7 +32,7 @@
 		// Under the worker card (z-20) so a hover near it never covers it.
 		root: '!z-[15]',
 		container:
-			'rounded-control bg-popover px-2 py-1 text-sm text-popover-foreground shadow-tooltip [&_.lc-tooltip-header]:font-normal'
+			'rounded-control bg-popover px-2 py-1 text-sm text-popover-foreground shadow-tooltip wrap-anywhere max-w-80 [&_.lc-tooltip-header]:font-normal'
 	}}
 >
 	{#snippet children({ data: worker })}

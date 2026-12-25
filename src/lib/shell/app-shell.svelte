@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import { onMount, setContext, untrack } from 'svelte';
 	import { appSettingsContextKey } from '#lib/shared/app/app-settings.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
@@ -328,14 +329,14 @@
 			{#if chartBackdropShown && data.worksite}
 				<BullseyeBase
 					workers={data.workers}
-					attributes={data.attributes}
+					attributes={choiceAttributes(data.attributes)}
 					zoom={chartBackdrop.zoom}
 					entranceAnimationState={isOverview ? overviewEntranceAnimation.state : 'idle'}
 					entranceAnimationElapsed={overviewEntranceAnimation.elapsed}
 				/>
 				<CommitteeColumn
 					workers={data.workers}
-					attributes={data.attributes}
+					attributes={choiceAttributes(data.attributes)}
 					target={data.worksite?.committeeGoal ?? 5}
 				/>
 				<OverviewResetZoom />
