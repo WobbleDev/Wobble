@@ -278,7 +278,8 @@ impl RotationContext<'_> {
             if folder(self.conn, self.worksite_id)?.as_ref() != Some(next) {
                 // Deletion candidates belong to the namespace we just left.
                 self.conn.execute(
-                    "UPDATE sync_envelopes_seen SET delta_for_gc=0,
+                    "UPDATE sync_envelopes_seen
+                    SET delta_for_gc=CASE delta_for_gc WHEN 2 THEN 2 ELSE 0 END,
                     auxiliary_for_gc=0, latest_ack_author=NULL WHERE worksite_id=?1",
                     [self.worksite_id],
                 )?;

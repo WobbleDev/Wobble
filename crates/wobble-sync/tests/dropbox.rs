@@ -1460,3 +1460,119 @@ async fn a_full_hold_sends_even_when_the_same_page_calls_for_a_snapshot() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn a_new_device_gets_a_change_the_approver_had_not_fetched_yet() {
+    timeout(Duration::from_secs(30), async {
+        // The change reaches the folder just before the approval, or just after it from a device
+        // that has not seen the new key yet.
+        for sent_before in [true, false] {
+            let s = Server::start().await;
+            let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+            a.api(&s).enable(&a.ws()).await.unwrap();
+            a.add(&s, &b, "b").await;
+            a.deliver(&s).await;
+            let ws = b.site().worksite_id;
+            let ticket = b.api(&s).invite(&ws, "dbid:c").await.unwrap();
+            let request = c.api(&s).submit(&ticket).await.unwrap();
+            a.edit("On its way");
+            if sent_before {
+                a.deliver(&s).await;
+            }
+            b.api(&s).approve(&ws, &ticket).await.unwrap();
+            if !sent_before {
+                a.deliver(&s).await;
+            }
+            c.api(&s)
+                .receive_approval(&ticket, &request, false)
+                .await
+                .unwrap();
+            let all = [a.coordinator(&s), b.coordinator(&s), c.coordinator(&s)];
+            for one in &all {
+                one.start_after_unlock().await.unwrap();
+            }
+            until(|| a.site().epoch == c.site().epoch && b.name() == "On its way").await;
+            // A later change, which builds on the one C missed.
+            a.set_goal(31);
+            until(|| b.goal() == 31).await;
+            until(|| c.name() == "On its way" && c.goal() == 31).await;
+            assert_eq!(c.held(), 0);
+            for one in &all {
+                one.shutdown().await.unwrap();
+            }
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// A change sealed before the last device joined reaches B's hold, as an older build would have
+/// left it, and is applied only later: by the retry after an unlock, or by the key change of
+/// another approval. Either way the device that joined in between still gets it.
+#[tokio::test]
+async fn a_new_device_gets_a_change_that_was_held_and_applied_after_it_joined() {
+    timeout(Duration::from_secs(30), async {
+        for by_key_change in [false, true] {
+            let s = Server::start().await;
+            let (a, b, c, d) = (
+                Peer::new("a"),
+                Peer::new("b"),
+                Peer::new("c"),
+                Peer::new("d"),
+            );
+            a.api(&s).enable(&a.ws()).await.unwrap();
+            a.add(&s, &b, "b").await;
+            a.deliver(&s).await;
+            a.edit("Held");
+            b.add(&s, &c, "c").await;
+            a.hold_next_on(&b);
+            if by_key_change {
+                b.add(&s, &d, "d").await;
+                assert_eq!(b.held(), 0);
+            }
+            let (cb, cc) = (b.coordinator(&s), c.coordinator(&s));
+            cb.start_after_unlock().await.unwrap();
+            cc.start_after_unlock().await.unwrap();
+            until(|| c.name() == "Held").await;
+            cb.shutdown().await.unwrap();
+            cc.shutdown().await.unwrap();
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_late_change_owes_no_snapshot_when_nobody_has_joined_since() {
+    let s = Server::start().await;
+    let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+    let ws = a.ws();
+    a.api(&s).enable(&ws).await.unwrap();
+    a.add(&s, &b, "b").await;
+    a.add(&s, &c, "c").await;
+    // B takes the key change that added C.
+    let added = a.pending().pop().unwrap().bytes;
+    b.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &added))
+        .unwrap();
+    a.deliver(&s).await;
+    a.edit("Late");
+    let late = a.pending().remove(0).bytes;
+    a.api(&s).revoke(&ws, "c").await.unwrap();
+    let rotation = s.state().folders["1"]
+        .files
+        .values()
+        .find(|bytes| {
+            KeyRotationEnvelope::decode(bytes)
+                .is_ok_and(|r| !r.payload.revoked_device_ids.is_empty())
+        })
+        .unwrap()
+        .clone();
+    b.with_db(|db| {
+        apply_remote_key_rotation_on_db(db, &ws, &rotation)?;
+        apply_remote_data_envelope_on_db(db, &ws, &late)?;
+        assert!(!owes_snapshot(db.conn(), &ws)?);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(b.name(), "Late");
+}
