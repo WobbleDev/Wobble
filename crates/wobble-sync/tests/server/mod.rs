@@ -70,6 +70,7 @@ pub struct State {
     pub uploads: Vec<(String, String, String)>,
     pub deleted: Vec<String>,
     pub fail_account: bool,
+    pub fail_snapshot: bool,
 }
 pub struct Server {
     pub port: u16,
@@ -383,6 +384,9 @@ impl State {
                             .is_empty()
                     {
                         self.fail_pointer = false;
+                        return err(500, "injected");
+                    }
+                    if kind == "Snapshot" && std::mem::take(&mut self.fail_snapshot) {
                         return err(500, "injected");
                     }
                     if kind == "rotation" && ns == "2" && self.fail_rotation {

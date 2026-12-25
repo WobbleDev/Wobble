@@ -433,10 +433,7 @@ fn review_id(db: &Db, ws: &str) -> Result<String> {
         hash.update(&peer.to_le_bytes())
             .update(&counter.to_le_bytes());
     }
-    Ok(hash
-        .finalize()
-        .to_hex()
-        .to_string())
+    Ok(hash.finalize().to_hex().to_string())
 }
 pub fn account(c: &rusqlite::Connection, configured: bool) -> Result<SyncAccount> {
     let account = load_dropbox_account(c)?;

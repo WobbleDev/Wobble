@@ -5,8 +5,8 @@ use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::CounterId;
 use wobble_core::sync::capture::{
     apply_remote_data_envelope_on_db, apply_remote_key_rotation, approve_join_request,
-    create_join_invite, enable_worksite_sync, load_current_epoch_material, save_device_identity,
-    update_member_registry, ApplyRotationOutcome, Invite,
+    create_join_invite, enable_worksite_sync, load_crdt, load_current_epoch_material,
+    save_device_identity, update_member_registry, ApplyRotationOutcome, Invite,
 };
 use wobble_core::sync::crypto::{
     decompress_zstd_capped, seal_epoch_key_for_recipient, BootstrapSecret, DataEnvelope,

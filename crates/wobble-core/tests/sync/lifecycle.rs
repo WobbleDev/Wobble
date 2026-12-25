@@ -14,10 +14,9 @@ use wobble_core::key::{copy_db_keyed, open_keyed_readonly, settle_to_single_file
 use wobble_core::open_database::OpenDatabase;
 use wobble_core::sync::capture::{
     apply_remote_key_rotation, bootstrap_joined_worksite, capture_worksite_mutation,
-    enable_worksite_sync, load_current_epoch_material, save_device_identity,
+    enable_worksite_sync, load_crdt, load_current_epoch_material, save_device_identity,
     update_member_registry, ApplyRotationOutcome, EnrolledArtiKeys,
 };
-use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::{DeviceIdentity, EpochKey, KeyRotationEnvelope, MemberRegistry};
 use wobble_core::sync::lifecycle::worksite_sync_status;
 use wobble_core::sync::{LifecycleState, SyncMode};
@@ -339,10 +338,7 @@ fn b5_restored_backup_rehydrates_when_sync_is_enabled_again() {
         worksite_sync_status(conn, &ws).unwrap(),
         (SyncMode::AlwaysAvailableDropbox, LifecycleState::Active)
     );
-    let raw = load_crdt(conn, &ws)
-        .unwrap()
-        .extract_raw_state()
-        .unwrap();
+    let raw = load_crdt(conn, &ws).unwrap().extract_raw_state().unwrap();
     assert!(format!("{:?}", raw.workers).contains("Rehydrate Canary"));
 }
 

@@ -11,7 +11,7 @@
 //! 3. Vacuumed export without private rows, `.pre-rotation-*.sqlite`
 //!    retaining sync tables intact, and `Restore...` setting `disconnected_after_restore`.
 //! 4. 2,000-worker benchmark measuring incremental delta projection latency, full
-//!    canonicalization + commit latency, and compressed shallow bootstrap snapshot size.
+//!    canonicalization + commit latency, and the size of a new device's first snapshot.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -28,10 +28,9 @@ use wobble_core::open_database::OpenDatabase;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
     apply_peer_ack, apply_remote_data_envelope_on_db, apply_remote_key_rotation,
-    bootstrap_joined_worksite, enable_worksite_sync, export_joiner_bootstrap_snapshot,
-    load_current_epoch_material, load_or_create_device_identity, save_device_identity,
-    try_compact_local_history_at_f_ack, update_member_registry, ApplyDataOutcome,
-    ApplyRotationOutcome,
+    bootstrap_joined_worksite, enable_worksite_sync, load_crdt, load_current_epoch_material,
+    load_or_create_device_identity, save_device_identity, try_compact_local_history_at_f_ack,
+    update_member_registry, ApplyDataOutcome, ApplyRotationOutcome,
 };
 use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::{
@@ -1489,10 +1488,11 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     reg.add_peer(dev_b.peer_record(None, None, None)).unwrap();
     update_member_registry(db_a.conn(), &ws, &reg).unwrap();
 
-    // (c) Measure compressed shallow bootstrap snapshot size.
-    let (shallow_raw, shallow_zstd) = export_joiner_bootstrap_snapshot(db_a.conn(), &ws).unwrap();
+    // (c) Measure the size of a new device's first snapshot.
+    let first_copy = read_crdt(&db_a, &ws).export_full_snapshot().unwrap();
+    let first_copy_zstd = zstd::bulk::compress(&first_copy, 3).unwrap();
 
-    // Bootstrap Peer B from the shallow snapshot!
+    // Bootstrap Peer B from it.
     bootstrap_joined_worksite(
         db_b.conn(),
         &ws,
@@ -1501,7 +1501,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
         epoch_id,
         &epoch_key,
         &reg,
-        &shallow_raw,
+        &first_copy,
         Some("ns-bench".to_owned()),
         None,
     )
@@ -1571,11 +1571,11 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     assert_eq!(dataset_b.body["workers"].as_array().unwrap().len(), 2000);
 
     println!(
-        "BENCHMARK_2000_WORKERS: incremental_envelope_end_to_end_ms={:.2} | incremental_sqlite_projection_only_ms={:.2} | full_canonicalize_and_commit_ms={:.2} | shallow_snapshot_raw_bytes={} | shallow_snapshot_zstd_bytes={}",
+        "BENCHMARK_2000_WORKERS: incremental_envelope_end_to_end_ms={:.2} | incremental_sqlite_projection_only_ms={:.2} | full_canonicalize_and_commit_ms={:.2} | first_snapshot_raw_bytes={} | first_snapshot_zstd_bytes={}",
         inc_elapsed.as_secs_f64() * 1000.0,
         proj_only_elapsed.as_secs_f64() * 1000.0,
         full_elapsed.as_secs_f64() * 1000.0,
-        shallow_raw.len(),
-        shallow_zstd.len(),
+        first_copy.len(),
+        first_copy_zstd.len(),
     );
 }

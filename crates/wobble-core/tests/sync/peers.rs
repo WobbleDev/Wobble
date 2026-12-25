@@ -9,7 +9,7 @@ use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::sync::capture::{
     apply_remote_data_envelope_on_db, bootstrap_joined_worksite, capture_worksite_mutation,
-    enable_worksite_sync, load_current_epoch_material, save_device_identity,
+    enable_worksite_sync, load_crdt, load_current_epoch_material, save_device_identity,
     update_member_registry, ApplyDataOutcome,
 };
 use wobble_core::sync::crdt::WorksiteCrdt;

@@ -157,7 +157,9 @@ pub fn approve_join_request(
             &key,
         )?;
         let (epoch, epoch_id, epoch_key, _) = load_current_epoch_material(conn, worksite_id)?;
-        let snapshot = load_crdt(conn, worksite_id)?.export_shallow_bootstrap_snapshot()?;
+        // With the history kept here: another device's offline edit may build on what was there
+        // before the latest change, and the new device could not apply it otherwise.
+        let snapshot = load_crdt(conn, worksite_id)?.export_full_snapshot()?;
         let approval = JoinApproval::approve(
             request,
             worksite_id,

@@ -1,8 +1,7 @@
 //! Per-Worksite Loro CRDT document model and explicit semantic domain mutations.
 //!
-//! Uses Loro 1.20 (`LoroMap` + `LoroTree`), keeping shallow snapshot export strictly for
-//! initial joiner bootstrap and gating local active-peer history compaction strictly to
-//! `F_ack` (the frontier acknowledged by all active peers).
+//! Uses Loro 1.20 (`LoroMap` + `LoroTree`), gating history compaction strictly to `F_ack` (the
+//! frontier acknowledged by all active peers).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -423,16 +422,6 @@ impl WorksiteCrdt {
             }
         }
         Ok(out)
-    }
-
-    /// Exports a shallow snapshot strictly for **initial joiner bootstrap** (keeping initial
-    /// payloads compact even on 2,000-worker campaigns). Never use on active peers without `F_ack`.
-    pub fn export_shallow_bootstrap_snapshot(&self) -> Result<Vec<u8>> {
-        self.doc.commit();
-        let frontiers = self.doc.oplog_frontiers();
-        self.doc
-            .export(ExportMode::shallow_snapshot(&frontiers))
-            .map_err(map_err)
     }
 
     /// Compacts active-peer local history strictly at `f_ack`, ONLY when every active peer in

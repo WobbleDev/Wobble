@@ -367,6 +367,11 @@ fn add_private_rows(conn: &Connection, ws: &str, tag: &str, secrets: &mut Vec<St
     )
     .unwrap();
     conn.execute(
+        "INSERT INTO sync_doc_changes (worksite_id, change_bytes) VALUES (?1, ?2)",
+        params![ws, planted("doc-change").as_bytes()],
+    )
+    .unwrap();
+    conn.execute(
         "INSERT INTO sync_outbox (envelope_id, worksite_id, envelope_bytes) VALUES (?1, ?2, ?3)",
         params![
             planted("outbox-id").as_bytes(),

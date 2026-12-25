@@ -33,7 +33,11 @@ pub fn load_crdt(conn: &Connection, worksite_id: &str) -> Result<WorksiteCrdt> {
 
 /// Stores `snapshot`, which must hold every stored change, as the whole document. Both
 /// statements or neither, so a change can be neither lost nor left to be applied again.
-pub(super) fn replace_document(conn: &Connection, worksite_id: &str, snapshot: &[u8]) -> Result<()> {
+pub(super) fn replace_document(
+    conn: &Connection,
+    worksite_id: &str,
+    snapshot: &[u8],
+) -> Result<()> {
     atomically(conn, |conn| {
         conn.execute(
             "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",

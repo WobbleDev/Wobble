@@ -5,8 +5,8 @@
 
 mod detach;
 mod document;
-pub use document::*;
 pub use detach::keep_private_copy;
+pub use document::*;
 mod direct;
 pub use direct::*;
 mod transport;
@@ -331,7 +331,6 @@ pub(super) fn require_active(conn: &Connection, worksite_id: &str) -> Result<()>
         ))
     }
 }
-
 
 #[cfg(test)]
 mod tests {

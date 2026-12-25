@@ -1499,3 +1499,314 @@ async fn a_full_hold_sends_even_when_the_same_page_calls_for_a_snapshot() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn a_new_device_gets_a_change_the_approver_had_not_fetched_yet() {
+    timeout(Duration::from_secs(30), async {
+        // The change reaches the folder just before the approval, or just after it from a device
+        // that has not seen the new key yet.
+        for sent_before in [true, false] {
+            let s = Server::start().await;
+            let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+            a.api(&s).enable(&a.ws()).await.unwrap();
+            a.add(&s, &b, "b").await;
+            a.deliver(&s).await;
+            let ws = b.site().worksite_id;
+            let ticket = b.api(&s).invite(&ws, "dbid:c").await.unwrap();
+            let request = c.api(&s).submit(&ticket).await.unwrap();
+            a.edit("On its way");
+            if sent_before {
+                a.deliver(&s).await;
+            }
+            b.api(&s).approve(&ws, &ticket).await.unwrap();
+            if !sent_before {
+                a.deliver(&s).await;
+            }
+            c.api(&s)
+                .receive_approval(&ticket, &request, false)
+                .await
+                .unwrap();
+            let all = [a.coordinator(&s), b.coordinator(&s), c.coordinator(&s)];
+            for one in &all {
+                one.start_after_unlock().await.unwrap();
+            }
+            until(|| a.site().epoch == c.site().epoch && b.name() == "On its way").await;
+            // A later change, which builds on the one C missed.
+            a.set_goal(31);
+            until(|| b.goal() == 31).await;
+            until(|| c.name() == "On its way" && c.goal() == 31).await;
+            assert_eq!(c.held(), 0);
+            for one in &all {
+                one.shutdown().await.unwrap();
+            }
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// A change sealed before the last device joined reaches B's hold, as an older build would have
+/// left it, and is applied only later: by the retry after an unlock, or by the key change of
+/// another approval. Either way the device that joined in between still gets it.
+#[tokio::test]
+async fn a_new_device_gets_a_change_that_was_held_and_applied_after_it_joined() {
+    timeout(Duration::from_secs(30), async {
+        for by_key_change in [false, true] {
+            let s = Server::start().await;
+            let (a, b, c, d) = (
+                Peer::new("a"),
+                Peer::new("b"),
+                Peer::new("c"),
+                Peer::new("d"),
+            );
+            a.api(&s).enable(&a.ws()).await.unwrap();
+            a.add(&s, &b, "b").await;
+            a.deliver(&s).await;
+            a.edit("Held");
+            b.add(&s, &c, "c").await;
+            a.hold_next_on(&b);
+            if by_key_change {
+                b.add(&s, &d, "d").await;
+                assert_eq!(b.held(), 0);
+            }
+            let (cb, cc) = (b.coordinator(&s), c.coordinator(&s));
+            cb.start_after_unlock().await.unwrap();
+            cc.start_after_unlock().await.unwrap();
+            until(|| c.name() == "Held").await;
+            cb.shutdown().await.unwrap();
+            cc.shutdown().await.unwrap();
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_late_change_owes_no_snapshot_when_nobody_has_joined_since() {
+    let s = Server::start().await;
+    let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+    let ws = a.ws();
+    a.api(&s).enable(&ws).await.unwrap();
+    a.add(&s, &b, "b").await;
+    a.add(&s, &c, "c").await;
+    // B takes the key change that added C.
+    let added = a.pending().pop().unwrap().bytes;
+    b.with_db(|db| apply_remote_key_rotation_on_db(db, &ws, &added))
+        .unwrap();
+    a.deliver(&s).await;
+    a.edit("Late");
+    let late = a.pending().remove(0).bytes;
+    a.api(&s).revoke(&ws, "c").await.unwrap();
+    let rotation = s.state().folders["1"]
+        .files
+        .values()
+        .find(|bytes| {
+            KeyRotationEnvelope::decode(bytes)
+                .is_ok_and(|r| !r.payload.revoked_device_ids.is_empty())
+        })
+        .unwrap()
+        .clone();
+    b.with_db(|db| {
+        apply_remote_key_rotation_on_db(db, &ws, &rotation)?;
+        apply_remote_data_envelope_on_db(db, &ws, &late)?;
+        assert!(!owes_snapshot(db.conn(), &ws)?);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(b.name(), "Late");
+}
+
+impl Peer {
+    fn owes(&self) -> bool {
+        self.with_db(|db| owes_snapshot(db.conn(), &self.site_id(db)?))
+            .unwrap()
+    }
+    /// Takes every key change in the folder so far.
+    fn take_key_changes(&self, s: &Server) {
+        let folder: Vec<_> = s.state().folders["1"].files.values().cloned().collect();
+        let mut changes: Vec<_> = folder
+            .iter()
+            .filter_map(|bytes| Some((KeyRotationEnvelope::decode(bytes).ok()?, bytes)))
+            .collect();
+        changes.sort_by_key(|(change, _)| change.payload.new_epoch);
+        let site = self.site();
+        for (change, bytes) in changes {
+            if change.payload.new_epoch > site.epoch {
+                self.with_db(|db| apply_remote_key_rotation_on_db(db, &site.worksite_id, bytes))
+                    .unwrap();
+            }
+        }
+    }
+}
+impl Server {
+    fn copies_sent(&self) -> Vec<String> {
+        let state = self.state();
+        let copies = state
+            .uploads
+            .iter()
+            .filter(|(_, kind, _)| kind == "Snapshot");
+        copies.map(|(sender, ..)| sender.clone()).collect()
+    }
+}
+
+/// Only the device that approved without the change sends a copy, and nobody answers it with
+/// another. One member stays away, so that no compaction adds copies of its own.
+#[tokio::test]
+async fn one_late_change_costs_one_snapshot_even_when_its_upload_fails() {
+    timeout(Duration::from_secs(30), async {
+        let s = Server::start().await;
+        let [a, b, c, d, away] = ["a", "b", "c", "d", "away"].map(Peer::new);
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        for (peer, id) in [(&b, "b"), (&d, "d"), (&away, "away")] {
+            a.add(&s, peer, id).await;
+        }
+        a.deliver(&s).await;
+        b.take_key_changes(&s);
+        a.edit("On its way");
+        a.deliver(&s).await;
+        b.add(&s, &c, "c").await;
+        s.state().uploads.clear();
+        s.state().fail_snapshot = true;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| !s.state().fail_snapshot).await;
+        cb.shutdown().await.unwrap();
+        // Closed before it could send the copy again.
+        assert!(b.owes());
+        assert_eq!(s.copies_sent(), ["dbid:b"]);
+        let all = [&a, &b, &c, &d].map(|peer| peer.coordinator(&s));
+        for one in &all {
+            one.start_after_unlock().await.unwrap();
+        }
+        until(|| c.name() == "On its way" && d.name() == "On its way" && !b.owes()).await;
+        // Long enough for an answer to the copy to go out.
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(s.copies_sent(), ["dbid:b", "dbid:b"]);
+        for one in &all {
+            one.shutdown().await.unwrap();
+        }
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// B's copy goes out under the key from before D joined, and C has taken the next key by the
+/// time it reads it.
+#[tokio::test]
+async fn a_snapshot_overtaken_by_the_next_join_still_reaches_the_first_new_device() {
+    timeout(Duration::from_secs(30), async {
+        let s = Server::start().await;
+        let [a, b, c, d, p] = ["a", "b", "c", "d", "p"].map(Peer::new);
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        let ws = a.site().worksite_id;
+        a.add(&s, &b, "b").await;
+        a.add(&s, &p, "p").await;
+        a.deliver(&s).await;
+        b.take_key_changes(&s);
+        a.edit("Late");
+        let late = a.pending().remove(0).bytes;
+        a.deliver(&s).await;
+        let apply = |peer: &Peer| {
+            peer.with_db(|db| apply_remote_data_envelope_on_db(db, &ws, &late))
+                .unwrap();
+        };
+        // P has the change before the approvals, B only after its own.
+        apply(&p);
+        b.add(&s, &c, "c").await;
+        b.deliver(&s).await;
+        p.take_key_changes(&s);
+        apply(&b);
+        assert!(b.owes() && !p.owes());
+        // Only a copy that has all B has settles what B owes.
+        let copy_of = |peer: &Peer| peer.with_db(|db| seal_snapshot(db.conn(), &ws)).unwrap();
+        let take_copy = |peer: &Peer, copy: &[u8]| {
+            peer.with_db(|db| apply_remote_snapshot_on_db(db, &ws, copy))
+                .unwrap();
+        };
+        take_copy(&b, &copy_of(&c));
+        assert!(b.owes());
+        let copy = copy_of(&b);
+        take_copy(&b, &copy_of(&p));
+        assert!(!b.owes());
+        p.add(&s, &d, "d").await;
+        p.deliver(&s).await;
+        c.take_key_changes(&s);
+        b.api(&s).publish(&b.site(), &copy).await.unwrap();
+        assert!(c.site().epoch > b.site().epoch);
+        // D may lack what C learns from it, so C passes it on. A knew it all already.
+        a.take_key_changes(&s);
+        take_copy(&a, &copy);
+        assert!(!a.owes());
+        s.state().uploads.clear();
+        let cc = c.coordinator(&s);
+        cc.start_after_unlock().await.unwrap();
+        until(|| c.name() == "Late" && !s.copies_sent().is_empty()).await;
+        cc.shutdown().await.unwrap();
+        assert_eq!(s.copies_sent(), ["dbid:c"]);
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// A removal moves everyone to a new folder, where each device sends a full snapshot anyway.
+#[tokio::test]
+async fn a_removal_settles_what_a_new_device_was_owed() {
+    timeout(Duration::from_secs(30), async {
+        let s = Server::start().await;
+        let [a, b, c, d, p] = ["a", "b", "c", "d", "p"].map(Peer::new);
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        let ws = a.site().worksite_id;
+        a.add(&s, &d, "d").await;
+        a.add(&s, &b, "b").await;
+        a.add(&s, &p, "p").await;
+        a.deliver(&s).await;
+        b.take_key_changes(&s);
+        p.edit("Held");
+        b.add(&s, &c, "c").await;
+        b.deliver(&s).await;
+        // A never gets this one, so the copy it sends on the removal does not settle it.
+        p.hold_next_on(&b);
+        a.take_key_changes(&s);
+        a.api(&s).revoke(&ws, "d").await.unwrap();
+        s.state().uploads.clear();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.name() == "Held" && b.site().epoch == a.site().epoch && b.pending().is_empty())
+            .await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(s.copies_sent(), ["dbid:b"]);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// B's edit was made before it had A's latest one, and only goes out after C joined.
+#[tokio::test]
+async fn a_new_device_gets_an_edit_made_offline_before_it_joined() {
+    timeout(Duration::from_secs(30), async {
+        let s = Server::start().await;
+        let [a, b, c] = ["a", "b", "c"].map(Peer::new);
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        b.set_goal(31);
+        a.edit("Meanwhile");
+        a.deliver(&s).await;
+        a.add(&s, &c, "c").await;
+        // B takes the new key first, so its edit goes out under a key C has.
+        a.deliver(&s).await;
+        let all = [&a, &b, &c].map(|peer| peer.coordinator(&s));
+        for one in &all {
+            one.start_after_unlock().await.unwrap();
+        }
+        until(|| a.goal() == 31 && b.name() == "Meanwhile").await;
+        until(|| c.goal() == 31).await;
+        assert_eq!((c.name().as_str(), c.held()), ("Meanwhile", 0));
+        for one in &all {
+            one.shutdown().await.unwrap();
+        }
+    })
+    .await
+    .expect("test timed out");
+}

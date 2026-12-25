@@ -171,7 +171,7 @@ DROP TABLE sync_delivery; DROP TABLE sync_join_attempts;").unwrap();
 
 #[test]
 fn refuses_a_version_it_does_not_upgrade_and_names_it() {
-    for unsupported in [11_i64, 12, 20, 27, 33] {
+    for unsupported in [11_i64, 12, 20, 27, 34] {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(DDL).unwrap();
         record_migration(&conn, unsupported, "unsupported").unwrap();
@@ -292,11 +292,9 @@ fn pair_with_a_queued_edit() -> (Db, Db, String) {
         .add_peer(identity.peer_record(None, None, None))
         .unwrap();
     update_member_registry(a.conn(), &ws, &registry).unwrap();
-    let snapshot: Vec<u8> = a
-        .conn()
-        .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |row| {
-            row.get(0)
-        })
+    let snapshot = crate::sync::capture::load_crdt(a.conn(), &ws)
+        .unwrap()
+        .export_full_snapshot()
         .unwrap();
     bootstrap_joined_worksite(
         b.conn(),

@@ -10,7 +10,7 @@ use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::CounterId;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
-    apply_peer_ack, apply_remote_key_rotation, bootstrap_joined_worksite,
+    apply_peer_ack, apply_remote_key_rotation, bootstrap_joined_worksite, load_crdt,
     load_current_epoch_material, seal_peer_ack, try_compact_local_history_at_f_ack,
     ApplyDataOutcome,
 };

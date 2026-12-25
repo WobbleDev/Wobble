@@ -565,8 +565,18 @@ impl<H: Host> Worker<H> {
             self.recover_snapshot(&current).await?;
             progress.acknowledged = None;
         }
-        if heal {
-            self.heal(&current).await?;
+        // Read after the last apply, under the same lock as the snapshot, which therefore
+        // holds every change that owes it.
+        let owed = self.host.with_db(|db| {
+            if !heal && !owes_snapshot(db.conn(), &self.ws)? {
+                return Ok(None);
+            }
+            seal_snapshot(db.conn(), &self.ws).map(Some)
+        })?;
+        if let Some(snapshot) = owed {
+            self.transport.publish(&current, &snapshot).await?;
+            self.host
+                .with_db(|db| snapshot_published(db.conn(), &self.ws))?;
         }
         self.cursor(&current, cur.dropbox_cursor.as_deref())?;
         self.flush(false).await?;
