@@ -268,10 +268,17 @@ export class ConfigurationDraftState {
 			[]
 		);
 		this.draftAttributes = [...this.draftAttributes, attribute];
-		this.expandedIds.add(attribute.id);
 		this.addFormOpen = false;
-		// The form that held focus is gone; the next thing to do is add its first option.
-		void tick().then(() => document.getElementById(`${attribute.id}-new-option`)?.focus());
+		// The form that held focus is gone. A text has nothing to add, so focus its row;
+		// otherwise the next thing to do is add the first option.
+		const isText = attribute.type === 'text';
+		if (!isText) this.expandedIds.add(attribute.id);
+		void tick().then(() =>
+			(isText
+				? document.querySelector<HTMLElement>(`[data-row-id="${attribute.id}"]`)
+				: document.getElementById(`${attribute.id}-new-option`)
+			)?.focus()
+		);
 	}
 
 	deleteAttribute(id: string) {

@@ -24,8 +24,8 @@
 	type Props = {
 		/** The Attributes in this column, in configured order. */
 		attributes: AttributeDraft[];
-		/** Every Attribute in the list, for the unique-name check. */
-		allAttributes: AttributeDraft[];
+		/** The Attributes already saved, whose choice between text and values is fixed. */
+		savedIds: ReadonlySet<string>;
 		/** The column heading, which names the tree for assistive technology. */
 		treeLabel: string;
 		expandedIds: ReadonlySet<string>;
@@ -67,7 +67,7 @@
 
 	let {
 		attributes,
-		allAttributes,
+		savedIds,
 		treeLabel,
 		expandedIds,
 		saving,
@@ -99,7 +99,6 @@
 	const unfoldedCount = $derived(
 		attributes.filter((attribute) => expandedIds.has(attribute.id)).length
 	);
-	const shown = $derived(attributes.filter((attribute) => attribute.type !== 'text'));
 	/** The column's width: list and detail needs room for the list and the values side by side. */
 	let columnWidth = $state(0);
 	const listAndDetail = $derived(columnWidth >= DETAIL_MIN_WIDTH);
@@ -338,8 +337,7 @@
 		bind:this={tree}
 		onkeydown={outline.keydown}
 	>
-		<!-- A text Attribute is kept in the draft, so Save keeps it, but is not shown yet. -->
-		{#each shown as attribute (attribute.id)}
+		{#each attributes as attribute (attribute.id)}
 			<AttributeOutline
 				{attribute}
 				{placement}
@@ -355,7 +353,8 @@
 					if ((detailHeights[id] ?? 0) !== height) detailHeights[id] = height;
 				}}
 				onFocusRow={outline.focusIn}
-				{allAttributes}
+				allAttributes={attributes}
+				saved={savedIds.has(attribute.id)}
 				{onRequestDelete}
 				onMoveAttribute={outline.moveAttribute}
 				{onAddOption}
@@ -439,7 +438,7 @@
 		</div>
 	{/if}
 
-	{#if !shown.length}
+	{#if !attributes.length}
 		<p class="px-2 py-1.5 text-sm text-ink-3">{m.configuration_no_attributes()}</p>
 	{/if}
 </div>
