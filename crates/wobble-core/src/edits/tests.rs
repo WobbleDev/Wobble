@@ -210,13 +210,13 @@ fn an_undo_of_a_delete_puts_the_worker_back_before_their_answers() {
 fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
     let ids = CounterId::new();
     let db = open_seeded(":memory:", &ids).unwrap();
-    let call = |method: &str, path: &str, body: Option<serde_json::Value>| {
-        let response = dispatch(&db, &request(method, path, body), &ids);
-        assert!(response.status < 300, "{method} {path}: {}", response.body);
+    let call = |action: &str, id: &str, body: Option<serde_json::Value>| {
+        let response = dispatch(&db, &request(action, id, body), &ids);
+        assert!(response.status < 300, "{action} {id}: {}", response.body);
         response
     };
-    let made = |path: &str, kind: &str, body: serde_json::Value| {
-        let id = call(path, "", Some(body)).body[kind]["id"].clone();
+    let made = |action: &str, kind: &str, body: serde_json::Value| {
+        let id = call(action, "", Some(body)).body[kind]["id"].clone();
         id.as_str().unwrap().to_owned()
     };
     let pay = made("addAgitation", "agitation", json!({ "text": "Pay" }));

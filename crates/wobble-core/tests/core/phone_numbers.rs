@@ -238,9 +238,9 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
     let harness = Harness::new("import");
 
     let imported = harness.handle(
-        "createWorker",
+        "importWorkers",
         "",
-        Some(json!([
+        Some(json!({ "contacts": [
             { "name": "Ada Lovelace", "email": "ada@example.test", "phone": "5550100100" },
             { "name": "Grace Hopper", "phone": "+1 555 010 0101" },
             { "name": "Katherine Johnson", "phone": "555-0101" },
@@ -248,7 +248,7 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
             { "name": "Annie Easley", "phone": "   " },
             { "name": "Hedy Lamarr", "phone": "call 555-010-0100" },
             { "name": "Dorothy Vaughan" }
-        ])),
+        ] })),
     );
     assert_eq!(imported.status, 200, "{}", imported.body);
     assert_eq!(imported.body["imported"], json!(7));

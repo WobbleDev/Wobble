@@ -6,7 +6,7 @@
  * both and rebuilds only the menu. Outside Tauri this is an explicit no-op.
  */
 import type { AppLocale } from '#lib/i18n/locale.ts';
-import { isTauriTransport } from './call.ts';
+import { isDesktopApp } from './call.ts';
 
 export type NativeMenuLabels = {
 	edit: string;
@@ -18,7 +18,7 @@ export async function initializeNativeLocale(
 	locale: AppLocale,
 	labels: NativeMenuLabels
 ): Promise<void> {
-	if (!isTauriTransport()) return;
+	if (!isDesktopApp()) return;
 
 	const { invoke } = await import('@tauri-apps/api/core');
 	await invoke('initialize_native_locale', { locale, labels });

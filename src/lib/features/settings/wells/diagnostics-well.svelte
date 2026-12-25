@@ -4,7 +4,7 @@
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { dataErrorCopy, revealLogFolder, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import { core } from '#lib/client/generated/core.ts';
-	import { isTauriTransport } from '#lib/client/call.ts';
+	import { isDesktopApp } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
@@ -94,7 +94,7 @@
 		title={m.settings_log_files_title()}
 		description={m.settings_log_files_description()}
 	>
-		{#if isTauriTransport()}
+		{#if isDesktopApp()}
 			<Button type="button" variant="outline" class="min-h-tap md:min-h-9" onclick={openLogFolder}>
 				<FolderOpen aria-hidden="true" class="size-4" />
 				{m.settings_open_log_folder()}

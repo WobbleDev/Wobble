@@ -74,8 +74,8 @@ fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Res
     }
 }
 
-/// A `{ field, action, value }` Worker patch as a `WorkerChange`. It refuses nothing: what has no translation, and
-/// whatever is missing, goes to the action as it is, for the core to refuse.
+/// A `{ field, action, value }` Worker patch as a `WorkerChange`. It refuses nothing: what has no
+/// translation, and whatever is missing, goes to the action as it is, for the core to refuse.
 fn translate_patch(patch: &Value) -> Value {
     if patch.get("kind").is_some() {
         return patch.clone();
@@ -143,16 +143,7 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
     let whole = |action: &str, input: Value| respond(run(action, input), 200, |value| value);
 
     let vocabulary = match request.action.as_str() {
-        "createWorker" => {
-            if body.is_array() {
-                body = json!({ "contacts": body });
-            }
-            return if body["contacts"].is_array() {
-                whole("importWorkers", body)
-            } else {
-                respond(run("createWorker", body), 201, wrap("worker"))
-            };
-        }
+        "createWorker" => return respond(run("createWorker", body), 201, wrap("worker")),
         "changeWorkers" => {
             if let Some(patches) = body["patches"].as_array() {
                 let changes: Vec<Value> = patches
@@ -178,16 +169,10 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
         }
         "deleteWorker" => return done("deleteWorker", json!({ "id": id }), "workerId"),
         "saveAttributes" => {
-            return if body.is_array() {
-                done(
-                    "saveAttributes",
-                    json!({ "attributes": body }),
-                    "attributes",
-                )
-            } else {
-                done("saveConfiguration", body, "attributes")
-            };
+            let input = json!({ "attributes": body });
+            return done("saveAttributes", input, "attributes");
         }
+        "saveConfiguration" => return done("saveConfiguration", body, "attributes"),
         "suggestAbbreviations" => return done("suggestAbbreviations", body, "abbreviations"),
         "readDraft" => return done("readDraft", json!({ "id": id }), "draft"),
         "saveDraft" => return done("saveDraft", with_id(body), "draft"),

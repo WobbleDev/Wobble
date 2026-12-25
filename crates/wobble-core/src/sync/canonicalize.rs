@@ -3,7 +3,7 @@
 //! Every remote CRDT merge passes through [`canonicalize`] before committing to SQLite so
 //! every SQL constraint and Rust read-time validator (`assembly.rs`, `serialization.rs`,
 //! `attribute.rs`, `store_validation.rs`, `saved_view.rs`) is guaranteed to succeed with
-//! zero HTTP 500s.
+//! no failed load.
 //!
 //! Worker rows are written strictly via targeted `INSERT ... ON CONFLICT(id) DO UPDATE`
 //! (never `INSERT OR REPLACE`), so the `worker_drafts_cascade_worker` trigger only fires

@@ -112,7 +112,7 @@ fn save_configuration(db: &Db, ids: &CounterId, departments: Value, shifts: Valu
     save_attributes_call(db, ids, None, configuration(departments, shifts))
 }
 
-/// Adds a Worker holding the given answer ids through the create route.
+/// Adds a Worker holding the given answer ids through `createWorker`.
 fn add_worker(db: &Db, ids: &CounterId, name: &str, department: &str, shifts: Value) {
     let response = dispatch(
         db,

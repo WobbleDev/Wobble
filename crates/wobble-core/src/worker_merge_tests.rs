@@ -17,8 +17,8 @@ struct Fixture {
 
 impl Fixture {
     /// A response's edit number, where it has one, is answered as `edit` in its body.
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-        let request = request_for(method, path, &self.worksite, body);
+    fn call(&self, action: &str, id: &str, body: Option<Value>) -> (u16, Value) {
+        let request = request_for(action, id, &self.worksite, body);
         let response = dispatch(&self.db, &request, &self.ids);
         let mut body = response.body;
         if let Some(edit) = response.edit {

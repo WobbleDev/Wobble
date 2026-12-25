@@ -50,6 +50,10 @@ mod tests {
         for preferred in [None, Some(""), Some("unknown-id")] {
             assert_eq!(read(&db, preferred), Some(first.clone()));
         }
+        for unnamed in [None, Some("")] {
+            let written = resolve_named_worksite(db.conn(), unnamed, false).unwrap();
+            assert_eq!(written, Some(first.clone()));
+        }
     }
 
     #[test]

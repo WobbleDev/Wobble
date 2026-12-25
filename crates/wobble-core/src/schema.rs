@@ -72,7 +72,7 @@ impl WorksiteTemplateLocale {
 }
 
 /// A Worksite as the handlers surface it. Serializes as the TS shape
-/// (`{id, name, committeeGoal}`) so route bodies match byte-for-byte.
+/// (`{id, name, committeeGoal}`) as the page reads it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]

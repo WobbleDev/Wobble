@@ -641,7 +641,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let save_cfg = dispatch(
         &db_a,
         &req(
-            "saveAttributes",
+            "saveConfiguration",
             "",
             &worksite_id,
             Some(json!({
@@ -679,7 +679,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         ApplyDataOutcome::Duplicate
     );
 
-    // === VERIFY ZERO HTTP failures ON loadDataset ON BOTH PEERS ===
+    // === loadDataset ANSWERS ON BOTH PEERS ===
     let dataset_a = dispatch(&db_a, &req("loadDataset", "", &worksite_id, None), &ids_a);
     let dataset_b = dispatch(&db_b, &req("loadDataset", "", &worksite_id, None), &ids_b);
     assert_eq!(

@@ -11,9 +11,9 @@ use wobble_core::id::RandomId;
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, patch, record, Fixture};
 
-pub(crate) fn call(peer: &Peer, method: &str, path: &str, body: Option<Value>) -> Response {
-    let response = dispatch(&peer.db, &request(method, path, &peer.ws, body), &RandomId);
-    assert!(response.status < 300, "{path}: {}", response.body);
+pub(crate) fn call(peer: &Peer, action: &str, id: &str, body: Option<Value>) -> Response {
+    let response = dispatch(&peer.db, &request(action, id, &peer.ws, body), &RandomId);
+    assert!(response.status < 300, "{action} {id}: {}", response.body);
     response
 }
 
@@ -94,7 +94,7 @@ fn a_new_a_deleted_and_an_imported_worker_each_reach_the_other_device_in_one_env
     let contacts = json!([{ "name": "Dee Example" }, { "name": "Eli Example" }]);
     call(
         &f.a,
-        "createWorker",
+        "importWorkers",
         "",
         Some(json!({ "contacts": contacts })),
     );

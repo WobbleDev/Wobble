@@ -1,4 +1,4 @@
-//! Two installations sharing one synced Worksite, edited through the real request path.
+//! Two installations sharing one synced Worksite, edited through the real actions.
 
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
@@ -28,11 +28,11 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn call(&self, method: &str, path: &str, body: Option<Value>) -> Value {
-        let response = dispatch(&self.db, &request(method, path, &self.ws, body), &RandomId);
+    pub fn call(&self, action: &str, id: &str, body: Option<Value>) -> Value {
+        let response = dispatch(&self.db, &request(action, id, &self.ws, body), &RandomId);
         assert!(
             response.status < 300,
-            "{method} {path}: {} {}",
+            "{action} {id}: {} {}",
             response.status,
             response.body
         );

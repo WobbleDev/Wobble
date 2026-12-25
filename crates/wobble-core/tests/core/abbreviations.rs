@@ -29,13 +29,13 @@ impl Site {
 
     fn send(
         &self,
-        method: &str,
-        path: &str,
+        action: &str,
+        id: &str,
         body: Option<Value>,
     ) -> wobble_core::actions::fixtures::Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -340,12 +340,12 @@ impl Site {
 
     fn suggestions_from(
         &self,
-        path: &str,
+        action: &str,
         locale: Option<&str>,
         options: Value,
     ) -> Vec<(String, String, String)> {
         let mut preview = request(
-            path,
+            action,
             "",
             Some(&self.worksite),
             Some(json!({
@@ -906,10 +906,10 @@ fn the_old_short_forms_route_is_gone_and_the_answers_carry_no_old_names() {
         "agitations": [],
         "languages": []
     });
-    let ask = |path: &str| {
+    let ask = |action: &str| {
         dispatch(
             &site.db,
-            &request(path, "", Some(&site.worksite), Some(body.clone())),
+            &request(action, "", Some(&site.worksite), Some(body.clone())),
             &site.ids,
         )
     };

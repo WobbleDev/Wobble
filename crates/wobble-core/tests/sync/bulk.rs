@@ -10,8 +10,8 @@ use wobble_core::id::RandomId;
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, patch, record, Fixture};
 
-fn post(peer: &Peer, path: &str, body: Value) -> Response {
-    let request = request(path, "", &peer.ws, Some(body));
+fn post(peer: &Peer, action: &str, body: Value) -> Response {
+    let request = request(action, "", &peer.ws, Some(body));
     dispatch(&peer.db, &request, &RandomId)
 }
 

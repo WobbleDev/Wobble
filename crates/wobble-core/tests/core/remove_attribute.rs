@@ -89,10 +89,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -229,7 +229,7 @@ fn an_acknowledged_removal_deletes_the_values_and_prunes_the_drafts() {
     let preview = fixture.preview(without_job());
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             without_job(),
@@ -274,7 +274,7 @@ fn an_unacknowledged_removal_is_refused_without_writing() {
     let base = preview.body["base"].as_str().expect("a preview base");
 
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             without_job(),
@@ -308,7 +308,7 @@ fn acknowledging_an_attribute_that_is_not_removed_is_refused() {
     let preview = fixture.preview(renamed.clone());
     let base = preview.body["base"].as_str().expect("a preview base");
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             renamed,
@@ -338,7 +338,7 @@ fn a_stale_preview_refuses_the_removal() {
     assert_eq!(updated.status, 200, "{:?}", updated.body);
 
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             without_job(),

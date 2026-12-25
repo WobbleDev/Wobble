@@ -75,10 +75,10 @@ pub(crate) fn record(peer: &Peer, id: &str) -> Value {
     worker
 }
 
-pub(crate) fn send(peer: &Peer, method: &str, worker: &str, body: Value) -> u16 {
+pub(crate) fn send(peer: &Peer, action: &str, worker: &str, body: Value) -> u16 {
     dispatch(
         &peer.db,
-        &request(method, worker, &peer.ws, Some(body)),
+        &request(action, worker, &peer.ws, Some(body)),
         &RandomId,
     )
     .status
@@ -93,9 +93,9 @@ pub(crate) fn patch(peer: &Peer, worker: &str, body: Value) {
 }
 
 /// Makes one edit on A, and checks that B gets it as one envelope and sends nothing back.
-fn reaches_b_once(f: &Fixture, what: &str, method: &str, body: Value) {
+fn reaches_b_once(f: &Fixture, what: &str, action: &str, body: Value) {
     let before = record(&f.a, &f.worker);
-    assert_eq!(send(&f.a, method, &f.worker, body), 200, "{what}");
+    assert_eq!(send(&f.a, action, &f.worker, body), 200, "{what}");
     assert_ne!(record(&f.a, &f.worker), before, "{what} changed nothing");
 
     let sent = f.a.drain();
@@ -245,7 +245,7 @@ fn a_refused_change_saves_and_sends_nothing() {
     unknown_language["name"] = json!("Ada Renamed");
     unknown_language["languages"] = json!(["nope"]);
 
-    for (status, method, worker, body) in [
+    for (status, action, worker, body) in [
         (
             400,
             "editWorker",
@@ -266,7 +266,7 @@ fn a_refused_change_saves_and_sends_nothing() {
         ),
         (400, "saveWorker", &f.worker, unknown_language),
     ] {
-        assert_eq!(send(&f.a, method, worker, body.clone()), status, "{body}");
+        assert_eq!(send(&f.a, action, worker, body.clone()), status, "{body}");
         assert_eq!(everything(&f), before, "{body}");
         assert_eq!(f.a.drain().len(), 0, "{body}");
     }

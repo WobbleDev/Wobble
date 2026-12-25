@@ -128,8 +128,9 @@ export default defineConfig(
 			'no-restricted-syntax': [
 				'error',
 				...[
-					'Literal[value=/^\\u002F(call$|shim\\u002F)/]',
-					'TemplateElement[value.raw=/^\\u002F(call$|shim\\u002F)/]'
+					'Literal[value=/\\u002F(call$|call[?#]|shim\\u002F)/]',
+					'TemplateElement[value.raw=/\\u002F(call$|call[?#]|shim\\u002F)/]',
+					'Literal[regex.pattern=/\\u002F(call|shim)\\b/]'
 				].map((selector) => ({
 					selector,
 					message: 'Name the action from e2e/calls.ts, not its address.'

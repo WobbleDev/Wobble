@@ -2,24 +2,13 @@ import { appliedLocale } from '#lib/i18n/locale.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError, readErrorCode } from './api-error.ts';
 
-let desktop = false;
-
 /**
- * Looks for the desktop shell's internals, so that the same build calls the core over IPC
- * inside it and over `fetch` everywhere else. With an argument it sets the answer directly,
- * which the specs use.
+ * Whether this is the desktop app, which calls the core over IPC; a browser uses `fetch`. Only
+ * the desktop app can ask the operating system for a file path, so the controls that need one
+ * ask this first. Tauri sets its internals before any script of the page runs.
  */
-export function initTransport(next?: 'http' | 'tauri'): void {
-	if (next !== undefined) desktop = next === 'tauri';
-	else if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) desktop = true;
-}
-
-/**
- * Whether this session is inside the desktop shell. The shell is the only place that can
- * ask the operating system for a file path, so the controls that need one ask this first.
- */
-export function isTauriTransport(): boolean {
-	return desktop;
+export function isDesktopApp(): boolean {
+	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
 /** The number the core gave a saved edit, which Undo takes; null when nothing changed. */
@@ -58,7 +47,7 @@ export async function save<T>(
 		worksite: options?.worksite === undefined ? readStoredActiveWorksiteId() : options.worksite,
 		locale: appliedLocale()
 	};
-	const reply = isTauriTransport() ? await invokeCall(request) : await postCall(request);
+	const reply = isDesktopApp() ? await invokeCall(request) : await postCall(request);
 
 	if (typeof reply === 'object' && reply !== null) {
 		if ('value' in reply) return reply as Saved<T>;

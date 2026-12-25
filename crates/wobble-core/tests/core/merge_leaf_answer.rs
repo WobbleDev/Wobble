@@ -72,10 +72,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -256,7 +256,7 @@ fn the_saved_value_and_both_draft_surfaces_follow_the_survivor() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             merged_attributes(),
@@ -305,7 +305,7 @@ fn a_merge_resolution_must_keep_the_chosen_survivor() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             merged_attributes(),
@@ -337,7 +337,7 @@ fn an_incomplete_merge_plan_is_refused_without_writing() {
     let base = preview.body["base"].as_str().expect("a preview base");
     let before = stored_rows(fixture.db.conn());
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(merged_attributes(), base, resolutions(&[(&alex, None)]))),
     );
@@ -363,7 +363,7 @@ fn a_stale_merge_preview_is_refused_before_any_write() {
     assert_eq!(updated.status, 200, "{:?}", updated.body);
 
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(
             merged_attributes(),
@@ -387,7 +387,7 @@ fn a_worker_holding_both_folded_answers_ends_with_the_survivor_once() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(merged_attributes(), base, resolutions(&[(&alex, None)]))),
     );

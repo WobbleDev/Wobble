@@ -1,5 +1,4 @@
-import { isRecord } from '#lib/client/call.ts';
-import { isTauriTransport } from '#lib/client/call.ts';
+import { isDesktopApp, isRecord } from '#lib/client/call.ts';
 
 /** One event for native commits and the offline browser fixture. */
 export async function listenForSync(updated: (id: string, deliveryOnly?: boolean) => void) {
@@ -7,7 +6,7 @@ export async function listenForSync(updated: (id: string, deliveryOnly?: boolean
 	const receive = (data: unknown) => {
 		if (isRecord(data) && typeof data.worksiteId === 'string') updated(data.worksiteId);
 	};
-	if (isTauriTransport()) {
+	if (isDesktopApp()) {
 		const { listen } = await import('@tauri-apps/api/event');
 		const stop = await listen(name, (e) => receive(e.payload));
 		try {

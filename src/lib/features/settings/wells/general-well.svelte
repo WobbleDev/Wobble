@@ -4,7 +4,7 @@
 	import { getContext } from 'svelte';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import { resetWindow } from '#lib/client/tauri-window.ts';
-	import { isTauriTransport } from '#lib/client/call.ts';
+	import { isDesktopApp } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -41,7 +41,7 @@
 	title={m.settings_general_title()}
 	description={m.settings_general_description()}
 >
-	{#if isTauriTransport()}
+	{#if isDesktopApp()}
 		<SettingsRow
 			id="gen-window"
 			title={m.settings_remember_window_title()}

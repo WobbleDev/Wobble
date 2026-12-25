@@ -7,7 +7,7 @@ import {
 	followActiveWorksite,
 	shimDatabaseHeaderName
 } from './api.ts';
-import { call } from './calls.ts';
+import { call, nameOf } from './calls.ts';
 
 /** Known credential for owned, disposable encrypted test databases only. */
 export const TEST_PASSPHRASE = 'Wobble isolated fixture passphrase';
@@ -28,7 +28,7 @@ type TestWorksite = { id: string; name: string };
 
 export const test = base.extend<{
 	activeWorksite: TestWorksite;
-	knownRoutes: void;
+	knownActions: void;
 	splash: 'skip' | 'hold';
 }>({
 	// Specs that assert what the app looks like once it has settled after start-up keep the
@@ -110,17 +110,17 @@ export const test = base.extend<{
 		{ auto: true }
 	],
 
-	// The core answers 501 to a request it has no route for. The screen may hide that, so the
+	// The dev shim answers 501 to an action the core does not have. The screen may hide that, so the
 	// test fails here.
-	knownRoutes: [
+	knownActions: [
 		async ({ context }, use) => {
 			const unknown = new Set<string>();
 			context.on('response', (response) => {
 				if (response.status() !== 501) return;
-				unknown.add(`${response.request().method()} ${new URL(response.url()).pathname}`);
+				unknown.add(nameOf(response.request()));
 			});
 			await use();
-			expect([...unknown], 'Requests the core has no route for').toEqual([]);
+			expect([...unknown], 'Actions the core does not have').toEqual([]);
 		},
 		{ auto: true }
 	]

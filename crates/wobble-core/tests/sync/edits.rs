@@ -17,7 +17,7 @@ use crate::peers::{exchange, first_worksite, pair, request, Peer};
 struct Case {
     /// Creates the data on A and returns the ids the request and the check need.
     setup: fn(&Peer) -> Vec<String>,
-    /// The method, path and body of the one edit.
+    /// The action, record and input of the one edit.
     request: fn(&Peer, &[String]) -> (&'static str, String, Value),
     /// The stored values the edit changes, as one peer holds them.
     check: fn(&Peer, &[String]) -> Value,
@@ -34,8 +34,8 @@ fn run(case: Case) {
     assert_eq!((case.check)(&a, &ids), case.before, "A before the edit");
     assert_eq!((case.check)(&b, &ids), case.before, "B before the edit");
 
-    let (method, path, body) = (case.request)(&a, &ids);
-    a.call(method, &path, Some(body).filter(|body| !body.is_null()));
+    let (action, id, body) = (case.request)(&a, &ids);
+    a.call(action, &id, Some(body).filter(|body| !body.is_null()));
     exchange(&a, &b);
 
     assert_eq!((case.check)(&a, &ids), case.after, "A after the edit");
@@ -84,7 +84,7 @@ cases! {
         // Imported, so that only the edit below goes through `create_worker`.
         setup: |a| {
             let contacts = json!([{ "name": "Ada Example" }]);
-            let imported = a.call("createWorker", "", Some(json!({ "contacts": contacts })));
+            let imported = a.call("importWorkers", "", Some(json!({ "contacts": contacts })));
             vec![imported["created"][0]["id"].as_str().unwrap().to_owned()]
         },
         request: |a, ids| {
@@ -236,8 +236,8 @@ cases! {
     remove_worker_relationship: Case {
         setup: |a| {
             let ids = vec![a.add_worker("Ada Example"), a.add_worker("Bea Example")];
-            let (method, path, body) = relationship(&ids[0], "add", &ids[1]);
-            a.call(method, &path, Some(body));
+            let (action, id, body) = relationship(&ids[0], "add", &ids[1]);
+            a.call(action, &id, Some(body));
             ids
         },
         request: |_, ids| relationship(&ids[0], "remove", &ids[1]),
@@ -274,7 +274,7 @@ cases! {
                 { "name": "Cam Example", "email": "cam@example.test", "phone": "555-010-0102" },
                 { "name": "Dee Example", "email": "dee@example.test", "phone": "555-010-0103" },
             ]);
-            ("createWorker", "".to_owned(), json!({ "contacts": contacts }))
+            ("importWorkers", "".to_owned(), json!({ "contacts": contacts }))
         },
         // The import chooses the ids, so the two Workers are found by name.
         check: |peer, _| {

@@ -64,7 +64,7 @@ fn reviewed_save(peer: &Peer, definitions: Value, resolutions: Value) -> Value {
         Some(json!({ "attributes": definitions, "agitations": [], "languages": [] })),
     );
     peer.call(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(json!({
             "attributes": definitions, "base": preview["base"], "resolutions": resolutions

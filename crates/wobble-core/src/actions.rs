@@ -235,7 +235,7 @@ pub enum Reply {
     Failed(Failure),
 }
 
-/// What an action or a route does to the data, which decides what Sync does around it.
+/// What an action does to the data, which decides what Sync does around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
     Read,

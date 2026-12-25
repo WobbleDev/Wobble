@@ -35,8 +35,8 @@ fn a_five_level_answer_tree_saves_reads_back_and_is_held_by_a_worker() {
             .as_str()
             .expect("worksite id")
             .to_owned();
-        let send = |method: &str, path: &str, body: Option<Value>| {
-            dispatch(&db, &request(method, path, Some(&site), body), &ids)
+        let send = |action: &str, id: &str, body: Option<Value>| {
+            dispatch(&db, &request(action, id, Some(&site), body), &ids)
         };
 
         let saved = send(

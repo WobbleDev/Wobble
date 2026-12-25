@@ -87,7 +87,7 @@ Taking over unfinished work? Start with `npm run handoff`, which shows where the
 | Every call to the backend                              | `src/lib/client/` (generated types in `client/generated/`)                                                       |
 | Test builders and fixtures used by unit specs          | `src/lib/testing/`                                                                                               |
 | Translated text                                        | `messages/` (see its README) and `src/lib/i18n/`                                                                 |
-| The backend (database, requests, migrations)           | `crates/wobble-core/src/` (`crates/wobble-dev-shim` serves it over HTTP)                                         |
+| The backend (database, actions, migrations)            | `crates/wobble-core/src/` (`crates/wobble-dev-shim` serves it over HTTP)                                         |
 | The desktop shell                                      | `src-tauri/`                                                                                                     |
 | The contract between the app and the core              | `contract/` (see its README)                                                                                     |
 | Browser end-to-end tests                               | `e2e/`                                                                                                           |

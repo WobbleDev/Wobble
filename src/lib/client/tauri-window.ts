@@ -3,7 +3,7 @@
  * shell (the dev server, the shim, the Playwright runs), and the Tauri modules are
  * imported lazily so those paths never load them.
  */
-import { isTauriTransport } from './call.ts';
+import { isDesktopApp } from './call.ts';
 
 /**
  * Shows the window, which tauri.conf.json starts hidden so the user never sees it blank.
@@ -11,7 +11,7 @@ import { isTauriTransport } from './call.ts';
  * a few seconds if this never runs.
  */
 export async function showWindowAfterFirstPaint(): Promise<void> {
-	if (!isTauriTransport()) return;
+	if (!isDesktopApp()) return;
 	await new Promise<void>((done) =>
 		requestAnimationFrame(() => requestAnimationFrame(() => done()))
 	);
@@ -25,7 +25,7 @@ export async function showWindowAfterFirstPaint(): Promise<void> {
  * the listener.
  */
 export function onWindowCloseRequested(onRequest: (keepOpen: () => void) => void): () => void {
-	if (!isTauriTransport()) return () => {};
+	if (!isDesktopApp()) return () => {};
 	let unlisten: (() => void) | undefined;
 	let removed = false;
 	void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
@@ -43,7 +43,7 @@ export function onWindowCloseRequested(onRequest: (keepOpen: () => void) => void
 
 /** Closes the window without asking `onCloseRequested` again. */
 export async function destroyWindow(): Promise<void> {
-	if (!isTauriTransport()) return;
+	if (!isDesktopApp()) return;
 	const { getCurrentWindow } = await import('@tauri-apps/api/window');
 	await getCurrentWindow().destroy();
 }
@@ -61,7 +61,7 @@ const EXIT_REQUESTED_BROWSER_EVENT = 'wobble:exit-requested';
  * Returns a function that removes the listener.
  */
 export function onQuitRequested(onRequest: () => void): () => void {
-	if (!isTauriTransport()) {
+	if (!isDesktopApp()) {
 		const listener = () => onRequest();
 		window.addEventListener(QUIT_REQUESTED_BROWSER_EVENT, listener);
 		return () => window.removeEventListener(QUIT_REQUESTED_BROWSER_EVENT, listener);
@@ -89,14 +89,14 @@ export function onQuitRequested(onRequest: () => void): () => void {
  * and place. No-op outside the desktop shell.
  */
 export async function resetWindow(): Promise<void> {
-	if (!isTauriTransport()) return;
+	if (!isDesktopApp()) return;
 	const { invoke } = await import('@tauri-apps/api/core');
 	await invoke('reset_window');
 }
 
 /** Quits the app (the core exits). In the browser it fires a window event instead. */
 export async function exitApp(): Promise<void> {
-	if (!isTauriTransport()) {
+	if (!isDesktopApp()) {
 		window.dispatchEvent(new Event(EXIT_REQUESTED_BROWSER_EVENT));
 		return;
 	}

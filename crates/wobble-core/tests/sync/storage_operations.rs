@@ -238,13 +238,13 @@ struct Filled {
 fn send(
     db: &Db,
     ids: &impl IdSource,
-    method: &str,
-    path: &str,
+    action: &str,
+    id: &str,
     worksite: Option<&str>,
     body: Option<Value>,
 ) -> Value {
-    let response = dispatch(db, &request(method, path, worksite, body), ids);
-    assert!(response.status < 300, "{method} {path}: {}", response.body);
+    let response = dispatch(db, &request(action, id, worksite, body), ids);
+    assert!(response.status < 300, "{action} {id}: {}", response.body);
     response.body
 }
 
@@ -255,9 +255,9 @@ fn id_of(value: &Value) -> String {
 /// A Worksite with rows in every shared table and in `worker_drafts`, made through actions.
 fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
     let ws = id_of(&send(db, ids, "createWorksite", "", None, None)["worksite"]);
-    let ws_header = Some(ws.as_str());
+    let named = Some(ws.as_str());
 
-    let mut attributes = send(db, ids, "loadDataset", "", ws_header, None)["attributes"].clone();
+    let mut attributes = send(db, ids, "loadDataset", "", named, None)["attributes"].clone();
     let answer = format!("answer-{tag}");
     attributes[0]["options"] = json!([{ "id": answer, "value": "Kitchen" }]);
     send(
@@ -265,26 +265,25 @@ fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
         ids,
         "saveAttributes",
         "",
-        ws_header,
+        named,
         Some(attributes.clone()),
     );
 
     let [first, second] = ["One", "Two"].map(|n| {
         let body = json!({ "name": format!("Synthetic {tag} {n}") });
-        id_of(&send(db, ids, "createWorker", "", ws_header, Some(body))["worker"])
+        id_of(&send(db, ids, "createWorker", "", named, Some(body))["worker"])
     });
     let agitation = json!({ "text": "Scheduling" });
-    let agitation =
-        id_of(&send(db, ids, "addAgitation", "", ws_header, Some(agitation))["agitation"]);
+    let agitation = id_of(&send(db, ids, "addAgitation", "", named, Some(agitation))["agitation"]);
     let language = json!({ "name": "Spanish" });
-    let language = id_of(&send(db, ids, "addLanguage", "", ws_header, Some(language))["language"]);
+    let language = id_of(&send(db, ids, "addLanguage", "", named, Some(language))["language"]);
     for patch in [
         json!({ "field": "relationships", "action": "add", "value": { "id": second } }),
         json!({ "field": "agitations", "action": "assign", "value": { "id": agitation } }),
         json!({ "field": "languages", "value": [language] }),
         json!({ "attributeId": attributes[0]["id"], "value": answer }),
     ] {
-        send(db, ids, "editWorker", &first, ws_header, Some(patch));
+        send(db, ids, "editWorker", &first, named, Some(patch));
     }
 
     let view = json!({ "name": format!("View {tag}"), "snapshot": {
@@ -300,7 +299,7 @@ fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
             "order": []
         }
     }});
-    send(db, ids, "createView", "", ws_header, Some(view));
+    send(db, ids, "createView", "", named, Some(view));
 
     let blank: serde_json::Map<String, Value> = attributes
         .as_array()
@@ -324,7 +323,7 @@ fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
         "pendingNote": { "text": "half a synthetic note" },
         "base": null
     });
-    send(db, ids, "saveDraft", "new", ws_header, Some(draft));
+    send(db, ids, "saveDraft", "new", named, Some(draft));
     ws
 }
 

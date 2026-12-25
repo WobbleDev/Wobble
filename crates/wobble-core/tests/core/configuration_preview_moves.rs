@@ -1,7 +1,7 @@
 //! Product gap 13: the read-only Configuration preview over shared Agitations and
 //! Languages, and over drafts that change both the Attribute and shared sets.
 //!
-//! Every scenario starts from the guide's synthetic fixture, drives the real routes, and
+//! Every scenario starts from the guide's synthetic fixture, drives the real actions, and
 //! asserts the fixed preview contract: per-change and deduplicated totals, no writes, no
 //! consumed ids, and the same reconciliation the Save applies.
 
@@ -99,10 +99,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }

@@ -1,13 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { applyAppLocale } from '#lib/i18n/locale.ts';
 import { jsonResponse } from '#lib/testing/http.ts';
-import { isTauriTransport, initTransport } from './call.ts';
+import { isDesktopApp } from './call.ts';
 import { core } from './generated/core.ts';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
+/** Makes the page look like the desktop app's. */
+const inDesktopApp = () => vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+
 afterEach(() => {
-	initTransport('http');
 	vi.unstubAllGlobals();
 	invoke.mockReset();
 });
@@ -39,7 +42,9 @@ describe('an action', () => {
 	});
 
 	it('sends the chosen Worksite and the language through the desktop shell', async () => {
-		initTransport('tauri');
+		inDesktopApp();
+		applyAppLocale('es-419');
+		onTestFinished(() => void applyAppLocale('en'));
 		vi.stubGlobal('localStorage', { getItem: () => 'ws-1' });
 		vi.stubGlobal('fetch', vi.fn());
 		invoke.mockResolvedValue({ value: { id: 'a1', text: 'Pay' }, edit: 1 });
@@ -50,7 +55,7 @@ describe('an action', () => {
 				action: 'addAgitation',
 				input: { text: 'Pay' },
 				worksite: 'ws-1',
-				locale: 'en'
+				locale: 'es-419'
 			}
 		});
 		expect(fetch).not.toHaveBeenCalled();
@@ -72,7 +77,7 @@ describe('an action', () => {
 	});
 
 	it('hands on the details of a failure, and refuses a reply that is neither', async () => {
-		initTransport('tauri');
+		inDesktopApp();
 		invoke.mockResolvedValueOnce({ code: 'changed', message: 'No.', details: { now: 2 } });
 		await expect(core.listLanguages(null)).rejects.toMatchObject({ details: { now: 2 } });
 
@@ -102,15 +107,10 @@ describe('an action', () => {
 	});
 });
 
-describe('initTransport', () => {
-	it('stays on fetch outside a Tauri webview', () => {
-		initTransport();
-		expect(isTauriTransport()).toBe(false);
-	});
-
-	it('switches to the shell inside a Tauri webview', () => {
-		vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
-		initTransport();
-		expect(isTauriTransport()).toBe(true);
-	});
+it('asks whether this is the desktop app by the internals Tauri leaves on the window', () => {
+	expect(isDesktopApp()).toBe(false);
+	vi.stubGlobal('window', {});
+	expect(isDesktopApp()).toBe(false);
+	inDesktopApp();
+	expect(isDesktopApp()).toBe(true);
 });

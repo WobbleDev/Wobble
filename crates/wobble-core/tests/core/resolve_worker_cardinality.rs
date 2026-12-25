@@ -140,10 +140,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -368,7 +368,7 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
 
     // No resolution at all: the plan is incomplete.
     let missing = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, json!([]))),
     );
@@ -385,7 +385,7 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
         ])
     )]);
     let missing_draft = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, partial)),
     );
@@ -406,7 +406,7 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
         ])
     )]);
     let invalid = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, foreign)),
     );
@@ -419,7 +419,7 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
         json!([{ "workerId": alex, "surface": "value", "retained": STEWARD }])
     )]);
     let unknown_surface = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(
             single_select_attributes(),
@@ -462,7 +462,7 @@ fn the_chosen_answers_are_saved_atomically_and_unrelated_data_is_preserved() {
         ])
     )]);
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
@@ -537,7 +537,7 @@ fn a_no_answer_choice_is_explicit_without_touching_other_answers() {
         ])
     )]);
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
@@ -633,7 +633,7 @@ fn a_worker_value_change_after_the_preview_is_refused_as_stale() {
     let before = fixture.dataset();
 
     let stale = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
@@ -673,7 +673,7 @@ fn a_worker_draft_change_after_the_preview_is_refused_as_stale() {
     let before_draft = fixture.worker_draft(&alex);
 
     let stale = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );

@@ -107,8 +107,8 @@ fn create_value(db: &Db, ids: &CounterId, action: &str, key: &str, text: &str) -
     value["id"].as_str().unwrap().to_owned()
 }
 
-fn put_list(db: &Db, ids: &CounterId, path: &str, body: Value) -> Response {
-    dispatch(db, &request(path, "", Some(body)), ids)
+fn put_list(db: &Db, ids: &CounterId, action: &str, body: Value) -> Response {
+    dispatch(db, &request(action, "", Some(body)), ids)
 }
 
 #[test]

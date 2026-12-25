@@ -4,7 +4,6 @@ import type { LayoutLoad } from './$types';
 import { core } from '#lib/client/generated/core.ts';
 import { defaultAppSettings } from '#lib/shared/app/app-settings.ts';
 import { activeWorksite } from '#lib/shell/active-worksite.ts';
-import { initTransport } from '#lib/client/call.ts';
 import { showWindowAfterFirstPaint } from '#lib/client/tauri-window.ts';
 import {
 	applyAppLocale,
@@ -33,11 +32,10 @@ function confirmSavedLocale(dataset: WorksiteDataset, preferredLanguages: string
 }
 
 // The Tauri shell has no server: every load runs in the webview and reads the
-// dataset endpoint directly, with the Active Worksite header from client storage.
+// dataset from the core directly, naming the Active Worksite from client storage.
 export const ssr = false;
 
 export const load: LayoutLoad = async () => {
-	initTransport();
 	// Show the window on the start-up screen (app.html) rather than waiting for the
 	// dataset: the window starts hidden so it is never seen blank.
 	void showWindowAfterFirstPaint().catch((error) => {

@@ -1,6 +1,6 @@
 //! Product gap 12: the read-only Configuration impact preview at its request boundary.
 //!
-//! Every scenario starts from the guide's synthetic fixture, drives the real routes, and
+//! Every scenario starts from the guide's synthetic fixture, drives the real actions, and
 //! asserts the fixed preview contract: per-change and deduplicated totals, no writes, and
 //! no consumed ids. Product gap 13 removes this slice's intermediate refusal of changed
 //! shared sets.
@@ -99,10 +99,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -251,7 +251,7 @@ fn cardinality_resolutions(preview: &Value) -> Value {
 /// The resolution-aware Save that carries the preview's base and its retained choices.
 fn save_previewed(fixture: &Fixture, conversion: Value, preview: &Value) -> Response {
     fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(json!({
             "attributes": conversion,

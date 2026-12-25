@@ -1,4 +1,4 @@
-//! Core domain and HTTP contract integration tests.
+//! Core domain integration tests.
 
 mod common;
 

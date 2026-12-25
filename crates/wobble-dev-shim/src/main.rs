@@ -525,6 +525,14 @@ mod tests {
     }
 
     #[test]
+    fn an_action_the_core_does_not_have_answers_501() {
+        let cores = &mut Cores::Memory(HashMap::new());
+        let body = r#"{"action":"noSuchAction","input":null}"#;
+        let (status, _) = ask(cores, Some("only"), "POST", super::ACTION_PATH, body);
+        assert_eq!(status, 501);
+    }
+
+    #[test]
     fn counter_mode_makes_isolated_capture_ids_repeatable() {
         let ids = ShimIds::Counter(CounterId::new());
         assert_eq!(ids.next_id(), "00000000-0000-4000-8000-000000000001");

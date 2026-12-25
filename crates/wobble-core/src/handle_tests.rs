@@ -419,8 +419,8 @@ fn a_locked_app_refuses_every_action() {
     }
 }
 
-/// The diagnostics log holds events, routes, statuses, codes and ids, and nothing a person
-/// typed. Every request below carries a synthetic name, email, phone number, note and path;
+/// The diagnostics log holds events, action names and codes, and nothing a person
+/// typed. Every call below carries a synthetic name, email, phone number, note and path;
 /// none of them may appear anywhere in the log folder, and every line has the fixed shape.
 #[test]
 fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {

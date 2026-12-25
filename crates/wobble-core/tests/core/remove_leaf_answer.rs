@@ -115,10 +115,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -311,7 +311,7 @@ fn a_replacement_applies_to_the_saved_value_and_keeps_every_other_draft_field() 
         { "workerId": blair, "replacement": null }
     ]);
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
@@ -346,7 +346,7 @@ fn a_no_answer_resolution_clears_the_saved_value_and_the_draft_surfaces() {
         { "workerId": blair, "replacement": null }
     ]);
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
@@ -370,7 +370,7 @@ fn every_affected_holder_needs_its_own_resolution_before_anything_changes() {
 
     let holders = json!([{ "workerId": alex, "replacement": SALES }]);
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
@@ -399,7 +399,7 @@ fn a_replacement_must_be_a_kept_answer_of_the_same_attribute() {
         { "workerId": blair, "replacement": SALES }
     ]);
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
@@ -431,7 +431,7 @@ fn a_stale_preview_base_is_refused_before_any_write() {
         { "workerId": blair, "replacement": SALES }
     ]);
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );

@@ -67,10 +67,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -144,7 +144,7 @@ impl Fixture {
 
     fn save(&self, attributes: Value, base: &str, resolutions: Value) -> Response {
         self.send(
-            "saveAttributes",
+            "saveConfiguration",
             "",
             Some(json!({
                 "attributes": attributes,

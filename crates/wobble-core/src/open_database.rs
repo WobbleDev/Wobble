@@ -248,7 +248,7 @@ impl OpenDatabase {
 
     /// Keep the old credential until the new database reopens and the marker clears.
     /// Every failure before completion attempts old-key rollback; failure to prove it
-    /// leaves this owner without a connection, so ordinary routes remain unavailable.
+    /// leaves this owner without a connection, so ordinary actions remain unavailable.
     pub fn rotate(&mut self, current: &Secret, next: Secret) -> Result<PathBuf> {
         self.recovery_copy = None;
         key::verify_copy_keyed(&self.path, Some(current))?;

@@ -63,10 +63,10 @@ impl Fixture {
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -176,7 +176,7 @@ fn a_confirmed_move_changes_only_the_parent_links() {
     let base = preview.body["base"].as_str().expect("a preview base");
 
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes(STORE_B), base)),
     );
@@ -215,7 +215,7 @@ fn a_move_without_holders_is_still_reported_and_saved() {
     assert_eq!(impact["holders"], json!([]));
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes(STORE_B), base)),
     );
@@ -232,7 +232,7 @@ fn a_stale_move_preview_is_refused_before_any_write() {
     assert_eq!(created.status, 201, "{:?}", created.body);
 
     let refused = fixture.send(
-        "saveAttributes",
+        "saveConfiguration",
         "",
         Some(fixture.save_body(attributes(STORE_B), base)),
     );

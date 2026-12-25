@@ -41,10 +41,10 @@ fn save_view(peer: &Peer, name: &str) -> String {
 }
 
 /// Makes one edit on A, and checks that B gets it as one envelope and sends nothing back.
-fn reaches_b_once(a: &Peer, b: &Peer, method: &str, path: &str, body: Option<Value>) {
-    let what = format!("{method} {path} {body:?}");
+fn reaches_b_once(a: &Peer, b: &Peer, action: &str, id: &str, body: Option<Value>) {
+    let what = format!("{action} {id} {body:?}");
     let before = shown(a);
-    a.call(method, path, body);
+    a.call(action, id, body);
     assert_ne!(shown(a), before, "{what} changed nothing");
 
     let sent = a.drain();
@@ -58,7 +58,7 @@ fn reaches_b_once(a: &Peer, b: &Peer, method: &str, path: &str, body: Option<Val
 fn every_change_to_a_view_or_the_worksite_reaches_the_other_device_in_one_envelope() {
     let (a, b) = pair_after(|_| {});
     let edit =
-        |method: &str, path: &str, body: Option<Value>| reaches_b_once(&a, &b, method, path, body);
+        |action: &str, id: &str, body: Option<Value>| reaches_b_once(&a, &b, action, id, body);
 
     let body = json!({ "name": "Mornings", "snapshot": snapshot(&[]) });
     edit("createView", "", Some(body));
@@ -140,7 +140,7 @@ fn a_change_that_cannot_be_sent_is_not_saved() {
         .unwrap();
 
     let new = json!({ "name": "Nights", "snapshot": snapshot(&[]) });
-    for (method, path, body) in [
+    for (action, id, body) in [
         ("createView", "", Some(new)),
         (
             "changeView",
@@ -154,9 +154,9 @@ fn a_change_that_cannot_be_sent_is_not_saved() {
             Some(json!({ "name": "Example Works", "committeeGoal": 12 })),
         ),
     ] {
-        let response = dispatch(&a.db, &request(method, path, &a.ws, body), &RandomId);
-        assert_eq!(response.status, 500, "{method} {path}");
-        assert_eq!(shown(&a), before, "{method} {path}");
-        assert_eq!(a.drain().len(), 0, "{method} {path}");
+        let response = dispatch(&a.db, &request(action, id, &a.ws, body), &RandomId);
+        assert_eq!(response.status, 500, "{action} {id}");
+        assert_eq!(shown(&a), before, "{action} {id}");
+        assert_eq!(a.drain().len(), 0, "{action} {id}");
     }
 }
