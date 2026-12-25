@@ -390,20 +390,16 @@ fn a_device_that_needs_an_update_cannot_invite_or_approve_until_it_has_it() {
             (request, Some(keys))
         } else {
             let identity = load_device_identity(c.db.conn()).unwrap().unwrap();
-            let request = JoinRequest::create(
-                ticket.worksite_tag,
-                &identity,
-                &ticket.bootstrap_secret,
-            )
-            .unwrap();
+            let request =
+                JoinRequest::create(ticket.worksite_tag, &identity, &ticket.bootstrap_secret)
+                    .unwrap();
             (request, None)
         };
         a.add_worker("Test Nia");
         b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
         assert_eq!(b.status(), (true, false));
 
-        let approve =
-            || approve_join_request(b.db.conn(), &b.ws, ticket.invite_id, &request);
+        let approve = || approve_join_request(b.db.conn(), &b.ws, ticket.invite_id, &request);
         let refused = create_join_invite(b.db.conn(), &b.ws).map(|_| ());
         assert_eq!(
             refused.unwrap_err().code(),
