@@ -28,9 +28,7 @@ function host(overrides: Partial<MergeHost> = {}): MergeHost {
 	return {
 		preview: vi.fn().mockResolvedValue(clean),
 		merge: vi.fn().mockResolvedValue({
-			survivorId: 'a',
-			absorbedId: 'b',
-			remappedNotes: 0,
+			value: { survivorId: 'a', absorbedId: 'b', remappedNotes: 0 },
 			edit: 7
 		}),
 		refresh: vi.fn().mockResolvedValue(undefined),
@@ -65,9 +63,12 @@ describe('the merge model', () => {
 		expect(model.canMerge).toBe(true);
 
 		await model.commit();
-		expect(h.merge).toHaveBeenCalledWith('a', 'b', 'digest-1', {
-			scalars: { name: 'absorbed' },
-			attributes: { dept: 'survivor' }
+		expect(h.preview).toHaveBeenCalledWith({ survivorId: 'a', absorbedId: 'b' });
+		expect(h.merge).toHaveBeenCalledWith({
+			survivorId: 'a',
+			absorbedId: 'b',
+			readSet: 'digest-1',
+			decisions: { scalars: { name: 'absorbed' }, attributes: { dept: 'survivor' } }
 		});
 	});
 
@@ -88,7 +89,7 @@ describe('the merge model', () => {
 			.mockResolvedValueOnce({ ...conflicted, readSet: 'digest-2' });
 		const h = host({
 			preview,
-			merge: vi.fn().mockRejectedValue(new ApiError(409, 'changed', 'merge_stale'))
+			merge: vi.fn().mockRejectedValue(new ApiError(undefined, 'changed', 'merge_stale'))
 		});
 		const model = createMergeModel(h, [ana, anna]);
 		await model.chooseSurvivor('a');

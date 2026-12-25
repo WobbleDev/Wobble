@@ -4,7 +4,7 @@ import type { LanguageWrite } from './LanguageWrite';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition';
 
 /**
- * The three proposed sets the Configuration preview and Abbreviation suggestions take.
+ * The three proposed sets, as the saves would send them.
  */
 export type ConfigurationProposal = {
 	attributes: Array<WorkerAttributeDefinition>;

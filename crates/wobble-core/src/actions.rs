@@ -79,6 +79,15 @@ pub(crate) struct Ctx<'a> {
     pub ids: Ids<'a>,
 }
 
+impl Ctx<'_> {
+    /// The Active Worksite, or the refusal of a call that has none.
+    pub(crate) fn active(&self) -> Answer<&Worksite> {
+        self.worksite
+            .as_ref()
+            .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
+    }
+}
+
 /// The host's ids, sized so that they pass to the persistence functions.
 pub(crate) struct Ids<'a>(&'a dyn IdSource);
 
@@ -307,12 +316,7 @@ impl Actions for Dispatch<'_> {
             return;
         }
         let done = self.context(false).and_then(|ctx| {
-            if ctx.worksite.is_none() {
-                return Err(Failure::new(
-                    "no_active_worksite",
-                    "There is no Active Worksite.",
-                ));
-            }
+            ctx.active()?;
             let input = self.input()?;
             edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });

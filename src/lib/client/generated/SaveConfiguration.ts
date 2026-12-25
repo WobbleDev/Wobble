@@ -3,8 +3,7 @@ import type { ConfigurationResolutions } from './ConfigurationResolutions';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition';
 
 /**
- * Resolution-aware Attribute save: carries the preview base and one resolution per
- * affected holder.
+ * A save with the preview's base and one resolution per affected holder.
  */
 export type SaveConfiguration = {
 	attributes: Array<WorkerAttributeDefinition>;

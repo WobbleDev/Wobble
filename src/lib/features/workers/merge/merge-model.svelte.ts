@@ -8,21 +8,15 @@
  * drops the decisions made against the old one.
  */
 import { ApiError } from '#lib/client/api-error.ts';
+import type { Saved } from '#lib/client/call.ts';
+import type { core } from '#lib/client/generated/core.ts';
 import type { MergeChoice } from '#lib/client/generated/MergeChoice.ts';
-import type { MergeCommitted } from '#lib/client/generated/MergeCommitted.ts';
-import type { MergeDecisions } from '#lib/client/generated/MergeDecisions.ts';
 import type { MergePreview } from '#lib/client/generated/MergePreview.ts';
-import type { EditNumber } from '#lib/client/request-json.ts';
 import type { Worker } from '#lib/domain-vocabulary.ts';
 
 export type MergeHost = {
-	preview: (survivorId: string, absorbedId: string) => Promise<MergePreview>;
-	merge: (
-		survivorId: string,
-		absorbedId: string,
-		readSet: string,
-		decisions: MergeDecisions
-	) => Promise<MergeCommitted & { edit: EditNumber }>;
+	preview: typeof core.previewMerge;
+	merge: typeof core.mergeWorkers;
 	refresh: () => Promise<void>;
 	copy: {
 		failed: string;
@@ -34,7 +28,7 @@ export type MergeHost = {
 export type MergeResult = {
 	survivorId: string;
 	absorbedId: string;
-	edit: EditNumber;
+	edit: Saved<unknown>['edit'];
 };
 
 export function createMergeModel(host: MergeHost, workers: readonly [Worker, Worker]) {
@@ -67,7 +61,7 @@ export function createMergeModel(host: MergeHost, workers: readonly [Worker, Wor
 		scalars = {};
 		attributes = {};
 		try {
-			const loaded = await host.preview(survivor, absorbed);
+			const loaded = await host.preview({ survivorId: survivor, absorbedId: absorbed });
 			if (mine === generation) preview = loaded;
 		} catch (error) {
 			if (mine === generation) errorMessage = messageOf(error, host.copy.failed);
@@ -132,9 +126,11 @@ export function createMergeModel(host: MergeHost, workers: readonly [Worker, Wor
 			const survivor = survivorId;
 			const absorbed = absorbedId;
 			try {
-				const committed = await host.merge(survivor, absorbed, preview.readSet, {
-					scalars: { ...scalars },
-					attributes: { ...attributes }
+				const committed = await host.merge({
+					survivorId: survivor,
+					absorbedId: absorbed,
+					readSet: preview.readSet,
+					decisions: { scalars: { ...scalars }, attributes: { ...attributes } }
 				});
 				try {
 					await host.refresh();

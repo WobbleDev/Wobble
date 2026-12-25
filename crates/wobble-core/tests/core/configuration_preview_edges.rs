@@ -663,37 +663,53 @@ fn product_gap_12_rejects_invalid_proposed_sets() {
 
     let invalid = [
         // A pre-v14 answer: plain text instead of {id, value}.
-        baseline_proposal(json!([
-            department("category", json!(["Packing"])),
-            roles("tag", roles_options()),
-            shifts()
-        ])),
-        // A merge into an answer the Attribute does not keep.
-        baseline_proposal(json!([
-            department("category", department_options()),
-            roles("tag", json!([folded(TRAINER, "Trainer", "gone")])),
-            shifts()
-        ])),
-        proposal(
-            baseline_attributes(),
-            json!([{ "id": EQUIPMENT, "text": "   " }]),
-            baseline_languages(),
+        (
+            baseline_proposal(json!([
+                department("category", json!(["Packing"])),
+                roles("tag", roles_options()),
+                shifts()
+            ])),
+            "invalid_input",
         ),
-        proposal(
-            baseline_attributes(),
-            baseline_agitations(),
-            json!([{ "id": ENGLISH }]),
+        // A merge into an answer the Attribute does not keep.
+        (
+            baseline_proposal(json!([
+                department("category", department_options()),
+                roles("tag", json!([folded(TRAINER, "Trainer", "gone")])),
+                shifts()
+            ])),
+            "invalid_configuration_preview",
+        ),
+        (
+            proposal(
+                baseline_attributes(),
+                json!([{ "id": EQUIPMENT, "text": "   " }]),
+                baseline_languages(),
+            ),
+            "invalid_configuration_preview",
+        ),
+        (
+            proposal(
+                baseline_attributes(),
+                baseline_agitations(),
+                json!([{ "id": ENGLISH, "name": " " }]),
+            ),
+            "invalid_configuration_preview",
+        ),
+        (
+            proposal(
+                baseline_attributes(),
+                baseline_agitations(),
+                json!([{ "id": ENGLISH }]),
+            ),
+            "invalid_input",
         ),
     ];
 
-    for body in invalid {
+    for (body, code) in invalid {
         let response = fixture.preview(body.clone());
         assert_eq!(response.status, 400, "{body}: {:?}", response.body);
-        assert_eq!(
-            response.body["code"], "invalid_configuration_preview",
-            "{body}: {:?}",
-            response.body
-        );
+        assert_eq!(response.body["code"], code, "{body}: {:?}", response.body);
     }
 
     // Two Attributes with the same name have their own stable code, not the generic refusal.

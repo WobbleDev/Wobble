@@ -2,6 +2,6 @@
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition';
 
 /**
- * Ordinary Attribute save: the definitions list alone, without lossy resolutions.
+ * An ordinary save, which cannot resolve a lossy change and refuses one.
  */
 export type SaveAttributes = { attributes: Array<WorkerAttributeDefinition> };

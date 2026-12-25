@@ -1,134 +1,94 @@
-//! The Configuration preview actions: the read-only impact of a proposed Save all, and
-//! the light Abbreviation suggestions behind the Configuration editor.
+//! The Configuration preview actions: what a proposed Save all would change, and the light
+//! Abbreviation suggestions behind the Configuration editor. Both are a `change`, though they
+//! write nothing, so that a Worksite that is gone is refused; a `read` would fall back to the
+//! first one.
 
 use serde::Deserialize;
-use serde_json::Value;
 
 use crate::actions::{Answer, Ctx, Failure};
+use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::configuration_preview::{
     preview_configuration, suggest_abbreviations, ConfigurationPreview,
     ConfigurationPreviewProposal, ProposedSharedValue, SuggestedAbbreviation,
 };
-use crate::handlers::attributes::{coded_configuration_failure, decode_attribute_definitions};
-use crate::schema::Worksite;
-use crate::serialization::{
-    diagnose_attribute_hierarchy, is_agitation_list, is_language_list,
-    is_worker_attribute_configuration,
-};
+use crate::handlers::attributes::checked_definitions;
+use crate::handlers::vocabulary::{AgitationWrite, LanguageWrite};
+use crate::serialization::{is_agitation_list, is_language_list};
 
-/// Every refused body answers this one structured validation error. The code is the
-/// stable handle the client maps to its own copy (ADR-0024); the message is diagnostic.
-const INVALID_PREVIEW_CODE: &str = "invalid_configuration_preview";
-const INVALID_PREVIEW_MESSAGE: &str =
-    "Request must contain valid proposed attributes, agitations, and languages.";
-
-/// The three proposed sets the Configuration preview and Abbreviation suggestions take.
+/// The three proposed sets, as the saves would send them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct ConfigurationProposal {
-    #[cfg_attr(
-        feature = "ts",
-        ts(as = "Vec<crate::attribute_migration::WorkerAttributeDefinition>")
-    )]
-    pub attributes: Value,
-    #[cfg_attr(
-        feature = "ts",
-        ts(as = "Vec<crate::handlers::vocabulary::AgitationWrite>")
-    )]
-    pub agitations: Value,
-    #[cfg_attr(
-        feature = "ts",
-        ts(as = "Vec<crate::handlers::vocabulary::LanguageWrite>")
-    )]
-    pub languages: Value,
-}
-
-fn active<'a>(ctx: &'a Ctx) -> Answer<&'a Worksite> {
-    ctx.worksite
-        .as_ref()
-        .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
+    attributes: Vec<WorkerAttributeDefinition>,
+    agitations: Vec<AgitationWrite>,
+    languages: Vec<LanguageWrite>,
 }
 
 /// Validates all three proposed sets, reconciles the Attributes through the same planner
 /// and the shared sets through the same assignment rules the save uses, and writes nothing.
-/// Runs as a `change` action so a stale/gone Worksite is refused instead of falling back.
 pub(crate) fn preview_configuration_action(
     ctx: &Ctx,
     input: ConfigurationProposal,
 ) -> Answer<ConfigurationPreview> {
-    let active = active(ctx)?;
-    let proposal = parse_proposal(&input)?;
-    match preview_configuration(&ctx.locale, ctx.db.conn(), active, &proposal) {
-        Ok(preview) => Ok(preview),
-        Err(error) => match coded_configuration_failure(&error) {
-            Some(failure) => Err(failure),
-            None => Err(error.into()),
-        },
-    }
-}
-
-/// The same proposed Save as the preview, answered with only the Abbreviation each surviving
-/// value would be stored with (ADR 0046). Writes nothing. Runs as a `change` action so a
-/// stale/gone Worksite is refused instead of falling back.
-pub(crate) fn suggest_abbreviations_action(
-    ctx: &Ctx,
-    input: ConfigurationProposal,
-) -> Answer<Vec<SuggestedAbbreviation>> {
-    let active = active(ctx)?;
-    let proposal = parse_proposal(&input)?;
-    Ok(suggest_abbreviations(
+    let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    let proposal = checked_proposal(input)?;
+    Ok(preview_configuration(
         &ctx.locale,
-        ctx.db.conn(),
-        active,
+        conn,
+        worksite,
         &proposal,
     )?)
 }
 
-fn parse_proposal(input: &ConfigurationProposal) -> Answer<ConfigurationPreviewProposal> {
-    if !is_worker_attribute_configuration(&input.attributes) {
-        return Err(match diagnose_attribute_hierarchy(&input.attributes) {
-            Some(diagnosis) => Failure::new(diagnosis.code, &diagnosis.message),
-            None => Failure::new(INVALID_PREVIEW_CODE, INVALID_PREVIEW_MESSAGE),
-        });
-    }
-    if !is_agitation_list(&input.agitations) || !is_language_list(&input.languages) {
-        return Err(Failure::new(INVALID_PREVIEW_CODE, INVALID_PREVIEW_MESSAGE));
-    }
-
-    Ok(ConfigurationPreviewProposal {
-        attributes: decode_attribute_definitions(&input.attributes),
-        agitations: proposed_shared_values(&input.agitations, "text"),
-        languages: proposed_shared_values(&input.languages, "name"),
-    })
+/// The same proposed Save as the preview, answered with only the Abbreviation each surviving
+/// value would be stored with (ADR 0046), so editing never computes impacts.
+pub(crate) fn suggest_abbreviations_action(
+    ctx: &Ctx,
+    input: ConfigurationProposal,
+) -> Answer<Vec<SuggestedAbbreviation>> {
+    let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    let proposal = checked_proposal(input)?;
+    Ok(suggest_abbreviations(
+        &ctx.locale,
+        conn,
+        worksite,
+        &proposal,
+    )?)
 }
 
-/// The proposed shared values with their merge markers. The shape guard already proved
-/// every field; the fallbacks only keep this total.
-fn proposed_shared_values(payload: &Value, label_key: &str) -> Vec<ProposedSharedValue> {
-    payload
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .map(|entry| ProposedSharedValue {
-            id: entry
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            label: entry
-                .get(label_key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .trim()
-                .to_owned(),
-            merged_into: entry
-                .get("mergedInto")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        })
-        .collect()
+fn invalid_preview() -> Failure {
+    Failure::new(
+        "invalid_configuration_preview",
+        "Request must contain valid proposed attributes, agitations, and languages.",
+    )
+}
+
+fn checked_proposal(input: ConfigurationProposal) -> Answer<ConfigurationPreviewProposal> {
+    let attributes = checked_definitions(input.attributes, invalid_preview)?;
+    let agitations = serde_json::to_value(&input.agitations).map_err(crate::Error::from)?;
+    let languages = serde_json::to_value(&input.languages).map_err(crate::Error::from)?;
+    if !is_agitation_list(&agitations) || !is_language_list(&languages) {
+        return Err(invalid_preview());
+    }
+    let shared = |id, label: String, merged_into| ProposedSharedValue {
+        id,
+        label: label.trim().to_owned(),
+        merged_into,
+    };
+    Ok(ConfigurationPreviewProposal {
+        attributes,
+        agitations: input
+            .agitations
+            .into_iter()
+            .map(|write| shared(write.id, write.text, write.merged_into))
+            .collect(),
+        languages: input
+            .languages
+            .into_iter()
+            .map(|write| shared(write.id, write.name, write.merged_into))
+            .collect(),
+    })
 }
 
 #[cfg(test)]

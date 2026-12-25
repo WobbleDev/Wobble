@@ -327,6 +327,48 @@ describe('the preview-then-save flow', () => {
 		]);
 	});
 
+	it('confirming a removed Attribute saves it with the base and resolutions of the preview', async () => {
+		const removal = {
+			...lossyPreview,
+			changes: [{ ...lossyPreview.changes[0], entity: 'attribute', id: 'shifts' }],
+			removedAttributes: [
+				{
+					attributeId: 'shifts',
+					answerIds: ['day'],
+					affectedWorkers: 2,
+					affectedDrafts: 0,
+					removedValues: 2,
+					holders: [
+						{
+							workerId: 'w1',
+							workerName: 'Ada',
+							kind: 'worker',
+							value: ['day'],
+							emptyIfUnanswered: true,
+							replacements: []
+						}
+					]
+				}
+			]
+		};
+		const { calls } = scriptFetch({
+			'CALL previewConfiguration': () => ({ body: removal }),
+			'CALL saveConfiguration': () => ({ body: [] })
+		});
+		const draft = open();
+		draft.requestDeleteAttribute('shifts');
+		draft.deleteAttribute('shifts');
+		await draft.saveAll();
+		draft.previewFlow.confirm();
+		await vi.waitFor(() => expect(draft.dirtyAttributes).toBe(false));
+		expect(calls.map((call) => call.path)).toEqual(['previewConfiguration', 'saveConfiguration']);
+		expect(calls[1].body).toMatchObject({
+			attributes: [{ id: 'dept' }],
+			base: 'base-1',
+			resolutions: { removedAttributes: [{ attributeId: 'shifts' }] }
+		});
+	});
+
 	it('saves without asking when the preview finds nothing to confirm', async () => {
 		const { calls } = scriptFetch({
 			'CALL previewConfiguration': () => ({

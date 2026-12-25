@@ -70,21 +70,8 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
-/** Every action that travels through `POST /call`. */
-const movedActions = new Set<CallName>([
-	'listLanguages',
-	'addLanguage',
-	'saveLanguages',
-	'listAgitations',
-	'addAgitation',
-	'saveAgitations',
-	'saveAttributes',
-	'saveConfiguration',
-	'previewConfiguration',
-	'suggestAbbreviations',
-	'previewMerge',
-	'mergeWorkers'
-]);
+/** Whether this action goes through `POST /call`. */
+const isMoved = (name: CallName): boolean => calls[name] === 'POST /call';
 
 /** What the tests call the list or the record that a moved action takes and answers. */
 const moved: Partial<Record<CallName, string>> = {
@@ -101,26 +88,12 @@ const moved: Partial<Record<CallName, string>> = {
 
 /** The body of a request for this action. */
 function bodyOf(name: CallName, input: unknown): unknown {
-	if (!movedActions.has(name)) return input;
-	if (name === 'saveAttributes') {
-		return {
-			action: name,
-			input: Array.isArray(input) ? { attributes: input } : (input ?? {})
-		};
-	}
-	if (
-		name === 'saveConfiguration' ||
-		name === 'previewConfiguration' ||
-		name === 'suggestAbbreviations' ||
-		name === 'previewMerge' ||
-		name === 'mergeWorkers'
-	) {
-		return { action: name, input: input ?? {} };
-	}
-	const key = moved[name]!;
-	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
+	if (!isMoved(name)) return input;
+	const key = moved[name];
+	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
 
+/** The status the old address answered a failure with, which the tests still read. */
 function failureStatus(code: string | undefined): number {
 	switch (code) {
 		case 'no_active_worksite':
@@ -147,10 +120,10 @@ function answerOf(
 	body: unknown
 ): { status: number; body: unknown } {
 	const reply = body as { value?: unknown; code?: string; message?: string };
-	if (!movedActions.has(name) || status !== 200) return { status, body };
+	if (!isMoved(name) || status !== 200) return { status, body };
 	if ('value' in reply) {
 		const key = moved[name];
-		return { status: 200, body: key ? { [key]: reply.value } : reply.value };
+		return { status, body: key ? { [key]: reply.value } : reply.value };
 	}
 	return {
 		status: failureStatus(reply.code),
@@ -187,7 +160,7 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
 	if (!calls[name].startsWith(`${request.method()} `)) return false;
 	if (!pattern([name], id).test(request.url())) return false;
-	return !movedActions.has(name) || JSON.parse(request.postData() ?? '{}').action === name;
+	return !isMoved(name) || JSON.parse(request.postData() ?? '{}').action === name;
 }
 
 /** Whether a request of the page's goes to the core at all. */
@@ -215,7 +188,7 @@ export async function call(
 		data: bodyOf(name, input),
 		headers: options.headers
 	});
-	if (!movedActions.has(name)) return response;
+	if (!isMoved(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
@@ -293,7 +266,7 @@ export function failNext(
 	return onCall(page, name, (route) => {
 		if (failed) return route.fallback();
 		failed = true;
-		if (movedActions.has(name)) {
+		if (isMoved(name)) {
 			return route.fulfill({
 				status: 200,
 				json: { code: code ?? 'unexpected', message: message ?? 'Injected failure' }

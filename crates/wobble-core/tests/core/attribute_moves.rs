@@ -754,7 +754,7 @@ fn the_legacy_array_save_refuses_a_lossy_move_and_allows_a_lossless_one() {
 }
 
 #[test]
-fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_resolution_save() {
+fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_both_saves() {
     let fixture = Fixture::new(json!([area("tag", area_options()), site(site_options())]));
     let repeated = json!([
         area("tag", area_options()),
@@ -762,14 +762,11 @@ fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_resolution_save(
     ]);
     let message = "An Attribute named \"area\" already exists. Attribute names must be different, ignoring case and spacing.";
 
-    // The legacy array Save reports the generic refusal code; the preview and resolution
-    // Save name it with `configuration_attribute_name_exists`.
-    let array_save = fixture.send("PUT", "/api/attributes", Some(repeated.clone()));
-    assert_eq!(array_save.status, 400, "{:?}", array_save.body);
+    let ordinary_save = fixture.send("PUT", "/api/attributes", Some(repeated.clone()));
+    assert_eq!(ordinary_save.status, 400, "{:?}", ordinary_save.body);
     assert_eq!(
-        array_save.body["code"], "invalid_attribute_definitions",
-        "{:?}",
-        array_save.body
+        ordinary_save.body["code"],
+        "configuration_attribute_name_exists"
     );
 
     let resolution_save = fixture.save(repeated.clone(), "any-base", resolutions(Vec::new()));

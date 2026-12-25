@@ -39,11 +39,8 @@
 
 	const model = createMergeModel(
 		{
-			preview: (survivorId, absorbedId) => core.previewMerge({ survivorId, absorbedId }),
-			merge: (survivorId, absorbedId, readSet, decisions) =>
-				core
-					.mergeWorkers({ survivorId, absorbedId, readSet, decisions })
-					.then(({ value, edit }) => ({ ...value, edit })),
+			preview: core.previewMerge,
+			merge: core.mergeWorkers,
 			refresh: () => activeWorksite.refresh(),
 			copy: {
 				failed: m.workers_merge_failed(),
