@@ -1,6 +1,8 @@
 //! Saved views and a Worksite's name and committee goal are sent to Sync from the record of
 //! what changed: one envelope with only the changed parts, or nothing at all.
 
+use std::collections::BTreeSet;
+
 use serde_json::{json, Value};
 
 use wobble_core::actions::fixtures::dispatch;
@@ -159,4 +161,56 @@ fn a_change_that_cannot_be_sent_is_not_saved() {
         assert_eq!(shown(&a), before, "{action} {id}");
         assert_eq!(a.drain().len(), 0, "{action} {id}");
     }
+}
+
+#[test]
+fn a_worksite_name_change_from_another_device_does_not_rewrite_workers() {
+    let (a, b) = pair_after(|a| {
+        for (name, email) in [
+            ("Ana Example", "ana@example.test"),
+            ("Ben Example", "ben@example.test"),
+            ("Cam Example", "cam@example.test"),
+            ("Dee Example", "dee@example.test"),
+        ] {
+            let id = a.add_worker(name);
+            a.patch(&id, "email", json!(email));
+        }
+    });
+
+    b.db.conn()
+        .execute_batch(
+            "CREATE TEMP TABLE test_worker_writes (id TEXT NOT NULL);
+             CREATE TEMP TRIGGER test_worker_insert AFTER INSERT ON main.workers
+             BEGIN INSERT INTO test_worker_writes (id) VALUES (NEW.id); END;
+             CREATE TEMP TRIGGER test_worker_update AFTER UPDATE ON main.workers
+             BEGIN INSERT INTO test_worker_writes (id) VALUES (NEW.id); END;
+             CREATE TEMP TRIGGER test_worker_delete AFTER DELETE ON main.workers
+             BEGIN INSERT INTO test_worker_writes (id) VALUES (OLD.id); END;",
+        )
+        .unwrap();
+
+    a.call(
+        "changeWorksite",
+        "",
+        Some(json!({ "name": "Example Depot" })),
+    );
+    let sent = a.drain();
+    assert_eq!(sent.len(), 1, "expected one envelope for Worksite rename");
+    b.receive(&sent[0]).unwrap();
+    assert_eq!(shown(&b)[1]["name"], "Example Depot");
+
+    let written: BTreeSet<String> = b
+        .db
+        .conn()
+        .prepare("SELECT id FROM temp.test_worker_writes")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<BTreeSet<_>>>()
+        .unwrap();
+
+    assert!(
+        written.is_empty(),
+        "Worksite name change from another device rewrote Workers: {written:?}"
+    );
 }

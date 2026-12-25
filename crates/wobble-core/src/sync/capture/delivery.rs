@@ -1,4 +1,6 @@
 //! Remote envelope/snapshot application, peer acknowledgments, and F_ack compaction.
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::sync::crypto::is_newer;
 use std::time::{Duration, Instant};
@@ -176,13 +178,15 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool
 }
 
 /// The Sync document, kept open while several deltas apply in one transaction, so that it is
-/// loaded once. `save` stores what was applied.
+/// loaded once and what they changed is stored once. `save` stores what was applied.
 #[derive(Default)]
 struct OpenDoc {
     /// None until needed, and again after an import that did not end in an applied delta.
     crdt: Option<WorksiteCrdt>,
     /// The deltas applied since the document was last written.
     unsaved: Vec<Vec<u8>>,
+    /// What they changed, not stored yet.
+    touched: Touched,
 }
 
 impl OpenDoc {
@@ -202,6 +206,7 @@ impl OpenDoc {
         if !self.unsaved.is_empty() {
             // It holds them all already, unless it was dropped.
             let crdt = self.take(conn, worksite_id)?;
+            project(conn, worksite_id, &crdt, std::mem::take(&mut self.touched))?;
             for delta in &self.unsaved {
                 add_change(conn, worksite_id, delta)?;
             }
@@ -214,6 +219,23 @@ impl OpenDoc {
         self.crdt = None;
         Ok(())
     }
+}
+
+/// Stores what the document holds of what changed.
+fn project(conn: &Connection, ws: &str, crdt: &WorksiteCrdt, touched: Touched) -> Result<()> {
+    let raw = match touched {
+        Touched::Everyone => crdt.extract_raw_state()?,
+        Touched::Around(ids) => crdt.extract_raw_state_around(&ids)?,
+        Touched::Fields(ids) => {
+            let workers = ids.iter().filter_map(|id| crdt.extract_raw_worker(id));
+            let workers: Vec<_> = workers.collect();
+            if project_workers_incremental(conn, ws, &workers, &crdt.answer_merges())? {
+                return Ok(());
+            }
+            crdt.extract_raw_state_around(&ids)?
+        }
+    };
+    project_to_sqlite(conn, ws, &canonicalize(&raw)?)
 }
 
 /// Whether anything is held for this Worksite, whatever it waits for.
@@ -501,24 +523,14 @@ fn apply_delta(
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
 
-    let mut outcome = None;
-    if let Some(worker_ids) = imported.touched_workers {
-        let workers: Vec<_> = worker_ids
-            .iter()
-            .filter_map(|id| crdt.extract_raw_worker(id))
-            .collect();
-        if project_workers_incremental(conn, worksite_id, &workers, &crdt.answer_merges())? {
-            outcome = Some(ApplyDataOutcome::AppliedIncremental {
-                envelope_id: verified_id,
-                workers_updated: workers.len(),
-            });
-        }
-    }
-    let outcome = match outcome {
-        Some(outcome) => outcome,
-        None => {
-            let raw = crdt.extract_raw_state()?;
-            project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)?;
+    let outcome = match &imported.touched {
+        Touched::Fields(ids) | Touched::Around(ids) => ApplyDataOutcome::AppliedIncremental {
+            envelope_id: verified_id,
+            workers_updated: ids.len(),
+        },
+        Touched::Everyone => {
+            // It is stored later, together with others, so what is malformed is refused here.
+            canonicalize(&crdt.extract_raw_state_around(&BTreeSet::new())?)?;
             ApplyDataOutcome::AppliedFull {
                 envelope_id: verified_id,
             }
@@ -538,6 +550,7 @@ fn apply_delta(
     // Direct sends what is unconfirmed again, sealed anew each time.
     if crdt.oplog_vv() != before {
         doc.unsaved.push(body.crdt_bytes);
+        doc.touched = std::mem::take(&mut doc.touched).and(imported.touched);
     }
     doc.crdt = Some(crdt);
     Ok(outcome)
