@@ -19,7 +19,7 @@ export type ContactCsvColumns = {
 };
 
 /** Why a CSV could not be read; the dialog words it, never the parser's text. */
-export type ContactCsvErrorCode = 'parse' | 'empty';
+export type ContactCsvErrorCode = 'parse' | 'empty' | 'not_utf8';
 
 export class ContactCsvError extends Error {
 	readonly code: ContactCsvErrorCode;
@@ -32,6 +32,25 @@ export class ContactCsvError extends Error {
 		this.code = code;
 		this.row = row;
 	}
+}
+
+/**
+ * The text of a CSV saved as UTF-8, which Excel calls "CSV UTF-8" and Numbers and Google Sheets
+ * write by default. Excel's older formats are refused: which one a file is in can only be
+ * guessed, and a wrong guess changes the letters. UTF-16 without a byte order mark passes as
+ * UTF-8 full of null characters.
+ */
+export function decodeUtf8Csv(bytes: ArrayBuffer): string {
+	let text = '\0';
+	try {
+		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+	} catch {
+		// Not UTF-8: refused below.
+	}
+	if (text.includes('\0')) {
+		throw new ContactCsvError('not_utf8', 'The CSV file must be saved as UTF-8.');
+	}
+	return text;
 }
 
 /**

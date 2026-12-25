@@ -181,6 +181,7 @@
 	"workers_import_no_file": "Ningún archivo elegido",
 	"workers_import_no_problems": "Sin problemas",
 	"workers_import_not_ten_digits": "No es un número de 10 dígitos",
+	"workers_import_not_utf8": "No se puede leer el texto de este archivo. Guárdalo como CSV UTF-8 y vuelve a elegirlo.",
 	"workers_import_page": "Página {page} de {pages}",
 	"workers_import_page_next": "Página siguiente",
 	"workers_import_page_previous": "Página anterior",
