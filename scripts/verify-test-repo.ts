@@ -32,7 +32,8 @@ export function useThrowawayRepositories() {
 		for (const pid of temps.flatMap(held).filter(alive)) process.kill(pid, 'SIGKILL');
 		vi.unstubAllEnvs();
 		for (const temp of temps) rmSync(temp, { recursive: true, force: true });
-	});
+		// Many folders, and a busy computer needs more than the usual 10 s.
+	}, 60_000);
 }
 
 export const temporary = () => {
@@ -56,6 +57,8 @@ export const write = (root: string, file: string, content: string) => {
 /** A committed repository holding `files`. */
 export function repository(files: Record<string, string> = {}, root = temporary()) {
 	git(root, 'init', '--quiet');
+	// A commit starts it in the background, where its lock file comes and goes during a copy.
+	git(root, 'config', 'maintenance.auto', 'false');
 	const all = { '.gitignore': 'ignored/\ntest-results/\n', 'tracked.txt': 'one\n', ...files };
 	for (const [file, content] of Object.entries(all)) write(root, file, content);
 	git(root, 'add', '-A');
