@@ -5,9 +5,9 @@
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
-use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::Reply;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::id::{CounterId, RandomId};
+use wobble_core::id::CounterId;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
     apply_peer_ack, apply_remote_key_rotation, bootstrap_joined_worksite,
@@ -20,7 +20,7 @@ use wobble_core::sync::crypto::{
 };
 use wobble_core::sync::SyncMode;
 
-use crate::peers::{exchange, first_worksite, pair, pair_after, request, Peer};
+use crate::peers::{exchange, first_worksite, pair, pair_after, Peer};
 
 fn rename_state(ws_name: &str, workers: &[(&str, &str)]) -> WorksiteCrdt {
     let crdt = WorksiteCrdt::new().unwrap();
@@ -855,25 +855,17 @@ fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
         [],
     )
     .unwrap();
-    let before = a.call("GET", "/api/sync/status", None);
+    let before = a.done("syncStatus", Value::Null);
     a.add_worker("Private");
-    let response = dispatch(
-        &a.db,
-        &request(
-            "POST",
-            "/api/sync",
-            &a.ws,
-            Some(
-                json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
-            ),
-        ),
-        &RandomId,
+    let refused = a.act(
+        "sync",
+        json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
     );
-    assert_eq!(response.status, 409);
+    assert!(matches!(refused, Reply::Failed(_)), "{refused:?}");
     assert!(wobble_core::sync::capture::list_synced_worksites(conn)
         .unwrap()
         .is_empty());
-    let copy = a.call("POST", "/api/sync", Some(json!({"action":"localOnly"})));
+    let copy = a.done("sync", json!({"action":"localOnly"}));
     let new_ws = copy["worksiteId"].as_str().unwrap();
     assert_ne!(new_ws, a.ws);
     for (name, path) in [
@@ -900,10 +892,35 @@ fn turning_sync_on_for_a_restored_copy_moves_its_records_to_a_new_worksite() {
         .unwrap();
 
     let enable = json!({"action":"enable","mode":"direct_arti"});
-    let copy = a.call("POST", "/api/sync", Some(enable));
+    let copy = a.done("sync", enable);
 
     let moved = copy["worksiteId"].as_str().unwrap();
     assert_ne!(moved, a.ws);
     let names = "SELECT group_concat(name) FROM workers WHERE worksite_id=?1";
     assert_eq!(a.text(names, moved).as_deref(), Some("Ada Example"));
+}
+
+/// A window can still name a Worksite that is gone. Its Sync command must not reach another one.
+#[test]
+fn a_sync_command_for_a_missing_worksite_changes_no_other_worksite() {
+    let (a, _) = pair();
+    let disable = json!({"action":"disable"});
+
+    let gone = Peer {
+        ws: "gone".to_owned(),
+        ..a
+    };
+    let reply = gone.act("sync", disable.clone());
+    assert!(
+        matches!(&reply, Reply::Failed(failure) if failure.code == "sync_invalid"),
+        "{reply:?}"
+    );
+    let command = serde_json::from_value(disable).unwrap();
+    let parsed = wobble_core::sync::api::parse(&gone.db, Some("gone"), command);
+    assert_eq!(
+        parsed.err().and_then(|error| error.code()),
+        Some("sync_invalid")
+    );
+    let synced = wobble_core::sync::capture::list_synced_worksites(gone.db.conn()).unwrap();
+    assert_eq!(synced.len(), 1);
 }

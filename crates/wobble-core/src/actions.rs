@@ -6,6 +6,8 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
+use crate::event_log::EventLog;
+use crate::handle;
 use crate::handlers::{
     attributes, auto_backup, backup, configuration, data, datasets, diagnostics, drafts, runtime,
     settings, undo, views, vocabulary, worker_merge, workers, worksite,
@@ -14,15 +16,29 @@ use crate::id::IdSource;
 use crate::key::Secret;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
+use crate::sync;
 use crate::{edits, Error};
 
 /// Every action, once. How it is listed decides what Sync does around it:
+/// - `boot_read` reads something about the app itself, so it also runs while locked.
+/// - `unlock` creates or opens the database, so it also runs while locked. Sync starts after it.
+/// - `swap` closes the open database and puts another file in its place. Sync pauses.
 /// - `read` changes nothing.
 /// - `save` edits the Worksite inside [`edits::save`], so Undo and Sync both get it.
 /// - `change` writes in its own transaction (Undo itself, a new Worksite, settings, a backup).
 ///   It runs without a Worksite too, so one that needs it refuses for itself.
 /// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
 fn actions(a: &mut impl Actions) {
+    a.boot_read("bootStatus", handle::boot_status);
+    a.boot_read("readLogs", diagnostics::read_logs);
+    a.unlock("createData", handle::create_data);
+    a.unlock("unlock", handle::unlock);
+    a.swap("changePassphrase", handle::change_passphrase);
+    a.swap("restore", handle::restore);
+    a.replace("erase", data::erase);
+    a.read("syncAccount", sync::api::read_account);
+    a.read("syncStatus", sync::api::read_status);
+    a.change("sync", sync::api::run_command);
     a.read("loadDataset", datasets::load_dataset);
     a.read("countWorkers", worksite::count_workers);
     a.change("createWorksite", worksite::create_worksite);
@@ -71,7 +87,6 @@ fn actions(a: &mut impl Actions) {
     a.change("runAutoBackup", auto_backup::run_auto_backup);
     a.read("readDataFile", data::read_data_file);
     // `App::call` answers this one, in any boot state. A bare database has no log.
-    a.read("readLogs", diagnostics::no_logs);
 }
 
 #[cfg(not(feature = "ts"))]
@@ -92,10 +107,21 @@ pub(crate) trait Output: Serialize + ts_rs::TS + 'static {}
 #[cfg(feature = "ts")]
 impl<T: Serialize + ts_rs::TS + 'static> Output for T {}
 
+/// What a `boot_read`, `unlock` or `swap` works with, since its database may be closed.
+pub(crate) struct AppCtx<'a> {
+    pub state: &'a mut handle::AppState,
+    pub path: &'a str,
+    pub log: Option<&'a EventLog>,
+}
+
+pub(crate) type BootRun<I, O> = fn(&mut AppCtx, I) -> Answer<O>;
 pub(crate) type Run<I, O> = fn(&Ctx, I) -> Answer<O>;
 pub(crate) type Answer<T> = Result<T, Failure>;
 
 pub(crate) trait Actions {
+    fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
+    fn unlock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
+    fn swap<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
@@ -146,6 +172,23 @@ pub struct Call {
     /// The language the organizer is writing in.
     #[serde(default)]
     pub locale: Option<String>,
+}
+
+fn zeroize_value(value: &mut Value) {
+    use zeroize::Zeroize;
+    match value {
+        Value::String(text) => text.zeroize(),
+        Value::Array(items) => items.iter_mut().for_each(zeroize_value),
+        Value::Object(map) => map.values_mut().for_each(zeroize_value),
+        _ => {}
+    }
+}
+
+/// The input can hold a passphrase or an invite ticket.
+impl Drop for Call {
+    fn drop(&mut self) {
+        zeroize_value(&mut self.input);
+    }
 }
 
 /// Why an action was refused or failed.
@@ -205,18 +248,6 @@ pub enum Effect {
     Unlocks,
 }
 
-/// The effect of a route that is not an action yet. Its mark moves to the list when it does.
-pub fn route_effect(method: &str, path: &str) -> Effect {
-    match (method, path) {
-        ("POST", "/api/boot-unlock" | "/api/boot-create") => Effect::Unlocks,
-        ("POST", "/api/restore" | "/api/boot-change-passphrase" | "/api/erase") => {
-            Effect::ReplacesData
-        }
-        ("GET", _) => Effect::Read,
-        _ => Effect::Save,
-    }
-}
-
 struct Find<'a> {
     name: &'a str,
     found: Option<(&'static str, Effect)>,
@@ -231,6 +262,15 @@ impl Find<'_> {
 }
 
 impl Actions for Find<'_> {
+    fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.see(name, Effect::Read);
+    }
+    fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.see(name, Effect::Unlocks);
+    }
+    fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.see(name, Effect::ReplacesData);
+    }
     fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
         self.see(name, Effect::Read);
     }
@@ -286,6 +326,86 @@ fn dispatch<'a>(
     dispatch_with_secret(list, db, None, call, ids)
 }
 
+/// Runs one action on the app, whether or not its database is open.
+pub(crate) fn call_app(
+    state: &mut handle::AppState,
+    path: &str,
+    log: Option<&EventLog>,
+    call: Call,
+    ids: &dyn IdSource,
+) -> Reply {
+    let mut app = AppDispatch {
+        state,
+        path,
+        log,
+        call,
+        reply: None,
+    };
+    actions(&mut app);
+    if let Some(reply) = app.reply {
+        return reply;
+    }
+    match app.state.open_db() {
+        Ok((db, secret)) => dispatch_with_secret(actions, db, secret, app.call, ids),
+        Err(refused) => Reply::Failed(refused),
+    }
+}
+
+/// Runs the actions that work on the app itself, and leaves the rest to [`Dispatch`], which only
+/// exists once the database is open.
+struct AppDispatch<'a> {
+    state: &'a mut handle::AppState,
+    path: &'a str,
+    log: Option<&'a EventLog>,
+    call: Call,
+    reply: Option<Reply>,
+}
+
+impl AppDispatch<'_> {
+    fn run<I: Input, O: Output>(&mut self, run: BootRun<I, O>) -> Reply {
+        answer(input(&self.call).and_then(|input| {
+            let mut ctx = AppCtx {
+                state: self.state,
+                path: self.path,
+                log: self.log,
+            };
+            Ok((run(&mut ctx, input)?, None))
+        }))
+    }
+}
+
+impl Actions for AppDispatch<'_> {
+    fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
+        if name == self.call.action {
+            self.reply = Some(self.run(run));
+        }
+    }
+
+    fn unlock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
+        if name == self.call.action {
+            self.reply = Some(self.run(run));
+        }
+    }
+
+    fn swap<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
+        if name == self.call.action && self.state.is_unlocked() {
+            self.reply = Some(self.run(run));
+        }
+    }
+
+    fn read<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
+    fn save<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
+    fn change<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
+    fn replace<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
+}
+
+/// Reads the input in place, so that [`Call`] still holds every passphrase to wipe, also after a
+/// refusal.
+fn input<I: Input>(call: &Call) -> Answer<I> {
+    I::deserialize(&call.input)
+        .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
+}
+
 struct Dispatch<'a> {
     db: &'a Db,
     secret: Option<&'a Secret>,
@@ -332,15 +452,10 @@ impl<'a> Dispatch<'a> {
         })
     }
 
-    fn input<I: Input>(&mut self) -> Answer<I> {
-        serde_json::from_value(self.call.input.take())
-            .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
-    }
-
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
         let _guard = edits::guard(self.db.conn());
         answer(self.context(false).and_then(|ctx| {
-            let input = self.input()?;
+            let input = input(&self.call)?;
             Ok((run(&ctx, input)?, None))
         }))
     }
@@ -355,13 +470,17 @@ pub(crate) fn answer<O: Output>(answer: Answer<(O, Option<u64>)>) -> Reply {
 }
 
 impl Actions for Dispatch<'_> {
+    fn boot_read<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
+    fn unlock<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
+    fn swap<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
+
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>) {
         if name != self.call.action {
             return;
         }
         let before = self.db.conn().total_changes();
         let done = self.context(true).and_then(|ctx| {
-            let input = self.input()?;
+            let input = input(&self.call)?;
             Ok((run(&ctx, input)?, None))
         });
         // Sync is never told of a read, so what it wrote would stay on this device.
@@ -379,7 +498,7 @@ impl Actions for Dispatch<'_> {
         }
         let done = self.context(false).and_then(|ctx| {
             ctx.active()?;
-            let input = self.input()?;
+            let input = input(&self.call)?;
             edits::save(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));

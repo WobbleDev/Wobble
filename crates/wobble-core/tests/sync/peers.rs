@@ -3,7 +3,7 @@
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
-use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::{self, fixtures::dispatch, Call, Reply};
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Request;
 use wobble_core::id::{CounterId, RandomId};
@@ -47,6 +47,25 @@ impl Peer {
             response.body
         );
         response.body
+    }
+
+    /// Runs an action on the shared Worksite.
+    pub fn act(&self, action: &str, input: Value) -> Reply {
+        let call = Call {
+            action: action.to_owned(),
+            input,
+            worksite: Some(self.ws.clone()),
+            locale: None,
+        };
+        actions::call(&self.db, call, &RandomId)
+    }
+
+    /// The value of an action that must succeed.
+    pub fn done(&self, action: &str, input: Value) -> Value {
+        match self.act(action, input) {
+            Reply::Done { value, .. } => value,
+            Reply::Failed(failure) => panic!("{action}: {failure:?}"),
+        }
     }
 
     pub fn add_worker(&self, name: &str) -> String {

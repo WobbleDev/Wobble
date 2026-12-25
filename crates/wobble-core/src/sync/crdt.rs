@@ -910,7 +910,7 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    /// Emits the changes a `PUT /api/attributes` save made: only fields that differ.
+    /// Emits the changes a `saveAttributes` made: only fields that differ.
     pub fn apply_attributes_configuration(
         &self,
         previous: &[PositionedWorkerAttributeDefinition],

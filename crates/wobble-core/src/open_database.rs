@@ -133,6 +133,12 @@ impl OpenDatabase {
         })
     }
 
+    /// Leaves it as an operation does that fails with the live file closed.
+    #[cfg(test)]
+    pub(crate) fn close_for_test(&mut self) {
+        self.db.take();
+    }
+
     pub fn retained_recovery(&self) -> Option<&Path> {
         self.recovery_copy.as_ref().and_then(|(path, hash)| {
             (key::file_hash_hex(path).ok().as_ref() == Some(hash)).then_some(path.as_path())

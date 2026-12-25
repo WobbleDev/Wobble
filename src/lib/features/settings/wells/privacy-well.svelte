@@ -2,7 +2,7 @@
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { changePassphrase } from '#lib/client/boot-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import PassphraseInput from '#lib/shared/ui/passphrase-input.svelte';
@@ -17,7 +17,10 @@
 	let changeOpen = $state(false);
 	let confirmInput = $state<HTMLInputElement | null>(null);
 	let doneButton = $state<HTMLElement | null>(null);
-	const change = createPassphraseChange({ change: changePassphrase });
+	const change = createPassphraseChange({
+		change: async (current, next, confirm) =>
+			(await core.changePassphrase({ current, next, confirm })).safetyCopyPath
+	});
 
 	/** Whether the current error is about this field, for its invalid and description wiring. */
 	function fieldError(field: 'current' | 'next' | 'confirm'): boolean {

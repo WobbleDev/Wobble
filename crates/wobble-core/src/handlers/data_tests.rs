@@ -3,11 +3,28 @@ use crate::app_settings::get_app_settings;
 use crate::db::open_seeded_keyed;
 use crate::id::CounterId;
 use crate::schema::CURRENT_SCHEMA_VERSION;
-use serde_json::json;
+use serde_json::{json, Value};
 
+use crate::actions::{self, Call, Reply};
 use crate::test_support::{request, seeded, temp_db_path};
 use crate::worksite_persistence::list_worksites;
 use std::time::{Duration, SystemTime};
+
+fn call_erase(db: &Db, input: Value, ids: &CounterId) -> Reply {
+    let key = fixture_key();
+    let secret = db.path().is_some().then_some(&key);
+    actions::call_with_secret(
+        db,
+        secret,
+        Call {
+            action: "erase".to_owned(),
+            input,
+            worksite: None,
+            locale: None,
+        },
+        ids,
+    )
+}
 
 fn remove_database(path: &str) {
     for suffix in ["", "-wal", "-shm"] {
@@ -26,20 +43,6 @@ fn file_database(name: &str) -> (Db, CounterId, String) {
     let db =
         open_seeded_keyed(&path, Some(&fixture_key()), &ids).expect("a current encrypted database");
     (db, ids, path)
-}
-
-fn dispatch(db: &Db, request: &Request, ids: &CounterId) -> Response {
-    let key = fixture_key();
-    crate::router::dispatch_keyed(
-        db,
-        request,
-        ids,
-        if db.path().is_some() {
-            Some(&key)
-        } else {
-            None
-        },
-    )
 }
 
 fn schema_version(conn: &Connection) -> i64 {
@@ -131,16 +134,14 @@ fn a_failed_erase_answers_erase_failed_and_names_the_safety_copy() {
         )
         .unwrap();
 
-    let response = dispatch(
-        &db,
-        &request("POST", "/api/erase", Some(json!({ "confirm": "erase" }))),
-        &ids,
-    );
+    let reply = call_erase(&db, json!({ "confirm": "erase" }), &ids);
 
-    assert_eq!(response.status, 500);
-    assert_eq!(response.body["code"], json!(ERASE_FAILED_CODE));
+    let Reply::Failed(failure) = reply else {
+        panic!("expected erase failure, got {reply:?}");
+    };
+    assert_eq!(failure.code, ERASE_FAILED_CODE);
     assert_eq!(row_count(&db, "worksites"), 1, "nothing was erased");
-    let message = response.body["message"].as_str().unwrap_or_default();
+    let message = failure.message;
     assert!(message.contains("could not be erased"), "{message}");
     let safety = message
         .split("saved at ")
@@ -161,45 +162,34 @@ fn erase_requires_the_exact_confirmation_and_a_file_path() {
     let (db, ids, target) = file_database("wobble-erase-confirm.sqlite");
 
     for body in [
-        json!({}),
         json!({ "confirm": "" }),
         json!({ "confirm": "Erase" }),
         json!({ "confirm": "erase " }),
         json!({ "confirm": "erase everything" }),
-        json!({ "confirm": true }),
-        json!([]),
     ] {
-        let response = dispatch(
-            &db,
-            &request("POST", "/api/erase", Some(body.clone())),
-            &ids,
-        );
-        assert_eq!(response.status, 400, "{body}");
-        assert_eq!(
-            response.body,
-            json!({
-                "message": ERASE_CONFIRMATION_MESSAGE,
-                "code": ERASE_CONFIRMATION_REQUIRED_CODE
-            }),
-            "{body}"
+        let reply = call_erase(&db, body.clone(), &ids);
+        let Reply::Failed(failure) = reply else {
+            panic!("expected confirmation refusal for {body}, got {reply:?}");
+        };
+        assert_eq!(failure.code, ERASE_CONFIRMATION_REQUIRED_CODE, "{body}");
+        assert_eq!(failure.message, ERASE_CONFIRMATION_MESSAGE, "{body}");
+    }
+    for body in [json!({}), json!({ "confirm": true }), json!([])] {
+        let reply = call_erase(&db, body.clone(), &ids);
+        assert!(
+            matches!(reply, Reply::Failed(ref f) if f.code == "invalid_input"),
+            "{body}: {reply:?}"
         );
     }
     assert_eq!(row_count(&db, "worksites"), 1, "nothing was erased");
 
     let (memory, ids) = seeded();
-    let response = dispatch(
-        &memory,
-        &request("POST", "/api/erase", Some(json!({ "confirm": "erase" }))),
-        &ids,
-    );
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({
-            "message": DATA_FILE_PATH_MISSING_MESSAGE,
-            "code": DATA_FILE_NO_PATH_CODE
-        })
-    );
+    let reply = call_erase(&memory, json!({ "confirm": "erase" }), &ids);
+    let Reply::Failed(failure) = reply else {
+        panic!("expected no-path refusal, got {reply:?}");
+    };
+    assert_eq!(failure.code, DATA_FILE_NO_PATH_CODE);
+    assert_eq!(failure.message, DATA_FILE_PATH_MISSING_MESSAGE);
 
     drop(db);
     remove_database(&target);
@@ -213,13 +203,12 @@ fn erase_wipes_the_data_keeps_the_settings_and_schema_and_copies_first() {
     let saved = send_action(&db, &ids, "saveSettings", json!({ "theme": "dark" }));
     assert!(saved.get("value").is_some(), "{saved}");
 
-    let response = dispatch(
-        &db,
-        &request("POST", "/api/erase", Some(json!({ "confirm": "erase" }))),
-        &ids,
-    );
-    assert_eq!(response.status, 200, "{}", response.body);
-    let safety = response.body["safetyCopyPath"]
+    let reply = call_erase(&db, json!({ "confirm": "erase" }), &ids);
+    let Reply::Done { value, edit } = reply else {
+        panic!("expected erase success, got {reply:?}");
+    };
+    assert_eq!(edit, None);
+    let safety = value["safetyCopyPath"]
         .as_str()
         .expect("a safety copy path")
         .to_owned();

@@ -1,8 +1,7 @@
 import { error as httpError } from '@sveltejs/kit';
-import { startupStatus } from '#lib/shell/startup-status.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { LayoutLoad } from './$types';
-import { getBootStatus } from '#lib/client/boot-api.ts';
+import { core } from '#lib/client/generated/core.ts';
 import { defaultAppSettings } from '#lib/shared/app/app-settings.ts';
 import { activeWorksite } from '#lib/shell/active-worksite.ts';
 import { initApiTransport } from '#lib/client/transport.ts';
@@ -54,7 +53,7 @@ export const load: LayoutLoad = async () => {
 	}
 
 	try {
-		const boot = await getBootStatus();
+		const boot = await core.bootStatus(null);
 		if (boot.state !== 'open') {
 			activeWorksite.reset();
 			return {
@@ -71,7 +70,7 @@ export const load: LayoutLoad = async () => {
 		const loaded = await activeWorksite.load();
 		confirmSavedLocale(loaded, preferredLanguages);
 		return { ...loaded, boot };
-	} catch (error: unknown) {
-		throw httpError(startupStatus(error), m.error_start_body());
+	} catch {
+		throw httpError(500, m.error_start_body());
 	}
 };

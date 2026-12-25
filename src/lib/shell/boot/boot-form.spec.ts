@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/client/api-error.ts';
-import type { BootStatus } from '#lib/client/boot-api.ts';
+import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
 import { createBootForm } from './boot-form.svelte.ts';
 
 const locked: BootStatus = {

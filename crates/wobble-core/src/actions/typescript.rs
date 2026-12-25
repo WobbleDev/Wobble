@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use ts_rs::{Config, TypeVisitor, TS};
 
-use super::{actions, Actions, Input, Output, Run};
+use super::{actions, Actions, BootRun, Input, Output, Run};
 
 #[derive(Default)]
 struct Write {
@@ -36,6 +36,15 @@ impl Write {
 }
 
 impl Actions for Write {
+    fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.line::<I, O>(name, "call");
+    }
+    fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.line::<I, O>(name, "call");
+    }
+    fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.line::<I, O>(name, "call");
+    }
     fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
         self.line::<I, O>(name, "call");
     }

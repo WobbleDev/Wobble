@@ -268,7 +268,7 @@ pub(crate) fn sanitize_restored_database(conn: &Connection) -> Result<()> {
     strip_device_private_sync_data(conn)
 }
 
-/// Wipes all sync tables during `POST /api/erase`. The caller turns `secure_delete` on before
+/// Wipes all sync tables during `erase`. The caller turns `secure_delete` on before
 /// opening the erase transaction.
 pub(crate) fn wipe_all_sync_tables(conn: &Connection) -> Result<()> {
     for table in sync_private_tables().chain(["sync_worksite_state"]) {

@@ -230,8 +230,6 @@
 	"settings_data_error_backup_destination_invalid": "The backup cannot be written there. Choose a different folder.",
 	"settings_data_error_backup_same_file": "The backup must use a different file than the database Wobble is using now.",
 	"settings_data_error_backup_failed": "The backup could not be written.",
-	"settings_data_error_http_restore": "Restore failed with status {status}.",
-	"settings_data_error_http_erase": "Erase failed with status {status}.",
 	"settings_data_error_no_path": "Wobble could not find this installation's database file.",
 	"settings_data_error_restore_path_required": "Choose a backup file to restore.",
 	"settings_data_error_restore_unreadable": "Wobble could not read that file. Check it still exists, then try again.",

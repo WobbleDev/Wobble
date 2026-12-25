@@ -54,14 +54,15 @@ export const calls = {
 	readDataFile: 'POST /call',
 	readLogs: 'POST /call',
 
-	bootStatus: 'GET /api/boot-status',
-	createData: 'POST /api/boot-create',
-	unlock: 'POST /api/boot-unlock',
-	changePassphrase: 'POST /api/boot-change-passphrase',
-	restore: 'POST /api/restore',
-	erase: 'POST /api/erase',
-	syncStatus: 'GET /api/sync/status',
-	sync: 'POST /api/sync',
+	bootStatus: 'POST /call',
+	createData: 'POST /call',
+	unlock: 'POST /call',
+	changePassphrase: 'POST /call',
+	restore: 'POST /call',
+	erase: 'POST /call',
+	syncAccount: 'POST /call',
+	syncStatus: 'POST /call',
+	sync: 'POST /call',
 
 	// The dev shim's own.
 	dropDatabase: 'DELETE /api/shim/database',
@@ -124,7 +125,9 @@ const reads: ReadonlySet<CallName> = new Set<CallName>([
 	'readDataFile',
 	'readLogs',
 	'bootStatus',
-	'syncStatus'
+	'syncAccount',
+	'syncStatus',
+	'readLogs'
 ]);
 
 /** Whether this action changes nothing. */
@@ -195,7 +198,11 @@ function bodyOf(name: CallName, input: unknown, id?: string): unknown {
 
 /** The status the old address answered a failure with, which the tests still read. */
 function failureStatus(code: string | undefined): number {
+	if (code?.startsWith('sync_') || code?.startsWith('email_')) return 409;
 	switch (code) {
+		case 'boot_wrong_key':
+			return 401;
+		case 'boot_state_conflict':
 		case 'no_active_worksite':
 		case 'stale_configuration_preview':
 		case 'configuration_resolution_required':

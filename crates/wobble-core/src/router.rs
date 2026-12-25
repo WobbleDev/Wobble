@@ -1,50 +1,13 @@
-//! The route table: the exact (method, path) match that picks a handler, and the response
-//! helpers every handler shares. The handlers live in `handlers/`, one module per resource.
+//! What is left of the web-style layer. Every action goes through [`crate::actions`], so no
+//! address answers anything.
 
 use serde_json::{json, Value};
 
-use crate::db::Db;
-use crate::handle::{Request, Response};
-use crate::handlers::data;
-use crate::id::IdSource;
-use crate::read_json_request::read_json_request;
-use crate::{edits, Error};
+use crate::handle::Response;
 
-/// Dispatches one request against an open database. Every (method, path) outside the
-/// ported route table answers 501, and a database failure answers 500 with the error's
-/// own message, exactly as an uncaught throw did in the TS handlers.
-pub fn dispatch(db: &Db, request: &Request, id_source: &impl IdSource) -> Response {
-    dispatch_keyed(db, request, id_source, None)
-}
-
-pub(crate) fn dispatch_keyed(
-    db: &Db,
-    request: &Request,
-    _id_source: &impl IdSource,
-    secret: Option<&crate::key::Secret>,
-) -> Response {
-    let _guard = edits::guard(db.conn());
-    // The data controls replace or destroy what Undo would put back, so they end it first.
-    if matches!(
-        (request.method.as_str(), request.path.as_str()),
-        ("POST", "/api/restore") | ("POST", "/api/erase")
-    ) {
-        db.history().borrow_mut().clear();
-    }
-    let handled = match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
-            Ok(crate::sync::api::dispatch(db, request, false, false)
-                .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
-        }
-        ("POST", "/api/restore") if secret.is_some() => Err(Error::coded(
-            "database_recovery_required",
-            "Restore must run through the database lifecycle owner.",
-        )),
-        ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
-        _ => return json_response(501, json!({ "message": "Not implemented." })),
-    };
-
-    handled.unwrap_or_else(|error: Error| error_response(&error))
+/// The answer to every address.
+pub(crate) fn not_implemented() -> Response {
+    json_response(501, json!({ "message": "Not implemented." }))
 }
 
 /// A status plus a canonical JSON body, with no headers.
@@ -56,54 +19,7 @@ pub(crate) fn json_response(status: u16, body: Value) -> Response {
     }
 }
 
-/// The `{message}` error body the handlers share.
-pub(crate) fn message_response(status: u16, message: &str) -> Response {
-    json_response(status, json!({ "message": message }))
-}
-
-/// The coded error body the Worker edit flow routes answer (ADR-0024): the code is the
-/// stable handle the UI maps to copy, and message stays for the Show details disclosure.
+/// An error body with the stable code the UI maps to its own words.
 pub(crate) fn coded_message_response(status: u16, code: &str, message: &str) -> Response {
     json_response(status, json!({ "message": message, "code": code }))
-}
-
-/// The 500 for a route that reached the error enum: coded when the error has one (a
-/// SQLite failure, stored data that fails decoding, vocabulary from another Worksite).
-pub(crate) fn error_response(error: &Error) -> Response {
-    match error.code() {
-        Some(code) => coded_message_response(500, code, &error.to_string()),
-        None => message_response(500, &error.to_string()),
-    }
-}
-
-/// `readJsonRequest` plus its 400: a malformed body is every route's first check.
-/// An absent body is the empty string, which fails to parse exactly as JS did.
-pub(crate) fn read_payload(request: &Request) -> std::result::Result<Value, Response> {
-    match read_json_request(request.body.as_deref().unwrap_or_default()) {
-        Ok(payload) => Ok(payload),
-        Err(Error::Message(message)) => Err(message_response(400, &message)),
-        Err(error) => Err(message_response(500, &error.to_string())),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::{request, seeded};
-
-    #[test]
-    fn unported_routes_and_methods_stay_501() {
-        let (db, ids) = seeded();
-
-        for (method, path) in [
-            ("DELETE", "/api/worksite/active"),
-            ("PATCH", "/api/erase"),
-            ("GET", "/api/erase/extra"),
-        ] {
-            let response = dispatch(&db, &request(method, path, None), &ids);
-            assert_eq!(response.status, 501, "{method} {path}");
-            assert_eq!(response.body, json!({ "message": "Not implemented." }));
-            assert!(response.headers.is_empty());
-        }
-    }
 }

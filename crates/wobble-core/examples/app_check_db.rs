@@ -11,46 +11,23 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 use wobble_core::actions::{Call, Reply};
-use wobble_core::handle::{App, Request, Response};
+use wobble_core::handle::App;
 use wobble_core::id::RandomId;
 use wobble_core::sync::capture::enable_worksite_sync_on_db;
 use wobble_core::sync::SyncMode;
 
-fn call(app: &App, method: &str, path: &str, worksite: Option<&str>, body: Value) -> Response {
-    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-    if let Some(worksite) = worksite {
-        headers.push(("x-wobble-worksite".to_owned(), worksite.to_owned()));
-    }
-    let request = Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: (!body.is_null()).then(|| body.to_string()),
+/// Runs an action that must succeed.
+fn call(app: &App, action: &str, input: Value, worksite: Option<&str>) -> Reply {
+    let call = Call {
+        action: action.to_owned(),
+        input,
+        worksite: worksite.map(str::to_owned),
+        locale: None,
     };
-    let response = app.handle(&request, &RandomId);
-    assert!(
-        response.status < 300,
-        "{method} {path} answered {}: {}",
-        response.status,
-        response.body
-    );
-    response
-}
-
-fn load_dataset(app: &App, worksite: Option<&str>) -> Reply {
-    let reply = app.call(
-        Call {
-            action: "loadDataset".to_owned(),
-            input: Value::Null,
-            worksite: worksite.map(str::to_owned),
-            locale: None,
-        },
-        &RandomId,
-    );
+    let reply = app.call(call, &RandomId);
     assert!(
         matches!(reply, Reply::Done { .. }),
-        "loadDataset failed: {reply:?}"
+        "{action} failed: {reply:?}"
     );
     reply
 }
@@ -68,13 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = App::locked(path);
     // The app logs each request, so the timing does too.
     app.set_event_log(format!("{path}.logs"));
-    call(
-        &app,
-        "POST",
-        "/api/boot-unlock",
-        None,
-        json!({ "passphrase": passphrase }),
-    );
+    call(&app, "unlock", json!({ "passphrase": passphrase }), None);
 
     match (command.as_str(), rest) {
         ("enable-sync", []) => {
@@ -88,9 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", json!({ "sync": "on" }));
         }
         ("time", [runs, reply_file]) => {
-            let dataset = match load_dataset(&app, None) {
-                Reply::Done { value, .. } => value,
-                Reply::Failed(failure) => panic!("loadDataset failed: {failure:?}"),
+            let Reply::Done { value: dataset, .. } = call(&app, "loadDataset", Value::Null, None)
+            else {
+                unreachable!("`call` checks this");
             };
             let worksite = text(&dataset["worksite"]["id"]).to_owned();
             let worker_id = text(&dataset["workers"][0]["id"]).to_owned();
@@ -110,26 +81,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut reply = None;
             for run in 0..runs.parse::<u32>()? {
                 let assessment = if run % 2 == 0 { "Leader" } else { "Supporter" };
-                let edit = Call {
-                    action: "editWorker".to_owned(),
-                    input: json!({
-                        "id": worker_id,
-                        "change": { "kind": "assessment", "value": assessment }
-                    }),
-                    worksite: Some(worksite.clone()),
-                    locale: None,
-                };
+                let input = json!({
+                    "id": worker_id,
+                    "change": { "kind": "assessment", "value": assessment }
+                });
                 let start = Instant::now();
-                match app.call(edit, &RandomId) {
-                    Reply::Done { .. } => {}
-                    Reply::Failed(failure) => {
-                        panic!("editWorker failed ({}): {}", failure.code, failure.message)
-                    }
-                }
+                call(&app, "editWorker", input, Some(&worksite));
                 edit_ms.push(start.elapsed().as_secs_f64() * 1000.0);
 
                 let start = Instant::now();
-                let response = load_dataset(&app, Some(&worksite));
+                let response = call(&app, "loadDataset", Value::Null, Some(&worksite));
                 dataset_ms.push(start.elapsed().as_secs_f64() * 1000.0);
                 reply = Some(response);
             }

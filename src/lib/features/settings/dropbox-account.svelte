@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { syncAction, syncAccount } from '#lib/client/sync-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
 	import { createSyncControls } from '#lib/shared/sync/sync-controls.svelte.ts';
@@ -15,8 +15,8 @@
 
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const form = createSyncControls({
-		account: syncAccount,
-		action: syncAction,
+		account: () => core.syncAccount(null),
+		action: (command) => core.sync(command),
 		reload: sync.load,
 		activate: async () => {}
 	});

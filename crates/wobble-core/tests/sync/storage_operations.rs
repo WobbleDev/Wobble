@@ -20,9 +20,7 @@ use wobble_core::open_database::OpenDatabase;
 use wobble_core::sync::capture::enable_worksite_sync;
 use wobble_core::sync::SyncMode;
 
-use crate::lifecycle::{
-    app_post, contains, count, export_backup, request, secret, TempDir, CLEARED_COLUMNS,
-};
+use crate::lifecycle::{contains, count, export_backup, request, secret, TempDir, CLEARED_COLUMNS};
 
 /// What one operation does to one table.
 #[derive(Debug, Clone, Copy)]
@@ -732,8 +730,11 @@ fn erase_empties_every_table_but_settings_and_migrations() {
         snapshot(open_db.db().unwrap().conn())
     };
 
-    let erased = app_post(&live, "/api/erase", json!({ "confirm": "erase" }));
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
+    let erased = super::lifecycle::app_erase(&live, super::lifecycle::PASS);
+    assert!(
+        matches!(erased, wobble_core::actions::Reply::Done { .. }),
+        "{erased:?}"
+    );
 
     let open_db = OpenDatabase::open(&live, secret()).unwrap();
     assert_tables(open_db.db().unwrap().conn(), Operation::Erase, &before);
@@ -816,13 +817,19 @@ fn erase_leaves_no_planted_secret_as_raw_bytes_in_the_live_files() {
     let dir = TempDir::new("ops-erase-bytes");
     let (live, db, filled) = filled_unencrypted(&dir);
 
-    send(
+    let erased = wobble_core::actions::call(
         &db,
+        wobble_core::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "erase" }),
+            worksite: None,
+            locale: None,
+        },
         &CounterId::new(),
-        "POST",
-        "/api/erase",
-        None,
-        Some(json!({ "confirm": "erase" })),
+    );
+    assert!(
+        matches!(erased, wobble_core::actions::Reply::Done { .. }),
+        "{erased:?}"
     );
 
     assert_eq!(secrets_in(&live, &filled.secrets), Vec::<String>::new());

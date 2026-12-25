@@ -37,23 +37,6 @@ function withActiveWorksiteHeader(init: RequestInit): RequestInit {
 	};
 }
 
-/**
- * Sends a request and hands a successful body to `decode`.
- *
- * A non-2xx reply throws the server's message; a body the decoder rejects throws
- * the decoder's own error.
- */
-export async function requestJson<T>(
-	path: string,
-	init: RequestInit,
-	fallbackMessage: (status: number) => string,
-	decode: (value: unknown) => T
-): Promise<T> {
-	const response = await sendApiRequest(path, withActiveWorksiteHeader(init));
-
-	return decode(await parseApiResponse(response, fallbackMessage));
-}
-
 /** The number the core gave a saved edit, which Undo takes; null when nothing changed. */
 export type EditNumber = number | null;
 

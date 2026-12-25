@@ -2,59 +2,35 @@
 //! route it matched, the status it got and the error code, and nothing else. See
 //! [`crate::event_log`]. Also implements `readLogs`.
 
-use crate::actions::{answer, Answer, Ctx, Reply};
-use crate::event_log::{method_word, route_of, EventLog, Field, Level};
+use crate::actions::{Answer, AppCtx, Reply};
+use crate::event_log::{method_word, EventLog, Field, Level};
 use crate::handle::{RecentLogs, Request, Response};
 
 /// How many lines Copy recent logs takes.
 const RECENT_LINES: usize = 200;
 
-/// `readLogs`: the newest lines of the diagnostics log.
-pub(crate) fn read_logs(log: Option<&EventLog>) -> Reply {
-    answer(Ok((
-        RecentLogs {
-            available: log.is_some(),
-            lines: log.map(|log| log.recent(RECENT_LINES)).unwrap_or_default(),
-        },
-        None,
-    )))
-}
-
-pub(crate) fn no_logs(_: &Ctx, _: ()) -> Answer<RecentLogs> {
+/// `readLogs`: the newest lines of the diagnostics log. A locked or broken database is when they
+/// matter most, so it answers then too.
+pub(crate) fn read_logs(ctx: &mut AppCtx, _: ()) -> Answer<RecentLogs> {
     Ok(RecentLogs {
-        available: false,
-        lines: Vec::new(),
+        available: ctx.log.is_some(),
+        lines: ctx
+            .log
+            .map(|log| log.recent(RECENT_LINES))
+            .unwrap_or_default(),
     })
 }
 
-/// The routes that change what the installation holds or how it is protected. Each is logged
-/// whatever the outcome, so a support reader sees that a Restore ran, and how it ended.
-const LIFECYCLE: [(&str, &str); 5] = [
-    ("POST", "/api/boot-create"),
-    ("POST", "/api/boot-unlock"),
-    ("POST", "/api/boot-change-passphrase"),
-    ("POST", "/api/restore"),
-    ("POST", "/api/erase"),
-];
-
-/// Logs one answered request, if it is worth a line: a lifecycle route always, anything else
-/// only when it failed. The locked answer a boot screen gets for every poll is not a failure.
+/// Logs one refused request. The locked answer is not a failure.
 pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Response) {
-    let lifecycle = LIFECYCLE
-        .iter()
-        .any(|(method, path)| *method == request.method && *path == request.path);
-    let failed = response.status >= 400 && response.status != 423;
-    if !lifecycle && !failed {
-        return;
-    }
     let level = match response.status {
+        423 => return,
         500.. => Level::Error,
         400..=499 => Level::Warn,
-        _ => Level::Info,
+        _ => return,
     };
     let mut fields = vec![
         Field::word("method", method_word(&request.method)),
-        Field::word("route", route_of(&request.path)),
         Field::number("status", u64::from(response.status)),
     ];
     if let Some(code) = response.body.get("code").and_then(|code| code.as_str()) {

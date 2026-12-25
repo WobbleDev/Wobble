@@ -5,7 +5,7 @@ import { expect, test, TEST_PASSPHRASE } from './fixtures.ts';
 import { createWorker, readStoredActiveWorksiteId } from './api.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { addressOf, call, isCall, offCall, onCall, waitForCall } from './calls.ts';
+import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -801,7 +801,9 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 
 	const response = await erasing;
 	expect(response.status()).toBe(200);
-	const { safetyCopyPath } = (await response.json()) as { safetyCopyPath: string };
+	const {
+		value: { safetyCopyPath }
+	} = (await response.json()) as { value: { safetyCopyPath: string } };
 	expect(safetyCopyPath.startsWith(`${database}.pre-erase-`)).toBe(true);
 	expect(safetyCopyPath.endsWith('.sqlite')).toBe(true);
 	expect(existsSync(safetyCopyPath)).toBe(true);
@@ -846,6 +848,29 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 
 	// Leave the registry as the language tests below expect to find it.
 	expect((await call(page.request, 'resetSettings')).ok()).toBeTruthy();
+});
+
+test('Erase also names the older safety copies that still hold Sync keys', async ({ page }) => {
+	await onCall(page, 'erase', (route) =>
+		route.fulfill({
+			json: {
+				value: {
+					safetyCopyPath: '/synthetic/pre-erase.sqlite',
+					unstrippedSafetyCopies: ['/synthetic/older.sqlite']
+				},
+				edit: null
+			}
+		})
+	);
+	await page.goto('/settings');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Erase all data…' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await dialog.getByLabel(/Type erase to confirm/i).fill('erase');
+	await dialog.getByRole('button', { name: 'Erase everything' }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(dialog).toContainText('/synthetic/pre-erase.sqlite');
+	await expect(dialog).toContainText('/synthetic/older.sqlite');
 });
 
 test.describe('Language persistence and the applied session', () => {
@@ -1234,7 +1259,7 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 
 	expect(copied).toContain(' INFO app_started ');
 	expect(copied).toMatch(/ WARN action name=saveWorker code=/);
-	expect(copied).toMatch(new RegExp(` route=${addressOf('restore').path} status=4\\d\\d`));
+	expect(copied).toMatch(/ WARN action name=restore code=[a-z_]+/);
 	for (const secret of ['Zed', 'zed', 'testname', 'example.test', '/tmp/']) {
 		expect(copied).not.toContain(secret);
 	}

@@ -22,12 +22,7 @@ test(
 	}
 );
 
-// The start-up check still answers with an HTTP status. An action's refusal has none, so its
-// details say 500, as they do for any failed read in the app.
-for (const [name, shown] of [
-	['bootStatus', 'HTTP 503'],
-	['loadDataset', 'HTTP 500']
-] as const) {
+for (const name of ['bootStatus', 'loadDataset'] as const) {
 	test(`startup failure of ${name} removes the splash, copies safe details and retries without changing data`, async ({
 		page,
 		context,
@@ -41,7 +36,6 @@ for (const [name, shown] of [
 		await seedWorkers(request);
 		const before = await worksiteDataset(request);
 		await failNext(page, name, {
-			status: 503,
 			message: 'Private Worker Jane at /private/roster.sqlite',
 			code: 'private-code'
 		});
@@ -50,12 +44,12 @@ for (const [name, shown] of [
 		await expect(page.locator('#splash')).toHaveCount(0);
 		await expect(page.locator('body')).not.toContainText('Private Worker Jane');
 		await page.getByText('Technical details', { exact: true }).click();
-		await expect(page.locator('pre')).toContainText(shown);
+		await expect(page.locator('pre')).toContainText('HTTP 500');
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await page.getByRole('button', { name: 'Copy details' }).click();
 		await expect(page.getByRole('status')).toHaveText('Details copied.');
 		const copied = await page.evaluate(() => navigator.clipboard.readText());
-		expect(copied).toContain(shown);
+		expect(copied).toContain('HTTP 500');
 		expect(copied).not.toMatch(/Jane|private|roster/);
 		await page.getByRole('button', { name: 'Retry', exact: true }).click();
 		await appReady(page);

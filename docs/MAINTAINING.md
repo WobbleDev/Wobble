@@ -42,10 +42,8 @@ Two things not to touch:
 
 - `src/lib/components/ui/` is a vendored copy of a component library, kept exactly as its authors
   ship it. It is not ours.
-- `contract/fixtures/responses.json` and `contract/vocabulary.json` hold the shared contract
-  between Rust and TypeScript. `contract/fixtures/responses.json` is generated and verified by
-  `crates/wobble-core/tests/core/contract_responses.rs` and decoded by
-  `src/lib/contract/scenario-decode.spec.ts`, so update it together with the Rust code it describes.
+- `contract/vocabulary.json` holds the choices and defaults that Rust and TypeScript share, and tests
+  on both sides check it. Update it together with the Rust code it describes.
 
 The backend is the Rust crate `crates/wobble-core`; `crates/wobble-dev-shim` serves it over HTTP
 for browser runs and the Playwright suites, and `src-tauri/` is the desktop shell. Large Rust
@@ -130,8 +128,7 @@ Getting it to other devices:
 A whole-record save must contain every text field, so many existing Rust tests answer 400 until
 their Worker bodies include the new one.
 
-Then run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
-to rewrite `contract/fixtures/responses.json`, and run `npm run verify`.
+Then run `npm run verify`.
 `contract/vocabulary.json` changes only for a field with a fixed set of choices.
 A new route is needed only if the existing Worker routes cannot carry the field. CSV import does not
 pick the field up by itself; see `src/lib/features/workers/contact-import/`.
@@ -249,7 +246,9 @@ Three files: `src/lib/shell/navigation-rail.svelte` (the control),
 1. Write `fn name(ctx: &Ctx, input: Input) -> Answer<Output>` in `crates/wobble-core/src/handlers/`.
 2. Input and output derive `serde` and `ts-rs`; the input also has `deny_unknown_fields`.
 3. Add one line to `actions` in `crates/wobble-core/src/actions.rs`: `read`, `save` for an edit to the
-   Worksite, or `change` or `replace` (its comment says when). This decides what Sync does.
+   Worksite, or `change` or `replace` (its comment says when). This decides what Sync does. The
+   actions that must run while the app is locked, or that swap the database file, have kinds of
+   their own there: `boot_read`, `unlock` and `swap`.
 4. Run `npm run gen:types`, then call `core.name(input)` from `#lib/client/generated/core.ts`.
 
 ### 10. Save an edit

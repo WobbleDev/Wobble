@@ -2,10 +2,17 @@
 //! keeping the settings and the schema. Restore runs through the database lifecycle owner in
 //! `handle.rs`.
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct Erase {
+    confirm: String,
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-struct EraseReceipt {
+pub(crate) struct EraseReceipt {
     safety_copy_path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
@@ -24,14 +31,11 @@ pub struct DataFileInfo {
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
-use serde_json::Value;
 
 use crate::actions::{Answer, Ctx, Failure};
 use crate::db::Db;
 use crate::edits;
 use crate::error::Result;
-use crate::handle::{Request, Response};
-use crate::router::{coded_message_response, json_response, read_payload};
 
 // The stable codes the data controls answer with (ADR-0024). Settings maps each one to its
 // own copy and keeps the core's message behind a Show details disclosure.
@@ -99,50 +103,37 @@ fn iso_utc(conn: &Connection, time: std::time::SystemTime) -> Option<String> {
     .ok()
 }
 
-/// `POST /api/erase` — wipe every Worksite (foreign keys cascade every Worksite-scoped
+/// `erase` — wipe every Worksite (foreign keys cascade every Worksite-scoped
 /// row) after copying the database beside itself. Settings and schema stay; the caller
 /// must spell out the confirmation.
-pub(crate) fn post_erase_keyed(
-    db: &Db,
-    request: &Request,
-    secret: Option<&crate::key::Secret>,
-) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    if payload.get("confirm").and_then(Value::as_str) != Some("erase") {
-        return Ok(coded_message_response(
-            400,
+pub(crate) fn erase(ctx: &Ctx, input: Erase) -> Answer<EraseReceipt> {
+    if input.confirm != "erase" {
+        return Err(Failure::new(
             ERASE_CONFIRMATION_REQUIRED_CODE,
             ERASE_CONFIRMATION_MESSAGE,
         ));
     }
-    let Some(target) = db.path() else {
-        return Ok(coded_message_response(
-            400,
+    let Some(target) = ctx.db.path() else {
+        return Err(Failure::new(
             DATA_FILE_NO_PATH_CODE,
             DATA_FILE_PATH_MISSING_MESSAGE,
         ));
     };
 
-    let safety_copy = match write_safety_copy(db, target, "pre-erase", ERASE_FAILED_CODE, secret) {
-        Ok(path) => path,
-        Err(response) => return Ok(response),
-    };
+    let safety_copy =
+        write_safety_copy(ctx.db, target, "pre-erase", ERASE_FAILED_CODE, ctx.secret)?;
     let erase_result = (|| -> Result<()> {
-        let _exempt = edits::exempt(db.conn(), edits::Exempt::Erase);
+        let _exempt = edits::exempt(ctx.db.conn(), edits::Exempt::Erase);
         // Before the transaction, so the cascade from `worksites` overwrites what it frees.
-        db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
-        let tx = db.conn().unchecked_transaction()?;
+        ctx.db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
+        let tx = ctx.db.conn().unchecked_transaction()?;
         tx.execute("DELETE FROM worksites", [])?;
         crate::sync::lifecycle::wipe_all_sync_tables(&tx)?;
         tx.commit()?;
         Ok(())
     })();
     if let Err(error) = erase_result {
-        return Ok(coded_message_response(
-            500,
+        return Err(Failure::new(
             ERASE_FAILED_CODE,
             &format!(
                 "The data could not be erased: {error}. The data that was there is saved at {}.",
@@ -151,11 +142,10 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
-    let unstripped = crate::safety_copies::strip_sync_data(target, secret, &safety_copy);
+    let unstripped = crate::safety_copies::strip_sync_data(target, ctx.secret, &safety_copy);
 
-    if let Err(error) = compact_after_erase(db.conn()) {
-        return Ok(coded_message_response(
-            500,
+    if let Err(error) = compact_after_erase(ctx.db.conn()) {
+        return Err(Failure::new(
             ERASE_FAILED_CODE,
             &format!(
                 "The data was erased, but the database file could not be compacted: {error}. \
@@ -165,18 +155,15 @@ pub(crate) fn post_erase_keyed(
         ));
     }
 
-    Ok(json_response(
-        200,
-        serde_json::to_value(EraseReceipt {
-            safety_copy_path: safety_copy.to_string_lossy().into_owned(),
-            unstripped_safety_copies: (!unstripped.is_empty()).then(|| {
-                unstripped
-                    .iter()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect()
-            }),
-        })?,
-    ))
+    Ok(EraseReceipt {
+        safety_copy_path: safety_copy.to_string_lossy().into_owned(),
+        unstripped_safety_copies: (!unstripped.is_empty()).then(|| {
+            unstripped
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect()
+        }),
+    })
 }
 
 /// Rebuilds the database without freed pages, then empties the write-ahead log that still
@@ -192,26 +179,24 @@ fn compact_after_erase(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Writes the safety copy beside the database and returns its path, or the coded 500 when
+/// Writes the safety copy beside the database and returns its path, or the coded failure when
 /// the copy cannot be named or written.
 fn write_safety_copy(
     db: &Db,
     target: &Path,
     label: &str,
-    failure_code: &str,
+    failure_code: &'static str,
     secret: Option<&crate::key::Secret>,
-) -> std::result::Result<PathBuf, Response> {
+) -> Answer<PathBuf> {
     let stamp = timestamp(db.conn()).map_err(|error| {
-        coded_message_response(
-            500,
+        Failure::new(
             failure_code,
             &format!("The safety copy could not be named: {error}."),
         )
     })?;
     let path = safety_copy_path(target, label, &stamp);
     copy_open_to_path(db.conn(), &path, secret).map_err(|error| {
-        coded_message_response(
-            500,
+        Failure::new(
             failure_code,
             &format!("The safety copy could not be written: {error}."),
         )

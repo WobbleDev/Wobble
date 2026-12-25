@@ -125,6 +125,15 @@ fn a_save_naming_a_missing_worksite_is_refused_and_a_read_falls_back() {
 fn no_two_actions_have_the_same_name() {
     struct Names(Vec<&'static str>);
     impl Actions for Names {
+        fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
         fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
             self.0.push(name);
         }
@@ -142,6 +151,82 @@ fn no_two_actions_have_the_same_name() {
     actions(&mut names);
     let unique: BTreeSet<_> = names.0.iter().collect();
     assert_eq!(unique.len(), names.0.len(), "{:?}", names.0);
+}
+
+/// Every action, and whether it may run without an open database.
+fn every_action() -> Vec<(&'static str, bool)> {
+    struct Listed(Vec<(&'static str, bool)>);
+    impl Actions for Listed {
+        fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, true));
+        }
+        fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, true));
+        }
+        fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, false));
+        }
+        fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+        fn save<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+        fn change<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+        fn replace<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push((name, false));
+        }
+    }
+    let mut listed = Listed(Vec::new());
+    actions(&mut listed);
+    listed.0
+}
+
+/// The names are written out, so that listing one more action as `boot_read` or `unlock` is a
+/// decision and not a slip.
+#[test]
+fn only_start_up_runs_without_an_open_database() {
+    let path = std::env::temp_dir().join(format!("wobble-closed-{}.sqlite", std::process::id()));
+    let ids = CounterId::new();
+    let mut allowed = Vec::new();
+    for (name, runs_while_closed) in every_action() {
+        if runs_while_closed {
+            allowed.push(name);
+            continue;
+        }
+        let locked = handle::App::locked(path.to_str().unwrap());
+        // A file that is no database cannot be unlocked, only recovered.
+        std::fs::write(&path, "not a database").unwrap();
+        let broken = handle::App::locked(path.to_str().unwrap());
+        std::fs::remove_file(&path).unwrap();
+        for (app, expected) in [
+            (locked, "database_locked"),
+            (broken, "database_recovery_required"),
+        ] {
+            let reply = app.call(named(name, Value::Null, None), &ids);
+            assert!(
+                matches!(&reply, Reply::Failed(failure) if failure.code == expected),
+                "{name}: {reply:?}"
+            );
+        }
+    }
+    assert_eq!(allowed, ["bootStatus", "readLogs", "createData", "unlock"]);
+}
+
+#[test]
+fn every_text_in_an_input_is_wiped() {
+    let mut input = json!({
+        "passphrase": "synthetic",
+        "legacy": true,
+        "nested": [{ "ticket": "synthetic" }, "synthetic"],
+    });
+    zeroize_value(&mut input);
+    assert_eq!(
+        input,
+        json!({ "passphrase": "", "legacy": true, "nested": [{ "ticket": "" }, ""] })
+    );
 }
 
 fn undo_it(ctx: &Ctx, edit: u64) -> Answer<()> {
@@ -196,13 +281,22 @@ fn each_kind_tells_sync_what_to_do() {
     fn nothing(_: &Ctx, _: ()) -> Answer<()> {
         Ok(())
     }
+    fn boot_nothing(_: &mut AppCtx, _: ()) -> Answer<()> {
+        Ok(())
+    }
     fn list(a: &mut Find) {
+        a.boot_read("boot_read", boot_nothing);
+        a.unlock("unlock", boot_nothing);
+        a.swap("swap", boot_nothing);
         a.read("read", nothing);
         a.save("save", nothing);
         a.change("change", nothing);
         a.replace("replace", nothing);
     }
     for (name, effect) in [
+        ("boot_read", Effect::Read),
+        ("unlock", Effect::Unlocks),
+        ("swap", Effect::ReplacesData),
         ("read", Effect::Read),
         ("save", Effect::Save),
         ("change", Effect::Save),
@@ -250,10 +344,8 @@ fn an_action_gets_the_language_of_the_call_or_english() {
         (Some(" "), "en"),
         (None, "en"),
     ] {
-        let call = Call {
-            locale: locale.map(str::to_owned),
-            ..named("language", Value::Null, None)
-        };
+        let mut call = named("language", Value::Null, None);
+        call.locale = locale.map(str::to_owned);
         let reply = dispatch(|a| a.read("language", language), &db, call, &ids);
         assert!(matches!(reply, Reply::Done { value, .. } if value == json!(expected)));
     }

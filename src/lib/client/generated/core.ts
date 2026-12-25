@@ -7,7 +7,9 @@ import type { AppSettings } from './AppSettings.ts';
 import type { AutoBackupRun } from './AutoBackupRun.ts';
 import type { AutoBackupStatus } from './AutoBackupStatus.ts';
 import type { BackUp } from './BackUp.ts';
+import type { BootStatus } from './BootStatus.ts';
 import type { ChangeAutoBackup } from './ChangeAutoBackup.ts';
+import type { ChangePassphrase } from './ChangePassphrase.ts';
 import type { ChangeView } from './ChangeView.ts';
 import type { ChangeWorkers } from './ChangeWorkers.ts';
 import type { ChangeWorksite } from './ChangeWorksite.ts';
@@ -15,6 +17,7 @@ import type { ChooseWorksite } from './ChooseWorksite.ts';
 import type { ConfigurationPreview } from './ConfigurationPreview.ts';
 import type { ConfigurationPreviewAbbreviation } from './ConfigurationPreviewAbbreviation.ts';
 import type { ConfigurationProposal } from './ConfigurationProposal.ts';
+import type { CreateData } from './CreateData.ts';
 import type { CreateView } from './CreateView.ts';
 import type { CreateWorker } from './CreateWorker.ts';
 import type { CreateWorksite } from './CreateWorksite.ts';
@@ -24,6 +27,8 @@ import type { DeleteDraft } from './DeleteDraft.ts';
 import type { DeleteView } from './DeleteView.ts';
 import type { DeleteWorker } from './DeleteWorker.ts';
 import type { EditWorker } from './EditWorker.ts';
+import type { Erase } from './Erase.ts';
+import type { EraseReceipt } from './EraseReceipt.ts';
 import type { ImportReply } from './ImportReply.ts';
 import type { ImportWorkers } from './ImportWorkers.ts';
 import type { Language } from './Language.ts';
@@ -33,8 +38,10 @@ import type { MergeWorkers } from './MergeWorkers.ts';
 import type { PreviewMerge } from './PreviewMerge.ts';
 import type { ReadDraft } from './ReadDraft.ts';
 import type { RecentLogs } from './RecentLogs.ts';
+import type { Restore } from './Restore.ts';
 import type { RunAutoBackup } from './RunAutoBackup.ts';
 import type { RuntimeReply } from './RuntimeReply.ts';
+import type { SafetyCopyReceipt } from './SafetyCopyReceipt.ts';
 import type { SaveAgitations } from './SaveAgitations.ts';
 import type { SaveAttributes } from './SaveAttributes.ts';
 import type { SaveConfiguration } from './SaveConfiguration.ts';
@@ -43,8 +50,13 @@ import type { SaveLanguages } from './SaveLanguages.ts';
 import type { SaveSettings } from './SaveSettings.ts';
 import type { SaveWorker } from './SaveWorker.ts';
 import type { SavedView } from './SavedView.ts';
+import type { SyncAccount } from './SyncAccount.ts';
+import type { SyncCommand } from './SyncCommand.ts';
+import type { SyncReply } from './SyncReply.ts';
+import type { SyncStatus } from './SyncStatus.ts';
 import type { Undo } from './Undo.ts';
 import type { Undone } from './Undone.ts';
+import type { Unlock } from './Unlock.ts';
 import type { Worker } from './Worker.ts';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition.ts';
 import type { WorkerDraft } from './WorkerDraft.ts';
@@ -52,6 +64,22 @@ import type { Worksite } from './Worksite.ts';
 import type { WorksiteCount } from './WorksiteCount.ts';
 
 export const core = {
+	bootStatus: (input: null, options?: CallOptions) =>
+		call<BootStatus>('bootStatus', input, options),
+	readLogs: (input: null, options?: CallOptions) => call<RecentLogs>('readLogs', input, options),
+	createData: (input: CreateData, options?: CallOptions) =>
+		call<BootStatus>('createData', input, options),
+	unlock: (input: Unlock, options?: CallOptions) => call<BootStatus>('unlock', input, options),
+	changePassphrase: (input: ChangePassphrase, options?: CallOptions) =>
+		call<SafetyCopyReceipt>('changePassphrase', input, options),
+	restore: (input: Restore, options?: CallOptions) =>
+		call<SafetyCopyReceipt>('restore', input, options),
+	erase: (input: Erase, options?: CallOptions) => call<EraseReceipt>('erase', input, options),
+	syncAccount: (input: null, options?: CallOptions) =>
+		call<SyncAccount>('syncAccount', input, options),
+	syncStatus: (input: null, options?: CallOptions) =>
+		call<SyncStatus>('syncStatus', input, options),
+	sync: (input: SyncCommand, options?: CallOptions) => call<SyncReply>('sync', input, options),
 	loadDataset: (input: null, options?: CallOptions) =>
 		call<DatasetReply>('loadDataset', input, options),
 	countWorkers: (input: null, options?: CallOptions) =>
@@ -131,6 +159,5 @@ export const core = {
 	runAutoBackup: (input: RunAutoBackup, options?: CallOptions) =>
 		call<AutoBackupRun>('runAutoBackup', input, options),
 	readDataFile: (input: null, options?: CallOptions) =>
-		call<DataFileInfo>('readDataFile', input, options),
-	readLogs: (input: null, options?: CallOptions) => call<RecentLogs>('readLogs', input, options)
+		call<DataFileInfo>('readDataFile', input, options)
 };

@@ -91,8 +91,8 @@ test('link, enable, invite, preview, join, rename, turn off and unlink', async (
 			isCall(response.request(), 'sync') && (response.request().postData() ?? '').includes('"join"')
 	);
 	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
-	const reply = await (await joined).json();
-	expect(reply.pending).toBe(false);
+	const reply = (await (await joined).json()) as { value: { pending: boolean } };
+	expect(reply.value.pending).toBe(false);
 	await expect
 		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
 		.not.toBe(old);
@@ -465,7 +465,7 @@ test('local Sync keeps Attributes in reach and opens from the disclosure and rai
 
 test('unavailable Sync status offers a retry without showing local setup', async ({ page }) => {
 	await onCall(page, 'syncStatus', (route) =>
-		route.fulfill({ status: 503, json: { message: 'unavailable' } })
+		route.fulfill({ json: { code: 'sync_unavailable', message: 'unavailable' } })
 	);
 	await page.goto('/configuration#sync');
 	await appReady(page);
@@ -728,10 +728,10 @@ for (const { locale, notice } of [
 		test('is told to update, in light and dark', async ({ page }, testInfo) => {
 			await onCall(page, 'syncStatus', async (route) => {
 				const reply = await route.fetch();
-				const status = await reply.json();
+				const body = (await reply.json()) as { value: Record<string, unknown>; edit: null };
 				await route.fulfill({
 					response: reply,
-					json: { ...status, mode: 'direct_arti', needsUpdate: true }
+					json: { ...body, value: { ...body.value, mode: 'direct_arti', needsUpdate: true } }
 				});
 			});
 			for (const colorScheme of ['light', 'dark'] as const) {

@@ -4,12 +4,8 @@
 	import { invalidateAll } from '$app/navigation';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Label } from '#lib/components/ui/label/index.ts';
-	import {
-		createStorage,
-		getBootStatus,
-		unlockStorage,
-		type BootStatus
-	} from '#lib/client/boot-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
+	import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
 	import { copyText } from '#lib/shared/text/clipboard.ts';
 	import FileReceipt from '#lib/features/settings/file-receipt.svelte';
 	import { applyAppLocale, appliedLocale, type AppLocale } from '#lib/i18n/locale.ts';
@@ -25,7 +21,13 @@
 	let confirmInput = $state<HTMLInputElement | null>(null);
 	const form = createBootForm(
 		untrack(() => status),
-		{ create: createStorage, unlock: unlockStorage, refresh: getBootStatus, opened: invalidateAll }
+		{
+			create: (passphrase, confirm) => core.createData({ passphrase, confirm }),
+			unlock: (passphrase, confirm) =>
+				core.unlock({ passphrase, ...(confirm === undefined ? {} : { confirm }) }),
+			refresh: () => core.bootStatus(null),
+			opened: invalidateAll
+		}
 	);
 	const recovery = createStartupRecovery({
 		reload: () => window.location.reload(),

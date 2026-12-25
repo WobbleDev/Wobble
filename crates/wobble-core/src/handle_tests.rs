@@ -1,16 +1,6 @@
 use super::*;
 use crate::id::CounterId;
 
-fn req(method: &str, path: &str) -> Request {
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers: Vec::new(),
-        body: None,
-    }
-}
-
 fn call_action(
     app: &App,
     action: &str,
@@ -41,6 +31,15 @@ fn load_dataset(app: &App, ids: &CounterId) -> actions::Reply {
     call_action(app, "loadDataset", Value::Null, None, ids)
 }
 
+/// [`call_action`] with no Worksite named, answered as JSON.
+fn call_app(app: &App, action: &str, input: Value, ids: &CounterId) -> Value {
+    serde_json::to_value(call_action(app, action, input, None, ids)).unwrap()
+}
+
+fn is_done(reply: &Value) -> bool {
+    reply.get("value").is_some()
+}
+
 #[test]
 fn locked_app_rejects_datasets_with_stable_code_and_answers_boot_status() {
     let app = App::locked("/tmp/wobble-keyed-test-locked.sqlite");
@@ -55,18 +54,18 @@ fn locked_app_rejects_datasets_with_stable_code_and_answers_boot_status() {
     assert!(message.to_lowercase().contains("unlock"), "{message}");
     assert!(!message.to_lowercase().contains("passphrase"));
     assert!(!message.to_lowercase().contains("key"));
-    let status = app.handle(&req("GET", "/api/boot-status"), &ids);
-    assert_eq!(status.status, 200);
-    assert_eq!(status.body["state"], serde_json::json!("locked"));
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert!(is_done(&status), "{status}");
+    assert_eq!(status["value"]["state"], serde_json::json!("locked"));
 }
 
 #[test]
 fn open_app_answers_boot_status_as_open() {
     let app = App::open(":memory:");
     let ids = CounterId::new();
-    let status = app.handle(&req("GET", "/api/boot-status"), &ids);
-    assert_eq!(status.status, 200);
-    assert_eq!(status.body["state"], serde_json::json!("open"));
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert!(is_done(&status), "{status}");
+    assert_eq!(status["value"]["state"], serde_json::json!("open"));
 }
 struct Files(std::path::PathBuf);
 impl Files {
@@ -100,46 +99,31 @@ fn create_requires_confirmed_credentials_and_initializes_no_worksite() {
     let app = App::locked(&path);
     let ids = CounterId::new();
     for (passphrase, confirm) in [("", ""), ("   ", "   "), ("new", "different")] {
-        assert_eq!(
-            app.handle(
-                &post(
-                    "/api/boot-create",
-                    json!({"passphrase":passphrase,"confirm":confirm})
-                ),
-                &ids
-            )
-            .status,
-            400
+        let reply = call_app(
+            &app,
+            "createData",
+            json!({"passphrase":passphrase,"confirm":confirm}),
+            &ids,
         );
+        assert_eq!(reply["code"], json!("boot_invalid_request"), "{reply}");
         assert!(!std::path::Path::new(&path).exists());
     }
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"  exact á secret  ","confirm":"  exact á secret  "})
-            ),
-            &ids
-        )
-        .status,
-        200
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"  exact á secret  ","confirm":"  exact á secret  "}),
+        &ids,
     );
-    let dataset = match load_dataset(&app, &ids) {
-        actions::Reply::Done { value, .. } => value,
-        actions::Reply::Failed(failure) => panic!("loadDataset failed: {failure:?}"),
-    };
-    assert_eq!(dataset["worksites"], json!([]));
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"other","confirm":"other"})
-            ),
-            &ids
-        )
-        .status,
-        409
+    assert!(is_done(&created), "{created}");
+    let dataset = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(dataset["value"]["worksites"], json!([]), "{dataset}");
+    let conflict = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"other","confirm":"other"}),
+        &ids,
     );
+    assert_eq!(conflict["code"], json!("boot_state_conflict"), "{conflict}");
 }
 #[test]
 fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
@@ -148,7 +132,13 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
     let ids = CounterId::new();
     {
         let app = App::locked(&path);
-        assert_eq!(app.handle(&post("/api/boot-create", json!({"passphrase":"  private á credential  ","confirm":"  private á credential  "})), &ids).status, 200);
+        let created = call_app(
+            &app,
+            "createData",
+            json!({"passphrase":"  private á credential  ","confirm":"  private á credential  "}),
+            &ids,
+        );
+        assert!(is_done(&created), "{created}");
         let state = app.state.borrow();
         if let AppState::Encrypted(open) = &*state {
             open.db()
@@ -162,44 +152,28 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
         }
     }
     let app = App::locked(&path);
-    for route in ["/api/sync/account", "/api/sync/status"] {
-        let response = app.handle(&req("GET", route), &ids);
-        assert_eq!(response.status, 423);
-        assert_eq!(response.body["code"], "database_locked");
-        assert!(!response.body.to_string().contains("Private Worksite"));
+    for action in ["loadDataset", "readSettings", "readDataFile", "syncStatus"] {
+        let refused = call_app(&app, action, Value::Null, &ids);
+        assert_eq!(refused["code"], json!("database_locked"), "{refused}");
+        assert!(!refused.to_string().contains("Private Worksite"));
     }
-    for action in ["loadDataset", "readSettings", "readDataFile"] {
-        let reply = call_action(&app, action, Value::Null, None, &ids);
-        assert!(
-            matches!(&reply, actions::Reply::Failed(failure)
-                if failure.code == "database_locked" && !failure.message.contains("Private Worksite")),
-            "{action}: {reply:?}"
-        );
-    }
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-unlock",
-                json!({"passphrase":"private á credential"})
-            ),
-            &ids
-        )
-        .status,
-        401
-    );
-    let response = app.handle(
-        &post(
-            "/api/boot-unlock",
-            json!({"passphrase":"  private á credential  "}),
-        ),
+    let wrong = call_app(
+        &app,
+        "unlock",
+        json!({"passphrase":"private á credential"}),
         &ids,
     );
-    assert_eq!(response.status, 200);
-    assert!(!response.body.to_string().contains("credential"));
-    let data = match load_dataset(&app, &ids) {
-        actions::Reply::Done { value, .. } => value,
-        actions::Reply::Failed(failure) => panic!("loadDataset failed: {failure:?}"),
-    };
+    assert_eq!(wrong["code"], json!(crate::key::WRONG_KEY_CODE), "{wrong}");
+    let reply = call_app(
+        &app,
+        "unlock",
+        json!({"passphrase":"  private á credential  "}),
+        &ids,
+    );
+    assert!(is_done(&reply), "{reply}");
+    assert!(!reply.to_string().contains("credential"));
+    let data = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert!(is_done(&data), "{data}");
     assert!(data.to_string().contains("Private Worksite"));
 }
 #[test]
@@ -208,61 +182,46 @@ fn boot_rotation_requires_current_and_confirmed_new_credentials() {
     let path = files.path();
     let ids = CounterId::new();
     let app = App::locked(&path);
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"old","confirm":"old"})
-            ),
-            &ids
-        )
-        .status,
-        200
-    );
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-change-passphrase",
-                json!({"current":"wrong","next":"new","confirm":"new"})
-            ),
-            &ids
-        )
-        .status,
-        401
-    );
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-change-passphrase",
-                json!({"current":"old","next":"new","confirm":"different"})
-            ),
-            &ids
-        )
-        .status,
-        400
-    );
-    assert!(matches!(app.boot_state(), crate::key::BootState::Open));
-    let response = app.handle(
-        &post(
-            "/api/boot-change-passphrase",
-            json!({"current":"old","next":"new","confirm":"new"}),
-        ),
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"old","confirm":"old"}),
         &ids,
     );
-    assert_eq!(response.status, 200);
-    assert!(std::path::Path::new(response.body["safetyCopyPath"].as_str().unwrap()).exists());
+    assert!(is_done(&created), "{created}");
+    let wrong = call_app(
+        &app,
+        "changePassphrase",
+        json!({"current":"wrong","next":"new","confirm":"new"}),
+        &ids,
+    );
+    assert_eq!(wrong["code"], json!(crate::key::WRONG_KEY_CODE), "{wrong}");
+    let mismatch = call_app(
+        &app,
+        "changePassphrase",
+        json!({"current":"old","next":"new","confirm":"different"}),
+        &ids,
+    );
+    assert_eq!(
+        mismatch["code"],
+        json!("boot_invalid_request"),
+        "{mismatch}"
+    );
+    assert!(matches!(app.boot_state(), crate::key::BootState::Open));
+    let reply = call_app(
+        &app,
+        "changePassphrase",
+        json!({"current":"old","next":"new","confirm":"new"}),
+        &ids,
+    );
+    assert!(is_done(&reply), "{reply}");
+    assert!(std::path::Path::new(reply["value"]["safetyCopyPath"].as_str().unwrap()).exists());
     drop(app);
     let app = App::locked(&path);
-    assert_eq!(
-        app.handle(&post("/api/boot-unlock", json!({"passphrase":"old"})), &ids)
-            .status,
-        401
-    );
-    assert_eq!(
-        app.handle(&post("/api/boot-unlock", json!({"passphrase":"new"})), &ids)
-            .status,
-        200
-    );
+    let old = call_app(&app, "unlock", json!({"passphrase":"old"}), &ids);
+    assert_eq!(old["code"], json!(crate::key::WRONG_KEY_CODE), "{old}");
+    let next = call_app(&app, "unlock", json!({"passphrase":"new"}), &ids);
+    assert!(is_done(&next), "{next}");
 }
 #[test]
 fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
@@ -270,19 +229,15 @@ fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
     let path = files.path();
     let ids = CounterId::new();
     let app = App::locked(&path);
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({
-                    "passphrase":"marker credential", "confirm":"marker credential"
-                })
-            ),
-            &ids
-        )
-        .status,
-        200
+    let created = call_app(
+        &app,
+        "createData",
+        json!({
+            "passphrase":"marker credential", "confirm":"marker credential"
+        }),
+        &ids,
     );
+    assert!(is_done(&created), "{created}");
     drop(app);
     let live_before = crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap();
     let marker = crate::key::marker_path(std::path::Path::new(&path));
@@ -293,23 +248,21 @@ fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
         app.boot_state(),
         crate::key::BootState::Failed { .. }
     ));
-    assert!(matches!(
-        load_dataset(&app, &ids),
-        actions::Reply::Failed(_)
-    ));
-    assert_ne!(
-        app.handle(
-            &post(
-                "/api/boot-unlock",
-                json!({
-                    "passphrase":"marker credential"
-                })
-            ),
-            &ids
-        )
-        .status,
-        200
+    let refused = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(
+        refused["code"],
+        json!("database_recovery_required"),
+        "{refused}"
     );
+    let unlock = call_app(
+        &app,
+        "unlock",
+        json!({
+            "passphrase":"marker credential"
+        }),
+        &ids,
+    );
+    assert!(!is_done(&unlock), "{unlock}");
     assert_eq!(std::fs::read(&marker).unwrap(), unknown);
     assert_eq!(
         crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap(),
@@ -325,17 +278,13 @@ fn window_preference_is_unavailable_until_authenticated() {
     let ids = CounterId::new();
     assert_eq!(app.unlocked_window_preference().unwrap(), None);
     assert!(!std::path::Path::new(&path).exists());
-    assert_eq!(
-        app.handle(
-            &post(
-                "/api/boot-create",
-                json!({"passphrase":"window credential","confirm":"window credential"})
-            ),
-            &ids
-        )
-        .status,
-        200
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase":"window credential","confirm":"window credential"}),
+        &ids,
     );
+    assert!(is_done(&created), "{created}");
     assert_eq!(app.unlocked_window_preference().unwrap(), Some(true));
     run(
         &app,
@@ -355,23 +304,20 @@ fn conversion_reports_actual_encrypted_live_and_recovery_paths() {
     std::fs::copy(&fixture, &path).unwrap(); // LEGACY-PLAINTEXT-FIXTURE: conversion input.
     let fixture_hash = crate::key::file_hash_hex(&fixture).unwrap();
     let app = App::locked(&path);
-    assert!(matches!(
-        load_dataset(&app, &ids),
-        actions::Reply::Failed(failure) if failure.code == "database_locked"
-    ));
-    let response = app.handle(
-        &post(
-            "/api/boot-unlock",
-            json!({"passphrase":"converted credential","confirm":"converted credential"}),
-        ),
+    let refused = call_app(&app, "loadDataset", Value::Null, &ids);
+    assert_eq!(refused["code"], json!("database_locked"), "{refused}");
+    let reply = call_app(
+        &app,
+        "unlock",
+        json!({"passphrase":"converted credential","confirm":"converted credential"}),
         &ids,
     );
-    assert_eq!(response.status, 200, "{}", response.body);
-    assert_eq!(response.body["encrypted"], true);
-    let live = response.body["conversion"]["databasePath"]
+    assert!(is_done(&reply), "{reply}");
+    assert_eq!(reply["value"]["encrypted"], true);
+    let live = reply["value"]["conversion"]["databasePath"]
         .as_str()
         .unwrap();
-    let recovery = response.body["conversion"]["recoveryPath"]
+    let recovery = reply["value"]["conversion"]["recoveryPath"]
         .as_str()
         .unwrap();
     assert_eq!(
@@ -384,7 +330,7 @@ fn conversion_reports_actual_encrypted_live_and_recovery_paths() {
         assert!(crate::key::verify_copy_keyed(std::path::Path::new(value), None).is_err());
     }
     assert_eq!(crate::key::file_hash_hex(&fixture).unwrap(), fixture_hash);
-    assert!(!response.body.to_string().contains("converted credential"));
+    assert!(!reply.to_string().contains("converted credential"));
 }
 
 #[test]
@@ -411,16 +357,15 @@ fn failed_restore_reports_only_verified_pre_operation_recovery() {
     }
     let before = crate::key::file_hash_hex(&source).unwrap();
     let app = App::open_keyed(&path, Some(&install));
-    let response = app.handle(
-        &post(
-            "/api/restore",
-            json!({"path":source,"sourcePassphrase":"backup"}),
-        ),
+    let reply = call_app(
+        &app,
+        "restore",
+        json!({"path":source,"sourcePassphrase":"backup"}),
         &ids,
     );
-    assert_eq!(response.status, 500);
-    assert!(response.body.get("safetyCopyPath").is_none());
-    let recovery = std::path::Path::new(response.body["recoveryPath"].as_str().unwrap());
+    assert!(!is_done(&reply), "{reply}");
+    assert!(reply.get("value").is_none());
+    let recovery = std::path::Path::new(reply["details"]["recoveryPath"].as_str().unwrap());
     assert!(crate::key::verify_copy_keyed(recovery, Some(&install)).is_ok());
     assert_eq!(
         crate::replacement::records(recovery, Some(&install)).unwrap(),
@@ -476,12 +421,8 @@ fn a_locked_app_refuses_every_action() {
     drop(App::open_keyed(&path, Some(&key)));
     let app = App::locked(&path);
     for action in ["listLanguages", "addLanguage", "noSuchAction"] {
-        let call = json!({ "action": action, "input": { "name": "Welsh" } });
-        let reply = app.call_json(&call.to_string(), &CounterId::new());
-        assert!(
-            matches!(&reply, actions::Reply::Failed(failure) if failure.code == "database_locked"),
-            "{action}: {reply:?}"
-        );
+        let reply = call_app(&app, action, json!({ "name": "Welsh" }), &CounterId::new());
+        assert_eq!(reply["code"], json!("database_locked"), "{action}");
     }
 }
 
@@ -525,49 +466,33 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         )
     });
     let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
-    let requests = vec![
-        post("/api/zed.testname@example.test", person.clone()),
-        post(
-            "/api/sync",
-            json!({ "action": "enable", "mode": "direct_arti" }),
-        ),
-        post(
-            "/api/sync",
-            json!({ "action": "renameDevice", "name": "Zed Testname" }),
-        ),
-        post(
-            "/api/sync",
-            json!({ "action": "invite", "target": "zed.testname@example.test" }),
-        ),
-        req("GET", "/api/sync/account"),
-        req("GET", "/api/sync/status"),
-        post(
-            "/api/restore",
-            json!({ "path": backup_path, "sourcePassphrase": "passphrase for zed" }),
-        ),
-        post(
-            "/api/boot-unlock",
-            json!({ "passphrase": "passphrase for zed" }),
-        ),
-        post("/api/erase", json!({ "confirm": "Zed Testname" })),
-    ];
-    for request in &requests {
-        let reply = app.handle(request, &ids);
-        if request.path == "/api/sync" {
-            if let Some(ticket) = reply.body["ticket"].as_str() {
-                app.handle(
-                    &post(
-                        "/api/sync",
-                        json!({ "action": "inspect", "ticket": ticket }),
-                    ),
-                    &ids,
-                );
-            }
-        }
-    }
+    app.handle(&post("/api/zed.testname@example.test", person.clone()));
 
     call_action(&app, "createWorksite", Value::Null, None, &ids);
+    let enabled = call_app(
+        &app,
+        "sync",
+        json!({ "action": "enable", "mode": "direct_arti" }),
+        &ids,
+    );
+    assert!(is_done(&enabled), "{enabled}");
     for (action, input) in [
+        (
+            "sync",
+            json!({ "action": "renameDevice", "name": "Zed Testname" }),
+        ),
+        (
+            "sync",
+            json!({ "action": "invite", "target": "zed.testname@example.test" }),
+        ),
+        ("syncAccount", Value::Null),
+        ("syncStatus", Value::Null),
+        (
+            "restore",
+            json!({ "path": backup_path, "sourcePassphrase": "passphrase for zed" }),
+        ),
+        ("unlock", json!({ "passphrase": "passphrase for zed" })),
+        ("erase", json!({ "confirm": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname", "x": 1 })),
         ("saveSettings", person.clone()),
@@ -575,8 +500,17 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         ("runAutoBackup", json!({ "force": true })),
         ("Zed Testname", person.clone()),
     ] {
-        let call = json!({ "action": action, "input": input, "worksite": null });
-        app.call_json(&call.to_string(), &ids);
+        let reply = call_app(&app, action, input, &ids);
+        if action == "sync" {
+            if let Some(ticket) = reply["value"]["ticket"].as_str() {
+                call_app(
+                    &app,
+                    "sync",
+                    json!({ "action": "inspect", "ticket": ticket }),
+                    &ids,
+                );
+            }
+        }
     }
     let logged = std::fs::read_to_string(logs.join("wobble.log")).unwrap();
     for line in [
@@ -932,14 +866,13 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .unwrap();
     let edit: u64 = edit.parse().unwrap();
     run(&app, "backUp", json!({ "path": backup }), &ids);
-    let response = app.handle(
-        &post(
-            "/api/restore",
-            json!({ "path": backup, "sourcePassphrase": "installation" }),
-        ),
+    let restored = call_app(
+        &app,
+        "restore",
+        json!({ "path": backup, "sourcePassphrase": "installation" }),
         &ids,
     );
-    assert_eq!(response.status, 200, "/api/restore: {}", response.body);
+    assert!(is_done(&restored), "{restored}");
 
     let body = json!({ "edit": edit });
     let response = app
@@ -953,6 +886,115 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .unwrap();
 
     assert_eq!(response.body["code"], json!("undo_expired"));
+}
+
+/// A type that holds a [`SecretText`] cannot derive `Debug` either, so no message or log line can
+/// print a passphrase by accident. This stops compiling, as ambiguous, once it has one.
+#[test]
+fn a_passphrase_has_no_debug_text() {
+    trait NoDebug<Marker> {
+        fn check() {}
+    }
+    impl<T> NoDebug<()> for T {}
+    impl<T: std::fmt::Debug> NoDebug<u8> for T {}
+    <SecretText as NoDebug<_>>::check();
+}
+
+/// After an operation that failed part-way the data can be closed under an unlocked app.
+#[test]
+fn an_unlocked_app_whose_data_is_closed_refuses_restore_and_can_still_change_the_passphrase() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    let app = App::open_keyed(&path, Some(&key));
+    if let AppState::Encrypted(open) = &mut *app.state.borrow_mut() {
+        open.close_for_test();
+    }
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert_eq!(status["value"]["state"], json!("failed"), "{status}");
+    for (action, input) in [
+        ("restore", json!({ "path": "/nowhere", "legacy": true })),
+        ("erase", json!({ "confirm": "erase" })),
+        ("syncStatus", Value::Null),
+    ] {
+        let reply = call_app(&app, action, input, &ids);
+        assert_eq!(
+            reply["code"],
+            json!("database_recovery_required"),
+            "{action}: {reply}"
+        );
+    }
+    let changed = call_app(
+        &app,
+        "changePassphrase",
+        json!({ "current": "installation", "next": "next", "confirm": "next" }),
+        &ids,
+    );
+    assert!(is_done(&changed), "{changed}");
+    assert!(matches!(app.boot_state(), crate::key::BootState::Open));
+}
+
+/// Every refusal of a new passphrase leaves the file that is already there as it was.
+#[test]
+fn a_refused_create_or_conversion_leaves_the_existing_file_alone() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    let hash = || crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap();
+
+    drop(App::open_keyed(&path, Some(&key)));
+    let before = hash();
+    let app = App::locked(&path);
+    let other = json!({ "passphrase": "other", "confirm": "other" });
+    let created = call_app(&app, "createData", other, &ids);
+    assert_eq!(created["code"], json!("boot_state_conflict"), "{created}");
+    assert_eq!(hash(), before);
+
+    std::fs::remove_file(&path).unwrap();
+    drop(crate::db::open_seeded_legacy_fixture(&path, &ids).unwrap());
+    let before = hash();
+    let app = App::locked(&path);
+    for input in [
+        json!({ "passphrase": "new", "confirm": "different" }),
+        json!({ "passphrase": "new" }),
+    ] {
+        let converted = call_app(&app, "unlock", input, &ids);
+        assert_eq!(
+            converted["code"],
+            json!("boot_invalid_request"),
+            "{converted}"
+        );
+        assert_eq!(hash(), before);
+    }
+}
+
+#[test]
+fn an_unlock_that_needs_recovery_says_so_from_then_on() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    drop(App::open_keyed(&path, Some(&key)));
+    let app = App::locked(&path);
+    let marker = crate::key::marker_path(std::path::Path::new(&path));
+    std::fs::write(
+        &marker,
+        r#"{"version":999,"op":"unknown","phase":"unknown"}"#,
+    )
+    .unwrap();
+
+    let unlock = call_app(
+        &app,
+        "unlock",
+        json!({ "passphrase": "installation" }),
+        &ids,
+    );
+    assert!(!is_done(&unlock), "{unlock}");
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert_eq!(status["value"]["state"], json!("failed"), "{status}");
+    assert_eq!(status["value"]["recoveryPath"], json!(marker), "{status}");
 }
 
 #[test]
@@ -980,8 +1022,7 @@ fn every_copy_is_encrypted_and_logged() {
     app.set_event_log(&logs);
     let ids = CounterId::new();
     let passphrase = json!({ "passphrase": "installation", "confirm": "installation" });
-    let created = app.handle(&post("/api/boot-create", passphrase), &ids);
-    assert_eq!(created.status, 200);
+    run(&app, "createData", passphrase, &ids);
     let copies = || -> Vec<std::path::PathBuf> {
         let entries = std::fs::read_dir(&files.0).unwrap();
         let paths = entries.map(|entry| entry.unwrap().path());
@@ -1058,30 +1099,14 @@ fn successful_draft_writes_stay_out_of_the_log_while_failures_are_logged_without
     let log_file = logs.join("wobble.log");
     let before = std::fs::read_to_string(&log_file).unwrap();
 
-    let save_call = json!({
-        "action": "saveDraft",
-        "worksite": worksite,
-        "input": {
-            "id": "new",
-            "update": valid_update,
-            "pendingNote": { "text": secret },
-            "base": null
-        }
-    });
-    assert!(matches!(
-        app.call_json(&save_call.to_string(), &ids),
-        actions::Reply::Done { .. }
-    ));
-
-    let delete_call = json!({
-        "action": "deleteDraft",
-        "worksite": worksite,
-        "input": { "id": "new" }
-    });
-    assert!(matches!(
-        app.call_json(&delete_call.to_string(), &ids),
-        actions::Reply::Done { .. }
-    ));
+    let draft = |update: &Value| json!({ "id": "new", "update": update, "pendingNote": { "text": secret }, "base": null });
+    for (action, input) in [
+        ("saveDraft", draft(&valid_update)),
+        ("deleteDraft", json!({ "id": "new" })),
+    ] {
+        let reply = call_app(&app, action, input, &ids);
+        assert!(is_done(&reply), "{reply}");
+    }
 
     assert_eq!(
         std::fs::read_to_string(&log_file).unwrap(),
@@ -1091,18 +1116,8 @@ fn successful_draft_writes_stay_out_of_the_log_while_failures_are_logged_without
 
     let mut invalid_update = valid_update;
     invalid_update["assessment"] = json!("Nonsense");
-    let failed_call = json!({
-        "action": "saveDraft",
-        "worksite": worksite,
-        "input": {
-            "id": "new",
-            "update": invalid_update,
-            "pendingNote": { "text": secret },
-            "base": null
-        }
-    });
-    let reply = app.call_json(&failed_call.to_string(), &ids);
-    assert!(matches!(reply, actions::Reply::Failed(failure) if failure.code == "invalid_worker"));
+    let reply = call_app(&app, "saveDraft", draft(&invalid_update), &ids);
+    assert_eq!(reply["code"], json!("invalid_worker"));
 
     let logged = std::fs::read_to_string(&log_file).unwrap();
     assert!(

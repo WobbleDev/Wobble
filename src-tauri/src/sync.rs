@@ -8,7 +8,7 @@ use std::sync::{
 use std::time::Duration;
 use tauri::Emitter;
 use wobble_core::{
-    actions::{action_effect, route_effect, Call, Effect, Reply},
+    actions::{action_effect, Call, Effect, Reply},
     db::Db,
     handle::{App, Request, Response},
     id::RandomId,
@@ -136,38 +136,21 @@ impl Desktop {
         &self,
         request: Request,
     ) -> Result<(Response, Option<bool>), &'static str> {
-        if matches!(
-            request.path.as_str(),
-            "/api/sync" | "/api/sync/account" | "/api/sync/status"
-        ) {
-            return Ok((self.sync_route(request).await, None));
-        }
-        self.dispatch_with(request, |app, request| app.handle(request, &RandomId))
-            .await
-    }
-
-    async fn dispatch_with(
-        &self,
-        request: Request,
-        handle: impl FnOnce(&App, &Request) -> Response + Send + 'static,
-    ) -> Result<(Response, Option<bool>), &'static str> {
-        let effect = route_effect(&request.method, &request.path);
-        let worksite = request
-            .headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("x-wobble-worksite"))
-            .map(|(_, v)| v.clone());
+        // No address is left that reads or changes anything.
         self.with_app(
-            effect,
-            worksite,
-            move |app| handle(app, &request),
-            |response| response.status == 200,
+            Effect::Read,
+            None,
+            move |app| app.handle(&request),
+            |_| false,
         )
         .await
     }
 
     /// Runs one action, with the same care for Sync as a route.
-    pub async fn call(&self, call: Call) -> Result<Reply, &'static str> {
+    pub async fn call(&self, call: Call) -> Result<(Reply, Option<bool>), &'static str> {
+        if matches!(call.action.as_str(), "syncAccount" | "syncStatus" | "sync") {
+            return Ok((self.sync_call(call).await, None));
+        }
         self.call_with(call, |app, call| app.call(call, &RandomId))
             .await
     }
@@ -176,14 +159,12 @@ impl Desktop {
         &self,
         call: Call,
         run: impl FnOnce(&App, Call) -> Reply + Send + 'static,
-    ) -> Result<Reply, &'static str> {
+    ) -> Result<(Reply, Option<bool>), &'static str> {
         let effect = action_effect(&call.action).unwrap_or(Effect::Read);
         let worksite = call.worksite.clone();
         let done = |reply: &Reply| matches!(reply, Reply::Done { .. });
-        let (reply, _) = self
-            .with_app(effect, worksite, move |app| run(app, call), done)
-            .await?;
-        Ok(reply)
+        self.with_app(effect, worksite, move |app| run(app, call), done)
+            .await
     }
 
     /// Does `work` on the app, around what its effect asks of Sync.

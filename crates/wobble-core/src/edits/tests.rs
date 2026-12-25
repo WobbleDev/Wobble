@@ -89,20 +89,23 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
 }
 
 #[test]
-fn erase_and_restore_forget_the_edits() {
-    for path in ["/api/erase", "/api/restore"] {
-        let db = open_seeded(":memory:", &CounterId::new()).unwrap();
-        let added = save_worker(&db, "added");
+fn erase_forgets_the_edits() {
+    let db = open_seeded(":memory:", &CounterId::new()).unwrap();
+    let added = save_worker(&db, "added");
 
-        // Refused here for want of a confirmation, which the edits do not survive either.
-        dispatch(
-            &db,
-            &request("POST", path, Some(json!({}))),
-            &CounterId::new(),
-        );
+    // Refused here for want of a confirmation, which the edits do not survive either.
+    crate::actions::call(
+        &db,
+        crate::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "no" }),
+            worksite: None,
+            locale: None,
+        },
+        &CounterId::new(),
+    );
 
-        assert_eq!(undo(&db, "en", added).unwrap(), None, "{path}");
-    }
+    assert_eq!(undo(&db, "en", added).unwrap(), None);
 }
 
 /// Undo binds what the record holds, so a number has to come back as one.
@@ -255,28 +258,4 @@ fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
     let undone = undo(&db, "en", number(&both)).unwrap().unwrap();
     assert_eq!((undone.restored, undone.kept), (2, 0));
     assert_eq!(shown(), before);
-}
-
-/// Something else that writes to a recorded table on the back of turning Sync on, as a route
-/// that forgot [`save`] would.
-const FORGETFUL: &str =
-    "CREATE TEMP TRIGGER forgetful BEFORE INSERT ON main.sync_worksite_state BEGIN \
-     INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites; END";
-
-#[test]
-fn a_route_that_skips_save_fails() {
-    let ids = CounterId::new();
-    let db = open_seeded(":memory:", &ids).unwrap();
-    db.conn().execute_batch(FORGETFUL).unwrap();
-    let enable = json!({ "action": "enable", "mode": "direct_arti" });
-
-    let response = crate::router::dispatch(&db, &request("POST", "/api/sync", Some(enable)), &ids);
-
-    // Sync answers a code only. The action test checks that the message names the table.
-    assert_eq!(response.body["code"], "database", "{}", response.body);
-    assert_eq!(rows(&db, "SELECT count(*) FROM agitations"), 0);
-    // The request is over, and with it the guard.
-    db.conn()
-        .execute_batch("INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites")
-        .unwrap();
 }
