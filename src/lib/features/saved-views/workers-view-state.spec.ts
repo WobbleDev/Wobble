@@ -95,4 +95,36 @@ describe('applying a view to the Workers table', () => {
 			)
 		).toEqual(view);
 	});
+
+	it('round-trips a text field no-answer filter through capture and apply', () => {
+		const withText = {
+			...vocabulary,
+			attributes: [
+				...vocabulary.attributes,
+				{ id: 'note', name: 'Shift note', kind: 'text' as const, answers: [] }
+			]
+		};
+		const view = workersView({
+			filters: {
+				population: { answers: {}, exactAnswers: {}, missing: ['note'] },
+				agitations: [],
+				languages: [],
+				assessments: []
+			}
+		});
+		const target = workersViewToTable(view, withText);
+		expect(target.columnFilters).toEqual([{ id: 'note', value: { answers: [], missing: true } }]);
+		const filters = new Map(target.columnFilters.map((entry) => [entry.id, entry.value]));
+		expect(
+			captureWorkersView(
+				{
+					filterValue: (id) => filters.get(id),
+					sorting: target.sorting,
+					columnVisibility: target.columnVisibility,
+					columnOrder: target.columnOrder
+				},
+				withText
+			)
+		).toEqual(view);
+	});
 });

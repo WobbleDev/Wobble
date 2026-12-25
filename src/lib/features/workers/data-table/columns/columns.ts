@@ -430,12 +430,18 @@ export function createColumns(
 				return columnHelper.accessor(textOf, {
 					id: attribute.id,
 					header: ({ column }) =>
-						renderComponent(DataTableColumnHeader, { column, title: attribute.name }),
+						renderComponent(DataTableColumnHeader, {
+							column,
+							title: attribute.name,
+							filter: { options: answerFilterChoices(attribute), answers: true }
+						}),
 					cell: ({ row }) =>
 						renderComponent(DataTableTextCell, {
 							text: textOf(row.original),
 							emptyLabel: reading.label
 						}),
+					filterFn: (row, _columnId, filterValue) =>
+						answerFilterMatches(row.original, attribute, filterValue),
 					sortDescFirst: false,
 					sortFn: emptiesLastSortFn((worker) => textOf(worker) || null, compareNames),
 					meta: {

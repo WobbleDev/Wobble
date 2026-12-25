@@ -335,3 +335,31 @@ fn a_long_text_from_sync_is_cut_to_the_limit() {
         format!("Line one {}", "é".repeat(191)).as_str()
     );
 }
+
+#[test]
+fn an_import_with_texts_is_one_message_and_one_undo() {
+    let (a, b, ada, _) = two_devices();
+    write(&a, &ada, "Addie");
+    exchange(&a, &b);
+    let contacts = json!([
+        { "name": "Test Cam", "attributes": { NICK: "Cam\nbo" } },
+        { "name": "Test Dee" },
+    ]);
+    let Reply::Done { value, edit } = a.act("importWorkers", json!({ "contacts": contacts }))
+    else {
+        panic!("the import failed");
+    };
+    let cam = value["created"][0]["id"].as_str().unwrap();
+    let sent = a.drain();
+    assert_eq!(sent.len(), 1);
+    b.receive_all(&sent);
+    assert_eq!(text(&b, cam), "Cam bo");
+
+    a.done("undo", json!({ "edit": edit }));
+    exchange(&a, &b);
+    for peer in [&a, &b] {
+        let data = peer.done("loadDataset", Value::Null);
+        assert_eq!(data["workers"].as_array().unwrap().len(), 2);
+        assert_eq!(text(peer, &ada), "Addie");
+    }
+}

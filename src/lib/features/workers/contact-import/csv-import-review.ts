@@ -132,7 +132,10 @@ export function acceptedRows(
 			const values: WorkerAttributeValues = {};
 			for (const { attributeId, reading } of readings) {
 				const attribute = attributes.find((candidate) => candidate.id === attributeId);
-				if (attribute && reading.ids.length > 0) {
+				if (!attribute) continue;
+				if (reading.text !== undefined) {
+					values[attributeId] = reading.text;
+				} else if (reading.ids.length > 0) {
 					values[attributeId] = attributeValue(attribute, reading.ids);
 				}
 			}

@@ -8,7 +8,7 @@ import {
 	filterParamsKey
 } from './url-filters.svelte.ts';
 
-function attribute(id: string, name: string, kind: 'category' | 'tag' = 'category') {
+function attribute(id: string, name: string, kind: 'category' | 'tag' | 'text' = 'category') {
 	return {
 		id,
 		name,
@@ -19,6 +19,7 @@ function attribute(id: string, name: string, kind: 'category' | 'tag' = 'categor
 
 const trade = attribute('trade', 'Trade');
 const shift = attribute('shift', 'Shift', 'tag');
+const note = attribute('note', 'Shift note', 'text');
 
 function reader(values: Record<string, unknown>) {
 	return (columnId: string) => values[columnId];
@@ -42,6 +43,14 @@ describe('collectWorkerFiltersFrom', () => {
 		);
 		expect(filters.answers.get('shift')).toEqual(['day']);
 		expect([...filters.missing]).toEqual(['shift']);
+	});
+
+	it('reads a text field missing filter into the address', () => {
+		const filters = collectWorkerFiltersFrom(reader({ note: { answers: [], missing: true } }), [
+			note
+		]);
+		expect(filters.answers.size).toBe(0);
+		expect([...filters.missing]).toEqual(['note']);
 	});
 
 	it('reads languages, assessment and agitations, dropping non-strings', () => {
@@ -76,6 +85,12 @@ describe('activeFilterNamesFrom', () => {
 
 	it('names nothing when nothing is filtered', () => {
 		expect(activeFilterNamesFrom(reader({}), [trade], [])).toEqual([]);
+	});
+
+	it('names a text field when its no-answer filter is active', () => {
+		expect(
+			activeFilterNamesFrom(reader({ note: { answers: [], missing: true } }), [note], [])
+		).toEqual(['Shift note']);
 	});
 });
 
