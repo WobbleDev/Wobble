@@ -231,7 +231,7 @@ fn approval_survives_until_delivery_and_cascades_on_delete() {
 }
 
 #[test]
-fn full_repair_and_shallow_enrollment_have_distinct_history() {
+fn enrollment_and_repair_keep_the_history_offline_edits_build_on() {
     let (a, ws) = founder();
     let (_, _, approval) = enroll(&a, &ws, &peer("b"));
     let (epoch, id, key, registry) = load_current_epoch_material(a.conn(), &ws).unwrap();
@@ -243,7 +243,7 @@ fn full_repair_and_shallow_enrollment_have_distinct_history() {
     };
     assert!(matches!(
         mode(&approval.payload.encrypted_snapshot),
-        loro::EncodedBlobMode::ShallowSnapshot
+        loro::EncodedBlobMode::Snapshot
     ));
     assert!(matches!(
         mode(&seal_snapshot(a.conn(), &ws).unwrap()),
