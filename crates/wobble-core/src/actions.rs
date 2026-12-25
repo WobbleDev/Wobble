@@ -6,7 +6,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::{undo, vocabulary, workers};
+use crate::handlers::{attributes, configuration, undo, vocabulary, worker_merge, workers};
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
@@ -32,6 +32,18 @@ fn actions(a: &mut impl Actions) {
     a.save("changeWorkers", workers::change_workers);
     a.save("deleteWorker", workers::delete_worker);
     a.change("undo", undo::undo);
+    a.save("saveAttributes", attributes::save_attributes);
+    a.save("saveConfiguration", attributes::save_configuration);
+    a.change(
+        "previewConfiguration",
+        configuration::preview_configuration_action,
+    );
+    a.change(
+        "suggestAbbreviations",
+        configuration::suggest_abbreviations_action,
+    );
+    a.change("previewMerge", worker_merge::preview_merge_action);
+    a.save("mergeWorkers", worker_merge::merge_workers);
 }
 
 #[cfg(not(feature = "ts"))]
@@ -59,6 +71,7 @@ pub(crate) trait Actions {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
+    // The first replace action takes its `allow` out.
     #[allow(dead_code)]
     fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
 }
@@ -71,6 +84,15 @@ pub(crate) struct Ctx<'a> {
     /// The language the organizer is writing in, "en" when the call names none.
     pub locale: String,
     pub ids: Ids<'a>,
+}
+
+impl Ctx<'_> {
+    /// The Active Worksite, or the refusal of a call that has none.
+    pub(crate) fn active(&self) -> Answer<&Worksite> {
+        self.worksite
+            .as_ref()
+            .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
+    }
 }
 
 /// The host's ids, sized so that they pass to the persistence functions.
@@ -112,6 +134,14 @@ impl Failure {
             code,
             message: message.to_owned(),
             details: None,
+        }
+    }
+
+    pub(crate) fn with_details(code: &'static str, message: &str, details: Value) -> Self {
+        Self {
+            code,
+            message: message.to_owned(),
+            details: Some(details),
         }
     }
 }
@@ -294,12 +324,7 @@ impl Actions for Dispatch<'_> {
             return;
         }
         let done = self.context(false).and_then(|ctx| {
-            if ctx.worksite.is_none() {
-                return Err(Failure::new(
-                    "no_active_worksite",
-                    "There is no Active Worksite.",
-                ));
-            }
+            ctx.active()?;
             let input = self.input()?;
             edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });

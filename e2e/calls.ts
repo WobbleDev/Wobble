@@ -29,13 +29,12 @@ export const calls = {
 	changeView: 'PUT /api/views/:id',
 	deleteView: 'DELETE /api/views/:id',
 
-	saveAttributes: 'PUT /api/attributes',
-	// The same address as `saveAttributes`, sent the resolutions too.
-	saveConfiguration: 'PUT /api/attributes',
-	previewConfiguration: 'POST /api/configuration/preview',
-	suggestAbbreviations: 'POST /api/configuration/abbreviations',
-	previewMerge: 'POST /api/worker-merge/preview',
-	mergeWorkers: 'POST /api/worker-merge',
+	saveAttributes: 'POST /call',
+	saveConfiguration: 'POST /call',
+	previewConfiguration: 'POST /call',
+	suggestAbbreviations: 'POST /call',
+	previewMerge: 'POST /call',
+	mergeWorkers: 'POST /call',
 
 	loadDataset: 'GET /api/dataset',
 	countWorkers: 'GET /api/worksite/counts',
@@ -70,27 +69,21 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
-/** What the tests call the list or the record that a moved vocabulary action takes and answers. */
-const movedVocabulary: Partial<Record<CallName, string>> = {
+/** Whether this action goes through `POST /call`. */
+const isMoved = (name: CallName): boolean => calls[name] === 'POST /call';
+
+/** What the tests call the list or the record that a moved action takes and answers. */
+const moved: Partial<Record<CallName, string>> = {
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
 	listAgitations: 'agitations',
 	addAgitation: 'agitation',
-	saveAgitations: 'agitations'
+	saveAgitations: 'agitations',
+	saveAttributes: 'attributes',
+	saveConfiguration: 'attributes',
+	suggestAbbreviations: 'abbreviations'
 };
-
-/** Every action served by `POST /call`. */
-const movedActions = new Set<CallName>([
-	...(Object.keys(movedVocabulary) as CallName[]),
-	'createWorker',
-	'importWorkers',
-	'saveWorker',
-	'editWorker',
-	'deleteWorker',
-	'changeWorkers',
-	'undo'
-]);
 
 /** Converts a legacy patch payload into a tagged `WorkerChange`, passing tagged ones through. */
 function toWorkerChange(input: unknown): unknown {
@@ -139,25 +132,9 @@ function toChangeWorkers(input: unknown): unknown {
 	};
 }
 
-/** The HTTP status a moved action's error code maps to for existing test assertions. */
-function errorStatusFor(code?: string): number {
-	if (
-		code === 'no_active_worksite' ||
-		code === 'undo_expired' ||
-		code === 'import_stale_vocabulary'
-	) {
-		return 409;
-	}
-	if (code === 'worker_not_found') return 404;
-	if (code === 'database' || code === 'stored_data_invalid' || code === 'unexpected') return 500;
-	return 400;
-}
-
 /** The body of a request for this action. */
 function bodyOf(name: CallName, input: unknown, params?: CallOptions): unknown {
 	switch (name) {
-		case 'createWorker':
-			return { action: 'createWorker', input: input ?? {} };
 		case 'importWorkers':
 			return {
 				action: 'importWorkers',
@@ -180,22 +157,42 @@ function bodyOf(name: CallName, input: unknown, params?: CallOptions): unknown {
 			return { action: 'deleteWorker', input: { id: params?.id } };
 		case 'changeWorkers':
 			return { action: 'changeWorkers', input: toChangeWorkers(input) };
-		case 'undo':
-			return { action: 'undo', input: input ?? null };
 	}
-	const key = movedVocabulary[name];
-	if (!key) return input;
-	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
+	if (!isMoved(name)) return input;
+	const key = moved[name];
+	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
 
-/** A moved action's answer as the tests read it: a status, and the value under its key. */
+/** The status the old address answered a failure with, which the tests still read. */
+function failureStatus(code: string | undefined): number {
+	switch (code) {
+		case 'no_active_worksite':
+		case 'stale_configuration_preview':
+		case 'configuration_resolution_required':
+		case 'merge_drafts_unresolved':
+		case 'merge_stale':
+		case 'undo_expired':
+		case 'import_stale_vocabulary':
+			return 409;
+		case 'worker_not_found':
+			return 404;
+		case 'database':
+		case 'stored_data_invalid':
+		case 'unexpected':
+			return 500;
+		default:
+			return 400;
+	}
+}
+
+/** A moved action's answer as the tests read it: a status, and the value under its key (or directly). */
 function answerOf(
 	name: CallName,
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
-	if (!movedActions.has(name) || status !== 200) return { status, body };
 	const reply = body as { value?: unknown; code?: string; message?: string };
+	if (!isMoved(name) || status !== 200) return { status, body };
 	if ('value' in reply) {
 		switch (name) {
 			case 'createWorker':
@@ -207,15 +204,12 @@ function answerOf(
 				return { status: 200, body: { workerId: reply.value } };
 			case 'changeWorkers':
 				return { status: 200, body: {} };
-			case 'importWorkers':
-			case 'undo':
-				return { status: 200, body: reply.value };
 		}
-		const key = movedVocabulary[name]!;
-		return { status: 200, body: { [key]: reply.value } };
+		const key = moved[name];
+		return { status: 200, body: key ? { [key]: reply.value } : reply.value };
 	}
 	return {
-		status: errorStatusFor(reply.code),
+		status: failureStatus(reply.code),
 		body: { message: reply.message }
 	};
 }
@@ -249,7 +243,7 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
 	if (!calls[name].startsWith(`${request.method()} `)) return false;
 	if (!pattern([name], id).test(request.url())) return false;
-	if (!movedActions.has(name)) return true;
+	if (!isMoved(name)) return true;
 	const parsed = JSON.parse(request.postData() ?? '{}') as { action?: unknown; input?: unknown };
 	if (parsed?.action !== name) return false;
 	if (!id) return true;
@@ -285,7 +279,7 @@ export async function call(
 		data: bodyOf(name, input, options),
 		headers: options.headers
 	});
-	if (!movedActions.has(name)) return response;
+	if (!isMoved(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
@@ -363,7 +357,7 @@ export function failNext(
 	return onCall(page, name, (route) => {
 		if (failed) return route.fallback();
 		failed = true;
-		if (movedActions.has(name)) {
+		if (isMoved(name)) {
 			return route.fulfill({
 				status: 200,
 				json: { code: code ?? 'unexpected', message: message ?? 'Injected failure' }

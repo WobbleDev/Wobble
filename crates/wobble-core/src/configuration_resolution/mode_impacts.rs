@@ -46,12 +46,9 @@ pub struct ModeImpact {
 }
 
 /// The acknowledgement of one Attribute's mode change that trims held answers.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ModeChangeResolution {
     pub attribute_id: String,
 }
@@ -258,7 +255,7 @@ pub fn compute_mode_impacts(
 pub(crate) fn acknowledge_mode_changes(
     impacts: &[ModeImpact],
     acknowledgements: &[ModeChangeResolution],
-) -> std::result::Result<(), ResolutionRefusal> {
+) -> Result<()> {
     let mut acknowledged: HashSet<&str> = HashSet::new();
     for acknowledgement in acknowledgements {
         let attribute = acknowledgement.attribute_id.as_str();

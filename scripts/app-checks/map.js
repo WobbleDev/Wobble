@@ -57,7 +57,7 @@ export async function page(check, config) {
 			kind: 'category',
 			options: values.map((value) => ({ id: `${id}~${value}`, value }))
 		}));
-		await api('saveAttributes', definitions, worksite.id);
+		await api('saveAttributes', { attributes: definitions }, worksite.id);
 		const [department, role] = definitions;
 		const assessments = ['Unassessed', 'Supporter', 'Leader'];
 		const ids = [];

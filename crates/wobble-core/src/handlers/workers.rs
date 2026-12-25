@@ -53,11 +53,6 @@ fn no_active_worksite() -> Failure {
     Failure::new("no_active_worksite", "There is no Active Worksite.")
 }
 
-/// The Worksite a save works on; `actions.rs` has already refused a save without one.
-fn active<'a>(ctx: &'a Ctx) -> Answer<&'a Worksite> {
-    ctx.worksite.as_ref().ok_or_else(no_active_worksite)
-}
-
 /// Input for `createWorker`. When all optional fields are omitted, creates an Unassessed
 /// Worker with empty defaults for every configured Attribute.
 #[derive(Deserialize)]
@@ -270,7 +265,7 @@ fn create_result(result: WorkerCreateResult) -> Answer<Worker> {
 }
 
 pub(crate) fn create_worker(ctx: &Ctx, input: CreateWorker) -> Answer<Worker> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     let attributes = get_worker_attributes(ctx.db.conn(), &Some(worksite.clone()))?;
     let definition_values = attribute_definition_values(&attributes)?;
     let attributes_value = match input.attributes {
@@ -309,7 +304,7 @@ pub(crate) fn create_worker(ctx: &Ctx, input: CreateWorker) -> Answer<Worker> {
 }
 
 pub(crate) fn save_worker(ctx: &Ctx, input: SaveWorker) -> Answer<Worker> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     let attributes = get_worker_attributes(ctx.db.conn(), &Some(worksite.clone()))?;
     let definition_values = attribute_definition_values(&attributes)?;
     let notes = serde_json::to_value(input.notes).map_err(crate::Error::from)?;
@@ -508,12 +503,12 @@ fn apply_change(
 }
 
 pub(crate) fn edit_worker(ctx: &Ctx, input: EditWorker) -> Answer<Worker> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     apply_change(ctx.db.conn(), worksite, &input.id, input.change, &ctx.ids)
 }
 
 pub(crate) fn delete_worker(ctx: &Ctx, input: DeleteWorker) -> Answer<String> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     if !service::delete_worker(ctx.db.conn(), Some(worksite), &input.id)? {
         return Err(worker_not_found());
     }
@@ -521,7 +516,7 @@ pub(crate) fn delete_worker(ctx: &Ctx, input: DeleteWorker) -> Answer<String> {
 }
 
 pub(crate) fn change_workers(ctx: &Ctx, input: ChangeWorkers) -> Answer<()> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     for entry in input.changes {
         // Undo restores or keeps each Worker on its own.
         edits::part(ctx.db.conn())?;
@@ -540,7 +535,7 @@ pub(crate) fn change_workers(ctx: &Ctx, input: ChangeWorkers) -> Answer<()> {
 }
 
 pub(crate) fn import_workers(ctx: &Ctx, input: ImportWorkers) -> Answer<ImportReply> {
-    let worksite = active(ctx)?;
+    let worksite = ctx.active()?;
     if input.contacts.is_empty() {
         return Err(invalid_worker(INVALID_IMPORT_MESSAGE));
     }

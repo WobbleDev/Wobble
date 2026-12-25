@@ -6,21 +6,13 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scriptFetch } from '#lib/testing/http.ts';
-import {
-	attributeWrites,
-	deleteWorksite,
-	previewConfiguration,
-	saveAttributes,
-	saveWorksiteName,
-	suggestAbbreviations
-} from './configuration-api.ts';
+import { attributeWrites, deleteWorksite, saveWorksiteName } from './configuration-api.ts';
 import {
 	decodeDraft,
 	deleteWorkerDraft,
 	getWorkerDraft,
 	saveWorkerDraft
 } from './worker-drafts-api.ts';
-import { mergeWorkers, previewWorkerMerge } from './worker-merge-api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -72,29 +64,6 @@ const cases: Case[] = [
 		refused: 'Could not discard the draft (HTTP 500).'
 	},
 	{
-		name: 'saveAttributes',
-		call: () =>
-			saveAttributes([
-				{
-					id: 'dept',
-					name: 'Department',
-					kind: 'category',
-					answers: [{ id: 'front', value: 'Front' }]
-				}
-			]),
-		method: 'PUT',
-		path: '/api/attributes',
-		body: [
-			{
-				id: 'dept',
-				name: 'Department',
-				kind: 'category',
-				options: [{ id: 'front', value: 'Front' }]
-			}
-		],
-		refused: 'Could not save attributes (HTTP 500).'
-	},
-	{
 		name: 'deleteWorksite',
 		call: () => deleteWorksite(),
 		method: 'DELETE',
@@ -109,44 +78,6 @@ const cases: Case[] = [
 		path: '/api/worksite',
 		body: { name: 'Harbour Depot' },
 		refused: 'Could not save the worksite name (HTTP 500).'
-	},
-	{
-		name: 'previewConfiguration',
-		call: () => previewConfiguration({ attributes: [], agitations: [], languages: [] }),
-		method: 'POST',
-		path: '/api/configuration/preview',
-		body: { attributes: [], agitations: [], languages: [] },
-		refused: 'Could not check these changes (HTTP 500).'
-	},
-	{
-		name: 'suggestAbbreviations',
-		call: () => suggestAbbreviations({ attributes: [], agitations: [], languages: [] }),
-		method: 'POST',
-		path: '/api/configuration/abbreviations',
-		body: { attributes: [], agitations: [], languages: [] },
-		refused: 'Could not suggest Abbreviations (HTTP 500).'
-	},
-	{
-		name: 'previewWorkerMerge',
-		call: () => previewWorkerMerge('w1', 'w2'),
-		method: 'POST',
-		path: '/api/worker-merge/preview',
-		body: { survivorId: 'w1', absorbedId: 'w2' },
-		refused: 'Could not preview the merge (HTTP 500).'
-	},
-	{
-		name: 'mergeWorkers',
-		call: () =>
-			mergeWorkers('w1', 'w2', 'digest', { scalars: { email: 'absorbed' }, attributes: {} }),
-		method: 'POST',
-		path: '/api/worker-merge',
-		body: {
-			survivorId: 'w1',
-			absorbedId: 'w2',
-			readSet: 'digest',
-			decisions: { scalars: { email: 'absorbed' }, attributes: {} }
-		},
-		refused: 'Could not merge the workers (HTTP 500).'
 	}
 ];
 
@@ -225,15 +156,5 @@ describe('attributeWrites', () => {
 			}
 		]);
 		expect(attributeWrites([])).toEqual([]);
-	});
-});
-
-describe('merge replies', () => {
-	it('hands back the core reply as it came, undecoded, with the edit number', async () => {
-		const reply = { survivorId: 'w1' };
-		scriptFetch({ 'POST /api/worker-merge': () => ({ body: reply }) });
-		await expect(
-			mergeWorkers('w1', 'w2', 'digest', { scalars: {}, attributes: {} })
-		).resolves.toEqual({ ...reply, edit: null });
 	});
 });

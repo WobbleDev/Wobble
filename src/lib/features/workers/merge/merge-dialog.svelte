@@ -7,11 +7,8 @@
 	import { untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import {
-		mergeWorkers,
-		previewWorkerMerge,
-		type MergeChoice
-	} from '#lib/client/worker-merge-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
+	import type { MergeChoice } from '#lib/client/generated/MergeChoice.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
@@ -42,8 +39,8 @@
 
 	const model = createMergeModel(
 		{
-			preview: previewWorkerMerge,
-			merge: mergeWorkers,
+			preview: core.previewMerge,
+			merge: core.mergeWorkers,
 			refresh: () => activeWorksite.refresh(),
 			copy: {
 				failed: m.workers_merge_failed(),

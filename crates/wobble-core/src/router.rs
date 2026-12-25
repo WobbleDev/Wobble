@@ -6,8 +6,7 @@ use serde_json::{json, Value};
 use crate::db::Db;
 use crate::handle::{Request, Response};
 use crate::handlers::{
-    attributes, auto_backup, backup, configuration, data, datasets, drafts, runtime, settings,
-    views, worker_merge, worksite,
+    auto_backup, backup, data, datasets, drafts, runtime, settings, views, worksite,
 };
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
@@ -48,19 +47,6 @@ pub(crate) fn dispatch_keyed(
             worksite::put_worksite(db, request)
         }),
         ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
-        ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
-            attributes::put_attributes(db, request, id_source)
-        }),
-        ("POST", "/api/configuration/preview") => {
-            configuration::post_configuration_preview(db, request)
-        }
-        ("POST", "/api/configuration/abbreviations") => {
-            configuration::post_configuration_abbreviations(db, request)
-        }
-        ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
-        ("POST", "/api/worker-merge") => edits::save(db, request_locale(request), || {
-            worker_merge::post_merge(db, request, id_source)
-        }),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/views") => views::get_views(db, request),
         ("POST", "/api/views") => edits::save(db, request_locale(request), || {
@@ -169,7 +155,6 @@ mod tests {
 
         for (method, path) in [
             ("POST", "/api/runtime"),
-            ("GET", "/api/attributes"),
             ("DELETE", "/api/worksite/active"),
             ("PATCH", "/api/settings"),
             ("GET", "/api/settings/extra"),

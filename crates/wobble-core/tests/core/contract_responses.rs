@@ -119,35 +119,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     record("GET", "/api/sync/status", Some(&worksite_id), None);
     record("GET", "/api/sync/account", None, None);
     record("GET", "/api/worker-drafts/new", Some(&worksite_id), None);
-    // Setup, not examples: Agitations, Languages, Workers and Undo are actions, which this file
-    // does not record.
-    for (path, body) in [
-        ("/api/agitations", json!({ "text": "Scheduling" })),
-        ("/api/languages", json!({ "name": "Spanish" })),
-    ] {
-        let request = request("POST", path, Some(&worksite_id), Some(body));
-        wobble_core::actions::fixtures::dispatch(&db, &request, &ids);
-    }
-    record(
-        "POST",
-        "/api/configuration/preview",
-        Some(&worksite_id),
-        Some(json!({
-            "attributes": [],
-            "agitations": [],
-            "languages": []
-        })),
-    );
-    record(
-        "POST",
-        "/api/configuration/abbreviations",
-        Some(&worksite_id),
-        Some(json!({
-            "attributes": [],
-            "agitations": [],
-            "languages": []
-        })),
-    );
     record(
         "POST",
         "/api/erase",

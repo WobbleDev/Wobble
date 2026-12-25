@@ -1,5 +1,5 @@
 //! For tests that build their data through `router::dispatch`: the same request, with the
-//! moved Agitation, Language, Worker and Undo addresses answered by their actions.
+//! moved addresses answered by their actions. It only translates: every refusal is an action's.
 
 use serde_json::{json, Value};
 
@@ -33,16 +33,30 @@ fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Res
             headers: edit_headers(edit),
             body: body(value),
         },
-        Reply::Failed(failure) => Response {
-            status: match failure.code {
-                "worker_not_found" => 404,
-                "no_active_worksite" | "undo_expired" | "import_stale_vocabulary" => 409,
-                "database" | "stored_data_invalid" | "unexpected" => 500,
-                _ => 400,
-            },
-            headers: Vec::new(),
-            body: json!({ "message": failure.message, "code": failure.code }),
-        },
+        Reply::Failed(failure) => {
+            let mut body = json!({ "message": failure.message, "code": failure.code });
+            if let (Some(Value::Object(details)), Some(map)) =
+                (failure.details, body.as_object_mut())
+            {
+                map.extend(details);
+            }
+            Response {
+                status: match failure.code {
+                    "worker_not_found" => 404,
+                    "no_active_worksite"
+                    | "undo_expired"
+                    | "import_stale_vocabulary"
+                    | "stale_configuration_preview"
+                    | "configuration_resolution_required"
+                    | "merge_drafts_unresolved"
+                    | "merge_stale" => 409,
+                    "database" | "stored_data_invalid" | "unexpected" => 500,
+                    _ => 400,
+                },
+                headers: Vec::new(),
+                body,
+            }
+        }
     }
 }
 
@@ -138,6 +152,27 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
                 body = json!({ "changes": changes });
             }
             return respond(run("changeWorkers", body), 200, |_| json!({}));
+        }
+        ("PUT", "/api/attributes", _) => {
+            let reply = if body.is_array() {
+                run("saveAttributes", json!({ "attributes": body }))
+            } else {
+                run("saveConfiguration", body)
+            };
+            return respond(reply, 200, |value| json!({ "attributes": value }));
+        }
+        ("POST", "/api/configuration/preview", _) => {
+            return respond(run("previewConfiguration", body), 200, |value| value);
+        }
+        ("POST", "/api/configuration/abbreviations", _) => {
+            let reply = run("suggestAbbreviations", body);
+            return respond(reply, 200, |value| json!({ "abbreviations": value }));
+        }
+        ("POST", "/api/worker-merge/preview", _) => {
+            return respond(run("previewMerge", body), 200, |value| value);
+        }
+        ("POST", "/api/worker-merge", _) => {
+            return respond(run("mergeWorkers", body), 200, |value| value);
         }
         ("PUT", _, Some(id)) => {
             if let Some(obj) = body.as_object_mut() {
