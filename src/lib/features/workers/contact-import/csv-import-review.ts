@@ -203,7 +203,7 @@ export type DiagnosticLabels = {
 	columns: Record<Exclude<ImportProblemColumn, 'attribute'>, string>;
 	/** An Attribute's name, for the column of a cell problem. */
 	attributeName: (attributeId: string) => string;
-	problems: Record<ImportProblemCode, string | ((column: string) => string)>;
+	problems: Record<ImportProblemCode, string>;
 };
 
 /** One line of the problems download. It has no field for a cell value. */
@@ -214,18 +214,14 @@ export function diagnosticEntries(
 	labels: DiagnosticLabels
 ): DiagnosticEntry[] {
 	return rows.flatMap((row) =>
-		row.problems.map((problem) => {
-			const column =
+		row.problems.map((problem) => ({
+			row: row.rowNumber,
+			column:
 				problem.column === 'attribute'
 					? labels.attributeName(problem.attributeId ?? '')
-					: labels.columns[problem.column];
-			const label = labels.problems[problem.code];
-			return {
-				row: row.rowNumber,
-				column,
-				problem: typeof label === 'function' ? label(column) : label
-			};
-		})
+					: labels.columns[problem.column],
+			problem: labels.problems[problem.code]
+		}))
 	);
 }
 

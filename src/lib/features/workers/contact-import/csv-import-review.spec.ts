@@ -27,7 +27,7 @@ const labels: DiagnosticLabels = {
 		trailing_backslash: 'Trailing backslash',
 		invalid_escape: 'Invalid escape',
 		empty_path_segment: 'Empty path step',
-		text_too_long: (column) => `${column} must be 200 characters or fewer.`
+		text_too_long: 'Longer than 200 characters'
 	}
 };
 
@@ -259,9 +259,7 @@ describe('text Attribute cells in the review', () => {
 		});
 
 		const csv = diagnosticsCsv(rows, labels);
-		expect(csv).toContain(
-			'3,Attribute nickname,Attribute nickname must be 200 characters or fewer.'
-		);
+		expect(csv).toContain('3,Attribute nickname,Longer than 200 characters');
 		expect(csv).not.toContain(overLong);
 	});
 });

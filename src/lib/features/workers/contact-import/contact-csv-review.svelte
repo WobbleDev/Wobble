@@ -94,13 +94,14 @@
 		rows.filter((row) => row.duplicates.length > 0 && row.decisions.duplicate === undefined).length
 	);
 
-	const cellProblemLabels: Record<Exclude<CellProblem['code'], 'text_too_long'>, () => string> = {
+	const cellProblemLabels: Record<CellProblem['code'], () => string> = {
 		unknown_value: () => m.workers_import_problem_unknown_value(),
 		ambiguous_value: () => m.workers_import_problem_ambiguous_value(),
 		select_mode: () => m.workers_import_problem_select_mode(),
 		trailing_backslash: () => m.workers_import_problem_trailing_backslash(),
 		invalid_escape: () => m.workers_import_problem_invalid_escape(),
-		empty_path_segment: () => m.workers_import_problem_empty_path_segment()
+		empty_path_segment: () => m.workers_import_problem_empty_path_segment(),
+		text_too_long: () => m.workers_import_problem_text_too_long({ max: TEXT_ATTRIBUTE_MAX_CHARS })
 	};
 	const reasonLabels: Record<DuplicateReason, () => string> = {
 		phone: () => m.workers_import_reason_phone(),
@@ -110,27 +111,23 @@
 
 	function cellProblemLine(attributeId: string, problem: CellProblem) {
 		const attribute = attributeName(attributeId);
-		if (problem.code === 'text_too_long') {
-			return m.workers_text_too_long({ field: attribute, max: TEXT_ATTRIBUTE_MAX_CHARS });
-		}
 		const label = cellProblemLabels[problem.code]();
 		return problem.text
 			? m.workers_import_cell_problem_text({ attribute, text: problem.text, problem: label })
 			: m.workers_import_cell_problem({ attribute, problem: label });
 	}
 
-	function answersLine(row: ReviewRow) {
-		return row.attributes.flatMap((entry) => {
-			if (entry.reading.text !== undefined) {
-				return [`${attributeName(entry.attributeId)}: ${entry.reading.text}`];
-			}
-			if (entry.reading.ids.length === 0) return [];
-			const attribute = attributes.find((candidate) => candidate.id === entry.attributeId);
-			const labels = entry.reading.ids.map((id) =>
-				attribute ? answerDisplayLabel(attribute.answers, id) : id
-			);
-			return [`${attributeName(entry.attributeId)}: ${formatList(labels)}`];
-		});
+	function answerLines(row: ReviewRow) {
+		return row.attributes
+			.filter(({ reading }) => reading.text !== undefined || reading.ids.length > 0)
+			.map(({ attributeId, reading }) => {
+				const attribute = attributes.find((candidate) => candidate.id === attributeId);
+				const labels = reading.ids.map((id) =>
+					attribute ? answerDisplayLabel(attribute.answers, id) : id
+				);
+				const held = reading.text ?? formatList(labels);
+				return { attributeId, line: `${attributeName(attributeId)}: ${held}` };
+			});
 	}
 
 	const phoneProblemRowNumbers = $derived(
@@ -343,8 +340,9 @@
 						<Table.Cell>{row.email || '—'}</Table.Cell>
 						{#if showAttributes}
 							<Table.Cell>
-								{#each answersLine(row) as line (line)}
-									<p>{line}</p>
+								{#each answerLines(row) as { attributeId, line } (attributeId)}
+									<!-- A long text wraps, so the row's status stays in reach. -->
+									<p class="max-w-80 wrap-anywhere whitespace-normal">{line}</p>
 								{:else}
 									—
 								{/each}

@@ -157,8 +157,7 @@
 					trailing_backslash: m.workers_import_problem_trailing_backslash(),
 					invalid_escape: m.workers_import_problem_invalid_escape(),
 					empty_path_segment: m.workers_import_problem_empty_path_segment(),
-					text_too_long: (column) =>
-						m.workers_text_too_long({ field: column, max: TEXT_ATTRIBUTE_MAX_CHARS })
+					text_too_long: m.workers_import_problem_text_too_long({ max: TEXT_ATTRIBUTE_MAX_CHARS })
 				}
 			})
 		);

@@ -244,6 +244,7 @@ test('a text Attribute imports commas, quotes, line breaks and accents, and flag
 	expect(saved.ok(), await saved.text()).toBeTruthy();
 
 	const overLong = 'x'.repeat(201);
+	const longest = 'é'.repeat(200);
 	const importer = await openImporter(page);
 	await importer.getByLabel('CSV file').setInputFiles({
 		name: 'text-attribute.csv',
@@ -252,7 +253,8 @@ test('a text Attribute imports commas, quotes, line breaks and accents, and flag
 			'Name,Nickname\n' +
 				'Worker Alpha,"Café, ""el jefe""\nsegunda línea"\n' +
 				`Worker Beta,${overLong}\n` +
-				'Worker Gamma,\n'
+				'Worker Gamma,\n' +
+				`Worker Delta,${longest}\n`
 		)
 	});
 
@@ -269,18 +271,24 @@ test('a text Attribute imports commas, quotes, line breaks and accents, and flag
 	const row2 = importer.locator('tr[data-csv-row="2"]');
 	await expect(row2).toContainText('Nickname: Café, "el jefe" segunda línea');
 	await expect(row2).toContainText('Ready');
+	// The longest text wraps, so nothing pushes the status out of the dialog.
+	await expect(importer.locator('tr[data-csv-row="5"]')).toContainText(longest);
+	const table = importer.locator('[data-slot="table"]');
+	expect(
+		await table.evaluate((node) => node.scrollWidth - node.parentElement!.clientWidth)
+	).toBeLessThanOrEqual(0);
 
 	// An over-long cell goes to review with the 200-character message and is never cut silently.
 	const row3 = importer.locator('tr[data-csv-row="3"]');
 	await expect(row3).toContainText('Needs a decision');
-	await expect(row3).toContainText('Nickname must be 200 characters or fewer.');
+	await expect(row3).toContainText('Nickname: Longer than 200 characters');
 	await expect(importer.getByRole('button', { name: /Import \d+ contacts?/ })).toBeDisabled();
 
 	await row3.getByRole('button', { name: 'Leave out, CSV row 3' }).click();
 	await expect(row3).toContainText('Ready, some answers left out');
-	await importer.getByRole('button', { name: 'Import 3 contacts' }).click();
+	await importer.getByRole('button', { name: 'Import 4 contacts' }).click();
 	await expect(importer.getByRole('status').filter({ hasText: 'Imported' })).toContainText(
-		'Imported 3 contacts.'
+		'Imported 4 contacts.'
 	);
 
 	const { body: dataset } = await callInPage<{
@@ -292,6 +300,7 @@ test('a text Attribute imports commas, quotes, line breaks and accents, and flag
 	expect(stored).toEqual({
 		'Worker Alpha': 'Café, "el jefe" segunda línea',
 		'Worker Beta': '',
-		'Worker Gamma': ''
+		'Worker Gamma': '',
+		'Worker Delta': longest
 	});
 });

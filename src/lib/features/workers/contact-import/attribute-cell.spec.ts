@@ -270,6 +270,9 @@ describe('reading a cell against a text Attribute', () => {
 			problems: []
 		});
 
+		// Counted as the core counts, not in UTF-16 halves.
+		expect(readAttributeCell('🙂'.repeat(200), nickname).problems).toEqual([]);
+
 		const over = 'é'.repeat(201);
 		expect(readAttributeCell(over, nickname)).toEqual({
 			ids: [],

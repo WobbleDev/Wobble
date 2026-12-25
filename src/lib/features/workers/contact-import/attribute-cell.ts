@@ -14,6 +14,8 @@
  * Choices beyond that block: a nested path is its steps joined by `>` (\> is a literal
  * `>`); a backslash before any other character is an error; the cell is read whole, so one
  * error refuses the cell and imports nothing from it; a blank cell is no answers.
+ *
+ * A text Attribute's cell has no grammar: it is one line, as written.
  */
 import {
 	TEXT_ATTRIBUTE_MAX_CHARS,
@@ -21,24 +23,9 @@ import {
 } from '#lib/domain-vocabulary.ts';
 import { resolveIds, shapeValue } from '#lib/shared/workers/select-mode.ts';
 
-const LINE_BREAK_CHARS = new Set(['\n', '\r', '\u000b', '\u000c', '\u0085', '\u2028', '\u2029']);
-
-/** `text` as one trimmed line: each run of line breaks becomes a space, matching core `one_line`. */
-function normalizeTextCell(text: string): string {
-	const lines: string[] = [];
-	let current = '';
-	for (const char of text) {
-		if (LINE_BREAK_CHARS.has(char)) {
-			if (current.length > 0) {
-				lines.push(current);
-				current = '';
-			}
-		} else {
-			current += char;
-		}
-	}
-	if (current.length > 0) lines.push(current);
-	return lines.join(' ').trim();
+/** `text` as one trimmed line, as the core stores it (`one_line` in `attribute_text.rs`). */
+function oneLine(text: string): string {
+	return text.replace(/[\n\r\v\f\u0085\u2028\u2029]+/g, ' ').trim();
 }
 
 /** One token: its one-based position in the cell, and its path steps (none when empty). */
@@ -107,7 +94,7 @@ export type CellProblemCode =
 	| 'ambiguous_value'
 	/** The answers named cannot be held together under the Attribute's select modes. */
 	| 'select_mode'
-	/** A text Attribute's cell exceeds TEXT_ATTRIBUTE_MAX_CHARS characters. */
+	/** A text Attribute's cell is longer than the Attribute holds. */
 	| 'text_too_long';
 
 /**
@@ -119,7 +106,7 @@ export type CellProblem = { code: CellProblemCode; position?: number; text?: str
 export type AttributeCellReading = {
 	/** The answer ids the cell names that are fine to import, in cell order. */
 	ids: string[];
-	/** The normalized text a text Attribute cell holds when fine to import. */
+	/** The line a text Attribute's cell holds, when there is one that is fine to import. */
 	text?: string;
 	/** Positions of empty tokens: no answer there. */
 	emptyPositions: number[];
@@ -135,12 +122,14 @@ export function readAttributeCell(
 	attribute: WorkerAttributeDefinition
 ): AttributeCellReading {
 	if (attribute.kind === 'text') {
-		const line = normalizeTextCell(cell);
-		if (line === '') return { ids: [], emptyPositions: [], problems: [] };
-		if ([...line].length > TEXT_ATTRIBUTE_MAX_CHARS) {
-			return { ids: [], emptyPositions: [], problems: [{ code: 'text_too_long' }] };
+		const text = oneLine(cell);
+		const nothing = { ids: [], emptyPositions: [], problems: [] };
+		if (text === '') return nothing;
+		// Refused, never cut.
+		if ([...text].length > TEXT_ATTRIBUTE_MAX_CHARS) {
+			return { ...nothing, problems: [{ code: 'text_too_long' }] };
 		}
-		return { ids: [], text: line, emptyPositions: [], problems: [] };
+		return { ...nothing, text };
 	}
 
 	const parsed = parseAttributeCell(cell);

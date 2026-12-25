@@ -343,6 +343,7 @@
 	"workers_import_problem_trailing_backslash": "Ends with a backslash",
 	"workers_import_problem_invalid_escape": "Backslash before another character",
 	"workers_import_problem_empty_path_segment": "Empty step in a path",
+	"workers_import_problem_text_too_long": "Longer than {max} characters",
 	"workers_import_problem_possible_duplicate": "Possible duplicate",
 	"workers_import_cell_problem": "{attribute}: {problem}",
 	"workers_import_cell_problem_text": "{attribute}: {text}, {problem}",
