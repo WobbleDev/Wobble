@@ -11,30 +11,18 @@ pub(super) fn fingerprint(input: &str) -> String {
     format!("{hash:016x}")
 }
 
-pub(super) fn refusal(
-    code: &'static str,
-    status: u16,
-    message: impl Into<String>,
-) -> ResolutionRefusal {
-    ResolutionRefusal {
-        code,
-        status,
-        message: message.into(),
-    }
-}
-
-pub(super) fn stale() -> ResolutionRefusal {
-    refusal(
+/// A stale, incomplete or invalid plan. The caller's transaction rolls back, so nothing is saved.
+pub(super) fn stale() -> Error {
+    Error::coded(
         "stale_configuration_preview",
-        409,
         "This Configuration preview is stale; nothing was saved. Review the changes again.",
     )
 }
 
-pub(super) fn missing_resolution(message: impl Into<String>) -> ResolutionRefusal {
-    refusal("configuration_resolution_required", 409, message)
+pub(super) fn missing_resolution(message: impl Into<String>) -> Error {
+    Error::coded("configuration_resolution_required", message)
 }
 
-pub(super) fn invalid_replacement(message: impl Into<String>) -> ResolutionRefusal {
-    refusal("configuration_replacement_invalid", 400, message)
+pub(super) fn invalid_replacement(message: impl Into<String>) -> Error {
+    Error::coded("configuration_replacement_invalid", message)
 }
