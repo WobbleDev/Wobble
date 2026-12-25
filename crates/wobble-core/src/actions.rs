@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::handle;
-use crate::handlers::{data, vocabulary};
+use crate::handlers::{attributes, configuration, data, drafts, views, vocabulary, worker_merge};
 use crate::id::IdSource;
 use crate::key::Secret;
 use crate::request_worksite::resolve_named_worksite;
@@ -40,6 +40,25 @@ fn actions(a: &mut impl Actions) {
     a.read("listLanguages", vocabulary::list_languages);
     a.save("addLanguage", vocabulary::add_language);
     a.save("saveLanguages", vocabulary::save_languages);
+    a.read("readDraft", drafts::read_draft);
+    a.change("saveDraft", drafts::save_draft);
+    a.change("deleteDraft", drafts::delete_draft);
+    a.read("listViews", views::list_views);
+    a.save("createView", views::create_view);
+    a.save("changeView", views::change_view);
+    a.save("deleteView", views::delete_view);
+    a.save("saveAttributes", attributes::save_attributes);
+    a.save("saveConfiguration", attributes::save_configuration);
+    a.change(
+        "previewConfiguration",
+        configuration::preview_configuration_action,
+    );
+    a.change(
+        "suggestAbbreviations",
+        configuration::suggest_abbreviations_action,
+    );
+    a.change("previewMerge", worker_merge::preview_merge_action);
+    a.save("mergeWorkers", worker_merge::merge_workers);
 }
 
 #[cfg(not(feature = "ts"))]
@@ -89,6 +108,15 @@ pub(crate) struct Ctx<'a> {
     /// The language the organizer is writing in, "en" when the call names none.
     pub locale: String,
     pub ids: Ids<'a>,
+}
+
+impl Ctx<'_> {
+    /// The Active Worksite, or the refusal of a call that has none.
+    pub(crate) fn active(&self) -> Answer<&Worksite> {
+        self.worksite
+            .as_ref()
+            .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
+    }
 }
 
 /// The host's ids, sized so that they pass to the persistence functions.
@@ -433,12 +461,7 @@ impl Actions for Dispatch<'_> {
             return;
         }
         let done = self.context(false).and_then(|ctx| {
-            if ctx.worksite.is_none() {
-                return Err(Failure::new(
-                    "no_active_worksite",
-                    "There is no Active Worksite.",
-                ));
-            }
+            ctx.active()?;
             let input = input(&self.call)?;
             edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });

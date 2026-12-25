@@ -3,25 +3,32 @@ import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError, readErrorCode } from './api-error.ts';
 import { isTauriTransport } from './transport.ts';
 
+/** Optional per-call overrides. `worksite` pins the call to a specific Active Worksite (or none). */
+export type CallOptions = { worksite?: string | null };
+
 /**
  * Runs one action of the core: over the `call` command in the desktop shell, and over
  * `POST /call` on the dev shim. The typed list of actions is `generated/core.ts`.
  *
  * A refusal or failure throws an `ApiError` with the core's code and message.
  */
-export async function call<T>(action: string, input: unknown): Promise<T> {
-	return (await save<T>(action, input)).value;
+export async function call<T>(action: string, input: unknown, options?: CallOptions): Promise<T> {
+	return (await save<T>(action, input, options)).value;
 }
 
 /** What a save answers: its value, and the number Undo takes, or null if there is no Undo. */
 export type Saved<T> = { value: T; edit: number | null };
 
 /** `call` for a save, which also answers the edit's number. */
-export async function save<T>(action: string, input: unknown): Promise<Saved<T>> {
+export async function save<T>(
+	action: string,
+	input: unknown,
+	options?: CallOptions
+): Promise<Saved<T>> {
 	const request = {
 		action,
 		input,
-		worksite: readStoredActiveWorksiteId(),
+		worksite: options && 'worksite' in options ? options.worksite : readStoredActiveWorksiteId(),
 		locale: appliedLocale()
 	};
 	const reply = isTauriTransport() ? await invokeCall(request) : await postCall(request);

@@ -124,7 +124,7 @@ test('partial configuration saves retry only unsaved sections', async ({ page })
 
 	await onCall(page, 'saveAttributes', async (route) => {
 		attributeWrites += 1;
-		await route.fulfill({ status: 200, json: { attributes: [] } });
+		await route.fulfill({ status: 200, json: { value: [], edit: null } });
 	});
 	await onCall(page, 'saveAgitations', async (route) => {
 		agitationWrites += 1;
@@ -193,7 +193,7 @@ test('attribute edits made while saving remain unsaved', async ({ page }) => {
 			signalRequestStarted();
 			await responseGate;
 		}
-		await route.fulfill({ status: 200, json: { attributes: [] } });
+		await route.fulfill({ status: 200, json: { value: [], edit: null } });
 	});
 
 	await page.goto('/configuration');

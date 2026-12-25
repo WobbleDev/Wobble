@@ -973,3 +973,73 @@ fn an_unlock_that_needs_recovery_says_so_from_then_on() {
     assert_eq!(status["value"]["state"], json!("failed"), "{status}");
     assert_eq!(status["value"]["recoveryPath"], json!(marker), "{status}");
 }
+
+#[test]
+fn successful_draft_writes_stay_out_of_the_log_while_failures_are_logged_without_content() {
+    let files = Files::new();
+    let path = files.path();
+    let logs = files.0.join("logs");
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("synthetic").unwrap();
+    let mut app = App::open_keyed(&path, Some(&key));
+    app.set_event_log(&logs);
+    let worksite = new_worksite(&app, &ids);
+    let dataset = app.handle(
+        &in_worksite("GET", "/api/dataset", &worksite, json!(null)),
+        &ids,
+    );
+    let mut attributes = serde_json::Map::new();
+    if let Some(defs) = dataset.body["attributes"].as_array() {
+        for def in defs {
+            let id = def["id"].as_str().unwrap().to_owned();
+            let empty = if def["kind"] == "category" {
+                json!("")
+            } else {
+                json!([])
+            };
+            attributes.insert(id, empty);
+        }
+    }
+    let secret = "Zed Draft Secret";
+    let valid_update = json!({
+        "name": secret,
+        "email": "",
+        "phone": "",
+        "assessment": "Unassessed",
+        "attributes": Value::Object(attributes),
+        "agitations": [],
+        "languages": [],
+        "relationships": [],
+        "notes": []
+    });
+
+    let log_file = logs.join("wobble.log");
+    let before = std::fs::read_to_string(&log_file).unwrap();
+
+    let draft = |update: &Value| json!({ "id": "new", "update": update, "pendingNote": { "text": secret }, "base": null });
+    for (action, input) in [
+        ("saveDraft", draft(&valid_update)),
+        ("deleteDraft", json!({ "id": "new" })),
+    ] {
+        let reply = call_app(&app, action, input, &ids);
+        assert!(is_done(&reply), "{reply}");
+    }
+
+    assert_eq!(
+        std::fs::read_to_string(&log_file).unwrap(),
+        before,
+        "quiet draft writes should not log"
+    );
+
+    let mut invalid_update = valid_update;
+    invalid_update["assessment"] = json!("Nonsense");
+    let reply = call_app(&app, "saveDraft", draft(&invalid_update), &ids);
+    assert_eq!(reply["code"], json!("invalid_worker"));
+
+    let logged = std::fs::read_to_string(&log_file).unwrap();
+    assert!(
+        logged.contains("WARN action name=saveDraft code=invalid_worker\n"),
+        "{logged}"
+    );
+    assert!(!logged.contains(secret), "{logged}");
+}

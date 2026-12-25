@@ -21,7 +21,7 @@ use crate::worker_draft_persistence::WorkerDraftInput;
 
 use super::holders::read_worker_names;
 use super::refusals::{invalid_replacement, missing_resolution};
-use super::{AttributeMoveResolution, ResolutionRefusal};
+use super::AttributeMoveResolution;
 
 /// One cross-Attribute move detected from a stored Attribute and the proposal. The root is
 /// the branch root, or the promoted answer for a promotion.
@@ -369,7 +369,7 @@ pub fn compute_attribute_move_impacts(
 pub(crate) fn acknowledge_attribute_moves(
     impacts: &[AttributeMoveImpact],
     acknowledgements: &[AttributeMoveResolution],
-) -> std::result::Result<(), ResolutionRefusal> {
+) -> Result<()> {
     let mut acknowledged: HashSet<(&str, &str)> = HashSet::new();
     for acknowledgement in acknowledgements {
         let source = acknowledgement.source_attribute_id.as_str();

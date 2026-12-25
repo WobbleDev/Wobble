@@ -283,6 +283,7 @@ fn an_unresolved_draft_blocks_the_merge() {
         (status, body["code"].as_str()),
         (409, Some("merge_drafts_unresolved"))
     );
+    assert_eq!(body["workerIds"], json!([b]));
     assert!(f.find(&b).is_some());
 }
 
@@ -362,13 +363,23 @@ fn workers_of_another_worksite_or_the_same_worker_are_not_found() {
     assert_eq!(f.preview(&a, "nobody").0, 404);
     let (_, second) = f.call("POST", "/api/worksite", None);
     let other = second["worksite"]["id"].as_str().unwrap().to_owned();
-    let request = request_for(
-        "POST",
-        "/api/worker-merge/preview",
-        &other,
-        Some(json!({ "survivorId": a, "absorbedId": b })),
-    );
-    assert_eq!(dispatch(&f.db, &request, &f.ids).status, 404);
+    let request = |path, body| request_for("POST", path, &other, Some(body));
+    let preview = json!({ "survivorId": a, "absorbedId": b });
+    let there = request("/api/worker-merge/preview", preview.clone());
+    assert_eq!(dispatch(&f.db, &there, &f.ids).status, 404);
+
+    // Once that Worksite is gone neither call falls back to the first one, where the pair is.
+    let read_set = f.preview(&a, &b).1["readSet"].clone();
+    let delete = request_for("DELETE", "/api/worksite", &other, None);
+    assert_eq!(dispatch(&f.db, &delete, &f.ids).status, 200);
+    let merge = json!({
+        "survivorId": a, "absorbedId": b, "readSet": read_set, "decisions": NONE()
+    });
+    for gone in [there, request("/api/worker-merge", merge)] {
+        let refused = dispatch(&f.db, &gone, &f.ids);
+        assert_eq!(refused.body["code"], "no_active_worksite", "{}", gone.path);
+    }
+    assert!(f.find(&b).is_some());
 }
 
 #[test]

@@ -6,8 +6,7 @@ use serde_json::{json, Value};
 use crate::db::Db;
 use crate::handle::{Request, Response};
 use crate::handlers::{
-    attributes, auto_backup, backup, configuration, data, datasets, drafts, runtime, settings,
-    undo, views, worker_merge, workers, worksite,
+    auto_backup, backup, data, datasets, runtime, settings, undo, workers, worksite,
 };
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
@@ -44,19 +43,6 @@ pub(crate) fn dispatch_keyed(
             worksite::put_worksite(db, request)
         }),
         ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
-        ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
-            attributes::put_attributes(db, request, id_source)
-        }),
-        ("POST", "/api/configuration/preview") => {
-            configuration::post_configuration_preview(db, request)
-        }
-        ("POST", "/api/configuration/abbreviations") => {
-            configuration::post_configuration_abbreviations(db, request)
-        }
-        ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
-        ("POST", "/api/worker-merge") => edits::save(db, request_locale(request), || {
-            worker_merge::post_merge(db, request, id_source)
-        }),
         ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
             workers::post_worker(db, request, id_source)
         }),
@@ -65,10 +51,6 @@ pub(crate) fn dispatch_keyed(
         }),
         ("POST", "/api/undo") => undo::post_undo(db, request),
         ("GET", "/api/dataset") => datasets::get_dataset(db, request),
-        ("GET", "/api/views") => views::get_views(db, request),
-        ("POST", "/api/views") => edits::save(db, request_locale(request), || {
-            views::post_view(db, request, id_source)
-        }),
         ("GET", "/api/runtime") => runtime::get_runtime(db),
         ("GET", "/api/settings") => settings::get_settings(db),
         ("PUT", "/api/settings") => settings::put_settings(db, request),
@@ -78,52 +60,24 @@ pub(crate) fn dispatch_keyed(
         ("PUT", "/api/auto-backup") => auto_backup::put_auto_backup(db, request),
         ("POST", "/api/auto-backup/run") => auto_backup::post_run(db, request, secret),
         ("GET", "/api/data-file") => data::get_data_file(db),
-        (method, path) => {
-            // The dynamic routes, both keyed by a Worker id.
-            if let Some(worker_id) = path
-                .strip_prefix("/api/worker-drafts/")
-                .filter(|worker_id| !worker_id.is_empty())
-            {
-                match method {
-                    "GET" => drafts::get_worker_draft_route(db, request, worker_id),
-                    "PUT" => drafts::put_worker_draft_route(db, request, worker_id),
-                    "DELETE" => drafts::delete_worker_draft_route(db, request, worker_id),
-                    _ => return json_response(501, json!({ "message": "Not implemented." })),
-                }
-            } else if let Some(view_id) = path
-                .strip_prefix("/api/views/")
-                .filter(|view_id| !view_id.is_empty())
-            {
-                match method {
-                    "PUT" => edits::save(db, request_locale(request), || {
-                        views::put_view(db, request, view_id)
-                    }),
-                    "DELETE" => edits::save(db, request_locale(request), || {
-                        views::delete_view_route(db, request, view_id)
-                    }),
-                    _ => return json_response(501, json!({ "message": "Not implemented." })),
-                }
-            } else {
-                match path
-                    .strip_prefix("/api/workers/")
-                    .filter(|worker_id| !worker_id.is_empty())
-                {
-                    Some(worker_id) => match method {
-                        "PUT" => edits::save(db, request_locale(request), || {
-                            workers::put_worker(db, request, worker_id)
-                        }),
-                        "PATCH" => edits::save(db, request_locale(request), || {
-                            workers::patch_worker(db, request, worker_id, id_source)
-                        }),
-                        "DELETE" => edits::save(db, request_locale(request), || {
-                            workers::delete_worker_route(db, request, worker_id)
-                        }),
-                        _ => return json_response(501, json!({ "message": "Not implemented." })),
-                    },
-                    None => return json_response(501, json!({ "message": "Not implemented." })),
-                }
-            }
-        }
+        (method, path) => match path
+            .strip_prefix("/api/workers/")
+            .filter(|worker_id| !worker_id.is_empty())
+        {
+            Some(worker_id) => match method {
+                "PUT" => edits::save(db, request_locale(request), || {
+                    workers::put_worker(db, request, worker_id)
+                }),
+                "PATCH" => edits::save(db, request_locale(request), || {
+                    workers::patch_worker(db, request, worker_id, id_source)
+                }),
+                "DELETE" => edits::save(db, request_locale(request), || {
+                    workers::delete_worker_route(db, request, worker_id)
+                }),
+                _ => return json_response(501, json!({ "message": "Not implemented." })),
+            },
+            None => return json_response(501, json!({ "message": "Not implemented." })),
+        },
     };
 
     handled.unwrap_or_else(|error: Error| error_response(&error))
@@ -184,7 +138,7 @@ mod tests {
 
         for (method, path) in [
             ("GET", "/api/workers"),
-            ("GET", "/api/attributes"),
+            ("POST", "/api/runtime"),
             ("DELETE", "/api/worksite/active"),
             ("PATCH", "/api/settings"),
             ("GET", "/api/settings/extra"),

@@ -22,21 +22,20 @@ export const calls = {
 	changeWorkers: 'POST /api/workers/batch',
 	undo: 'POST /api/undo',
 
-	readDraft: 'GET /api/worker-drafts/:id',
-	saveDraft: 'PUT /api/worker-drafts/:id',
-	deleteDraft: 'DELETE /api/worker-drafts/:id',
-	listViews: 'GET /api/views',
-	createView: 'POST /api/views',
-	changeView: 'PUT /api/views/:id',
-	deleteView: 'DELETE /api/views/:id',
+	readDraft: 'POST /call',
+	saveDraft: 'POST /call',
+	deleteDraft: 'POST /call',
+	listViews: 'POST /call',
+	createView: 'POST /call',
+	changeView: 'POST /call',
+	deleteView: 'POST /call',
 
-	saveAttributes: 'PUT /api/attributes',
-	// The same address as `saveAttributes`, sent the resolutions too.
-	saveConfiguration: 'PUT /api/attributes',
-	previewConfiguration: 'POST /api/configuration/preview',
-	suggestAbbreviations: 'POST /api/configuration/abbreviations',
-	previewMerge: 'POST /api/worker-merge/preview',
-	mergeWorkers: 'POST /api/worker-merge',
+	saveAttributes: 'POST /call',
+	saveConfiguration: 'POST /call',
+	previewConfiguration: 'POST /call',
+	suggestAbbreviations: 'POST /call',
+	previewMerge: 'POST /call',
+	mergeWorkers: 'POST /call',
 
 	loadDataset: 'GET /api/dataset',
 	countWorkers: 'GET /api/worksite/counts',
@@ -73,24 +72,27 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
-/** What the tests call the list or the record that a moved action takes and answers.
- * `null` marks an action that returns a flat unkeyed value. */
-const moved: Partial<Record<CallName, string | null>> = {
+/** Whether this action goes through `POST /call`. */
+const isMoved = (name: CallName): boolean => calls[name] === 'POST /call';
+
+/** What the tests call the list or the record that a moved action takes and answers. */
+const moved: Partial<Record<CallName, string>> = {
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
 	listAgitations: 'agitations',
 	addAgitation: 'agitation',
 	saveAgitations: 'agitations',
-	bootStatus: null,
-	createData: null,
-	unlock: null,
-	changePassphrase: null,
-	restore: null,
-	erase: null,
-	syncAccount: null,
-	syncStatus: null,
-	sync: null
+	saveAttributes: 'attributes',
+	saveConfiguration: 'attributes',
+	suggestAbbreviations: 'abbreviations',
+	readDraft: 'draft',
+	saveDraft: 'draft',
+	deleteDraft: 'workerId',
+	listViews: 'views',
+	createView: 'view',
+	changeView: 'view',
+	deleteView: 'viewId'
 };
 
 const reads = new Set<CallName>([
@@ -98,7 +100,9 @@ const reads = new Set<CallName>([
 	'syncStatus',
 	'syncAccount',
 	'listLanguages',
-	'listAgitations'
+	'listAgitations',
+	'readDraft',
+	'listViews'
 ]);
 
 /** Whether an action is a read (even when sent over `POST /call`). */
@@ -107,31 +111,56 @@ export function isRead(name: string): boolean {
 }
 
 /** The body of a request for this action. */
-function bodyOf(name: CallName, input: unknown): unknown {
-	if (!(name in moved)) return input;
+function bodyOf(name: CallName, input: unknown, id?: string): unknown {
+	if (!isMoved(name)) return input;
+	if (id !== undefined) return { action: name, input: { id, ...(input as object | undefined) } };
 	const key = moved[name];
 	return { action: name, input: key && Array.isArray(input) ? { [key]: input } : (input ?? null) };
 }
 
-/** Maps a `/call` failure code to the HTTP status existing E2E assertions expect. */
+/** The status the old address answered a failure with, which the tests still read. */
 function failureStatus(code: string | undefined): number {
-	if (code === 'no_active_worksite' || code === 'boot_state_conflict') return 409;
-	if (code === 'database_locked') return 423;
-	if (code === 'boot_wrong_key') return 401;
 	if (code?.startsWith('sync_') || code?.startsWith('email_')) return 409;
-	return 400;
+	switch (code) {
+		case 'boot_wrong_key':
+			return 401;
+		case 'database_locked':
+			return 423;
+		case 'boot_state_conflict':
+		case 'no_active_worksite':
+		case 'stale_configuration_preview':
+		case 'configuration_resolution_required':
+		case 'merge_drafts_unresolved':
+		case 'merge_stale':
+		case 'view_name_taken':
+			return 409;
+		case 'worker_not_found':
+		case 'view_not_found':
+			return 404;
+		case 'database':
+		case 'stored_data_invalid':
+		case 'unexpected':
+			return 500;
+		default:
+			return 400;
+	}
 }
 
-/** A moved action's answer as the tests read it: a status, and the value (under its key, if keyed). */
+/** A moved action's answer as the tests read it: a status, and the value under its key (or directly). */
 function answerOf(
 	name: CallName,
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
-	if (!(name in moved) || status !== 200) return { status, body };
 	const reply = body as { value?: unknown; code?: string; message?: string };
-	const key = moved[name];
-	if ('value' in reply) return { status, body: key ? { [key]: reply.value } : reply.value };
+	if (!isMoved(name) || status !== 200) return { status, body };
+	if ('value' in reply) {
+		const key = moved[name];
+		return {
+			status: name === 'createView' ? 201 : 200,
+			body: key ? { [key]: reply.value } : reply.value
+		};
+	}
 	return {
 		status: failureStatus(reply.code),
 		body: { message: reply.message }
@@ -167,7 +196,12 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
 	if (!calls[name].startsWith(`${request.method()} `)) return false;
 	if (!pattern([name], id).test(request.url())) return false;
-	return !(name in moved) || JSON.parse(request.postData() ?? '{}').action === name;
+	if (!isMoved(name)) return true;
+	const sent = JSON.parse(request.postData() ?? '{}') as {
+		action?: string;
+		input?: { id?: string } | null;
+	};
+	return sent.action === name && (id === undefined || sent.input?.id === id);
 }
 
 /** Whether a request of the page's goes to the core at all. */
@@ -192,14 +226,14 @@ export async function call(
 	const { method, path } = addressOf(name, options);
 	const response = await request.fetch(path, {
 		method,
-		data: bodyOf(name, input),
+		data: bodyOf(name, input, options.id),
 		headers: options.headers
 	});
-	if (!(name in moved)) return response;
+	if (!isMoved(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
-		ok: () => status === 200,
+		ok: () => status < 300,
 		json: async () => body,
 		text: async () => JSON.stringify(body)
 	});
@@ -212,7 +246,7 @@ export async function callInPage<Body = unknown>(
 	input?: unknown,
 	options: CallOptions = {}
 ): Promise<{ status: number; body: Body }> {
-	const sent = bodyOf(name, input);
+	const sent = bodyOf(name, input, options.id);
 	const { status, body } = await page.evaluate(
 		async ({ method, path, body }) => {
 			const headers: Record<string, string> = {};
@@ -273,6 +307,12 @@ export function failNext(
 	return onCall(page, name, (route) => {
 		if (failed) return route.fallback();
 		failed = true;
+		if (isMoved(name)) {
+			return route.fulfill({
+				status: 200,
+				json: { code: code ?? 'unexpected', message: message ?? 'Injected failure' }
+			});
+		}
 		return route.fulfill({ status, json: { message, code } });
 	});
 }

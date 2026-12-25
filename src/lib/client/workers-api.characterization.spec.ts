@@ -1,26 +1,12 @@
 /**
  * Pins the wire contract of every `workers-api.ts` call, ahead of splitting the module by
  * resource: the method, path and JSON body each one sends, the plain-words message it throws
- * when the core refuses without one, and the decoding of the drafts and merges it returns.
+ * when the core refuses without one, and the decoding of what it returns.
  * Synthetic names only; `fetch` is the scripted stub from `#lib/testing/http.ts`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scriptFetch } from '#lib/testing/http.ts';
-import {
-	attributeWrites,
-	deleteWorksite,
-	previewConfiguration,
-	saveAttributes,
-	saveWorksiteName,
-	suggestAbbreviations
-} from './configuration-api.ts';
-import {
-	decodeDraft,
-	deleteWorkerDraft,
-	getWorkerDraft,
-	saveWorkerDraft
-} from './worker-drafts-api.ts';
-import { mergeWorkers, previewWorkerMerge } from './worker-merge-api.ts';
+import { attributeWrites, deleteWorksite, saveWorksiteName } from './configuration-api.ts';
 import {
 	createWorker,
 	deleteWorker,
@@ -132,53 +118,6 @@ const cases: Case[] = [
 		refused: 'Could not add worker (HTTP 500).'
 	},
 	{
-		name: 'getWorkerDraft',
-		call: () => getWorkerDraft('new'),
-		method: 'GET',
-		path: '/api/worker-drafts/new',
-		body: undefined,
-		refused: 'Could not load the draft (HTTP 500).'
-	},
-	{
-		name: 'saveWorkerDraft',
-		call: () => saveWorkerDraft('w1', { update, pendingNote: { text: 'half a note' }, base: null }),
-		method: 'PUT',
-		path: '/api/worker-drafts/w1',
-		body: { update, pendingNote: { text: 'half a note' }, base: null },
-		refused: 'Could not save the draft (HTTP 500).'
-	},
-	{
-		name: 'deleteWorkerDraft',
-		call: () => deleteWorkerDraft('w1'),
-		method: 'DELETE',
-		path: '/api/worker-drafts/w1',
-		body: undefined,
-		refused: 'Could not discard the draft (HTTP 500).'
-	},
-	{
-		name: 'saveAttributes',
-		call: () =>
-			saveAttributes([
-				{
-					id: 'dept',
-					name: 'Department',
-					kind: 'category',
-					answers: [{ id: 'front', value: 'Front' }]
-				}
-			]),
-		method: 'PUT',
-		path: '/api/attributes',
-		body: [
-			{
-				id: 'dept',
-				name: 'Department',
-				kind: 'category',
-				options: [{ id: 'front', value: 'Front' }]
-			}
-		],
-		refused: 'Could not save attributes (HTTP 500).'
-	},
-	{
 		name: 'deleteWorksite',
 		call: () => deleteWorksite(),
 		method: 'DELETE',
@@ -193,44 +132,6 @@ const cases: Case[] = [
 		path: '/api/worksite',
 		body: { name: 'Harbour Depot' },
 		refused: 'Could not save the worksite name (HTTP 500).'
-	},
-	{
-		name: 'previewConfiguration',
-		call: () => previewConfiguration({ attributes: [], agitations: [], languages: [] }),
-		method: 'POST',
-		path: '/api/configuration/preview',
-		body: { attributes: [], agitations: [], languages: [] },
-		refused: 'Could not check these changes (HTTP 500).'
-	},
-	{
-		name: 'suggestAbbreviations',
-		call: () => suggestAbbreviations({ attributes: [], agitations: [], languages: [] }),
-		method: 'POST',
-		path: '/api/configuration/abbreviations',
-		body: { attributes: [], agitations: [], languages: [] },
-		refused: 'Could not suggest Abbreviations (HTTP 500).'
-	},
-	{
-		name: 'previewWorkerMerge',
-		call: () => previewWorkerMerge('w1', 'w2'),
-		method: 'POST',
-		path: '/api/worker-merge/preview',
-		body: { survivorId: 'w1', absorbedId: 'w2' },
-		refused: 'Could not preview the merge (HTTP 500).'
-	},
-	{
-		name: 'mergeWorkers',
-		call: () =>
-			mergeWorkers('w1', 'w2', 'digest', { scalars: { email: 'absorbed' }, attributes: {} }),
-		method: 'POST',
-		path: '/api/worker-merge',
-		body: {
-			survivorId: 'w1',
-			absorbedId: 'w2',
-			readSet: 'digest',
-			decisions: { scalars: { email: 'absorbed' }, attributes: {} }
-		},
-		refused: 'Could not merge the workers (HTTP 500).'
 	}
 ];
 
@@ -266,26 +167,6 @@ describe('workers-api wire contract', () => {
 	});
 });
 
-describe('stored Worker drafts', () => {
-	it('reads no draft as null', async () => {
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => ({ body: { draft: null } }) });
-		await expect(getWorkerDraft('w1')).resolves.toBeNull();
-		expect(decodeDraft(undefined)).toBeNull();
-	});
-
-	it('decodes a stored draft with its pending note, base and stamp', async () => {
-		const draft = {
-			update,
-			pendingNote: { text: 'half a note' },
-			base: { ...update, name: 'Mary Shelley' },
-			updatedAt: '2026-01-02T03:04:05Z'
-		};
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => ({ body: { draft } }) });
-		await expect(getWorkerDraft('w1')).resolves.toEqual(draft);
-		expect(decodeDraft({ ...draft, base: null })?.base).toBeNull();
-	});
-});
-
 describe('attributeWrites', () => {
 	it('renames answers to options and keeps merge markers and order', () => {
 		expect(
@@ -309,15 +190,5 @@ describe('attributeWrites', () => {
 			}
 		]);
 		expect(attributeWrites([])).toEqual([]);
-	});
-});
-
-describe('merge replies', () => {
-	it('hands back the core reply as it came, undecoded, with the edit number', async () => {
-		const reply = { survivorId: 'w1' };
-		scriptFetch({ 'POST /api/worker-merge': () => ({ body: reply }) });
-		await expect(
-			mergeWorkers('w1', 'w2', 'digest', { scalars: {}, attributes: {} })
-		).resolves.toEqual({ ...reply, edit: null });
 	});
 });

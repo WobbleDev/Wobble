@@ -5,9 +5,9 @@ use crate::common::http::request;
 use serde_json::{json, Value};
 use wobble_core::abbreviation_lists::REVISION;
 use wobble_core::abbreviation_revision::revision_key;
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 struct Site {
     db: Db,

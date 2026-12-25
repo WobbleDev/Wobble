@@ -91,7 +91,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     record("GET", "/api/worksite/counts", None, None);
     record("GET", "/api/worksite", Some(&worksite_id), None);
     record("POST", "/api/worksite", None, Some(json!({})));
-    record("GET", "/api/views", Some(&worksite_id), None);
     record("GET", "/api/dataset", Some(&worksite_id), None);
     record("GET", "/api/settings", None, None);
     record(
@@ -122,36 +121,15 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         Some(&worksite_id),
         Some(json!({ "name": "Ada Lovelace" })),
     );
-    record("GET", "/api/worker-drafts/new", Some(&worksite_id), None);
-    // Setup, not examples: the Agitations and Languages are actions, which this file does not
-    // record.
-    for (path, body) in [
-        ("/api/agitations", json!({ "text": "Scheduling" })),
-        ("/api/languages", json!({ "name": "Spanish" })),
+    // Setup, not examples: Agitations, Languages, Configuration preview/abbreviations and
+    // Attributes are actions, which this file does not record.
+    for (method, path, body) in [
+        ("POST", "/api/agitations", json!({ "text": "Scheduling" })),
+        ("POST", "/api/languages", json!({ "name": "Spanish" })),
     ] {
-        let request = request("POST", path, Some(&worksite_id), Some(body));
+        let request = request(method, path, Some(&worksite_id), Some(body));
         wobble_core::actions::fixtures::dispatch(&db, &request, &ids);
     }
-    record(
-        "POST",
-        "/api/configuration/preview",
-        Some(&worksite_id),
-        Some(json!({
-            "attributes": [],
-            "agitations": [],
-            "languages": []
-        })),
-    );
-    record(
-        "POST",
-        "/api/configuration/abbreviations",
-        Some(&worksite_id),
-        Some(json!({
-            "attributes": [],
-            "agitations": [],
-            "languages": []
-        })),
-    );
     // The Attribute edit needs an answer to choose. Adding one is setup, not an example:
     // the frontend spec makes its own.
     let answer_id = "department-nursing";
@@ -164,7 +142,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         .take();
     attributes[0]["options"] = json!([{ "id": answer_id, "value": "Nursing" }]);
     let attribute_id = attributes[0]["id"].clone();
-    let saved = dispatch(
+    let saved = wobble_core::actions::fixtures::dispatch(
         &db,
         &request(
             "PUT",
@@ -284,29 +262,6 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     let body = json!({ "field": "assessment", "value": "Supporter" });
     let resp = send("PATCH", path, body.clone());
     keep("PATCH", path, body, 404, resp);
-
-    let view = json!({
-        "name": "Supporters",
-        "snapshot": {
-            "version": 1,
-            "kind": "workers",
-            "workers": {
-                "filters": {
-                    "population": { "answers": {}, "exactAnswers": {}, "missing": [] },
-                    "agitations": [],
-                    "languages": [],
-                    "assessments": ["Supporter"]
-                },
-                "sort": [],
-                "hiddenColumns": [],
-                "order": []
-            }
-        }
-    });
-    let saved = send("POST", "/api/views", view.clone());
-    assert_eq!(saved.status, 201, "{}", saved.body);
-    let resp = send("POST", "/api/views", view.clone());
-    keep("POST", "/api/views", view, 409, resp);
 
     // Mark the file as written by a newer version, then meet it as the app does at start-up.
     db.conn()

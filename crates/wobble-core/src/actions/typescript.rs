@@ -30,7 +30,7 @@ impl Write {
         O::visit_generics(&mut imports);
         let (input, output) = (I::name(&config), O::name(&config));
         self.lines.push(format!(
-            "\t{name}: (input: {input}) => {send}<{output}>('{name}', input)"
+            "\t{name}: (input: {input}, options?: CallOptions) => {send}<{output}>('{name}', input, options)"
         ));
     }
 }
@@ -70,7 +70,7 @@ fn export_bindings_core() {
         .collect();
     let text = format!(
         "// Generated from the list in crates/wobble-core/src/actions.rs. Do not edit.\n\
-         import {{ call, save }} from '../call.ts';\n{imports}\n\
+         import {{ call, save, type CallOptions }} from '../call.ts';\n{imports}\n\
          export const core = {{\n{}\n}};\n",
         write.lines.join(",\n")
     );

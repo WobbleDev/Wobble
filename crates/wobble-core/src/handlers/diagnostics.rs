@@ -49,14 +49,16 @@ pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Respons
     }
 }
 
-/// Logs one action: every save, and anything else only when it failed. `name` is the list's own
-/// spelling, so an unknown name is never echoed.
+/// Logs one action: every save, and anything else only when it failed. A stored draft is not
+/// worth a line: drafts save while the organizer types, and would push the rest out of the log.
+/// `name` is the list's own spelling, so an unknown name is never echoed.
 pub(crate) fn log_action(log: &EventLog, name: Option<&'static str>, saves: bool, reply: &Reply) {
     let code = match reply {
         Reply::Done { .. } => None,
         Reply::Failed(failure) => Some(failure.code),
     };
-    if code == Some("database_locked") || (code.is_none() && !saves) {
+    let quiet_success = matches!(name, Some("saveDraft" | "deleteDraft"));
+    if code == Some("database_locked") || (code.is_none() && (!saves || quiet_success)) {
         return;
     }
     let level = if code.is_some() {

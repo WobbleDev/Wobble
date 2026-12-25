@@ -8,10 +8,10 @@
 
 use crate::common::http::{request, NoIds};
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 const AREA: &str = "area";
 const SITE: &str = "site";
@@ -754,7 +754,7 @@ fn the_legacy_array_save_refuses_a_lossy_move_and_allows_a_lossless_one() {
 }
 
 #[test]
-fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_resolution_save() {
+fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_both_saves() {
     let fixture = Fixture::new(json!([area("tag", area_options()), site(site_options())]));
     let repeated = json!([
         area("tag", area_options()),
@@ -762,13 +762,11 @@ fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_resolution_save(
     ]);
     let message = "An Attribute named \"area\" already exists. Attribute names must be different, ignoring case and spacing.";
 
-    // The legacy array Save keeps its recorded generic refusal (frozen replay fixture).
-    let array_save = fixture.send("PUT", "/api/attributes", Some(repeated.clone()));
-    assert_eq!(array_save.status, 400, "{:?}", array_save.body);
-    assert!(
-        array_save.body.get("code").is_none(),
-        "{:?}",
-        array_save.body
+    let ordinary_save = fixture.send("PUT", "/api/attributes", Some(repeated.clone()));
+    assert_eq!(ordinary_save.status, 400, "{:?}", ordinary_save.body);
+    assert_eq!(
+        ordinary_save.body["code"],
+        "configuration_attribute_name_exists"
     );
 
     let resolution_save = fixture.save(repeated.clone(), "any-base", resolutions(Vec::new()));

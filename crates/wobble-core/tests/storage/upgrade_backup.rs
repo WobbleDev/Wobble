@@ -242,15 +242,16 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
     let dataset = get(&app, "/api/dataset");
     assert_eq!(dataset["workers"].as_array().unwrap().len(), 2);
     assert_eq!(dataset["worksite"]["name"], json!("Upgrade Fixture"));
-    let views = get(&app, "/api/views");
-    assert_eq!(views["views"][0]["name"], json!("By name"));
-    let draft = get(&app, "/api/worker-drafts/worker-rosalind");
-    assert_eq!(draft["draft"]["pendingNote"]["text"], json!("half a note"));
-    let sync_status = call(&app, "syncStatus", Value::Null);
-    let Reply::Done { value, .. } = sync_status else {
-        panic!("syncStatus failed: {sync_status:?}");
+    let done = |action: &str, input: Value| match call(&app, action, input) {
+        Reply::Done { value, .. } => value,
+        failed => panic!("{action} failed: {failed:?}"),
     };
-    assert_eq!(value["mode"], json!("off"));
+    let views = done("listViews", Value::Null);
+    assert_eq!(views[0]["name"], json!("By name"));
+    let draft = done("readDraft", json!({ "id": "worker-rosalind" }));
+    assert_eq!(draft["pendingNote"]["text"], json!("half a note"));
+    let sync_status = done("syncStatus", Value::Null);
+    assert_eq!(sync_status["mode"], json!("off"));
     drop(app);
     assert_eq!(upgrade_backups_beside(&path), backups);
 }
