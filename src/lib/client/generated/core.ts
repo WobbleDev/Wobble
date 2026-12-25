@@ -10,7 +10,6 @@ import type { BackUp } from './BackUp.ts';
 import type { ChangeAutoBackup } from './ChangeAutoBackup.ts';
 import type { DataFileInfo } from './DataFileInfo.ts';
 import type { Language } from './Language.ts';
-import type { ReadLogs } from './ReadLogs.ts';
 import type { RecentLogs } from './RecentLogs.ts';
 import type { RunAutoBackup } from './RunAutoBackup.ts';
 import type { SaveAgitations } from './SaveAgitations.ts';
@@ -30,7 +29,7 @@ export const core = {
 	backUp: (input: BackUp) => call<null>('backUp', input),
 	readAutoBackup: (input: null) => call<AutoBackupStatus>('readAutoBackup', input),
 	changeAutoBackup: (input: ChangeAutoBackup) => call<AutoBackupStatus>('changeAutoBackup', input),
-	runAutoBackup: (input: RunAutoBackup | null) => call<AutoBackupRun>('runAutoBackup', input),
+	runAutoBackup: (input: RunAutoBackup) => call<AutoBackupRun>('runAutoBackup', input),
 	readDataFile: (input: null) => call<DataFileInfo>('readDataFile', input),
-	readLogs: (input: ReadLogs | null) => call<RecentLogs>('readLogs', input)
+	readLogs: (input: null) => call<RecentLogs>('readLogs', input)
 };

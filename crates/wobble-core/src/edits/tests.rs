@@ -263,27 +263,23 @@ fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
     assert_eq!(shown(), before);
 }
 
-/// Something else that writes to a recorded table on the back of a settings change, as a route
+/// Something else that writes to a recorded table on the back of turning Sync on, as a route
 /// that forgot [`save`] would.
-const FORGETFUL: &str = "CREATE TEMP TRIGGER forgetful BEFORE INSERT ON main.app_settings BEGIN \
+const FORGETFUL: &str =
+    "CREATE TEMP TRIGGER forgetful BEFORE INSERT ON main.sync_worksite_state BEGIN \
      INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites; END";
 
 #[test]
-fn a_route_that_skips_save_fails_and_names_the_table() {
+fn a_route_that_skips_save_fails() {
     let ids = CounterId::new();
     let db = open_seeded(":memory:", &ids).unwrap();
     db.conn().execute_batch(FORGETFUL).unwrap();
-    let settings = json!({ "theme": "dark" });
+    let enable = json!({ "action": "enable", "mode": "direct_arti" });
 
-    let response =
-        crate::router::dispatch(&db, &request("PUT", "/api/settings", Some(settings)), &ids);
+    let response = crate::router::dispatch(&db, &request("POST", "/api/sync", Some(enable)), &ids);
 
-    assert_eq!(response.status, 500, "{}", response.body);
-    let message = response.body["message"].as_str().unwrap();
-    assert!(
-        message.contains("Table agitations changed outside edits::save"),
-        "{message}"
-    );
+    // Sync answers a code only. The action test checks that the message names the table.
+    assert_eq!(response.body["code"], "database", "{}", response.body);
     assert_eq!(rows(&db, "SELECT count(*) FROM agitations"), 0);
     // The request is over, and with it the guard.
     db.conn()

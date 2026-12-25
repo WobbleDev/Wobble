@@ -371,11 +371,11 @@ impl App {
     }
 
     /// Runs one action. The log names the action and the failure's code, never the input.
-    /// `readLogs` is answered in any boot state without logging itself, since a locked or
-    /// failed database is when the log matters.
+    /// `readLogs` is answered in any boot state, since a locked or failed database is when the
+    /// log matters.
     pub fn call(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {
         if call.action == "readLogs" {
-            return crate::handlers::diagnostics::read_logs_from(self.log.as_ref(), call.input);
+            return crate::handlers::diagnostics::read_logs(self.log.as_ref());
         }
         let name = actions::listed_name(&call.action);
         let effect = actions::action_effect(&call.action);
@@ -416,17 +416,9 @@ impl App {
             AppState::Legacy(Err(error)) => {
                 failed(error.code().unwrap_or("unexpected"), &error.to_string())
             }
-            AppState::Legacy(Ok(db)) => {
-                actions::call_with_env(db, call, id_source, None, self.log.as_ref())
-            }
+            AppState::Legacy(Ok(db)) => actions::call(db, call, id_source),
             AppState::Encrypted(opened) => match opened.db() {
-                Ok(db) => actions::call_with_env(
-                    db,
-                    call,
-                    id_source,
-                    Some(opened.secret()),
-                    self.log.as_ref(),
-                ),
+                Ok(db) => actions::call_with_secret(db, Some(opened.secret()), call, id_source),
                 Err(_) => recovery(),
             },
         }

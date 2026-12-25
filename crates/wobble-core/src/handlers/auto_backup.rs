@@ -10,7 +10,6 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
 use crate::actions::{Answer, Ctx};
 use crate::db::Db;
@@ -64,70 +63,21 @@ pub struct AutoBackupRun {
     pub ran: bool,
 }
 
-/// Input of `changeAutoBackup`: `enabled` and/or `frequency`, with no nulls or extra keys.
-#[derive(Debug, Deserialize)]
-#[serde(try_from = "Map<String, Value>")]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
-pub(crate) struct ChangeAutoBackup {
-    #[cfg_attr(feature = "ts", ts(optional))]
-    enabled: Option<bool>,
-    #[cfg_attr(feature = "ts", ts(optional))]
-    frequency: Option<AutoBackupFrequency>,
+/// Input of `changeAutoBackup`: one change at a time.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) enum ChangeAutoBackup {
+    Enabled(bool),
+    Frequency(AutoBackupFrequency),
 }
 
-impl TryFrom<Map<String, Value>> for ChangeAutoBackup {
-    type Error = &'static str;
-
-    fn try_from(fields: Map<String, Value>) -> std::result::Result<Self, Self::Error> {
-        if fields.is_empty() {
-            return Err(INVALID_MESSAGE);
-        }
-        let mut enabled = None;
-        let mut frequency = None;
-        for (key, value) in fields {
-            match key.as_str() {
-                "enabled" => enabled = Some(value.as_bool().ok_or(INVALID_MESSAGE)?),
-                "frequency" => {
-                    frequency = Some(
-                        value
-                            .as_str()
-                            .and_then(AutoBackupFrequency::parse)
-                            .ok_or(INVALID_MESSAGE)?,
-                    );
-                }
-                _ => return Err(INVALID_MESSAGE),
-            }
-        }
-        Ok(Self { enabled, frequency })
-    }
-}
-
-/// Input of `runAutoBackup`: optional `{ force?: boolean }`, with no nulls or extra keys.
-#[derive(Debug, Default, Deserialize)]
-#[serde(try_from = "Map<String, Value>")]
+/// Input of `runAutoBackup`. `force` is Back up now; without it a copy is written only when due.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct RunAutoBackup {
-    #[cfg_attr(feature = "ts", ts(optional))]
-    force: Option<bool>,
-}
-
-impl TryFrom<Map<String, Value>> for RunAutoBackup {
-    type Error = &'static str;
-
-    fn try_from(fields: Map<String, Value>) -> std::result::Result<Self, Self::Error> {
-        let mut force = None;
-        for (key, value) in fields {
-            match key.as_str() {
-                "force" => force = Some(value.as_bool().ok_or(INVALID_MESSAGE)?),
-                _ => return Err(INVALID_MESSAGE),
-            }
-        }
-        Ok(Self { force })
-    }
+    force: bool,
 }
 
 const ENABLED_KEY: &str = "autoBackup";
@@ -144,8 +94,6 @@ const RETRY_AFTER_FAILURE_SECS: i64 = 3600;
 
 const FAILURE_CODE: &str = "auto_backup_failed";
 const FAILURE_MESSAGE: &str = "The automatic backup could not be written.";
-const INVALID_MESSAGE: &str =
-    "Send enabled (true or false) and/or frequency (daily or weekly) to change the automatic backup.";
 
 fn interval_secs(frequency: &str) -> i64 {
     match frequency {
@@ -287,18 +235,15 @@ pub(crate) fn read_auto_backup(ctx: &Ctx, _: ()) -> Answer<AutoBackupStatus> {
     Ok(status(ctx.db)?)
 }
 
-/// Updates `enabled` and/or `frequency` and returns the fresh status.
+/// Turns it on or off, or changes how often, and returns the fresh status.
 pub(crate) fn change_auto_backup(ctx: &Ctx, input: ChangeAutoBackup) -> Answer<AutoBackupStatus> {
-    if let Some(value) = input.enabled {
-        write_key(ctx.db.conn(), ENABLED_KEY, &value.to_string())?;
-    }
-    if let Some(value) = input.frequency {
-        let text = match value {
-            AutoBackupFrequency::Daily => "daily",
-            AutoBackupFrequency::Weekly => "weekly",
-        };
-        write_key(ctx.db.conn(), FREQUENCY_KEY, text)?;
-    }
+    let (key, value) = match input {
+        ChangeAutoBackup::Enabled(true) => (ENABLED_KEY, "true"),
+        ChangeAutoBackup::Enabled(false) => (ENABLED_KEY, "false"),
+        ChangeAutoBackup::Frequency(AutoBackupFrequency::Daily) => (FREQUENCY_KEY, "daily"),
+        ChangeAutoBackup::Frequency(AutoBackupFrequency::Weekly) => (FREQUENCY_KEY, "weekly"),
+    };
+    write_key(ctx.db.conn(), key, value)?;
     Ok(status(ctx.db)?)
 }
 
@@ -323,7 +268,7 @@ fn due(db: &Db, path: &std::path::Path) -> Result<bool> {
 }
 
 /// Writes one copy named by `stamp`, prunes, and records the outcome. A failure is stored and
-/// answered as a Done status carrying it: the page shows it, the action did its job.
+/// answered as a status carrying it: the page shows it, the action did its job.
 fn write_copy(
     db: &Db,
     path: &std::path::Path,
@@ -350,33 +295,29 @@ fn run_at(
     secret: Option<&crate::key::Secret>,
     stamp: Option<&str>,
 ) -> Result<AutoBackupRun> {
-    let Some(path) = db.path() else {
-        return Ok(AutoBackupRun {
+    let answer = |ran| -> Result<AutoBackupRun> {
+        Ok(AutoBackupRun {
             auto_backup: status(db)?,
-            ran: false,
-        });
+            ran,
+        })
+    };
+    let Some(path) = db.path() else {
+        return answer(false);
     };
     if !force && !due(db, path)? {
-        return Ok(AutoBackupRun {
-            auto_backup: status(db)?,
-            ran: false,
-        });
+        return answer(false);
     }
     let stamp = match stamp {
         Some(stamp) => stamp.to_owned(),
         None => super::data::timestamp(db.conn())?,
     };
     write_copy(db, path, &stamp, secret)?;
-    Ok(AutoBackupRun {
-        auto_backup: status(db)?,
-        ran: true,
-    })
+    answer(true)
 }
 
 /// Runs an automatic backup when due, or unconditionally when `force` is true.
-pub(crate) fn run_auto_backup(ctx: &Ctx, input: Option<RunAutoBackup>) -> Answer<AutoBackupRun> {
-    let force = input.and_then(|input| input.force).unwrap_or(false);
-    Ok(run_at(ctx.db, force, ctx.secret, None)?)
+pub(crate) fn run_auto_backup(ctx: &Ctx, input: RunAutoBackup) -> Answer<AutoBackupRun> {
+    Ok(run_at(ctx.db, input.force, ctx.secret, None)?)
 }
 
 #[cfg(test)]

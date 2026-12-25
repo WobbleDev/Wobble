@@ -1,9 +1,9 @@
 use super::*;
-use crate::actions::{call_with_env, Call};
+use crate::actions::{call_with_secret, Call};
 use crate::db::open_seeded_keyed;
 use crate::id::CounterId;
 use crate::test_support::{seeded, temp_db_path};
-use serde_json::json;
+use serde_json::{json, Value};
 
 fn key() -> crate::key::Secret {
     crate::key::Secret::from_passphrase("auto backup fixture").unwrap()
@@ -21,8 +21,9 @@ fn file_db(name: &str) -> (Db, CounterId, String) {
 
 fn send(db: &Db, ids: &CounterId, action: &str, input: Value) -> Value {
     let secret = db.path().map(|_| key());
-    serde_json::to_value(call_with_env(
+    serde_json::to_value(call_with_secret(
         db,
+        secret.as_ref(),
         Call {
             action: action.to_owned(),
             input,
@@ -30,8 +31,6 @@ fn send(db: &Db, ids: &CounterId, action: &str, input: Value) -> Value {
             locale: None,
         },
         ids,
-        secret.as_ref(),
-        None,
     ))
     .unwrap()
 }
@@ -62,7 +61,7 @@ fn it_is_off_by_default_and_a_run_does_nothing_until_it_is_turned_on() {
     assert_eq!(status["value"]["lastBackupAt"], Value::Null);
     assert_eq!(status["edit"], Value::Null);
 
-    let run = send(&db, &ids, "runAutoBackup", Value::Null);
+    let run = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(run["value"]["ran"], json!(false));
     assert!(copies(&path).is_empty());
 }
@@ -73,7 +72,7 @@ fn turning_it_on_writes_one_copy_that_opens_and_is_not_repeated_within_the_inter
     let on = send(&db, &ids, "changeAutoBackup", json!({ "enabled": true }));
     assert_eq!(on["value"]["enabled"], json!(true));
 
-    let first = send(&db, &ids, "runAutoBackup", json!({}));
+    let first = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(first["value"]["ran"], json!(true));
     assert_eq!(first["value"]["autoBackup"]["failure"], Value::Null);
     assert!(first["value"]["autoBackup"]["lastBackupAt"].is_string());
@@ -88,7 +87,7 @@ fn turning_it_on_writes_one_copy_that_opens_and_is_not_repeated_within_the_inter
         .unwrap();
     assert!(rows >= 1);
 
-    let again = send(&db, &ids, "runAutoBackup", Value::Null);
+    let again = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(again["value"]["ran"], json!(false));
     assert_eq!(copies(&path).len(), 1);
 }
@@ -114,7 +113,7 @@ fn a_copy_older_than_the_interval_is_due_and_a_weekly_one_waits_longer() {
         "changeAutoBackup",
         json!({ "frequency": "weekly" }),
     );
-    let weekly = send(&db, &ids, "runAutoBackup", Value::Null);
+    let weekly = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(weekly["value"]["ran"], json!(false));
 
     send(
@@ -123,7 +122,7 @@ fn a_copy_older_than_the_interval_is_due_and_a_weekly_one_waits_longer() {
         "changeAutoBackup",
         json!({ "frequency": "daily" }),
     );
-    let daily = send(&db, &ids, "runAutoBackup", Value::Null);
+    let daily = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(daily["value"]["ran"], json!(true));
     assert_eq!(copies(&path).len(), 2);
 }
@@ -178,9 +177,22 @@ fn a_failed_copy_is_reported_with_fixed_copy_and_is_not_retried_at_once() {
     assert!(!text.contains("auto-fail"), "{text}");
     assert!(!text.contains("no-such-folder"), "{text}");
     assert!(copies(&path).is_empty());
+    // It still leaves a line in the log, though the action itself worked.
+    let logs = std::path::PathBuf::from(format!("{path}.logs"));
+    let _ = std::fs::remove_dir_all(&logs);
+    let log = crate::event_log::EventLog::new(&logs);
+    let reply = crate::actions::answer(Ok((failed, None)));
+    crate::handlers::diagnostics::log_action(&log, Some("runAutoBackup"), true, &reply);
+    let logged = log.recent(2);
+    std::fs::remove_dir_all(&logs).unwrap();
+    assert!(
+        logged[0].ends_with("INFO action name=runAutoBackup"),
+        "{logged:?}"
+    );
+    assert!(logged[1].ends_with("WARN auto_backup_failed"), "{logged:?}");
 
     // Not due again straight away.
-    let soon = send(&db, &ids, "runAutoBackup", Value::Null);
+    let soon = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(soon["value"]["ran"], json!(false));
     assert!(soon["value"]["autoBackup"]["failure"].is_object());
 
@@ -200,6 +212,7 @@ fn invalid_changes_are_refused_and_a_memory_database_has_nowhere_to_copy() {
         json!({ "enabled": "yes" }),
         json!({ "frequency": "hourly" }),
         json!({ "enabled": true, "extra": 1 }),
+        json!({ "extra": 1 }),
         json!([]),
         json!(null),
     ] {
@@ -208,9 +221,9 @@ fn invalid_changes_are_refused_and_a_memory_database_has_nowhere_to_copy() {
         assert!(reply.get("value").is_none(), "{input}");
     }
     for input in [
+        json!({}),
         json!({ "force": "yes" }),
-        json!({ "force": null }),
-        json!({ "extra": true }),
+        json!({ "force": true, "extra": true }),
         json!([]),
     ] {
         let reply = send(&db, &ids, "runAutoBackup", input.clone());

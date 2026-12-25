@@ -2,67 +2,29 @@
 //! route it matched, the status it got and the error code, and nothing else. See
 //! [`crate::event_log`]. Also implements `readLogs`.
 
-use serde::Deserialize;
-use serde_json::{Map, Value};
-
-use crate::actions::{Answer, Ctx, Failure, Reply};
+use crate::actions::{answer, Answer, Ctx, Reply};
 use crate::event_log::{method_word, route_of, EventLog, Field, Level};
 use crate::handle::{RecentLogs, Request, Response};
 
-/// Input of `readLogs`: optional `{ lines?: number }`, rejecting nulls, non-integers, and extras.
-#[derive(Debug, Default, Deserialize)]
-#[serde(try_from = "Map<String, Value>")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub(crate) struct ReadLogs {
-    #[cfg_attr(feature = "ts", ts(optional, type = "number"))]
-    lines: Option<usize>,
-}
+/// How many lines Copy recent logs takes.
+const RECENT_LINES: usize = 200;
 
-impl TryFrom<Map<String, Value>> for ReadLogs {
-    type Error = &'static str;
-
-    fn try_from(fields: Map<String, Value>) -> std::result::Result<Self, Self::Error> {
-        let mut lines = None;
-        for (key, value) in fields {
-            match key.as_str() {
-                "lines" => {
-                    let count = value
-                        .as_u64()
-                        .and_then(|n| usize::try_from(n).ok())
-                        .ok_or("lines must be a non-negative integer.")?;
-                    lines = Some(count);
-                }
-                _ => return Err("Unknown field."),
-            }
-        }
-        Ok(Self { lines })
-    }
-}
-
-fn read_recent_logs(log: Option<&EventLog>, input: Option<ReadLogs>) -> RecentLogs {
-    let count = input.and_then(|input| input.lines).unwrap_or(200);
-    let lines = log.map(|log| log.recent(count)).unwrap_or_default();
-    RecentLogs {
-        available: log.is_some(),
-        lines,
-    }
-}
-
-/// The newest lines of the diagnostics log (default 200, clamped to `1..=1000`).
-pub(crate) fn read_logs(ctx: &Ctx, input: Option<ReadLogs>) -> Answer<RecentLogs> {
-    Ok(read_recent_logs(ctx.log, input))
-}
-
-/// Answers `readLogs` directly from [`crate::handle::App::call`] in any boot state.
-pub(crate) fn read_logs_from(log: Option<&EventLog>, input: Value) -> Reply {
-    match serde_json::from_value::<Option<ReadLogs>>(input) {
-        Ok(input) => Reply::Done {
-            value: serde_json::to_value(read_recent_logs(log, input))
-                .expect("RecentLogs serializes"),
-            edit: None,
+/// `readLogs`: the newest lines of the diagnostics log.
+pub(crate) fn read_logs(log: Option<&EventLog>) -> Reply {
+    answer(Ok((
+        RecentLogs {
+            available: log.is_some(),
+            lines: log.map(|log| log.recent(RECENT_LINES)).unwrap_or_default(),
         },
-        Err(_) => Reply::Failed(Failure::new("invalid_input", "The request is not valid.")),
-    }
+        None,
+    )))
+}
+
+pub(crate) fn no_logs(_: &Ctx, _: ()) -> Answer<RecentLogs> {
+    Ok(RecentLogs {
+        available: false,
+        lines: Vec::new(),
+    })
 }
 
 /// The routes that change what the installation holds or how it is protected. Each is logged

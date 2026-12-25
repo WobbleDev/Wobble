@@ -24,7 +24,7 @@ export function resolveIsDark(theme: AppSettings['theme'], systemPrefersDark: bo
 	return theme === 'dark' || (theme === 'system' && systemPrefersDark);
 }
 
-/** The one setting a registry update carries; the core accepts exactly one key per PUT. */
+/** The one setting a registry update carries; the core accepts exactly one key per save. */
 function settingKey(update: AppSettingsUpdate): keyof AppSettings {
 	return Object.keys(update)[0] as keyof AppSettings;
 }

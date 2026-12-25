@@ -13,7 +13,7 @@ useThrowawayRepositories();
 const phone = ['212', '867', '0000'].join('-');
 const email = ['worker07', 'sample-corp.io'].join('@');
 const oldName = ['committee', 'target'].join('_');
-const setting = ['api', 'settings'].join('/');
+const setting = `'${['save', 'Settings'].join('')}'`;
 const listed = ['Zyxa', 'Placeholder'].join(' ');
 
 const hookFiles = [

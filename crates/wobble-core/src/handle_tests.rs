@@ -898,40 +898,62 @@ fn a_restore_forgets_the_edits_made_before_it() {
 }
 
 #[test]
-fn read_logs_answers_when_locked_and_rejects_bad_input() {
+fn read_logs_answers_when_locked() {
+    let files = Files::new();
+    let mut app = App::locked(&files.path());
+    let read = |app: &App| {
+        let call = json!({ "action": "readLogs", "input": null, "worksite": null });
+        app.call_json(&call.to_string(), &CounterId::new())["value"].take()
+    };
+    assert_eq!(read(&app), json!({ "available": false, "lines": [] }));
+
+    app.set_event_log(files.0.join("logs"));
+
+    let logs = read(&app);
+    assert_eq!(logs["available"], json!(true));
+    let lines = logs["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].as_str().unwrap().contains("app_started"));
+}
+
+/// Both kinds of copy are written with the installation's key, and each leaves a line in the log.
+#[test]
+fn every_copy_is_encrypted_and_logged() {
     let files = Files::new();
     let logs = files.0.join("logs");
     let mut app = App::locked(&files.path());
     app.set_event_log(&logs);
     let ids = CounterId::new();
+    let passphrase = json!({ "passphrase": "installation", "confirm": "installation" });
+    let created = app.handle(&post("/api/boot-create", passphrase), &ids);
+    assert_eq!(created.status, 200);
+    let call = |action: &str, input: Value| {
+        let call = json!({ "action": action, "input": input, "worksite": null });
+        app.call_json(&call.to_string(), &ids)["value"].take()
+    };
+    let copies = || -> Vec<std::path::PathBuf> {
+        let entries = std::fs::read_dir(&files.0).unwrap();
+        let paths = entries.map(|entry| entry.unwrap().path());
+        paths
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.contains(".pre-auto-") || name == "exported.sqlite"
+            })
+            .collect()
+    };
 
-    let ok = app.call_json(
-        &json!({ "action": "readLogs", "input": { "lines": 10 }, "worksite": null }).to_string(),
-        &ids,
-    );
-    assert_eq!(ok["value"]["available"], json!(true));
-    let lines = ok["value"]["lines"].as_array().unwrap();
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].as_str().unwrap().contains("app_started"));
+    let run = call("runAutoBackup", json!({ "force": true }));
+    assert_eq!(run["ran"], json!(true));
+    assert_eq!(run["autoBackup"]["failure"], Value::Null);
+    call("backUp", json!({ "path": files.0.join("exported.sqlite") }));
 
-    let empty = app.call_json(
-        &json!({ "action": "readLogs", "input": {}, "worksite": null }).to_string(),
-        &ids,
-    );
-    assert_eq!(empty["value"]["lines"], json!(lines));
-
-    for bad in [
-        json!([]),
-        json!({ "lines": -1 }),
-        json!({ "lines": 1.5 }),
-        json!({ "lines": "10" }),
-        json!({ "lines": null }),
-        json!({ "extra": 1 }),
-    ] {
-        let reply = app.call_json(
-            &json!({ "action": "readLogs", "input": bad, "worksite": null }).to_string(),
-            &ids,
-        );
-        assert_eq!(reply["code"], json!("invalid_input"), "{bad}: {reply}");
+    assert_eq!(copies().len(), 2);
+    for copy in copies() {
+        let start = &std::fs::read(&copy).unwrap()[..16];
+        assert_ne!(start, b"SQLite format 3\0", "{}", copy.display());
     }
+    let logged = std::fs::read_to_string(logs.join("wobble.log")).unwrap();
+    assert!(logged.contains("INFO action name=runAutoBackup\n"));
+    assert!(logged.contains("INFO action name=backUp\n"));
+    assert!(!logged.contains("auto_backup_failed"));
 }

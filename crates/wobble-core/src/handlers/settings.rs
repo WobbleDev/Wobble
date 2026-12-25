@@ -81,11 +81,12 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::actions::{call, Call};
+    use crate::actions::{call, Call, Reply};
     use crate::app_settings::AppSettings;
     use crate::db::Db;
     use crate::id::CounterId;
     use crate::test_support::seeded;
+    use crate::worksite_persistence::{delete_worksite, list_worksites};
 
     fn send(db: &Db, ids: &CounterId, action: &str, input: Value) -> Value {
         serde_json::to_value(call(
@@ -202,6 +203,29 @@ mod tests {
 
         let reply = send(&db, &ids, "readSettings", Value::Null);
         assert_eq!(reply["value"], default_value());
+    }
+
+    /// Settings belong to the installation, so a Worksite that is gone changes nothing.
+    #[test]
+    fn settings_save_with_a_missing_worksite_or_none() {
+        let (db, ids) = seeded();
+        for worksite in list_worksites(db.conn()).unwrap() {
+            delete_worksite(db.conn(), &worksite.id).unwrap();
+        }
+        for (worksite, theme) in [(Some("gone"), "dark"), (None, "light")] {
+            let saved = call(
+                &db,
+                Call {
+                    action: "saveSettings".to_owned(),
+                    input: json!({ "theme": theme }),
+                    worksite: worksite.map(str::to_owned),
+                    locale: None,
+                },
+                &ids,
+            );
+            assert!(matches!(saved, Reply::Done { .. }), "{saved:?}");
+            assert_eq!(get_app_settings(db.conn()).unwrap().theme, theme);
+        }
     }
 
     #[test]

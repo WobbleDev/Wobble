@@ -2,6 +2,6 @@
 import type { AutoBackupFrequency } from './AutoBackupFrequency';
 
 /**
- * Input of `changeAutoBackup`: `enabled` and/or `frequency`, with no nulls or extra keys.
+ * Input of `changeAutoBackup`: one change at a time.
  */
-export type ChangeAutoBackup = { enabled?: boolean; frequency?: AutoBackupFrequency };
+export type ChangeAutoBackup = { enabled: boolean } | { frequency: AutoBackupFrequency };

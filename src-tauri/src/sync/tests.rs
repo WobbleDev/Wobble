@@ -653,43 +653,34 @@ enum Outcome {
 }
 
 impl Outcome {
+    /// A route's status, or an action's failure code: "200" or "done" when it worked.
+    fn result(&self) -> String {
+        match self {
+            Self::Route(response) => response.status.to_string(),
+            Self::Action(Reply::Done { .. }) => "done".to_owned(),
+            Self::Action(Reply::Failed(failure)) => failure.code.to_owned(),
+        }
+    }
+
     fn succeeded(&self) -> bool {
-        match self {
-            Self::Route(response) => response.status == 200,
-            Self::Action(reply) => matches!(reply, Reply::Done { .. }),
-        }
+        matches!(self.result().as_str(), "200" | "done")
     }
+}
 
-    fn assert_failed(&self, expected_status: u16, expected_code: &str) {
-        match self {
-            Self::Route(response) => {
-                assert_eq!(response.status, expected_status, "{:?}", response.body)
-            }
-            Self::Action(reply) => assert!(
-                matches!(reply, Reply::Failed(failure) if failure.code == expected_code),
-                "{reply:?}"
-            ),
-        }
-    }
-
-    fn debug_text(&self) -> String {
-        match self {
-            Self::Route(response) => format!("{:?}", response.body),
-            Self::Action(reply) => format!("{reply:?}"),
-        }
-    }
+fn back_up(path: &std::path::Path) -> Entry {
+    Entry::Action(Call {
+        action: "backUp".into(),
+        input: json!({ "path": path }),
+        worksite: None,
+        locale: None,
+    })
 }
 
 impl Operation {
     /// An entry this operation accepts.
     fn entry(self, s: &Synced) -> Entry {
         match self {
-            Self::Export => Entry::Action(Call {
-                action: "backUp".into(),
-                input: json!({ "path": s.temp.0.join("export.sqlite") }),
-                worksite: None,
-                locale: None,
-            }),
+            Self::Export => back_up(&s.temp.0.join("export.sqlite")),
             Self::Restore => {
                 let backup = s.temp.0.join("source.sqlite");
                 drop(
@@ -717,19 +708,13 @@ impl Operation {
         }
     }
 
-    /// A request that fails inside the operation itself, and the status it fails with.
-    fn failing_entry(self, s: &Synced) -> (Entry, u16, &'static str) {
+    /// An entry that fails inside the operation itself, and the result it fails with.
+    fn failing_entry(self, s: &Synced) -> (Entry, &'static str) {
         let mut entry = self.entry(s);
-        let (status, code) = match self {
+        let result = match self {
             Self::Export => {
-                let missing = s.temp.0.join("missing").join("export.sqlite");
-                entry = Entry::Action(Call {
-                    action: "backUp".into(),
-                    input: json!({ "path": missing }),
-                    worksite: None,
-                    locale: None,
-                });
-                (400, "backup_destination_invalid")
+                entry = back_up(&s.temp.0.join("missing").join("export.sqlite"));
+                "backup_destination_invalid"
             }
             // The backup passes the first checks, so this fails with the live database closed.
             Self::Restore => {
@@ -741,14 +726,14 @@ impl Operation {
                     .conn()
                     .execute_batch("DROP TABLE app_settings;")
                     .unwrap();
-                (500, "restore_failed")
+                "500"
             }
             Self::PassphraseChange => {
                 if let Entry::Route(request) = &mut entry {
                     request.body =
                         Some(json!({"current":"wrong","next":"next","confirm":"next"}).to_string());
                 }
-                (401, "wrong_key")
+                "401"
             }
             // Both delete the Worksite's row, which the database is made to refuse.
             Self::DeleteWorksite | Self::Erase => {
@@ -762,10 +747,10 @@ impl Operation {
                         Ok(())
                     })
                     .unwrap();
-                (500, "failed")
+                "500"
             }
         };
-        (entry, status, code)
+        (entry, result)
     }
 }
 
@@ -847,7 +832,7 @@ async fn holds_sync_still(operation: Operation) {
     s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
     release.send(true).unwrap();
     let outcome = dispatched.await.unwrap();
-    assert!(outcome.succeeded(), "{}", outcome.debug_text());
+    assert!(outcome.succeeded(), "{}", outcome.result());
 
     if operation == Operation::PassphraseChange {
         wait_for(|| s.queued.iter().all(|path| s.mock.count(path) > 0)).await;
@@ -861,13 +846,13 @@ async fn holds_sync_still(operation: Operation) {
 
 async fn resumes_after_failure(operation: Operation) {
     let s = synced().await;
-    let (entry, status, code) = operation.failing_entry(&s);
+    let (entry, result) = operation.failing_entry(&s);
     s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
     let outcome = match entry {
         Entry::Route(request) => Outcome::Route(s.desktop.dispatch(request).await.unwrap().0),
         Entry::Action(call) => Outcome::Action(s.desktop.call(call).await.unwrap()),
     };
-    outcome.assert_failed(status, code);
+    assert_eq!(outcome.result(), result);
     if operation == Operation::Restore {
         if let Outcome::Route(reply) = &outcome {
             // It got as far as taking a safety copy.
@@ -885,7 +870,7 @@ async fn resumes_after_failure(operation: Operation) {
 }
 
 /// Export leaves Sync running: it only locks the database while it copies.
-async fn export_while_syncing(entry: impl FnOnce(&Synced) -> (Entry, Option<(u16, &'static str)>)) {
+async fn export_while_syncing(entry: impl FnOnce(&Synced) -> (Entry, Option<&'static str>)) {
     let s = synced().await;
     let (entry, expected_failure) = entry(&s);
     let (dispatched, release) = hold(&s.desktop, entry).await;
@@ -897,8 +882,8 @@ async fn export_while_syncing(entry: impl FnOnce(&Synced) -> (Entry, Option<(u16
     release.send(true).unwrap();
     let outcome = dispatched.await.unwrap();
     match expected_failure {
-        None => assert!(outcome.succeeded(), "{}", outcome.debug_text()),
-        Some((status, code)) => outcome.assert_failed(status, code),
+        None => assert!(outcome.succeeded(), "{}", outcome.result()),
+        Some(result) => assert_eq!(outcome.result(), result),
     }
     assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
     assert_eq!(outbox(&s.desktop, &s.ws), s.queued);
@@ -972,8 +957,8 @@ storage_tests! {
     failed_erase_resumes_sync => resumes_after_failure(Operation::Erase);
     export_leaves_sync_running => export_while_syncing(|s| (Operation::Export.entry(s), None));
     failed_export_leaves_sync_running => export_while_syncing(|s| {
-        let (entry, status, code) = Operation::Export.failing_entry(s);
-        (entry, Some((status, code)))
+        let (entry, result) = Operation::Export.failing_entry(s);
+        (entry, Some(result))
     });
 }
 
