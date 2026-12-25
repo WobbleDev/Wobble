@@ -2,13 +2,13 @@ import { appReady } from './page-ready.ts';
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts';
-import { workerUpdateFrom } from './api.ts';
+import { observeWrites, workerUpdateFrom } from './api.ts';
 import { answerId } from './answer-wire.ts';
 import { openWorkers } from './pages.ts';
 import { settledBox } from './settled-box.ts';
 import { waitForMapReady } from './map.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
-import { call, isCall, isCoreRequest, nameOf, offCall, onCall, waitForCall } from './calls.ts';
+import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
 
 /**
  * The desktop record panel (ticket 01 of workers-record-panel).
@@ -3187,12 +3187,7 @@ test.describe('E6 folds product-gap-10 Languages card', () => {
 		request
 	}) => {
 		await seedFixture(request);
-		const mutations: string[] = [];
-		page.on('request', (mutation) => {
-			if (isCoreRequest(mutation) && mutation.method() !== 'GET') {
-				mutations.push(nameOf(mutation));
-			}
-		});
+		const mutations = observeWrites(page);
 
 		await openMapping(page);
 		await selectWorker(page, 'Alex');
