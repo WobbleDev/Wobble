@@ -946,34 +946,45 @@ pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {
     Ok((!f.is_empty()).then_some(f))
 }
 
+/// Returns `Some(f_ack)` when every active peer covers our entire local log and `ids` are
+/// safe to prune, without mutating the document.
+fn ready_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<Frontiers>> {
+    if has_outbox(conn, ws)? || holds_envelopes(conn, ws)? {
+        return Ok(None);
+    }
+    let Some(f) = compute_f_ack(conn, ws)? else {
+        return Ok(None);
+    };
+    let doc = load_crdt(conn, ws)?;
+    if !doc.covers(&f, &doc.oplog_frontiers()) {
+        return Ok(None);
+    }
+    for id in ids {
+        if !envelope_seen(conn, ws, id)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(f))
+}
+
+/// This device's zero-based turn to run clean-up, or `None` when the Worksite is not ready
+/// to compact yet. Rank 0 goes first; higher ranks step in only if earlier ones do not.
+pub fn gc_turn(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<usize>> {
+    if ready_for_gc(conn, ws, ids)?.is_none() {
+        return Ok(None);
+    }
+    let (_, _, _, registry) = load_current_epoch_material(conn, ws)?;
+    let me = device(conn)?.device_id;
+    Ok(registry.active_peers.keys().position(|id| id == &me))
+}
+
 /// GC is conservative. Only previously verified deltas can be deleted, and only
 /// when every active peer covers our entire local log at the time of compaction.
 pub fn compact_for_gc(conn: &Connection, ws: &str, ids: &[[u8; 32]]) -> Result<Option<Vec<u8>>> {
     atomically(conn, |conn| {
-        if has_outbox(conn, ws)? {
-            return Ok(None);
-        }
-        // What is held may build on history that compaction would drop.
-        let holds: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
-            [ws],
-            |r| r.get(0),
-        )?;
-        if holds {
-            return Ok(None);
-        }
-        let Some(f) = compute_f_ack(conn, ws)? else {
+        let Some(f) = ready_for_gc(conn, ws, ids)? else {
             return Ok(None);
         };
-        let doc = load_crdt(conn, ws)?;
-        if !doc.covers(&f, &doc.oplog_frontiers()) {
-            return Ok(None);
-        }
-        for id in ids {
-            if !envelope_seen(conn, ws, id)? {
-                return Ok(None);
-            }
-        }
         if !try_compact_local_history_at_f_ack(conn, ws, &f)? {
             return Ok(None);
         }

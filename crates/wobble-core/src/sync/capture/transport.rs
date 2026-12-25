@@ -143,6 +143,11 @@ pub(super) fn record_seen(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<
     )?;
     Ok(())
 }
+/// Records an envelope this device skips for good (for example, one from an earlier epoch
+/// whose key it will never hold), so a peer's later clean-up is not taken for a lost file.
+pub fn record_skipped_envelope(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<()> {
+    record_seen(conn, ws, id)
+}
 pub fn envelope_seen(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sync_envelopes_seen WHERE worksite_id=?1 AND envelope_id=?2)",

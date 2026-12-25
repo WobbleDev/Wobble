@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use tokio::{
     sync::{watch, Mutex, MutexGuard},
     task::JoinSet,
-    time::{interval_at, sleep, Instant, MissedTickBehavior},
+    time::{interval_at, sleep, sleep_until, Instant, MissedTickBehavior},
 };
 use wobble_core::sync::{capture::*, crypto::*, SyncMode};
 
@@ -250,9 +250,20 @@ struct CatchUp {
     discover: bool,
     acknowledged: Option<u64>,
     rotations: std::collections::BTreeMap<(u64, [u8; 32]), Vec<u8>>,
+    gc_at: Option<Instant>,
 }
 
 const DEBOUNCE: Duration = Duration::from_millis(1500);
+/// How long each later-ranked device waits before stepping in to clean up.
+const GC_TURN: Duration = Duration::from_secs(4);
+const MAX_GC_RANK: u32 = 8;
+
+async fn wait_gc(at: Option<Instant>) {
+    match at {
+        Some(at) => sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
 fn retry_delay(failures: u32) -> Duration {
     let mut jitter = [0];
     let _ = getrandom::fill(&mut jitter);
@@ -373,6 +384,10 @@ impl<H: Host> Worker<H> {
             tokio::select! {
                 event=&mut listener=>return event,
                 _=ticks.tick()=>self.flush(false).await?,
+                _=wait_gc(progress.gc_at)=>{
+                    let current = self.site()?;
+                    self.try_gc(&current, progress).await?;
+                }
             }
         }
     }
@@ -465,12 +480,14 @@ impl<H: Host> Worker<H> {
         let mut heal = false;
         let mut recover = false;
         let mut full = false;
+        let mut skipped = Vec::new();
         // Hold only verified rotations, never the whole folder. Drain data
         // through the final page before changing keys or resetting the cursor.
         'pages: loop {
             let page = self.transport.fetch_unseen(&cur).await?;
             heal |= page.deleted;
             let mut delivery_changed = false;
+            let mut page_skipped = Vec::new();
             for bytes in page.envelopes {
                 if bytes.starts_with(&KEY_ROTATION_MAGIC) {
                     match self
@@ -513,9 +530,14 @@ impl<H: Host> Worker<H> {
                         progress.acknowledged = None
                     }
                     Err(Error::Core("sync_epoch_mismatch")) => {
-                        // Pre-join history is unreadable. A sibling at our own
-                        // epoch needs a snapshot from the branch we actually hold.
-                        if header.kind == DataEnvelopeKind::Delta && header.epoch == site.epoch {
+                        if header.epoch < site.epoch {
+                            // Pre-join or older-key envelopes are unreadable for good.
+                            page_skipped.push(*blake3::hash(&bytes).as_bytes());
+                        } else if header.kind == DataEnvelopeKind::Delta
+                            && header.epoch == site.epoch
+                        {
+                            // A sibling at our own epoch needs a snapshot from the
+                            // branch we actually hold.
                             let (_, head, _, _) = self
                                 .host
                                 .with_db(|db| load_current_epoch_material(db.conn(), &self.ws))?;
@@ -536,6 +558,7 @@ impl<H: Host> Worker<H> {
                 self.host.delivery_updated(&self.ws);
             }
             cur.dropbox_cursor = page.cursor;
+            skipped.extend(page_skipped);
             if !page.more {
                 break;
             }
@@ -548,6 +571,7 @@ impl<H: Host> Worker<H> {
         let current = self.site()?;
         if current.dropbox_shared_folder_id != cur.dropbox_shared_folder_id {
             progress.discover = true;
+            progress.gc_at = None;
             // The rotation transaction queued our full snapshot and cleared
             // the old cursor. Subscribe in the new namespace before flushing.
             return Ok(());
@@ -556,6 +580,7 @@ impl<H: Host> Worker<H> {
         // signers unknown until this pass installed their parent registry.
         if current.epoch != site.epoch {
             progress.discover = true;
+            progress.gc_at = None;
             return Ok(());
         }
         // Full, a snapshot has nowhere to go either; the unread page asks for it again.
@@ -576,6 +601,14 @@ impl<H: Host> Worker<H> {
             self.host
                 .with_db(|db| snapshot_published(db.conn(), &self.ws))?;
         }
+        if !skipped.is_empty() {
+            self.host.with_db(|db| {
+                for id in &skipped {
+                    record_skipped_envelope(db.conn(), &self.ws, id)?;
+                }
+                Ok(())
+            })?;
+        }
         self.cursor(&current, cur.dropbox_cursor.as_deref())?;
         self.flush(false).await?;
         if full {
@@ -592,24 +625,51 @@ impl<H: Host> Worker<H> {
             self.transport.publish(&current, &ack).await?;
             progress.acknowledged = Some(current.epoch);
         }
-        let mut ids = self.host.with_db(|db| gc_candidates(db.conn(), &self.ws))?;
-        if !ids.is_empty() {
-            if let Some(snapshot) = self
-                .host
-                .with_db(|db| compact_for_gc(db.conn(), &self.ws, &ids))?
-            {
-                ids.extend(
-                    self.host
-                        .with_db(|db| superseded_files(db.conn(), &self.ws))?,
-                );
-                self.transport.publish(&current, &snapshot).await?;
-                self.transport.delete_pruned_deltas(&current, &ids).await?;
-                self.host
-                    .with_db(|db| finish_gc(db.conn(), &self.ws, &ids))?;
-            }
-        }
+        self.try_gc(&current, progress).await?;
         self.host
             .with_db(|db| record_last_synced(db.conn(), &self.ws))?;
+        Ok(())
+    }
+    async fn try_gc(&self, current: &SyncedWorksite, progress: &mut CatchUp) -> Result<()> {
+        let mut ids = self.host.with_db(|db| gc_candidates(db.conn(), &self.ws))?;
+        if ids.is_empty() {
+            progress.gc_at = None;
+            return Ok(());
+        }
+        let Some(rank) = self
+            .host
+            .with_db(|db| gc_turn(db.conn(), &self.ws, &ids))?
+        else {
+            progress.gc_at = None;
+            return Ok(());
+        };
+        if rank > 0 {
+            let delay = GC_TURN * u32::try_from(rank).unwrap_or(MAX_GC_RANK).min(MAX_GC_RANK);
+            let clock = Instant::now();
+            let capped = clock + delay;
+            let deadline = match progress.gc_at {
+                Some(at) => at.min(capped),
+                None => capped,
+            };
+            progress.gc_at = Some(deadline);
+            if clock < deadline {
+                return Ok(());
+            }
+        }
+        progress.gc_at = None;
+        if let Some(snapshot) = self
+            .host
+            .with_db(|db| compact_for_gc(db.conn(), &self.ws, &ids))?
+        {
+            ids.extend(
+                self.host
+                    .with_db(|db| superseded_files(db.conn(), &self.ws))?,
+            );
+            self.transport.publish(current, &snapshot).await?;
+            self.transport.delete_pruned_deltas(current, &ids).await?;
+            self.host
+                .with_db(|db| finish_gc(db.conn(), &self.ws, &ids))?;
+        }
         Ok(())
     }
     async fn recover_snapshot(&self, site: &SyncedWorksite) -> Result<()> {
