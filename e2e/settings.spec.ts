@@ -850,6 +850,29 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 	expect((await call(page.request, 'resetSettings')).ok()).toBeTruthy();
 });
 
+test('Erase also names the older safety copies that still hold Sync keys', async ({ page }) => {
+	await onCall(page, 'erase', (route) =>
+		route.fulfill({
+			json: {
+				value: {
+					safetyCopyPath: '/synthetic/pre-erase.sqlite',
+					unstrippedSafetyCopies: ['/synthetic/older.sqlite']
+				},
+				edit: null
+			}
+		})
+	);
+	await page.goto('/settings');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Erase all data…' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await dialog.getByLabel(/Type erase to confirm/i).fill('erase');
+	await dialog.getByRole('button', { name: 'Erase everything' }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(dialog).toContainText('/synthetic/pre-erase.sqlite');
+	await expect(dialog).toContainText('/synthetic/older.sqlite');
+});
+
 test.describe('Language persistence and the applied session', () => {
 	test.afterEach(async ({ page }) => {
 		await call(page.request, 'resetSettings');

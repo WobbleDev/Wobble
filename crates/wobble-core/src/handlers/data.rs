@@ -129,7 +129,7 @@ pub(crate) fn erase(ctx: &Ctx, input: Erase) -> Answer<EraseReceipt> {
     let safety_copy =
         write_safety_copy(ctx.db, target, "pre-erase", ERASE_FAILED_CODE, ctx.secret)?;
     let erase_result = (|| -> Result<()> {
-        let _exempt = edits::exempt(db.conn(), edits::Exempt::Erase);
+        let _exempt = edits::exempt(ctx.db.conn(), edits::Exempt::Erase);
         // Before the transaction, so the cascade from `worksites` overwrites what it frees.
         ctx.db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
         let tx = ctx.db.conn().unchecked_transaction()?;

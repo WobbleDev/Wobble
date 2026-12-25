@@ -20,9 +20,7 @@ use wobble_core::open_database::OpenDatabase;
 use wobble_core::sync::capture::enable_worksite_sync;
 use wobble_core::sync::SyncMode;
 
-use crate::lifecycle::{
-    contains, count, export_backup, request, secret, TempDir, CLEARED_COLUMNS,
-};
+use crate::lifecycle::{contains, count, export_backup, request, secret, TempDir, CLEARED_COLUMNS};
 
 /// What one operation does to one table.
 #[derive(Debug, Clone, Copy)]

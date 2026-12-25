@@ -154,8 +154,8 @@ fn no_two_actions_have_the_same_name() {
     assert_eq!(unique.len(), names.0.len(), "{:?}", names.0);
 }
 
-#[test]
-fn locked_app_refuses_every_non_boot_action_and_allows_boot_actions() {
+/// Every action, and whether it may run without an open database.
+fn every_action() -> Vec<(&'static str, bool)> {
     struct Listed(Vec<(&'static str, bool)>);
     impl Actions for Listed {
         fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
@@ -182,41 +182,52 @@ fn locked_app_refuses_every_non_boot_action_and_allows_boot_actions() {
     }
     let mut listed = Listed(Vec::new());
     actions(&mut listed);
-    let app = handle::App::locked("/tmp/wobble-locked-completeness.sqlite");
+    listed.0
+}
+
+/// The names are written out, so that listing one more action as `boot_read` or `unlock` is a
+/// decision and not a slip.
+#[test]
+fn only_start_up_runs_without_an_open_database() {
+    let path = std::env::temp_dir().join(format!("wobble-closed-{}.sqlite", std::process::id()));
     let ids = CounterId::new();
-    for (name, allows_locked) in listed.0 {
-        let reply = app.call(named(name, Value::Null, None), &ids);
-        if allows_locked {
-            if name == "bootStatus" {
-                assert!(
-                    matches!(reply, Reply::Done { .. }),
-                    "bootStatus failed while locked: {reply:?}"
-                );
-            } else {
-                assert!(
-                    !matches!(
-                        reply,
-                        Reply::Failed(Failure {
-                            code: "database_locked",
-                            ..
-                        })
-                    ),
-                    "{name} returned database_locked while locked: {reply:?}"
-                );
-            }
-        } else {
+    let mut allowed = Vec::new();
+    for (name, runs_while_closed) in every_action() {
+        if runs_while_closed {
+            allowed.push(name);
+            continue;
+        }
+        let locked = handle::App::locked(path.to_str().unwrap());
+        // A file that is no database cannot be unlocked, only recovered.
+        std::fs::write(&path, "not a database").unwrap();
+        let broken = handle::App::locked(path.to_str().unwrap());
+        std::fs::remove_file(&path).unwrap();
+        for (app, expected) in [
+            (locked, "database_locked"),
+            (broken, "database_recovery_required"),
+        ] {
+            let reply = app.call(named(name, Value::Null, None), &ids);
             assert!(
-                matches!(
-                    reply,
-                    Reply::Failed(Failure {
-                        code: "database_locked",
-                        ..
-                    })
-                ),
-                "{name} did not return database_locked while locked: {reply:?}"
+                matches!(&reply, Reply::Failed(failure) if failure.code == expected),
+                "{name}: {reply:?}"
             );
         }
     }
+    assert_eq!(allowed, ["bootStatus", "createData", "unlock"]);
+}
+
+#[test]
+fn every_text_in_an_input_is_wiped() {
+    let mut input = json!({
+        "passphrase": "synthetic",
+        "legacy": true,
+        "nested": [{ "ticket": "synthetic" }, "synthetic"],
+    });
+    zeroize_value(&mut input);
+    assert_eq!(
+        input,
+        json!({ "passphrase": "", "legacy": true, "nested": [{ "ticket": "" }, ""] })
+    );
 }
 
 fn undo_it(ctx: &Ctx, edit: u64) -> Answer<()> {
@@ -337,6 +348,7 @@ fn a_change_that_writes_to_a_recorded_table_fails_and_names_it() {
     let reply = dispatch(
         |a| a.change("unrecordedLanguage", vocabulary::add_language),
         &db,
+        None,
         named("unrecordedLanguage", json!({ "name": "Welsh" }), None),
         &ids,
     );

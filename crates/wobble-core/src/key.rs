@@ -972,35 +972,6 @@ pub enum BootStatus {
     },
 }
 
-pub fn boot_status_value(state: &BootState) -> serde_json::Value {
-    match state {
-        BootState::Locked {
-            first_run,
-            legacy_plaintext,
-            marker_pending,
-            ..
-        } => serde_json::to_value(BootStatus::Locked {
-            first_run: *first_run,
-            legacy_plaintext: *legacy_plaintext,
-            marker_pending: *marker_pending,
-        })
-        .expect("BootStatus serializes"),
-        BootState::Open => serde_json::to_value(BootStatus::Open {
-            encrypted: false,
-            conversion: None,
-        })
-        .expect("BootStatus serializes"),
-        BootState::Failed {
-            reason,
-            recovery_path,
-        } => serde_json::to_value(BootStatus::Failed {
-            reason: reason.clone(),
-            recovery_path: recovery_path.clone(),
-        })
-        .expect("BootStatus serializes"),
-    }
-}
-
 pub fn describe_boot_state(path: &str) -> BootState {
     let live = Path::new(path);
     let marker_pending = match read_marker(live) {

@@ -416,8 +416,7 @@ fn a_locked_app_refuses_every_action() {
     drop(App::open_keyed(&path, Some(&key)));
     let app = App::locked(&path);
     for action in ["listLanguages", "addLanguage", "noSuchAction"] {
-        let call = json!({ "action": action, "input": { "name": "Welsh" } });
-        let reply = app.call_json(&call.to_string(), &CounterId::new());
+        let reply = call_app(&app, action, json!({ "name": "Welsh" }), &CounterId::new());
         assert_eq!(reply["code"], json!("database_locked"), "{action}");
     }
 }
@@ -864,4 +863,51 @@ fn a_restore_forgets_the_edits_made_before_it() {
     let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);
 
     assert_eq!(response.body["code"], json!("undo_expired"));
+}
+
+/// A type that holds a [`SecretText`] cannot derive `Debug` either, so no message or log line can
+/// print a passphrase by accident. This stops compiling, as ambiguous, once it has one.
+#[test]
+fn a_passphrase_has_no_debug_text() {
+    trait NoDebug<Marker> {
+        fn check() {}
+    }
+    impl<T> NoDebug<()> for T {}
+    impl<T: std::fmt::Debug> NoDebug<u8> for T {}
+    <SecretText as NoDebug<_>>::check();
+}
+
+/// After an operation that failed part-way the data can be closed under an unlocked app.
+#[test]
+fn an_unlocked_app_whose_data_is_closed_refuses_restore_and_can_still_change_the_passphrase() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    let app = App::open_keyed(&path, Some(&key));
+    if let AppState::Encrypted(open) = &mut *app.state.borrow_mut() {
+        open.close_for_test();
+    }
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert_eq!(status["value"]["state"], json!("failed"), "{status}");
+    for (action, input) in [
+        ("restore", json!({ "path": "/nowhere", "legacy": true })),
+        ("erase", json!({ "confirm": "erase" })),
+        ("syncStatus", Value::Null),
+    ] {
+        let reply = call_app(&app, action, input, &ids);
+        assert_eq!(
+            reply["code"],
+            json!("database_recovery_required"),
+            "{action}: {reply}"
+        );
+    }
+    let changed = call_app(
+        &app,
+        "changePassphrase",
+        json!({ "current": "installation", "next": "next", "confirm": "next" }),
+        &ids,
+    );
+    assert!(is_done(&changed), "{changed}");
+    assert!(matches!(app.boot_state(), crate::key::BootState::Open));
 }

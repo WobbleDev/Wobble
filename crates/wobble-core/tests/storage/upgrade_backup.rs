@@ -11,6 +11,7 @@ use crate::common::{remove_database, temp_db_path, upgrade_backups_beside};
 use rusqlite::types::Value as Cell;
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use wobble_core::actions::{Call, Reply};
 use wobble_core::db::Db;
 use wobble_core::handle::App;
 use wobble_core::id::RandomId;
@@ -245,16 +246,8 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
     assert_eq!(views["views"][0]["name"], json!("By name"));
     let draft = get(&app, "/api/worker-drafts/worker-rosalind");
     assert_eq!(draft["draft"]["pendingNote"]["text"], json!("half a note"));
-    let sync_status = app.call(
-        wobble_core::actions::Call {
-            action: "syncStatus".to_owned(),
-            input: Value::Null,
-            worksite: None,
-            locale: None,
-        },
-        &RandomId,
-    );
-    let wobble_core::actions::Reply::Done { value, .. } = sync_status else {
+    let sync_status = call(&app, "syncStatus", Value::Null);
+    let Reply::Done { value, .. } = sync_status else {
         panic!("syncStatus failed: {sync_status:?}");
     };
     assert_eq!(value["mode"], json!("off"));
@@ -307,39 +300,22 @@ fn a_backup_that_cannot_be_written_stops_the_upgrade_and_leaves_the_database_alo
     assert_eq!(v28_rows(&live), before);
 }
 
-fn restore(app: &App, source: &str) -> wobble_core::handle::Response {
-    let body = json!({ "path": source, "sourcePassphrase": "upgrade backup installation fixture" });
-    let reply = app.call(
-        wobble_core::actions::Call {
-            action: "restore".to_owned(),
-            input: body,
-            worksite: None,
-            locale: None,
-        },
-        &RandomId,
-    );
-    match reply {
-        wobble_core::actions::Reply::Done { value, .. } => wobble_core::handle::Response {
-            status: 200,
-            headers: Vec::new(),
-            body: value,
-        },
-        wobble_core::actions::Reply::Failed(failure) => {
-            let mut body = json!({ "code": failure.code, "message": failure.message });
-            if let Some(details) = failure.details {
-                if let Some(obj) = details.as_object() {
-                    for (k, v) in obj {
-                        body[k] = v.clone();
-                    }
-                }
-            }
-            wobble_core::handle::Response {
-                status: 400,
-                headers: Vec::new(),
-                body,
-            }
-        }
-    }
+fn call(app: &App, action: &str, input: Value) -> Reply {
+    let call = Call {
+        action: action.to_owned(),
+        input,
+        worksite: None,
+        locale: None,
+    };
+    app.call(call, &RandomId)
+}
+
+fn restore(app: &App, source: &str) -> Reply {
+    call(
+        app,
+        "restore",
+        json!({ "path": source, "sourcePassphrase": "upgrade backup installation fixture" }),
+    )
 }
 
 #[test]
@@ -353,7 +329,7 @@ fn restoring_a_v28_backup_upgrades_it() {
 
     let app = App::open_keyed(&live, Some(&installation_key()));
     let reply = restore(&app, &source);
-    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert!(matches!(reply, Reply::Done { .. }), "{reply:?}");
     assert_eq!(
         std::fs::read(&source).unwrap(),
         selected,
@@ -430,30 +406,14 @@ fn an_unsupported_database_is_named_as_such_and_left_byte_for_byte() {
             };
             // A second try gets the same answer: the first one left nothing half done.
             for _ in 0..2 {
-                let reply = app.call(
-                    wobble_core::actions::Call {
-                        action: "unlock".to_owned(),
-                        input: body.clone(),
-                        worksite: None,
-                        locale: None,
-                    },
-                    &RandomId,
-                );
-                let wobble_core::actions::Reply::Failed(failure) = reply else {
+                let reply = call(&app, "unlock", body.clone());
+                let Reply::Failed(failure) = reply else {
                     panic!("{case}: expected failure, got {reply:?}");
                 };
                 assert_eq!(failure.code, code, "{case}: {}", failure.message);
                 assert_eq!(failure.details, None, "{case}");
-                let status = app.call(
-                    wobble_core::actions::Call {
-                        action: "bootStatus".to_owned(),
-                        input: Value::Null,
-                        worksite: None,
-                        locale: None,
-                    },
-                    &RandomId,
-                );
-                let wobble_core::actions::Reply::Done { value: status, .. } = status else {
+                let status = call(&app, "bootStatus", Value::Null);
+                let Reply::Done { value: status, .. } = status else {
                     panic!("{case}: bootStatus failed: {status:?}");
                 };
                 assert_eq!(status["state"], json!("locked"), "{case}");
@@ -490,8 +450,10 @@ fn an_unsupported_backup_is_named_as_such_and_changes_nothing() {
 
         let app = App::open_keyed(&live, Some(&installation_key()));
         let reply = restore(&app, &source);
-        assert_eq!(reply.status, 400, "v{version}: {}", reply.body);
-        assert_eq!(reply.body["code"], json!(code), "v{version}");
+        assert!(
+            matches!(&reply, Reply::Failed(failure) if failure.code == code),
+            "v{version}: {reply:?}"
+        );
         get(&app, "/api/dataset");
         drop(app);
         assert!(contents(&folder) == before, "v{version}: a file changed");

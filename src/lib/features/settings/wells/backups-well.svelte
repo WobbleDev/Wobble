@@ -4,14 +4,13 @@
 	import FileDown from '@lucide/svelte/icons/file-down';
 	import Upload from '@lucide/svelte/icons/upload';
 	import { getContext, onMount } from 'svelte';
-	import { storeActiveWorksiteId } from '#lib/client/active-worksite-storage.ts';
 	import { autoBackupFrequencies, type AutoBackupFrequency } from '#lib/client/auto-backup-api.ts';
-	import { core } from '#lib/client/generated/core.ts';
 	import {
 		dataErrorCopy,
 		exportBackup,
 		pickBackupPath,
-		pickRestorePath
+		pickRestorePath,
+		restoreBackup
 	} from '#lib/client/data-api.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
@@ -79,19 +78,7 @@
 	let restoreOpen = $state(false);
 	const restore = createRestoreFlow({
 		pick: pickRestorePath,
-		restore: async (path, credential) => {
-			const receipt = await core.restore({
-				path,
-				...(credential.kind === 'legacy'
-					? { legacy: true }
-					: { sourcePassphrase: credential.sourcePassphrase })
-			});
-			// The restored file holds its own Worksites, so the id this browser remembered may
-			// name one that is gone; a write naming it would be refused. Forget it, as erase does,
-			// and the server falls back to the first restored Worksite.
-			storeActiveWorksiteId(null);
-			return receipt.safetyCopyPath;
-		},
+		restore: restoreBackup,
 		done: clearLanguage,
 		failure: () => m.settings_data_error_restore(),
 		required: () => m.settings_restore_source_required()

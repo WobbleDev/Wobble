@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { jsonResponse } from '#lib/testing/http.ts';
+import { jsonResponse, scriptFetch, stubStorage } from '#lib/testing/http.ts';
+import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError } from './api-error.ts';
-import { dataErrorCopy, exportBackup, getDataFile } from './data-api.ts';
+import {
+	dataErrorCopy,
+	exportBackup,
+	getDataFile,
+	recoveryPathFromError,
+	restoreBackup
+} from './data-api.ts';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -102,6 +109,57 @@ describe('reading the database file', () => {
 		);
 
 		await expect(getDataFile()).rejects.toThrow('The database has no file path.');
+	});
+});
+
+describe('restoring a backup', () => {
+	const copy = { safetyCopyPath: '/tmp/workers.pre-restore-1.sqlite' };
+
+	it('sends the passphrase of the backup and answers the safety copy', async () => {
+		const { calls } = scriptFetch({ 'CALL restore': () => ({ body: copy }) });
+
+		await expect(
+			restoreBackup('/tmp/backup.sqlite', {
+				kind: 'encrypted',
+				sourcePassphrase: 'backup credential'
+			})
+		).resolves.toBe(copy.safetyCopyPath);
+		expect(calls[0]?.body).toEqual({
+			path: '/tmp/backup.sqlite',
+			sourcePassphrase: 'backup credential'
+		});
+	});
+
+	it('requires explicit legacy restore without sending a source credential', async () => {
+		const { calls } = scriptFetch({ 'CALL restore': () => ({ body: copy }) });
+
+		await restoreBackup('/tmp/legacy.sqlite', { kind: 'legacy' });
+		expect(calls[0]?.body).toEqual({ path: '/tmp/legacy.sqlite', legacy: true });
+	});
+
+	it('forgets the remembered Active Worksite once the restore succeeds, and only then', async () => {
+		stubStorage();
+		storeActiveWorksiteId('worksite-before-restore');
+		scriptFetch({
+			'CALL restore': () => ({
+				status: 400,
+				body: {
+					code: 'restore_failed',
+					message: 'Nothing was restored.',
+					details: { recoveryPath: '/tmp/recovery.sqlite' }
+				}
+			})
+		});
+		const refused = await restoreBackup('/tmp/legacy.sqlite', { kind: 'legacy' }).catch(
+			(error: unknown) => error
+		);
+		expect(refused).toMatchObject({ code: 'restore_failed', message: 'Nothing was restored.' });
+		expect(recoveryPathFromError(refused)).toBe('/tmp/recovery.sqlite');
+		expect(readStoredActiveWorksiteId()).toBe('worksite-before-restore');
+
+		scriptFetch({ 'CALL restore': () => ({ body: copy }) });
+		await restoreBackup('/tmp/legacy.sqlite', { kind: 'legacy' });
+		expect(readStoredActiveWorksiteId()).toBeNull();
 	});
 });
 

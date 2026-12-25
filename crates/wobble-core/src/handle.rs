@@ -57,6 +57,33 @@ pub(crate) enum AppState {
     Encrypted(crate::open_database::OpenDatabase),
 }
 
+impl AppState {
+    /// Whether a passphrase opened this app. Its database can still be closed, after an operation
+    /// that failed part-way.
+    pub(crate) fn is_unlocked(&self) -> bool {
+        matches!(self, AppState::Encrypted(_))
+    }
+
+    /// The open database with its passphrase, or why there is none.
+    pub(crate) fn open_db(&self) -> actions::Answer<(&Db, Option<&crate::key::Secret>)> {
+        match self {
+            AppState::Unavailable(crate::key::BootState::Locked { .. }) => Err(
+                actions::Failure::new(crate::key::BOOT_LOCKED_CODE, crate::key::LOCKED_MESSAGE),
+            ),
+            AppState::Unavailable(_) => Err(actions::Failure::new(
+                "database_recovery_required",
+                "Database recovery is required.",
+            )),
+            AppState::Legacy(Ok(db)) => Ok((db, None)),
+            AppState::Legacy(Err(error)) => Err(actions::Failure::new(
+                error.code().unwrap_or("unexpected"),
+                &error.to_string(),
+            )),
+            AppState::Encrypted(opened) => Ok((opened.db()?, Some(opened.secret()))),
+        }
+    }
+}
+
 pub struct App {
     state: std::cell::RefCell<AppState>,
     path: String,
@@ -349,6 +376,8 @@ pub(crate) fn restore(
         ));
     };
     let result = (|| -> crate::Result<SafetyCopyReceipt> {
+        // Restore copies the open data first, so it needs it open.
+        opened.db()?;
         let path = input.path.as_str();
         if path.trim().is_empty() {
             return Err(Error::coded(
@@ -375,16 +404,7 @@ pub(crate) fn restore(
             safety_copy_path: recovery.to_string_lossy().into_owned(),
         })
     })();
-    result.map_err(|error| {
-        let code = error.code().unwrap_or("unexpected");
-        let message = error.to_string();
-        match opened.retained_recovery() {
-            Some(path) => {
-                actions::Failure::with_details(code, &message, json!({ "recoveryPath": path }))
-            }
-            None => actions::Failure::new(code, &message),
-        }
-    })
+    result.map_err(|error| operation_failure(ctx.state, ctx.path, &error))
 }
 impl App {
     pub fn open(path: &str) -> App {
@@ -538,18 +558,6 @@ impl App {
             crate::handlers::diagnostics::log_action(log, name, saves, &reply);
         }
         reply
-    }
-
-    /// [`Self::call`] for a host that holds the call as JSON text, and answers in JSON.
-    pub fn call_json(&self, call: &str, id_source: &dyn IdSource) -> Value {
-        let reply = match serde_json::from_str::<actions::Call>(call) {
-            Ok(call) => self.call(call, id_source),
-            Err(_) => actions::Reply::Failed(actions::Failure::new(
-                "invalid_input",
-                "The request is not valid.",
-            )),
-        };
-        serde_json::to_value(reply).expect("a reply serializes")
     }
 
     pub fn handle(&self, request: &Request, id_source: &impl IdSource) -> Response {

@@ -45,7 +45,7 @@ impl Desktop {
         match call.action.as_str() {
             "syncAccount" => match self
                 .core
-                .with_db(|db| api::account_value(db, !KEY.is_empty()))
+                .with_db(|db| api::account(db.conn(), !KEY.is_empty()))
             {
                 Ok(account) => done(account),
                 Err(e) => failed(code(e)),

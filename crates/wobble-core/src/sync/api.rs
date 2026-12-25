@@ -439,7 +439,7 @@ fn review_id(db: &Db, ws: &str) -> Result<String> {
         .to_hex()
         .to_string())
 }
-fn account(c: &rusqlite::Connection, configured: bool) -> Result<SyncAccount> {
+pub fn account(c: &rusqlite::Connection, configured: bool) -> Result<SyncAccount> {
     let account = load_dropbox_account(c)?;
     let identity = load_device_identity(c)?;
     let mut worksites = Vec::new();
@@ -715,10 +715,6 @@ pub fn local(db: &Db, a: Action, fixture: bool) -> Result<SyncReply> {
 pub fn relinked(db: &Db) -> Result<()> {
     db.conn().execute("UPDATE sync_worksite_state SET lifecycle_state='active' WHERE sync_mode='always_available_dropbox' AND lifecycle_state='needs_relink'",[])?;
     Ok(())
-}
-
-pub fn account_value(db: &Db, configured: bool) -> Result<SyncAccount> {
-    account(db.conn(), configured)
 }
 
 pub fn status_value(db: &Db, worksite: Option<&str>) -> Result<SyncStatus> {

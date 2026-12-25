@@ -1,6 +1,8 @@
 import { m } from '#lib/paraglide/messages.js';
 import { ApiError } from './api-error.ts';
+import { storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { decodeDataFile, isRecord, type DataFileInfo } from './api-decode.ts';
+import { core } from './generated/core.ts';
 import { jsonInit, requestJson, requestVoid } from './request-json.ts';
 
 /** What Settings shows for a data-control failure: the UI copy and the core's detail. */
@@ -97,9 +99,24 @@ export async function pickRestorePath(): Promise<string | null> {
 	return typeof chosen === 'string' ? chosen : null;
 }
 
-/** The source credential passed to Restore. */
+/** What opens the chosen backup: its passphrase, or nothing for one made before encryption. */
 export type RestoreCredential =
 	{ kind: 'encrypted'; sourcePassphrase: string } | { kind: 'legacy' };
+
+/** Swaps the chosen backup in, and answers the path of the safety copy made first. */
+export async function restoreBackup(path: string, credential: RestoreCredential): Promise<string> {
+	const { safetyCopyPath } = await core.restore({
+		path,
+		...(credential.kind === 'legacy'
+			? { legacy: true }
+			: { sourcePassphrase: credential.sourcePassphrase })
+	});
+	// The restored file holds its own Worksites, so the id this browser remembered may
+	// name one that is gone; a write naming it would be refused. Forget it, as erase does,
+	// and the server falls back to the first restored Worksite.
+	storeActiveWorksiteId(null);
+	return safetyCopyPath;
+}
 
 /**
  * Reveals the database file in the desktop shell's file manager.

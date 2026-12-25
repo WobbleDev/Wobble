@@ -241,7 +241,7 @@ fn serve_action(app: &App, request: &ForwardedRequest, ids: &ShimIds, memory: bo
                     .map(|(_, id)| id.clone());
             }
             if memory && call.action == "bootStatus" {
-                // The core calls an in-memory database unencrypted, which the start-up screen refuses.
+                // The core calls an in-memory database unencrypted, which Settings would show.
                 Reply::Done {
                     value: serde_json::json!({ "state": "open", "encrypted": true }),
                     edit: None,

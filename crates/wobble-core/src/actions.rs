@@ -9,16 +9,16 @@ use crate::db::Db;
 use crate::handle;
 use crate::handlers::{data, vocabulary};
 use crate::id::IdSource;
-use crate::key::{BootState, Secret, LOCKED_MESSAGE};
+use crate::key::Secret;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
 use crate::sync;
 use crate::{edits, Error};
 
 /// Every action, once. How it is listed decides what Sync does around it:
-/// - `boot_read` reads start-up state without opening the database.
-/// - `unlock` creates, converts, or opens the database.
-/// - `swap` changes the passphrase or replaces the open encrypted database.
+/// - `boot_read` reads something about the app itself, so it also runs while locked.
+/// - `unlock` creates or opens the database, so it also runs while locked. Sync starts after it.
+/// - `swap` closes the open database and puts another file in its place. Sync pauses.
 /// - `read` changes nothing.
 /// - `save` edits the Worksite inside [`edits::save_value`], so Undo and Sync both get it.
 /// - `change` writes in its own transaction (Undo itself, a new Worksite, settings, a backup).
@@ -60,6 +60,7 @@ pub(crate) trait Output: Serialize + ts_rs::TS + 'static {}
 #[cfg(feature = "ts")]
 impl<T: Serialize + ts_rs::TS + 'static> Output for T {}
 
+/// What a `boot_read`, `unlock` or `swap` works with, since its database may be closed.
 pub(crate) struct AppCtx<'a> {
     pub state: &'a mut handle::AppState,
     pub path: &'a str,
@@ -117,21 +118,14 @@ pub struct Call {
 fn zeroize_value(value: &mut Value) {
     use zeroize::Zeroize;
     match value {
-        Value::String(s) => s.zeroize(),
-        Value::Array(items) => {
-            for item in items {
-                zeroize_value(item);
-            }
-        }
-        Value::Object(map) => {
-            for (_, v) in map.iter_mut() {
-                zeroize_value(v);
-            }
-        }
+        Value::String(text) => text.zeroize(),
+        Value::Array(items) => items.iter_mut().for_each(zeroize_value),
+        Value::Object(map) => map.values_mut().for_each(zeroize_value),
         _ => {}
     }
 }
 
+/// The input can hold a passphrase or an invite ticket.
 impl Drop for Call {
     fn drop(&mut self) {
         zeroize_value(&mut self.input);
@@ -272,46 +266,31 @@ pub(crate) fn call_with_secret(
     dispatch(actions, db, secret, call, ids)
 }
 
-/// Runs one action against the application state, enforcing lock/recovery gating by action kind.
+/// Runs one action on the app, whether or not its database is open.
 pub(crate) fn call_app(
     state: &mut handle::AppState,
     path: &str,
     call: Call,
     ids: &dyn IdSource,
 ) -> Reply {
-    let mut app_dispatch = AppDispatch {
+    let mut app = AppDispatch {
         state,
         path,
         call,
         reply: None,
     };
-    actions(&mut app_dispatch);
-    if let Some(reply) = app_dispatch.reply {
+    actions(&mut app);
+    if let Some(reply) = app.reply {
         return reply;
     }
-    match app_dispatch.state {
-        handle::AppState::Unavailable(BootState::Locked { .. }) => {
-            Reply::Failed(Failure::new(crate::key::BOOT_LOCKED_CODE, LOCKED_MESSAGE))
-        }
-        handle::AppState::Unavailable(_) => Reply::Failed(Failure::new(
-            "database_recovery_required",
-            "Database recovery is required.",
-        )),
-        handle::AppState::Legacy(Err(error)) => Reply::Failed(Failure::new(
-            error.code().unwrap_or("unexpected"),
-            &error.to_string(),
-        )),
-        handle::AppState::Legacy(Ok(db)) => dispatch(actions, db, None, app_dispatch.call, ids),
-        handle::AppState::Encrypted(opened) => match opened.db() {
-            Ok(db) => dispatch(actions, db, Some(opened.secret()), app_dispatch.call, ids),
-            Err(_) => Reply::Failed(Failure::new(
-                "database_recovery_required",
-                "Database recovery is required.",
-            )),
-        },
+    match app.state.open_db() {
+        Ok((db, secret)) => dispatch(actions, db, secret, app.call, ids),
+        Err(refused) => Reply::Failed(refused),
     }
 }
 
+/// Runs the actions that work on the app itself, and leaves the rest to [`Dispatch`], which only
+/// exists once the database is open.
 struct AppDispatch<'a> {
     state: &'a mut handle::AppState,
     path: &'a str,
@@ -320,90 +299,47 @@ struct AppDispatch<'a> {
 }
 
 impl AppDispatch<'_> {
-    fn input<I: Input>(&self) -> Answer<I> {
-        I::deserialize(&self.call.input)
-            .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
-    }
-
-    fn locked_or_recovery(&self) -> Reply {
-        match &*self.state {
-            handle::AppState::Unavailable(BootState::Locked { .. }) => {
-                Reply::Failed(Failure::new(crate::key::BOOT_LOCKED_CODE, LOCKED_MESSAGE))
-            }
-            handle::AppState::Unavailable(_) => Reply::Failed(Failure::new(
-                "database_recovery_required",
-                "Database recovery is required.",
-            )),
-            handle::AppState::Legacy(Err(error)) => Reply::Failed(Failure::new(
-                error.code().unwrap_or("unexpected"),
-                &error.to_string(),
-            )),
-            handle::AppState::Legacy(Ok(_)) => {
-                Reply::Failed(Failure::new(crate::key::BOOT_LOCKED_CODE, LOCKED_MESSAGE))
-            }
-            handle::AppState::Encrypted(_) => Reply::Failed(Failure::new(
-                "database_recovery_required",
-                "Database recovery is required.",
-            )),
-        }
+    fn run<I: Input, O: Output>(&mut self, run: BootRun<I, O>) -> Reply {
+        answer(input(&self.call).and_then(|input| {
+            let mut ctx = AppCtx {
+                state: self.state,
+                path: self.path,
+            };
+            Ok((run(&mut ctx, input)?, None))
+        }))
     }
 }
 
 impl Actions for AppDispatch<'_> {
     fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
-        if name != self.call.action {
-            return;
+        if name == self.call.action {
+            self.reply = Some(self.run(run));
         }
-        let done = self.input::<I>().and_then(|input| {
-            let mut ctx = AppCtx {
-                state: self.state,
-                path: self.path,
-            };
-            Ok((run(&mut ctx, input)?, None))
-        });
-        self.reply = Some(answer(done));
     }
 
     fn unlock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
-        if name != self.call.action {
-            return;
+        if name == self.call.action {
+            self.reply = Some(self.run(run));
         }
-        let done = self.input::<I>().and_then(|input| {
-            let mut ctx = AppCtx {
-                state: self.state,
-                path: self.path,
-            };
-            Ok((run(&mut ctx, input)?, None))
-        });
-        self.reply = Some(answer(done));
     }
 
     fn swap<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
-        if name != self.call.action {
-            return;
+        if name == self.call.action && self.state.is_unlocked() {
+            self.reply = Some(self.run(run));
         }
-        let encrypted_open = matches!(
-            self.state,
-            handle::AppState::Encrypted(opened) if opened.db().is_ok()
-        );
-        if !encrypted_open {
-            self.reply = Some(self.locked_or_recovery());
-            return;
-        }
-        let done = self.input::<I>().and_then(|input| {
-            let mut ctx = AppCtx {
-                state: self.state,
-                path: self.path,
-            };
-            Ok((run(&mut ctx, input)?, None))
-        });
-        self.reply = Some(answer(done));
     }
 
     fn read<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
     fn save<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
     fn change<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
     fn replace<I: Input, O: Output>(&mut self, _: &'static str, _: Run<I, O>) {}
+}
+
+/// Reads the input in place, so that [`Call`] still holds every passphrase to wipe, also after a
+/// refusal.
+fn input<I: Input>(call: &Call) -> Answer<I> {
+    I::deserialize(&call.input)
+        .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
 }
 
 struct Dispatch<'a> {
@@ -452,15 +388,10 @@ impl<'a> Dispatch<'a> {
         })
     }
 
-    fn input<I: Input>(&mut self) -> Answer<I> {
-        I::deserialize(&self.call.input)
-            .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
-    }
-
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
         let _guard = edits::guard(self.db.conn());
         answer(self.context(false).and_then(|ctx| {
-            let input = self.input()?;
+            let input = input(&self.call)?;
             Ok((run(&ctx, input)?, None))
         }))
     }
@@ -485,7 +416,7 @@ impl Actions for Dispatch<'_> {
         }
         let before = self.db.conn().total_changes();
         let done = self.context(true).and_then(|ctx| {
-            let input = self.input()?;
+            let input = input(&self.call)?;
             Ok((run(&ctx, input)?, None))
         });
         // Sync is never told of a read, so what it wrote would stay on this device.
@@ -508,7 +439,7 @@ impl Actions for Dispatch<'_> {
                     "There is no Active Worksite.",
                 ));
             }
-            let input = self.input()?;
+            let input = input(&self.call)?;
             edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));

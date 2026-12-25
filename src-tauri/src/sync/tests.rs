@@ -242,15 +242,47 @@ async fn locked_failed_unlock_and_off_do_not_start_sync() {
         let temp = Temp::new();
         let (desktop, mock, _) = fixture(&temp, false).await;
         assert_eq!(desktop.coordinator.worker_count().await, 0);
-        let (err, _) = desktop
+        let (err, remember) = desktop
             .call(action("unlock", json!({"passphrase":"wrong"})))
             .await
             .unwrap();
         assert!(matches!(err, Reply::Failed(_)), "{err:?}");
+        assert_eq!(remember, None, "nothing is read before the unlock");
         assert_eq!(desktop.coordinator.worker_count().await, 0);
-        call_ok(&desktop, unlock()).await;
+        let (reply, remember) = desktop.call(unlock()).await.unwrap();
+        assert!(matches!(reply, Reply::Done { .. }), "{reply:?}");
+        assert_eq!(remember, Some(true), "the window is put back after it");
         assert_eq!(desktop.coordinator.worker_count().await, 0);
         assert!(mock.0.lock().unwrap().is_empty());
+    })
+    .await
+    .expect("test timed out");
+}
+
+/// The core only knows what is stored. The app adds what its workers see now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sync_status_says_what_the_workers_see() {
+    timeout(HANG, async {
+        let s = synced().await;
+        let status = || async {
+            let mut call = action("syncStatus", Value::Null);
+            call.worksite = Some(s.ws.clone());
+            match s.desktop.call(call).await.unwrap().0 {
+                Reply::Done { value, .. } => value,
+                Reply::Failed(failure) => panic!("{failure:?}"),
+            }
+        };
+        let before = status().await;
+        assert_eq!(before["worksiteId"], json!(s.ws));
+        assert_eq!(before["retrying"], json!(false));
+        assert_eq!(before["peers"][0]["reachable"], json!(false));
+        let peer = before["peers"][0]["deviceId"].as_str().unwrap();
+
+        s.desktop.core.retrying(&s.ws, true);
+        s.desktop.core.peer_reachable(&s.ws, peer, true);
+        let after = status().await;
+        assert_eq!(after["retrying"], json!(true));
+        assert_eq!(after["peers"][0]["reachable"], json!(true));
     })
     .await
     .expect("test timed out");
