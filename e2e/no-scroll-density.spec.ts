@@ -4,7 +4,8 @@ import { appReady } from './page-ready.ts';
 import { populateWorksite, ringWorksite } from './mapping-composition-worksite.ts';
 import { settled, waitForMapInteraction, waitForMapReady, waitForSceneReady } from './map.ts';
 import { clippedNames, readNames } from './mapping-name-framing.ts';
-import { clippedContent, expect, scrollableOverflow, test } from './fixtures.ts';
+import { clippedContent, expect, scrollableOverflow, test as base } from './fixtures.ts';
+import { ownedShim } from './owned-shim.ts';
 import {
 	densityCases,
 	gridReport,
@@ -19,9 +20,23 @@ import {
 } from './workers-table-grid.ts';
 import { call, onCall } from './calls.ts';
 
-// Both tests write the shared density setting to the same database, so they
-// must not run against it in parallel.
-test.describe.configure({ mode: 'serial' });
+// Density is an installation-wide setting that these tests write, so each Playwright worker has
+// a server and database of its own.
+const test = base.extend<object, { ownServer: string }>({
+	ownServer: [
+		async ({ playwright }, use) => {
+			const shim = await ownedShim(playwright.request);
+			try {
+				await shim.start();
+				await use(shim.url);
+			} finally {
+				await shim.dispose();
+			}
+		},
+		{ scope: 'worker' }
+	],
+	baseURL: ({ ownServer }, use) => use(ownServer)
+});
 test.use({ splash: 'hold' });
 
 /** The camera's revision counter: it moves on every camera change, so a test can wait for one. */
@@ -360,40 +375,41 @@ async function coveredDots(page: Page) {
 // name, which keeps its offset from its dot on screen, where nothing placed it clear (#190).
 // Whether the first framing had to step down for a name depends on the canvas and the Workers'
 // ids, so several canvas sizes are tried.
-test('Reset zoom returns a Free map to the framing it first settled on', async ({
-	page,
-	request
-}) => {
-	test.setTimeout(300_000);
-	await populateWorksite(request, ringWorksite());
-	await page.addInitScript(() => localStorage.removeItem('wobble.appearance'));
-	await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
-	const saved = await call(request, 'saveSettings', { density: 'standard' });
-	expect(saved.ok(), await saved.text()).toBeTruthy();
-	const canvases = [1024, 1100, 1180, 1280, 1366, 1440].flatMap((width) =>
-		[520, 600, 680, 760].map((height) => ({ width, height }))
-	);
-	for (const size of canvases) {
-		const tag = `${size.width}x${size.height}`;
-		await page.setViewportSize(size);
-		await page.goto('/mapping');
-		await waitForMapReady(page);
-		await page.evaluate(() => document.fonts.ready.then(() => undefined));
-		await waitForSceneReady(page);
-		const initial = await settled(() => readNames(page));
-		expect(await coveredDots(page), tag + ' dots at first fit').toEqual([]);
-		const beforeZoom = await cameraRevision(page);
-		await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-		await waitForSceneReady(page, { cameraAfter: beforeZoom });
-		const beforeReset = await cameraRevision(page);
-		await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
-		await waitForSceneReady(page, { cameraAfter: beforeReset });
-		const reset = await settled(() => readNames(page));
-		expect(reset.camera, `${tag} reset camera`).toBe(initial.camera);
-		expect(await coveredDots(page), tag + ' dots after reset').toEqual([]);
-		expect(clippedNames(reset), `${tag} names after reset`).toEqual([]);
-	}
-});
+// One test for each height, so that no single test is much longer than the others.
+for (const height of [520, 600, 680, 760]) {
+	test(`Reset zoom returns a Free map to the framing it first settled on, ${height}px tall`, async ({
+		page,
+		request
+	}) => {
+		test.setTimeout(300_000);
+		await populateWorksite(request, ringWorksite());
+		await page.addInitScript(() => localStorage.removeItem('wobble.appearance'));
+		await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+		const saved = await call(request, 'saveSettings', { density: 'standard' });
+		expect(saved.ok(), await saved.text()).toBeTruthy();
+		const canvases = [1024, 1100, 1180, 1280, 1366, 1440].map((width) => ({ width, height }));
+		for (const size of canvases) {
+			const tag = `${size.width}x${size.height}`;
+			await page.setViewportSize(size);
+			await page.goto('/mapping');
+			await waitForMapReady(page);
+			await page.evaluate(() => document.fonts.ready.then(() => undefined));
+			await waitForSceneReady(page);
+			const initial = await settled(() => readNames(page));
+			expect(await coveredDots(page), tag + ' dots at first fit').toEqual([]);
+			const beforeZoom = await cameraRevision(page);
+			await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+			await waitForSceneReady(page, { cameraAfter: beforeZoom });
+			const beforeReset = await cameraRevision(page);
+			await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
+			await waitForSceneReady(page, { cameraAfter: beforeReset });
+			const reset = await settled(() => readNames(page));
+			expect(reset.camera, `${tag} reset camera`).toBe(initial.camera);
+			expect(await coveredDots(page), tag + ' dots after reset').toEqual([]);
+			expect(clippedNames(reset), `${tag} names after reset`).toEqual([]);
+		}
+	});
+}
 
 // The first layout is captured once, so a fresh load (no cached appearance) must capture it
 // at the saved density, and the floating keys must keep their size at every zoom: every
