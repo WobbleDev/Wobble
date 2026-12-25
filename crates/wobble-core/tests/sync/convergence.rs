@@ -28,7 +28,7 @@ use wobble_core::open_database::OpenDatabase;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
     apply_peer_ack, apply_remote_data_envelope_on_db, apply_remote_key_rotation,
-    bootstrap_joined_worksite, enable_worksite_sync, load_current_epoch_material,
+    bootstrap_joined_worksite, enable_worksite_sync, load_crdt, load_current_epoch_material,
     load_or_create_device_identity, save_device_identity, try_compact_local_history_at_f_ack,
     update_member_registry, ApplyDataOutcome, ApplyRotationOutcome,
 };
@@ -98,15 +98,7 @@ fn drain_outbox(db: &Db, worksite_id: &str) -> Vec<Vec<u8>> {
 }
 
 fn read_crdt(db: &Db, worksite_id: &str) -> WorksiteCrdt {
-    let blob: Vec<u8> = db
-        .conn()
-        .query_row(
-            "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-            params![worksite_id],
-            |r| r.get(0),
-        )
-        .unwrap();
-    WorksiteCrdt::from_bytes(&blob).unwrap()
+    load_crdt(db.conn(), worksite_id).unwrap()
 }
 
 #[test]
@@ -304,13 +296,9 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         .unwrap();
     update_member_registry(db_a.conn(), &worksite_id, &registry).unwrap();
 
-    let snapshot_blob: Vec<u8> = db_a
-        .conn()
-        .query_row(
-            "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-            params![worksite_id],
-            |r| r.get(0),
-        )
+    let snapshot_blob = load_crdt(db_a.conn(), &worksite_id)
+        .unwrap()
+        .export_full_snapshot()
         .unwrap();
     bootstrap_joined_worksite(
         db_b.conn(),

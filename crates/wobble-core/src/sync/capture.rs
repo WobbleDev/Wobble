@@ -4,7 +4,9 @@
 //! All database operations execute synchronously on `wobble-core`'s single SQLCipher connection.
 
 mod detach;
+mod document;
 pub use detach::keep_private_copy;
+pub use document::*;
 mod direct;
 pub use direct::*;
 mod transport;
@@ -21,6 +23,8 @@ mod rotation;
 pub use rotation::*;
 mod delivery;
 pub use delivery::*;
+#[cfg(test)]
+mod document_tests;
 #[cfg(test)]
 mod newer_tests;
 
@@ -181,6 +185,7 @@ pub(super) fn reset_worksite_sync_rows(conn: &Connection, worksite_id: &str) -> 
     for table in [
         "sync_delivery",
         "sync_worksite_state",
+        "sync_doc_changes",
         "sync_key_rotations",
         "sync_outbox",
         "sync_envelopes_seen",
@@ -327,15 +332,6 @@ pub(super) fn require_active(conn: &Connection, worksite_id: &str) -> Result<()>
             "Worksite sync is not active.",
         ))
     }
-}
-
-pub(super) fn load_crdt(conn: &Connection, worksite_id: &str) -> Result<WorksiteCrdt> {
-    let blob: Vec<u8> = conn.query_row(
-        "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-        params![worksite_id],
-        |r| r.get(0),
-    )?;
-    WorksiteCrdt::from_bytes(&blob)
 }
 
 #[cfg(test)]

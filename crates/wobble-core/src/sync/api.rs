@@ -418,18 +418,22 @@ fn status(db: &Db, ws: String) -> Result<SyncStatus> {
     Ok(s)
 }
 fn review_id(db: &Db, ws: &str) -> Result<String> {
-    let (head, doc): (Vec<u8>, Vec<u8>) = db.conn().query_row(
-        "SELECT current_epoch_id,crdt_doc_blob FROM sync_worksite_state WHERE worksite_id=?1",
+    let head: Vec<u8> = db.conn().query_row(
+        "SELECT current_epoch_id FROM sync_worksite_state WHERE worksite_id=?1",
         [ws],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get(0),
     )?;
-    Ok(blake3::Hasher::new()
-        .update(ws.as_bytes())
-        .update(&head)
-        .update(&doc)
-        .finalize()
-        .to_hex()
-        .to_string())
+    // The version the document holds, which folding its changes leaves as it was.
+    let version = crate::sync::capture::load_crdt(db.conn(), ws)?.oplog_vv();
+    let mut version: Vec<_> = version.iter().map(|(peer, n)| (*peer, *n)).collect();
+    version.sort_unstable();
+    let mut hash = blake3::Hasher::new();
+    hash.update(ws.as_bytes()).update(&head);
+    for (peer, counter) in version {
+        hash.update(&peer.to_le_bytes())
+            .update(&counter.to_le_bytes());
+    }
+    Ok(hash.finalize().to_hex().to_string())
 }
 pub fn account(c: &rusqlite::Connection, configured: bool) -> Result<SyncAccount> {
     let account = load_dropbox_account(c)?;

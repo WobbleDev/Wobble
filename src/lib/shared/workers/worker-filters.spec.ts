@@ -259,6 +259,7 @@ describe('Product gap 06 Worker filters', () => {
 		const missingNote = { answers: [], missing: true };
 		expect(answerFilterMatches(worker({ note: '' }), note, missingNote)).toBe(true);
 		expect(answerFilterMatches(worker({}), note, missingNote)).toBe(true);
+		expect(answerFilterMatches(worker({ note: ' \n ' }), note, missingNote)).toBe(true);
 		expect(answerFilterMatches(worker({ note: 'Opens Mondays' }), note, missingNote)).toBe(false);
 		expect(answerFilterMatches(worker({ note: 'Opens Mondays' }), note, [])).toBe(true);
 

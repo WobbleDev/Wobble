@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS sync_dropbox_account (
   access_token_expires_at TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sync_doc_changes (
+  id INTEGER PRIMARY KEY,
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  change_bytes BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_doc_changes_worksite_id ON sync_doc_changes(worksite_id);
 CREATE TABLE IF NOT EXISTS sync_worksite_state (
   worksite_id TEXT PRIMARY KEY NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
   sync_mode TEXT NOT NULL DEFAULT 'off' CHECK (sync_mode IN ('off', 'direct_arti', 'always_available_dropbox')),

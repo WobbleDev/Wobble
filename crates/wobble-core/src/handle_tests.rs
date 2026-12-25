@@ -681,10 +681,14 @@ impl Assessed {
                     .query_row("SELECT count(*) FROM sync_outbox", [], |row| row.get(0))
                     .unwrap(),
                 document: conn
-                    .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |row| {
-                        row.get(0)
+                    .query_row("SELECT worksite_id FROM sync_worksite_state", [], |row| {
+                        row.get::<_, String>(0)
                     })
-                    .ok(),
+                    .ok()
+                    .map(|ws| {
+                        let document = crate::sync::capture::load_crdt(conn, &ws).unwrap();
+                        document.export_full_snapshot().unwrap()
+                    }),
             }
         })
     }

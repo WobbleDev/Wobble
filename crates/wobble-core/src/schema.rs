@@ -7,14 +7,14 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 32;
+pub const CURRENT_SCHEMA_VERSION: i64 = 33;
 /// The versions this app upgrades from. v28 is the last version without the sync tables. v29
 /// and the two v30 layouts were experimental sync versions. Migrations from v12 through v27
 /// were squashed into the bootstrap, so databases at those versions are refused.
-/// v31 is the last version without text Attributes.
-/// Whoever raises `CURRENT_SCHEMA_VERSION` must add 32 here, which also brings it under the
+/// v31 is the last version without text Attributes, v32 the last without `sync_doc_changes`.
+/// Whoever raises `CURRENT_SCHEMA_VERSION` must add 33 here, which also brings it under the
 /// pre-upgrade backup.
-const UPGRADABLE_SCHEMA_VERSIONS: [i64; 4] = [28, 29, 30, 31];
+const UPGRADABLE_SCHEMA_VERSIONS: [i64; 5] = [28, 29, 30, 31, 32];
 
 /// Whether an existing database at this version is upgraded in place. The upgrade entry point
 /// backs a file-backed database up before handing it to `apply_migrations`; adding a version
@@ -262,7 +262,7 @@ struct Migration {
 }
 
 /// The upgrade steps, oldest first. A step runs only on a database older than its version.
-const MIGRATIONS: [Migration; 4] = [
+const MIGRATIONS: [Migration; 5] = [
     Migration {
         version: 29,
         name: "worksite-sync-tables",
@@ -295,6 +295,13 @@ const MIGRATIONS: [Migration; 4] = [
             conn.execute("UPDATE sync_worksite_state SET dropbox_cursor = NULL", [])?;
             Ok(())
         },
+    },
+    Migration {
+        version: 33,
+        name: "sync-document-changes",
+        // Every statement in it keeps what is already there. The stored documents stay as
+        // they are, each with no changes since.
+        apply: |conn, _| Ok(conn.execute_batch(crate::sync::lifecycle::SYNC_DDL)?),
     },
 ];
 
@@ -371,7 +378,7 @@ pub(crate) fn refuse_unsupported(conn: &Connection) -> Result<()> {
     Err(Error::coded(
         code,
         format!(
-            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29, version 30 and version 31 databases."
+            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29, version 30, version 31 and version 32 databases."
         ),
     ))
 }
