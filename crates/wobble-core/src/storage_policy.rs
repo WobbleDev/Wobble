@@ -18,7 +18,7 @@ pub(crate) enum TableKind {
 }
 
 /// Every table. `SyncPrivate` tables are cleared in the order listed.
-pub(crate) const TABLES: [(&str, TableKind); 25] = [
+pub(crate) const TABLES: [(&str, TableKind); 26] = [
     ("worksites", TableKind::Shared),
     ("workers", TableKind::Shared),
     ("worker_relationships", TableKind::Shared),
@@ -36,6 +36,7 @@ pub(crate) const TABLES: [(&str, TableKind); 25] = [
     ("sync_device_identity", TableKind::SyncPrivate),
     ("sync_dropbox_account", TableKind::SyncPrivate),
     ("sync_outbox", TableKind::SyncPrivate),
+    ("sync_doc_changes", TableKind::SyncPrivate),
     ("sync_key_rotations", TableKind::SyncPrivate),
     ("sync_envelopes_seen", TableKind::SyncPrivate),
     ("sync_pending_approvals", TableKind::SyncPrivate),

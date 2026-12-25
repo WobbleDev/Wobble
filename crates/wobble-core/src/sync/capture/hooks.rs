@@ -24,7 +24,6 @@ where
     struct ActiveCaptureState {
         mode_str: String,
         lifecycle_str: String,
-        crdt_blob: Vec<u8>,
         epoch_i64: i64,
         epoch_id_vec: Vec<u8>,
         epoch_keys_vec: Zeroizing<Vec<u8>>,
@@ -32,7 +31,7 @@ where
     }
     let state: Option<ActiveCaptureState> = conn
         .query_row(
-            "SELECT sync_mode, lifecycle_state, crdt_doc_blob, current_epoch, \
+            "SELECT sync_mode, lifecycle_state, current_epoch, \
                     current_epoch_id, epoch_keys_blob, enrollment_id \
              FROM sync_worksite_state WHERE worksite_id = ?1",
             params![worksite_id],
@@ -40,11 +39,10 @@ where
                 Ok(ActiveCaptureState {
                     mode_str: r.get(0)?,
                     lifecycle_str: r.get(1)?,
-                    crdt_blob: r.get(2)?,
-                    epoch_i64: r.get(3)?,
-                    epoch_id_vec: r.get(4)?,
-                    epoch_keys_vec: r.get::<_, Vec<u8>>(5).map(Zeroizing::new)?,
-                    enrollment_id: r.get(6)?,
+                    epoch_i64: r.get(2)?,
+                    epoch_id_vec: r.get(3)?,
+                    epoch_keys_vec: r.get::<_, Vec<u8>>(4).map(Zeroizing::new)?,
+                    enrollment_id: r.get(5)?,
                 })
             },
         )
@@ -53,7 +51,6 @@ where
     let Some(ActiveCaptureState {
         mode_str,
         lifecycle_str,
-        crdt_blob,
         epoch_i64,
         epoch_id_vec,
         epoch_keys_vec,
@@ -95,10 +92,12 @@ where
         Error::Message("Missing sync_device_identity for active sync.".to_owned())
     })?;
 
-    let crdt = WorksiteCrdt::from_bytes_with_peer_id(
-        &crdt_blob,
-        stable_peer_id(&identity.device_id, worksite_id, &enrollment_id),
-    )?;
+    let crdt = load_crdt(conn, worksite_id)?;
+    crdt.set_peer_id(stable_peer_id(
+        &identity.device_id,
+        worksite_id,
+        &enrollment_id,
+    ))?;
     let before_vv = crdt.oplog_vv();
     let before_parents = crdt.parents();
     mutate(&crdt)?;
@@ -109,6 +108,7 @@ where
 
     let mut last = None;
     for chunk in chunks {
+        add_change(conn, worksite_id, &chunk.bytes)?;
         let (_, serialized, envelope_id) = DataEnvelope::seal(
             DataEnvelopeKind::Delta,
             epoch,
@@ -134,10 +134,9 @@ where
         last = Some(envelope_id);
     }
 
-    conn.execute(
-        "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
-        params![crdt.export_full_snapshot()?, worksite_id],
-    )?;
+    if changes_reach(conn, worksite_id, FOLD_AT_ONCE)? {
+        store_crdt(conn, worksite_id, &crdt)?;
+    }
 
     Ok(last)
 }

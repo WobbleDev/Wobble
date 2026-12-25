@@ -293,6 +293,11 @@ impl WorksiteCrdt {
         Ok(Self { doc })
     }
 
+    /// The id this document writes under from here on.
+    pub(crate) fn set_peer_id(&self, peer_id: PeerID) -> Result<()> {
+        self.doc.set_peer_id(peer_id).map_err(map_err)
+    }
+
     pub fn peer_id(&self) -> PeerID {
         self.doc.peer_id()
     }
@@ -448,6 +453,19 @@ impl WorksiteCrdt {
             .export(ExportMode::shallow_snapshot(f_ack))
             .map_err(map_err)?;
         Ok(Some(compacted))
+    }
+
+    /// Imports a run of changes, each following only what comes before it.
+    pub(crate) fn import_changes(&self, changes: &[Vec<u8>]) -> Result<()> {
+        for change in changes {
+            let status = self.doc.import(change).map_err(import_error)?;
+            if status.pending.is_some() {
+                return Err(Error::Message(
+                    "A stored Sync change is missing what it follows.".to_owned(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn import_bytes(&self, bytes: &[u8]) -> Result<()> {

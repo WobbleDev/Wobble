@@ -10,7 +10,7 @@ use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::CounterId;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
-    apply_peer_ack, apply_remote_key_rotation, bootstrap_joined_worksite,
+    apply_peer_ack, apply_remote_key_rotation, bootstrap_joined_worksite, load_crdt,
     load_current_epoch_material, seal_peer_ack, try_compact_local_history_at_f_ack,
     ApplyDataOutcome,
 };
@@ -183,12 +183,10 @@ fn b6_joining_a_worksite_that_reuses_a_local_id_is_refused() {
         )
         .unwrap();
     a.capture(|crdt| crdt.upsert_worker("clash", &update("Theirs")));
-    let snapshot: Vec<u8> =
-        a.db.conn()
-            .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
+    let snapshot = load_crdt(a.db.conn(), &a.ws)
+        .unwrap()
+        .export_full_snapshot()
+        .unwrap();
     let (epoch, epoch_id, key, registry) = load_current_epoch_material(a.db.conn(), &a.ws).unwrap();
     b.db.conn()
         .execute("DELETE FROM worksites WHERE id = ?1", params![b.ws])
@@ -741,12 +739,10 @@ fn h10_rejoining_writes_under_a_new_peer_id() {
         .execute("DELETE FROM worksites WHERE id = ?1", params![b.ws])
         .unwrap();
     let (epoch, epoch_id, key, registry) = load_current_epoch_material(a.db.conn(), &a.ws).unwrap();
-    let snapshot: Vec<u8> =
-        a.db.conn()
-            .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
+    let snapshot = load_crdt(a.db.conn(), &a.ws)
+        .unwrap()
+        .export_full_snapshot()
+        .unwrap();
     bootstrap_joined_worksite(
         b.db.conn(),
         &b.ws,

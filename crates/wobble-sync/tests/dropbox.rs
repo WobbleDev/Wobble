@@ -1810,3 +1810,39 @@ async fn a_new_device_gets_an_edit_made_offline_before_it_joined() {
     .await
     .expect("test timed out");
 }
+
+#[tokio::test]
+async fn the_worker_folds_changes_online_and_offline() {
+    timeout(Duration::from_secs(60), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        // It confirms nothing, so no clean-up empties the table instead.
+        a.add(&s, &b, "b").await;
+        let count = |sql: &str| {
+            a.with_db(|db| Ok(db.conn().query_row(sql, [], |r| r.get::<_, i64>(0))?))
+                .unwrap()
+        };
+        let changes = || count("SELECT count(*) FROM sync_doc_changes");
+        let synced = || count("SELECT count(last_synced_at) FROM sync_worksite_state") == 1;
+        let edits = || (0..150).for_each(|n| a.edit(&format!("Test {n}")));
+        let worker = a.coordinator(&s);
+        worker.start_after_unlock().await.unwrap();
+        // A first pass that meets edits fails, and folds as if offline.
+        until(synced).await;
+        edits();
+        until(|| changes() == 0).await;
+        worker.shutdown().await.unwrap();
+
+        edits();
+        assert_eq!(changes(), 150);
+        s.state().offline = true;
+        let worker = a.coordinator(&s);
+        worker.start_after_unlock().await.unwrap();
+        until(|| changes() == 0).await;
+        assert!(!a.pending().is_empty(), "nothing could be sent");
+        worker.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}

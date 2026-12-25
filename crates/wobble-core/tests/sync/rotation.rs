@@ -5,8 +5,8 @@ use wobble_core::db::{open_seeded, Db};
 use wobble_core::id::CounterId;
 use wobble_core::sync::capture::{
     apply_remote_data_envelope_on_db, apply_remote_key_rotation, approve_join_request,
-    create_join_invite, enable_worksite_sync, load_current_epoch_material, save_device_identity,
-    update_member_registry, ApplyRotationOutcome, Invite,
+    create_join_invite, enable_worksite_sync, load_crdt, load_current_epoch_material,
+    save_device_identity, update_member_registry, ApplyRotationOutcome, Invite,
 };
 use wobble_core::sync::crypto::{
     decompress_zstd_capped, seal_epoch_key_for_recipient, BootstrapSecret, DataEnvelope,
@@ -89,6 +89,23 @@ impl Node {
                 rusqlite::params_from_iter(row),
             )
             .unwrap();
+        let changes: Vec<Vec<u8>> = self
+            .db
+            .conn()
+            .prepare("SELECT change_bytes FROM sync_doc_changes ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for change in changes {
+            db.conn()
+                .execute(
+                    "INSERT INTO sync_doc_changes (worksite_id, change_bytes) VALUES (?1, ?2)",
+                    rusqlite::params![self.ws, change],
+                )
+                .unwrap();
+        }
         Self {
             db,
             ws: self.ws.clone(),
@@ -575,12 +592,9 @@ fn delta(node: &Node, author: &DeviceIdentity, kind: DataEnvelopeKind, crdt: Vec
 fn h1_a_snapshot_is_not_ingested_as_a_delta() {
     let (a, b) = (identity("dev-a"), identity("dev-b"));
     let node = Node::new(&a, &[&b]);
-    let crdt: Vec<u8> = node
-        .db
-        .conn()
-        .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |r| {
-            r.get(0)
-        })
+    let crdt = load_crdt(node.db.conn(), &node.ws)
+        .unwrap()
+        .export_full_snapshot()
         .unwrap();
     let bytes = delta(&node, &b, DataEnvelopeKind::Snapshot, crdt);
     assert!(apply_remote_data_envelope_on_db(&node.db, &node.ws, &bytes).is_err());

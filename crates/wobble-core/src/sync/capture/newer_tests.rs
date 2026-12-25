@@ -20,14 +20,14 @@ fn as_build<T>(version: u32, work: impl FnOnce() -> T) -> T {
     done
 }
 
-struct Device {
-    db: Db,
-    ws: String,
+pub(super) struct Device {
+    pub(super) db: Db,
+    pub(super) ws: String,
     id: String,
 }
 
 impl Device {
-    fn new(id: &str) -> Self {
+    pub(super) fn new(id: &str) -> Self {
         let db = open_seeded(":memory:", &RandomId).unwrap();
         save_device_identity(db.conn(), &DeviceIdentity::generate(id.into()).unwrap()).unwrap();
         let ws = db
@@ -41,18 +41,18 @@ impl Device {
         }
     }
 
-    fn call(&self, action: &str, id: &str, body: Option<Value>) -> Value {
+    pub(super) fn call(&self, action: &str, id: &str, body: Option<Value>) -> Value {
         let request = request_for(action, id, &self.ws, body);
         let response = dispatch(&self.db, &request, &RandomId);
         assert!(response.status < 300, "{action}: {}", response.body);
         response.body
     }
 
-    fn add_worker(&self, name: &str) {
+    pub(super) fn add_worker(&self, name: &str) {
         self.call("createWorker", "", Some(json!({ "name": name })));
     }
 
-    fn has_worker(&self, name: &str) -> bool {
+    pub(super) fn has_worker(&self, name: &str) -> bool {
         self.db
             .conn()
             .query_row(
@@ -63,15 +63,14 @@ impl Device {
             .unwrap()
     }
 
-    fn count(&self, table: &str) -> i64 {
+    pub(super) fn count(&self, table: &str) -> i64 {
         self.db
             .conn()
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
     }
 
-    /// What the app is told: (needs an update, waits for missing changes).
-    fn status(&self) -> (bool, bool) {
+    pub(super) fn sync_status(&self) -> Value {
         let reply = crate::actions::call(
             &self.db,
             crate::actions::Call {
@@ -85,13 +84,19 @@ impl Device {
         let crate::actions::Reply::Done { value: status, .. } = reply else {
             panic!("syncStatus failed: {reply:?}");
         };
+        status
+    }
+
+    /// What the app is told: (needs an update, waits for missing changes).
+    fn status(&self) -> (bool, bool) {
+        let status = self.sync_status();
         (
             status["needsUpdate"].as_bool().unwrap(),
             status["missingHistory"].as_bool().unwrap(),
         )
     }
 
-    fn drain(&self) -> Vec<Vec<u8>> {
+    pub(super) fn drain(&self) -> Vec<Vec<u8>> {
         let conn = self.db.conn();
         let out = conn
             .prepare("SELECT envelope_bytes FROM sync_outbox ORDER BY rowid")
@@ -105,12 +110,12 @@ impl Device {
     }
 
     /// The same data, as a Wobble that writes `version` would send it.
-    fn reseal(&self, bytes: &[u8], version: u32) -> Vec<u8> {
+    pub(super) fn reseal(&self, bytes: &[u8], version: u32) -> Vec<u8> {
         self.reseal_content(bytes, version, |content| content)
     }
 
     /// [`Self::reseal`], with the content as `change` leaves it.
-    fn reseal_content(
+    pub(super) fn reseal_content(
         &self,
         bytes: &[u8],
         version: u32,
@@ -135,16 +140,16 @@ impl Device {
         .1
     }
 
-    fn receive(&self, bytes: &[u8]) -> Result<ApplyDataOutcome> {
+    pub(super) fn receive(&self, bytes: &[u8]) -> Result<ApplyDataOutcome> {
         apply_remote_data_envelope_on_db(&self.db, &self.ws, bytes)
     }
 
-    fn retry(&self) -> bool {
+    pub(super) fn retry(&self) -> bool {
         retry_held_envelopes_on_db(&self.db, &self.ws).unwrap()
     }
 
     /// The database as it is now, opened again as after a restart.
-    fn reopen(&mut self, file: &str) {
+    pub(super) fn reopen(&mut self, file: &str) {
         let path = std::env::temp_dir().join(format!("wobble-newer-{}-{file}", std::process::id()));
         let path = path.to_str().unwrap();
         let _ = std::fs::remove_file(path);
@@ -181,7 +186,7 @@ fn invite(
     (ticket, request, approval, keys)
 }
 
-fn join(host: &Device, id: &str, mode: SyncMode) -> Device {
+pub(super) fn join(host: &Device, id: &str, mode: SyncMode) -> Device {
     let mut joiner = Device::new(id);
     let (ticket, request, approval, keys) = invite(host, &joiner, mode);
     join_from_approval_on_db(&joiner.db, &ticket, &request, &approval, keys.as_ref()).unwrap();
@@ -190,7 +195,7 @@ fn join(host: &Device, id: &str, mode: SyncMode) -> Device {
 }
 
 /// Two devices sharing a Worksite with nothing left to send.
-fn pair(mode: SyncMode) -> (Device, Device) {
+pub(super) fn pair(mode: SyncMode) -> (Device, Device) {
     let a = Device::new("dev-a");
     enable_worksite_sync_on_db(&a.db, &a.ws, mode, None).unwrap();
     let b = join(&a, "dev-b", mode);
