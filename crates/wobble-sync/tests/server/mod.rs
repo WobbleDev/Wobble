@@ -16,7 +16,7 @@ use wobble_core::sync::crypto::{DataEnvelope, KEY_ROTATION_MAGIC};
 #[derive(Default)]
 pub struct Folder {
     pub files: BTreeMap<String, Vec<u8>>,
-    history: Vec<Value>,
+    pub history: Vec<Value>,
     owner: String,
     name: String,
     pub pending: BTreeSet<String>,

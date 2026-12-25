@@ -336,7 +336,7 @@ fn bootstrap_in_transaction(
     }
     check_enrolled_arti_keys(conn, mode, registry, arti_keys)?;
     let crdt = WorksiteCrdt::from_bytes(crdt_snapshot)?;
-    let canonical = canonicalize(&crdt.extract_raw_state()?);
+    let canonical = canonicalize(&crdt.extract_raw_state()?)?;
 
     // Ensure the worksites row exists before projecting into it.
     conn.execute(

@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use crate::attribute_migration::{
     answers_from_json, answers_to_json, compute_attribute_migration_plan_in, empty_attribute_value,
     AttributeMigrationPlan, PositionedWorkerAttributeDefinition, WorkerAttributeDefinition,
+    WorkerAttributeKind,
 };
 use crate::configuration_resolution::attribute_moves::{
     detect_attribute_moves, move_strips_a_saved_value, strip_moved_worker_drafts,
@@ -319,6 +320,28 @@ pub(crate) fn validate_attribute_changes(
                 format!(
                     "Answer \"{}\" moves out of Worker Attribute \"{}\" and would remove a saved Worker value. Resolve it through the Configuration preview.",
                     detected.answer_id, detected.source_attribute_id
+                ),
+            ));
+        }
+    }
+
+    // Text and answer ids cannot be turned into each other, so nothing changes to or from a
+    // text, and no answer moves into one.
+    let is_text = |kind: &str| kind == WorkerAttributeKind::Text.as_str();
+    for definition in definitions {
+        let kind_changes = existing.iter().any(|previous| {
+            previous.id == definition.id && is_text(&previous.kind) != is_text(&definition.kind)
+        });
+        let receives_an_answer = is_text(&definition.kind)
+            && moves
+                .iter()
+                .any(|detected| detected.target_attribute_id == definition.id);
+        if kind_changes || receives_an_answer {
+            return Err(Error::coded(
+                "text_kind_fixed",
+                format!(
+                    "Worker Attribute \"{}\" cannot change to or from a text.",
+                    definition.id
                 ),
             ));
         }

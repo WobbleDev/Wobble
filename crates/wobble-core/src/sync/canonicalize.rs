@@ -15,8 +15,11 @@ use rusqlite::{params, Connection};
 use serde_json::{Map, Value};
 
 use crate::abbreviation::{self, Entry as AbbrEntry, ORIGIN_EDITED};
+use crate::attribute_migration::WorkerAttributeKind;
 use crate::attribute_migration::{PositionedWorkerAttributeDefinition, StoredAnswer};
 use crate::domain::assessment::ASSESSMENT_OPTIONS;
+use crate::domain::attribute_text::cut_to_limit;
+use crate::error::Error;
 use crate::error::Result;
 use crate::saved_view_persistence::{
     self, MappingView, Population, Snapshot, StoredView, ViewKind, WorkersView, MAX_NAME_CHARS,
@@ -270,6 +273,13 @@ fn canonicalize_notes(raw_notes: &[RawWorkerNote]) -> Value {
     Value::Array(arr)
 }
 
+/// A text Attribute's value as the database holds it.
+fn canonical_text(raw: Option<&Value>) -> Value {
+    Value::String(cut_to_limit(
+        raw.and_then(Value::as_str).unwrap_or_default(),
+    ))
+}
+
 /// Canonicalizes one worker's attribute value map against the Worksite's canonical attributes.
 pub fn canonicalize_worker_attributes(
     raw_attributes: &BTreeMap<String, String>,
@@ -278,11 +288,15 @@ pub fn canonicalize_worker_attributes(
 ) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
     for attr in canonical_attrs {
-        let valid_answers: HashSet<&str> = attr.options.iter().map(|o| o.id.as_str()).collect();
         let raw_val = raw_attributes
             .get(&attr.id)
             .and_then(|s| serde_json::from_str::<Value>(s).ok())
             .unwrap_or(Value::Null);
+        if attr.kind == WorkerAttributeKind::Text.as_str() {
+            out.insert(attr.id.clone(), canonical_text(Some(&raw_val)));
+            continue;
+        }
+        let valid_answers: HashSet<&str> = attr.options.iter().map(|o| o.id.as_str()).collect();
         let held = select_mode::held_ids(&raw_val);
         let mut mapped: Vec<String> = Vec::with_capacity(held.len());
         let mut seen: HashSet<String> = HashSet::new();
@@ -304,6 +318,9 @@ fn canonicalize_attribute_value_from_json(
     attr: &PositionedWorkerAttributeDefinition,
     answer_merge_map: &HashMap<String, String>,
 ) -> Value {
+    if attr.kind == WorkerAttributeKind::Text.as_str() {
+        return canonical_text(raw_val);
+    }
     let valid_answers: HashSet<&str> = attr.options.iter().map(|o| o.id.as_str()).collect();
     let held = raw_val.map(select_mode::held_ids).unwrap_or_default();
     let mut mapped: Vec<String> = Vec::with_capacity(held.len());
@@ -483,7 +500,7 @@ pub(crate) fn answer_remap(
     resolve_merge_chains(raw_merges, &valid)
 }
 
-pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
+pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
     let mut raw = raw.clone();
     raw.attributes.retain(|a| !is_reserved_id(&a.id));
     raw.agitations.retain(|a| !is_reserved_id(&a.id));
@@ -733,11 +750,14 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
             );
         }
 
-        let kind = if attr.kind == "tag" {
-            "tag".to_owned()
-        } else {
-            "category".to_owned()
-        };
+        // A newer kind only arrives with a newer Sync version, which is held before this.
+        let kind = WorkerAttributeKind::parse(&attr.kind).ok_or_else(|| {
+            Error::coded("sync_malformed_envelope", "Unknown Worker Attribute kind.")
+        })?;
+        if kind == WorkerAttributeKind::Text {
+            ordered_answers.clear();
+        }
+        let kind = kind.as_str().to_owned();
         prep_attrs.push(PrepAttr {
             id: attr.id.clone(),
             name: canonical_attr_names
@@ -925,9 +945,18 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
                     w.assessment.clone_from(&other.assessment)
                 }
                 for (key, value) in &other.attributes {
-                    w.attributes
+                    let held = w
+                        .attributes
                         .entry(key.clone())
                         .or_insert_with(|| value.clone());
+                    // A filled text wins over an empty one.
+                    let empty_text = attributes.iter().any(|attribute| {
+                        attribute.id == *key && attribute.kind == WorkerAttributeKind::Text.as_str()
+                    }) && canonical_text(serde_json::from_str(held).ok().as_ref())
+                        == "";
+                    if empty_text {
+                        held.clone_from(value);
+                    }
                 }
                 w.notes.extend_from_slice(&other.notes);
                 w.languages.extend(other.languages.iter().cloned());
@@ -1018,7 +1047,7 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
         });
     }
 
-    CanonicalWorksiteState {
+    Ok(CanonicalWorksiteState {
         vocabulary,
         name,
         committee_goal,
@@ -1030,7 +1059,7 @@ pub fn canonicalize(raw: &RawCrdtState) -> CanonicalWorksiteState {
         worker_merge_map,
         relationships,
         saved_views,
-    }
+    })
 }
 
 /// Non-destructively reconciles a `WorkerUpdate` inside a local `worker_drafts` row against

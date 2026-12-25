@@ -10,8 +10,8 @@ use crate::error::{Error, Result};
 use crate::serialization::is_worker_attribute_value;
 
 /// The Rust shape of `WorkerAttributeDefinition`. `kind` stays a string because the
-/// guard `is_worker_attribute_definition` has already pinned it to `category` or
-/// `tag` by the time one of these exists.
+/// guard `is_worker_attribute_definition` has already pinned it to a
+/// [`WorkerAttributeKind`] by the time one of these exists.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -54,12 +54,12 @@ pub struct AttributeMigrationPlan {
     pub value_writes: Vec<AttributeValueWrite>,
 }
 
-/// `emptyValue(kind)`: `''` for a category, `[]` for anything else.
+/// `emptyValue(kind)`: `[]` for a tag, `''` for a category or a text.
 pub fn empty_attribute_value(kind: &str) -> Value {
-    if kind == WorkerAttributeKind::Category.as_str() {
-        Value::String(String::new())
-    } else {
+    if kind == WorkerAttributeKind::Tag.as_str() {
         Value::Array(Vec::new())
+    } else {
+        Value::String(String::new())
     }
 }
 
@@ -146,20 +146,31 @@ impl SelectMode {
     }
 }
 
-/// Whether an Attribute is a Single-Select (`category`) or Multi-Select (`tag`).
+/// Whether an Attribute is a Single-Select (`category`), a Multi-Select (`tag`), or one line of
+/// text per Worker (`text`), which has no answers. This is the one list of kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum WorkerAttributeKind {
     Category,
     Tag,
+    Text,
 }
 
 impl WorkerAttributeKind {
+    const ALL: [Self; 3] = [Self::Category, Self::Tag, Self::Text];
+
+    pub fn parse(kind: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|candidate| candidate.as_str() == kind)
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Category => "category",
             Self::Tag => "tag",
+            Self::Text => "text",
         }
     }
 }
@@ -249,6 +260,10 @@ fn convert_attribute_value(
     });
     if !is_worker_attribute_value(raw, &previous_definition) {
         return Err(invalid_stored_value(&previous.id));
+    }
+    // A text is not an answer id, so there is nothing to map. Its kind never changes.
+    if previous.kind == WorkerAttributeKind::Text.as_str() {
+        return Ok(raw.clone());
     }
 
     // The guard above pins the shape to a string (category) or an array of strings
