@@ -33,6 +33,14 @@
 	let eraseCancel = $state<HTMLButtonElement | null>(null);
 	let eraseSafetyCopy = $state('');
 
+	async function resetSettings(): Promise<void> {
+		try {
+			await settings.reset();
+		} finally {
+			resetOpen = false;
+		}
+	}
+
 	/* Erase is live in the browser too: it needs no file picker. The core keeps the schema
 	   and the settings, and the browser forgets the Active Worksite along with the data. */
 	async function eraseEverything(): Promise<void> {
@@ -107,7 +115,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel bind:ref={resetCancel}>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action disabled={settings.saving} onclick={() => void settings.reset()}>
+			<AlertDialog.Action disabled={settings.saving} onclick={() => void resetSettings()}>
 				{m.settings_reset_dialog_action()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

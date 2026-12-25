@@ -704,13 +704,16 @@ test('resetting settings restores the defaults, rewrites the cache and keeps the
 	await pick(page, 'Language', 'Español (Latinoamérica)');
 	expect((await languageSave).ok()).toBeTruthy();
 
-	await page.getByRole('button', { name: 'Reset settings…' }).click();
+	const resetButton = page.getByRole('button', { name: 'Reset settings…' });
+	await resetButton.click();
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toBeVisible();
 
 	const resetDone = waitForCall(page, 'resetSettings');
 	await dialog.getByRole('button', { name: 'Reset settings', exact: true }).click();
 	expect((await resetDone).ok()).toBeTruthy();
+	await expect(dialog).toBeHidden();
+	await expect(resetButton).toBeFocused();
 
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
 	await expect(option(page, 'Standard')).toHaveAttribute('aria-checked', 'true');
