@@ -6,7 +6,10 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::{datasets, runtime, vocabulary, worksite};
+use crate::handlers::{
+    attributes, configuration, datasets, drafts, runtime, undo, views, vocabulary, worker_merge,
+    workers, worksite,
+};
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
@@ -14,7 +17,7 @@ use crate::{edits, Error};
 
 /// Every action, once. How it is listed decides what Sync does around it:
 /// - `read` changes nothing.
-/// - `save` edits the Worksite inside [`edits::save_value`], so Undo and Sync both get it.
+/// - `save` edits the Worksite inside [`edits::save`], so Undo and Sync both get it.
 /// - `change` writes in its own transaction (Undo itself, a new Worksite, settings, a backup).
 ///   It runs without a Worksite too, so one that needs it refuses for itself.
 /// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
@@ -32,6 +35,32 @@ fn actions(a: &mut impl Actions) {
     a.read("listLanguages", vocabulary::list_languages);
     a.save("addLanguage", vocabulary::add_language);
     a.save("saveLanguages", vocabulary::save_languages);
+    a.save("createWorker", workers::create_worker);
+    a.save("importWorkers", workers::import_workers);
+    a.save("saveWorker", workers::save_worker);
+    a.save("editWorker", workers::edit_worker);
+    a.save("changeWorkers", workers::change_workers);
+    a.save("deleteWorker", workers::delete_worker);
+    a.change("undo", undo::undo);
+    a.read("readDraft", drafts::read_draft);
+    a.change("saveDraft", drafts::save_draft);
+    a.change("deleteDraft", drafts::delete_draft);
+    a.read("listViews", views::list_views);
+    a.save("createView", views::create_view);
+    a.save("changeView", views::change_view);
+    a.save("deleteView", views::delete_view);
+    a.save("saveAttributes", attributes::save_attributes);
+    a.save("saveConfiguration", attributes::save_configuration);
+    a.change(
+        "previewConfiguration",
+        configuration::preview_configuration_action,
+    );
+    a.change(
+        "suggestAbbreviations",
+        configuration::suggest_abbreviations_action,
+    );
+    a.change("previewMerge", worker_merge::preview_merge_action);
+    a.save("mergeWorkers", worker_merge::merge_workers);
 }
 
 #[cfg(not(feature = "ts"))]
@@ -120,6 +149,14 @@ impl Failure {
             code,
             message: message.to_owned(),
             details: None,
+        }
+    }
+
+    pub(crate) fn with_details(code: &'static str, message: &str, details: Value) -> Self {
+        Self {
+            code,
+            message: message.to_owned(),
+            details: Some(details),
         }
     }
 }
@@ -263,6 +300,7 @@ impl<'a> Dispatch<'a> {
     }
 
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
+        let _guard = edits::guard(self.db.conn());
         answer(self.context(false).and_then(|ctx| {
             let input = self.input()?;
             Ok((run(&ctx, input)?, None))
@@ -304,7 +342,7 @@ impl Actions for Dispatch<'_> {
         let done = self.context(false).and_then(|ctx| {
             ctx.active()?;
             let input = self.input()?;
-            edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
+            edits::save(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));
     }

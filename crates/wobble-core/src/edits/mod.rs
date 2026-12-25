@@ -15,14 +15,10 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::error::{Error, Result};
-use crate::handle::Response;
 use crate::schema::Worksite;
 use crate::sync::capture::merge_target;
 
-pub(crate) use record::{fold, install};
-
-/// The response header that names a saved edit, for [`undo`].
-const EDIT_HEADER: &str = "x-wobble-edit";
+pub(crate) use record::{exempt, fold, guard, install, Exempt};
 
 /// How many edits can be undone. The page offers only the latest; the rest cover an Undo
 /// pressed while other edits were on their way.
@@ -119,46 +115,13 @@ impl History {
     }
 }
 
-/// Runs one edit on the open database. An error, or a response of 300 or above, saves and sends
-/// nothing. `edit` must not open a transaction of its own.
+/// Runs one edit on the open database. An `Err` saves and sends nothing. Also answers the number
+/// [`undo`] takes, or None when there is nothing to undo. `edit` must not open a transaction of
+/// its own.
 ///
 /// `locale` is the language the organizer is writing in, which Sync records with a change to
 /// the Attributes.
-pub(crate) fn save(
-    db: &Db,
-    locale: &str,
-    edit: impl FnOnce() -> Result<Response>,
-) -> Result<Response> {
-    enum Stop {
-        Refused(Response),
-        Failed(Error),
-    }
-    impl From<Error> for Stop {
-        fn from(error: Error) -> Self {
-            Stop::Failed(error)
-        }
-    }
-    let saved = save_value(db, locale, || match edit()? {
-        response if response.status >= 300 => Err(Stop::Refused(response)),
-        response => Ok(response),
-    });
-    match saved {
-        Ok((mut response, id)) => {
-            if let Some(id) = id {
-                response
-                    .headers
-                    .push((EDIT_HEADER.to_owned(), id.to_string()));
-            }
-            Ok(response)
-        }
-        Err(Stop::Refused(response)) => Ok(response),
-        Err(Stop::Failed(error)) => Err(error),
-    }
-}
-
-/// [`save`] for an edit with any answer: an `Err` saves and sends nothing. Also answers the
-/// number [`undo`] takes, or None when there is nothing to undo.
-pub(crate) fn save_value<T, E: From<Error>>(
+pub(crate) fn save<T, E: From<Error>>(
     db: &Db,
     locale: &str,
     edit: impl FnOnce() -> std::result::Result<T, E>,
@@ -196,7 +159,8 @@ pub(crate) fn part(conn: &Connection) -> Result<()> {
 }
 
 /// What [`undo`] did with an edit, by part.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct Undone {
     pub(crate) restored: u32,
     /// Parts left alone: something newer is stored, or what was replaced no longer fits.

@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Worker } from '#lib/domain-vocabulary.ts';
 import { worker as baseWorker } from '#lib/testing/builders.ts';
 import { scriptFetch, type ScriptedReply } from '#lib/testing/http.ts';
-import { activeWorksiteHeaderName } from '#lib/client/request-json.ts';
 import {
 	hurryDraftWrites,
 	settleDraftWrites,
@@ -44,9 +43,9 @@ function storedDraft(overrides: Partial<WorkerDraft> = {}): WorkerDraft {
 	};
 }
 
-/** The reply the draft read route answers: a draft, JSON-encoded the way the core sends it. */
+/** The reply the draft read action answers: the draft value or null. */
 function draftReply(draft: WorkerDraft | null): ScriptedReply {
-	return { body: { draft } };
+	return { body: draft };
 }
 
 afterEach(() => {
@@ -83,15 +82,14 @@ describe('PanelDraftState', () => {
 
 	it('reopens the editors a stored draft changed, and says when it was taken', async () => {
 		const { calls } = scriptFetch({
-			'GET /api/worker-drafts/w1': () =>
-				draftReply(storedDraft({ pendingNote: { text: 'Call back' } }))
+			'CALL readDraft': () => draftReply(storedDraft({ pendingNote: { text: 'Call back' } }))
 		});
 		const state = new PanelDraftState();
 
 		await state.load(worker(), []);
 
 		expect(calls).toContainEqual(
-			expect.objectContaining({ method: 'GET', path: '/api/worker-drafts/w1', body: undefined })
+			expect.objectContaining({ method: 'CALL', path: 'readDraft', body: { id: 'w1' } })
 		);
 		expect(state.restored).toEqual({
 			name: 'Ada L.',
@@ -110,7 +108,7 @@ describe('PanelDraftState', () => {
 		vi.useFakeTimers();
 		try {
 			const { calls } = scriptFetch({
-				'GET /api/worker-drafts/w3': () => draftReply(null)
+				'CALL readDraft': () => draftReply(null)
 			});
 			const state = new PanelDraftState();
 
@@ -123,7 +121,7 @@ describe('PanelDraftState', () => {
 			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
 			await Promise.all([first, second, third]);
 
-			expect(calls.map((call) => call.path)).toEqual(['/api/worker-drafts/w3']);
+			expect(calls.map((call) => [call.path, call.body])).toEqual([['readDraft', { id: 'w3' }]]);
 			expect(state.ready).toBe(true);
 		} finally {
 			vi.useRealTimers();
@@ -131,7 +129,7 @@ describe('PanelDraftState', () => {
 	});
 
 	it('flags a stored draft whose record moved on since it was taken', async () => {
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => draftReply(storedDraft()) });
+		scriptFetch({ 'CALL readDraft': () => draftReply(storedDraft()) });
 		const state = new PanelDraftState();
 
 		await state.load(worker({ phone: '555-0100' }), []);
@@ -141,8 +139,8 @@ describe('PanelDraftState', () => {
 
 	it('forgets a stored draft that reopens nothing', async () => {
 		const { calls } = scriptFetch({
-			'GET /api/worker-drafts/w1': () => draftReply(storedDraft({ update: { ...base! } })),
-			'DELETE /api/worker-drafts/w1': () => ({})
+			'CALL readDraft': () => draftReply(storedDraft({ update: { ...base! } })),
+			'CALL deleteDraft': () => ({ body: 'w1' })
 		});
 		const state = new PanelDraftState();
 
@@ -150,9 +148,9 @@ describe('PanelDraftState', () => {
 
 		expect(calls).toContainEqual(
 			expect.objectContaining({
-				method: 'DELETE',
-				path: '/api/worker-drafts/w1',
-				body: undefined
+				method: 'CALL',
+				path: 'deleteDraft',
+				body: { id: 'w1' }
 			})
 		);
 		expect(state.restored).toEqual({ noteEdits: {}, attributes: {} });
@@ -162,7 +160,7 @@ describe('PanelDraftState', () => {
 
 	it('still shows the record when the stored draft cannot be read', async () => {
 		scriptFetch({
-			'GET /api/worker-drafts/w1': () => {
+			'CALL readDraft': () => {
 				throw new Error('unreadable');
 			}
 		});
@@ -189,7 +187,7 @@ describe('PanelDraftState', () => {
 		vi.useFakeTimers();
 		try {
 			const { calls } = scriptFetch({
-				'GET /api/worker-drafts/w1': () => draftReply(null)
+				'CALL readDraft': () => draftReply(null)
 			});
 			const state = new PanelDraftState();
 
@@ -203,7 +201,7 @@ describe('PanelDraftState', () => {
 			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
 			await Promise.all([first, next, back]);
 
-			expect(calls.map((call) => call.path)).toEqual(['/api/worker-drafts/w1']);
+			expect(calls.map((call) => [call.path, call.body])).toEqual([['readDraft', { id: 'w1' }]]);
 			expect(state.ready).toBe(true);
 		} finally {
 			vi.useRealTimers();
@@ -219,7 +217,7 @@ describe('PanelDraftState', () => {
 			});
 			let reads = 0;
 			scriptFetch({
-				'GET /api/worker-drafts/w1': () => (++reads === 1 ? slowReply : draftReply(null))
+				'CALL readDraft': () => (++reads === 1 ? slowReply : draftReply(null))
 			});
 			const state = new PanelDraftState();
 			const first = state.load(worker(), []);
@@ -248,11 +246,12 @@ describe('PanelDraftState', () => {
 		try {
 			let release: (reply: ScriptedReply) => void = () => {};
 			const { calls } = scriptFetch({
-				'GET /api/worker-drafts/w1': () =>
-					new Promise<ScriptedReply>((resolve) => {
-						release = resolve;
-					}),
-				'GET /api/worker-drafts/w2': () => draftReply(null)
+				'CALL readDraft': ({ body }) =>
+					(body as { id: string }).id === 'w1'
+						? new Promise<ScriptedReply>((resolve) => {
+								release = resolve;
+							})
+						: draftReply(null)
 			});
 			const state = new PanelDraftState();
 			const first = state.load(worker(), []);
@@ -264,9 +263,9 @@ describe('PanelDraftState', () => {
 			await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
 			await Promise.all([first, second]);
 
-			expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
-				'GET /api/worker-drafts/w1',
-				'GET /api/worker-drafts/w2'
+			expect(calls.map((call) => [call.path, call.body])).toEqual([
+				['readDraft', { id: 'w1' }],
+				['readDraft', { id: 'w2' }]
 			]);
 			expect(state.workerId).toBe('w2');
 			expect(state.restored).toEqual({ noteEdits: {}, attributes: {} });
@@ -281,11 +280,11 @@ describe('PanelDraftState', () => {
 		try {
 			let release: (reply: ScriptedReply) => void = () => {};
 			const { calls } = scriptFetch({
-				'GET /api/worker-drafts/w1': () =>
+				'CALL readDraft': () =>
 					new Promise<ScriptedReply>((resolve) => {
 						release = resolve;
 					}),
-				'DELETE /api/worker-drafts/w1': () => ({})
+				'CALL deleteDraft': () => ({ body: 'w1' })
 			});
 			const state = new PanelDraftState();
 			const first = state.load(worker(), []);
@@ -295,7 +294,7 @@ describe('PanelDraftState', () => {
 			release(draftReply(storedDraft({ update: base! })));
 			await first;
 
-			expect(calls.map((call) => call.method)).toEqual(['GET']);
+			expect(calls.map((call) => call.path)).toEqual(['readDraft']);
 			expect(state.workerId).toBeNull();
 		} finally {
 			vi.useRealTimers();
@@ -309,8 +308,8 @@ describe('PanelDraftState', () => {
 			try {
 				let release: (reply: ScriptedReply) => void = () => {};
 				scriptFetch({
-					'GET /api/worker-drafts/w1': () => draftReply(null),
-					'PUT /api/worker-drafts/w1': () =>
+					'CALL readDraft': () => draftReply(null),
+					'CALL saveDraft': () =>
 						new Promise<ScriptedReply>((resolve) => {
 							release = resolve;
 						})
@@ -325,7 +324,9 @@ describe('PanelDraftState', () => {
 				await vi.advanceTimersByTimeAsync(DRAFT_READ_SETTLE_MS);
 				await Promise.all([next, back]);
 				state.markUnsaved();
-				release({ status });
+				release(
+					status === 200 ? { status } : { status, body: { code: 'unexpected', message: 'fail' } }
+				);
 				await save;
 
 				expect(state.status).toBe('unsaved');
@@ -337,8 +338,8 @@ describe('PanelDraftState', () => {
 
 	it('keeps newer typing marked unsaved when a previous save succeeds', async () => {
 		scriptFetch({
-			'GET /api/worker-drafts/w1': () => draftReply(null),
-			'PUT /api/worker-drafts/w1': () => ({})
+			'CALL readDraft': () => draftReply(null),
+			'CALL saveDraft': () => ({})
 		});
 		const state = new PanelDraftState();
 		await state.load(worker(), []);
@@ -351,9 +352,9 @@ describe('PanelDraftState', () => {
 
 	it('cleans up a successful save acknowledged after the editor closes', async () => {
 		const { calls } = scriptFetch({
-			'GET /api/worker-drafts/w1': () => draftReply(null),
-			'PUT /api/worker-drafts/w1': () => ({}),
-			'DELETE /api/worker-drafts/w1': () => ({})
+			'CALL readDraft': () => draftReply(null),
+			'CALL saveDraft': () => ({}),
+			'CALL deleteDraft': () => ({ body: 'w1' })
 		});
 		const state = new PanelDraftState();
 		await state.load(worker(), []);
@@ -362,7 +363,7 @@ describe('PanelDraftState', () => {
 		state.markClean();
 		await saving;
 
-		expect(calls.map((call) => call.method)).toEqual(['GET', 'PUT', 'DELETE']);
+		expect(calls.map((call) => call.path)).toEqual(['readDraft', 'saveDraft', 'deleteDraft']);
 		expect(state.status).toBe('idle');
 		expect(state.stored).toBe(false);
 	});
@@ -371,19 +372,18 @@ describe('PanelDraftState', () => {
 	async function heldSave() {
 		const replies: (() => void)[] = [];
 		const { calls } = scriptFetch({
-			'GET /api/worker-drafts/w1': () => draftReply(null),
-			'GET /api/worker-drafts/w2': () => draftReply(null),
-			'PUT /api/worker-drafts/w1': () =>
+			'CALL readDraft': () => draftReply(null),
+			'CALL saveDraft': () =>
 				new Promise<ScriptedReply>((resolve) => {
 					replies.push(() => resolve({}));
 				}),
-			'DELETE /api/worker-drafts/w1': () => ({})
+			'CALL deleteDraft': () => ({ body: 'w1' })
 		});
 		const state = new PanelDraftState();
 		await state.load(worker(), []);
 		state.markUnsaved();
 		const saving = state.save('w1', storedDraft());
-		const deletes = () => calls.filter((call) => call.method === 'DELETE').length;
+		const deletes = () => calls.filter((call) => call.path === 'deleteDraft').length;
 		/** Answers one held save, once it has been sent. */
 		const release = async (save = 0) => {
 			await vi.waitFor(() => expect(replies.length).toBeGreaterThan(save));
@@ -471,7 +471,11 @@ describe('PanelDraftState', () => {
 				held.push({
 					handle: (status = 200) => {
 						if (status === 200) stored = next();
-						resolve({ status });
+						resolve(
+							status === 200
+								? { status }
+								: { status, body: { code: 'unexpected', message: 'fail' } }
+						);
 					},
 					/** Stores now; the returned call sends the reply. */
 					handleUnanswered: () => {
@@ -481,11 +485,18 @@ describe('PanelDraftState', () => {
 				});
 			});
 		const { calls } = scriptFetch({
-			'GET /api/worker-drafts/w1': () =>
-				draftReply(stored && { ...stored, updatedAt: '2026-10-20T08:00:00.000Z' }),
-			'GET /api/worker-drafts/w2': () => draftReply(null),
-			'PUT /api/worker-drafts/w1': (call) => write(() => call.body as WorkerDraftInput),
-			'DELETE /api/worker-drafts/w1': () => write(() => null)
+			'CALL readDraft': ({ body }) => {
+				const { id } = body as { id: string };
+				return draftReply(
+					id === 'w1' && stored ? { ...stored, updatedAt: '2026-10-20T08:00:00.000Z' } : null
+				);
+			},
+			'CALL saveDraft': ({ body }) => {
+				const draft = { ...(body as WorkerDraftInput & { id?: string }) };
+				delete draft.id;
+				return write(() => draft);
+			},
+			'CALL deleteDraft': () => write(() => null)
 		});
 		/** Handles whatever is waiting, newest first, until nothing is. */
 		const handleNewestFirst = async () => {
@@ -664,10 +675,9 @@ describe('PanelDraftState', () => {
 		await core.handleNewestFirst();
 		await Promise.all([saving, newer]);
 
-		const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT');
-		expect(
-			sent.map(([, init]) => new Headers(init?.headers).get(activeWorksiteHeaderName))
-		).toEqual(['first', 'first']);
+		const sent = vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+		const saves = sent.filter((call) => call.action === 'saveDraft');
+		expect(saves.map((call) => call.worksite)).toEqual(['first', 'first']);
 	});
 
 	it('reopens only the Attributes and Note edits that differ from the record', async () => {
@@ -676,7 +686,7 @@ describe('PanelDraftState', () => {
 			attributes: { saved: 'Yes', changed: 'Yes' },
 			notes: base!.notes.map((note) => ({ ...note, text: 'Saved' }))
 		};
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => draftReply(storedDraft({ update })) });
+		scriptFetch({ 'CALL readDraft': () => draftReply(storedDraft({ update })) });
 		const state = new PanelDraftState();
 		const notes = [
 			{ id: 'n1', text: 'Saved', timestamp: '2024-01-01T09:00:00.000Z' },
@@ -690,7 +700,7 @@ describe('PanelDraftState', () => {
 
 	it('does not reopen an editor that would hold what the record already holds', async () => {
 		const update = { ...base!, email: 'ada@new.example.test', phone: '(555) 01' };
-		scriptFetch({ 'GET /api/worker-drafts/w1': () => draftReply(storedDraft({ update })) });
+		scriptFetch({ 'CALL readDraft': () => draftReply(storedDraft({ update })) });
 		const state = new PanelDraftState();
 
 		await state.load(worker({ email: 'ada@new.example.test' }), []);
@@ -700,8 +710,8 @@ describe('PanelDraftState', () => {
 
 	it('Discard forgets the stored draft and closes what it reopened', async () => {
 		const { calls } = scriptFetch({
-			'GET /api/worker-drafts/w1': () => draftReply(storedDraft()),
-			'DELETE /api/worker-drafts/w1': () => ({})
+			'CALL readDraft': () => draftReply(storedDraft()),
+			'CALL deleteDraft': () => ({ body: 'w1' })
 		});
 		const state = new PanelDraftState();
 		await state.load(worker(), []);
@@ -710,9 +720,9 @@ describe('PanelDraftState', () => {
 
 		expect(calls).toContainEqual(
 			expect.objectContaining({
-				method: 'DELETE',
-				path: '/api/worker-drafts/w1',
-				body: undefined
+				method: 'CALL',
+				path: 'deleteDraft',
+				body: { id: 'w1' }
 			})
 		);
 		expect(state.restored).toEqual({ noteEdits: {}, attributes: {} });

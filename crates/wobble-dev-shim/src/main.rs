@@ -478,9 +478,10 @@ mod tests {
             assert_eq!(status, 200);
         }
         for (name, worker) in [("first", "Ada Lovelace"), ("second", "Grace Hopper")] {
-            let body = format!(r#"{{"name":"{worker}"}}"#);
-            let (status, reply) = ask(cores, Some(name), "POST", "/api/workers", &body);
-            assert_eq!(status, 201, "{reply}");
+            let body = format!(r#"{{"action":"createWorker","input":{{"name":"{worker}"}}}}"#);
+            let (status, reply) = ask(cores, Some(name), "POST", super::ACTION_PATH, &body);
+            assert_eq!(status, 200, "{reply}");
+            assert!(reply.contains(r#""value""#), "{reply}");
         }
 
         let (_, first) = ask(

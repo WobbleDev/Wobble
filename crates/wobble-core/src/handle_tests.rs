@@ -519,9 +519,6 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
     });
     let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
     let requests = vec![
-        post("/api/workers", person.clone()),
-        req("PUT", "/api/workers/Zed%20Testname"),
-        req("DELETE", "/api/workers/zed.testname@example.test"),
         post("/api/zed.testname@example.test", person.clone()),
         post("/api/settings", person.clone()),
         post(
@@ -671,7 +668,8 @@ impl Assessed {
         let app = App::open(":memory:");
         let ids = CounterId::new();
         let worksite = new_worksite(&app, &ids);
-        let created = app.handle(
+        let created = assessed_dispatch(
+            &app,
             &in_worksite(
                 "POST",
                 "/api/workers",
@@ -715,8 +713,11 @@ impl Assessed {
 
     fn patch(&self, worksite: &str, worker: &str, body: Value) -> Response {
         let path = format!("/api/workers/{worker}");
-        self.app
-            .handle(&in_worksite("PATCH", &path, worksite, body), &self.ids)
+        assessed_dispatch(
+            &self.app,
+            &in_worksite("PATCH", &path, worksite, body),
+            &self.ids,
+        )
     }
 
     fn assess(&self, value: &str) -> Response {
@@ -745,6 +746,13 @@ impl Assessed {
                     .ok(),
             }
         })
+    }
+}
+
+fn assessed_dispatch(app: &App, request: &Request, ids: &CounterId) -> Response {
+    match &*app.state.borrow() {
+        AppState::Legacy(Ok(db)) => crate::actions::fixtures::dispatch(db, request, ids),
+        _ => panic!("an in-memory app has an open database"),
     }
 }
 
@@ -805,35 +813,33 @@ fn an_unchanged_assessment_is_answered_and_queues_nothing() {
 
 #[test]
 fn an_invalid_assessment_is_refused_and_nothing_is_written() {
-    let invalid = "Invalid assessment value.";
-    let shape = "Assessment patch must contain only the field and value.";
     let assessed = Assessed::new(true);
     let before = assessed.stored();
 
-    for (body, message) in [
-        (json!({ "field": "assessment", "value": "leader" }), invalid),
-        (
-            json!({ "field": "assessment", "value": "Leader " }),
-            invalid,
-        ),
-        (json!({ "field": "assessment", "value": "" }), invalid),
-        (json!({ "field": "assessment", "value": 42 }), invalid),
-        (json!({ "field": "assessment", "value": null }), invalid),
-        (json!({ "field": "assessment" }), invalid),
-        (
-            json!({ "field": "assessment", "value": "Leader", "note": "" }),
-            shape,
-        ),
+    for input in [
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "leader" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "Leader " } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": 42 } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": null } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment" } }),
+        json!({ "id": assessed.worker, "change": { "kind": "assessment", "value": "Leader", "note": "" } }),
     ] {
-        let reply = assessed.patch(&assessed.worksite, &assessed.worker, body.clone());
-
-        assert_eq!(reply.status, 400, "{body}");
-        assert_eq!(
-            reply.body,
-            json!({ "message": message, "code": "invalid_worker" }),
-            "{body}"
+        let reply = assessed.app.call(
+            crate::actions::Call {
+                action: "editWorker".to_owned(),
+                input: input.clone(),
+                worksite: Some(assessed.worksite.clone()),
+                locale: None,
+            },
+            &assessed.ids,
         );
-        assert_eq!(assessed.stored(), before, "{body}");
+
+        assert!(
+            matches!(reply, crate::actions::Reply::Failed(f) if f.code == "invalid_input"),
+            "{input}"
+        );
+        assert_eq!(assessed.stored(), before, "{input}");
     }
 }
 
@@ -901,7 +907,15 @@ fn a_restore_forgets_the_edits_made_before_it() {
     let app = App::open_keyed(&path, Some(&key));
     let worksite = new_worksite(&app, &ids);
     let body = json!({ "name": "Ada Example" });
-    let added = app.handle(&in_worksite("POST", "/api/workers", &worksite, body), &ids);
+    let added = app
+        .with_sync_db(|db| {
+            Ok(crate::actions::fixtures::dispatch(
+                db,
+                &in_worksite("POST", "/api/workers", &worksite, body),
+                &ids,
+            ))
+        })
+        .unwrap();
     let (_, edit) = added
         .headers
         .iter()
@@ -920,7 +934,113 @@ fn a_restore_forgets_the_edits_made_before_it() {
     }
 
     let body = json!({ "edit": edit });
-    let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);
+    let response = app
+        .with_sync_db(|db| {
+            Ok(crate::actions::fixtures::dispatch(
+                db,
+                &in_worksite("POST", "/api/undo", &worksite, body),
+                &ids,
+            ))
+        })
+        .unwrap();
 
     assert_eq!(response.body["code"], json!("undo_expired"));
+}
+
+#[test]
+fn successful_draft_writes_stay_out_of_the_log_while_failures_are_logged_without_content() {
+    let files = Files::new();
+    let path = files.path();
+    let logs = files.0.join("logs");
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("synthetic").unwrap();
+    let mut app = App::open_keyed(&path, Some(&key));
+    app.set_event_log(&logs);
+    let worksite = new_worksite(&app, &ids);
+    let actions::Reply::Done { value, .. } =
+        call_action(&app, "loadDataset", Value::Null, Some(&worksite), &ids)
+    else {
+        panic!("loadDataset failed");
+    };
+    let attributes: serde_json::Map<String, Value> = value["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|def| {
+            let empty = if def["kind"] == "category" {
+                json!("")
+            } else {
+                json!([])
+            };
+            (def["id"].as_str().unwrap().to_owned(), empty)
+        })
+        .collect();
+    let secret = "Zed Draft Secret";
+    let valid_update = json!({
+        "name": secret,
+        "email": "",
+        "phone": "",
+        "assessment": "Unassessed",
+        "attributes": attributes,
+        "agitations": [],
+        "languages": [],
+        "relationships": [],
+        "notes": []
+    });
+
+    let log_file = logs.join("wobble.log");
+    let before = std::fs::read_to_string(&log_file).unwrap();
+
+    let save_call = json!({
+        "action": "saveDraft",
+        "worksite": worksite,
+        "input": {
+            "id": "new",
+            "update": valid_update,
+            "pendingNote": { "text": secret },
+            "base": null
+        }
+    });
+    assert!(matches!(
+        app.call_json(&save_call.to_string(), &ids),
+        actions::Reply::Done { .. }
+    ));
+
+    let delete_call = json!({
+        "action": "deleteDraft",
+        "worksite": worksite,
+        "input": { "id": "new" }
+    });
+    assert!(matches!(
+        app.call_json(&delete_call.to_string(), &ids),
+        actions::Reply::Done { .. }
+    ));
+
+    assert_eq!(
+        std::fs::read_to_string(&log_file).unwrap(),
+        before,
+        "quiet draft writes should not log"
+    );
+
+    let mut invalid_update = valid_update;
+    invalid_update["assessment"] = json!("Nonsense");
+    let failed_call = json!({
+        "action": "saveDraft",
+        "worksite": worksite,
+        "input": {
+            "id": "new",
+            "update": invalid_update,
+            "pendingNote": { "text": secret },
+            "base": null
+        }
+    });
+    let reply = app.call_json(&failed_call.to_string(), &ids);
+    assert!(matches!(reply, actions::Reply::Failed(failure) if failure.code == "invalid_worker"));
+
+    let logged = std::fs::read_to_string(&log_file).unwrap();
+    assert!(
+        logged.contains("WARN action name=saveDraft code=invalid_worker\n"),
+        "{logged}"
+    );
+    assert!(!logged.contains(secret), "{logged}");
 }

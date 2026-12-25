@@ -569,7 +569,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 	});
 
 	it('saves an edited form with its origin and leaves a generated one to the core', async () => {
-		const { calls } = scriptFetch({ 'PUT /api/attributes': () => ({}) });
+		const { calls } = scriptFetch({ 'CALL saveAttributes': () => ({ body: [] }) });
 		const draft = openWith([...stored]);
 		draft.answers.editAbbreviation('dept', 'a', 'CS');
 
@@ -577,24 +577,26 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 
 		expect(calls).toEqual([
 			{
-				method: 'PUT',
-				path: '/api/attributes',
-				body: [
-					{
-						id: 'dept',
-						name: 'Department',
-						kind: 'category',
-						options: [
-							{
-								id: 'a',
-								value: 'Customer Service',
-								abbreviation: 'CS',
-								abbreviationOrigin: 'edited'
-							},
-							{ id: 'b', value: 'Maintenance', abbreviation: 'MX', abbreviationOrigin: 'edited' }
-						]
-					}
-				]
+				method: 'CALL',
+				path: 'saveAttributes',
+				body: {
+					attributes: [
+						{
+							id: 'dept',
+							name: 'Department',
+							kind: 'category',
+							options: [
+								{
+									id: 'a',
+									value: 'Customer Service',
+									abbreviation: 'CS',
+									abbreviationOrigin: 'edited'
+								},
+								{ id: 'b', value: 'Maintenance', abbreviation: 'MX', abbreviationOrigin: 'edited' }
+							]
+						}
+					]
+				}
 			}
 		]);
 		// The saved configuration holds the edited forms, so the draft is clean afterwards.
@@ -603,18 +605,16 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 
 	it('asks the core for suggestions without touching the save path', async () => {
 		const { calls } = scriptFetch({
-			'POST /api/configuration/abbreviations': () => ({
-				body: {
-					abbreviations: [
-						{
-							attributeId: 'dept',
-							answerId: 'a',
-							abbreviation: 'Night Svc.',
-							abbreviationOrigin: 'generated'
-						},
-						{ attributeId: 'dept', answerId: 'b', abbreviation: 'MX', abbreviationOrigin: 'edited' }
-					]
-				}
+			'CALL suggestAbbreviations': () => ({
+				body: [
+					{
+						attributeId: 'dept',
+						answerId: 'a',
+						abbreviation: 'Night Svc.',
+						abbreviationOrigin: 'generated'
+					},
+					{ attributeId: 'dept', answerId: 'b', abbreviation: 'MX', abbreviationOrigin: 'edited' }
+				]
 			})
 		});
 		const draft = openWith([...stored]);
@@ -623,7 +623,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 		await draft.answers.loadSuggestions();
 
 		expect(calls).toHaveLength(1);
-		expect(calls[0].path).toBe('/api/configuration/abbreviations');
+		expect(calls[0].path).toBe('suggestAbbreviations');
 		expect(draft.answers.abbreviationShown(draft.draftAttributes[0].answers[0])).toBe('Night Svc.');
 		expect([...draft.answers.suggestedAbbreviations.keys()]).toEqual(['a']);
 	});

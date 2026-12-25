@@ -1,22 +1,10 @@
 import { isAppSettings, type AppSettings } from '#lib/shared/app/app-settings.ts';
 import type { DataFileInfo } from '#lib/client/generated/DataFileInfo.ts';
-import type { ImportReply } from '#lib/client/generated/ImportReply.ts';
 
 export type { DataFileInfo };
-export type { ImportReply as ImportResult };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Narrows a successful import body to its ordered row-to-id pairs. */
-export function decodeImportResult(value: unknown): ImportReply {
-	const reply = value as ImportReply;
-	if (!Array.isArray(reply.created) || reply.created.length !== reply.imported) {
-		throw new Error('Server returned an invalid import result.');
-	}
-
-	return { imported: reply.imported, created: reply.created.map(({ row, id }) => ({ row, id })) };
 }
 
 /** Narrows a successful data-file body; an unreadable field stays null rather than invented. */

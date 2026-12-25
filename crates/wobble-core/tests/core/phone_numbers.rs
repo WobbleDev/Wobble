@@ -33,16 +33,24 @@ impl Harness {
     }
 
     fn handle(&self, method: &str, path: &str, body: Option<Value>) -> Response {
-        self.app.handle(
-            &Request {
-                method: method.to_owned(),
-                path: path.to_owned(),
-                query: String::new(),
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: body.map(|body| serde_json::to_string(&body).expect("a JSON body")),
-            },
-            &self.ids,
-        )
+        let request = Request {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            query: String::new(),
+            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+            body: body.map(|body| serde_json::to_string(&body).expect("a JSON body")),
+        };
+        if path.starts_with("/api/workers") || path == "/api/undo" {
+            self.app
+                .with_sync_db(|db| {
+                    Ok(wobble_core::actions::fixtures::dispatch(
+                        db, &request, &self.ids,
+                    ))
+                })
+                .expect("open db")
+        } else {
+            self.app.handle(&request, &self.ids)
+        }
     }
 
     /// Creates one Worker through the route and answers its minted id.

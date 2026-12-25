@@ -5,13 +5,9 @@ use serde_json::{json, Value};
 
 use crate::db::Db;
 use crate::handle::{Request, Response};
-use crate::handlers::{
-    attributes, auto_backup, backup, configuration, data, drafts, settings, undo, views,
-    worker_merge, workers,
-};
+use crate::handlers::{auto_backup, backup, data, settings};
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
-use crate::request_worksite::request_locale;
 use crate::{edits, Error};
 
 /// Dispatches one request against an open database. Every (method, path) outside the
@@ -24,9 +20,10 @@ pub fn dispatch(db: &Db, request: &Request, id_source: &impl IdSource) -> Respon
 pub(crate) fn dispatch_keyed(
     db: &Db,
     request: &Request,
-    id_source: &impl IdSource,
+    _id_source: &impl IdSource,
     secret: Option<&crate::key::Secret>,
 ) -> Response {
+    let _guard = edits::guard(db.conn());
     // The data controls replace or destroy what Undo would put back, so they end it first.
     if matches!(
         (request.method.as_str(), request.path.as_str()),
@@ -39,30 +36,6 @@ pub(crate) fn dispatch_keyed(
             Ok(crate::sync::api::dispatch(db, request, false, false)
                 .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
         }
-        ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
-            attributes::put_attributes(db, request, id_source)
-        }),
-        ("POST", "/api/configuration/preview") => {
-            configuration::post_configuration_preview(db, request)
-        }
-        ("POST", "/api/configuration/abbreviations") => {
-            configuration::post_configuration_abbreviations(db, request)
-        }
-        ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
-        ("POST", "/api/worker-merge") => edits::save(db, request_locale(request), || {
-            worker_merge::post_merge(db, request, id_source)
-        }),
-        ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
-            workers::post_worker(db, request, id_source)
-        }),
-        ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
-            workers::post_batch(db, request, id_source)
-        }),
-        ("POST", "/api/undo") => undo::post_undo(db, request),
-        ("GET", "/api/views") => views::get_views(db, request),
-        ("POST", "/api/views") => edits::save(db, request_locale(request), || {
-            views::post_view(db, request, id_source)
-        }),
         ("GET", "/api/settings") => settings::get_settings(db),
         ("PUT", "/api/settings") => settings::put_settings(db, request),
         ("DELETE", "/api/settings") => settings::delete_settings(db),
@@ -76,52 +49,7 @@ pub(crate) fn dispatch_keyed(
             "Restore must run through the database lifecycle owner.",
         )),
         ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
-        (method, path) => {
-            // The dynamic routes, both keyed by a Worker id.
-            if let Some(worker_id) = path
-                .strip_prefix("/api/worker-drafts/")
-                .filter(|worker_id| !worker_id.is_empty())
-            {
-                match method {
-                    "GET" => drafts::get_worker_draft_route(db, request, worker_id),
-                    "PUT" => drafts::put_worker_draft_route(db, request, worker_id),
-                    "DELETE" => drafts::delete_worker_draft_route(db, request, worker_id),
-                    _ => return json_response(501, json!({ "message": "Not implemented." })),
-                }
-            } else if let Some(view_id) = path
-                .strip_prefix("/api/views/")
-                .filter(|view_id| !view_id.is_empty())
-            {
-                match method {
-                    "PUT" => edits::save(db, request_locale(request), || {
-                        views::put_view(db, request, view_id)
-                    }),
-                    "DELETE" => edits::save(db, request_locale(request), || {
-                        views::delete_view_route(db, request, view_id)
-                    }),
-                    _ => return json_response(501, json!({ "message": "Not implemented." })),
-                }
-            } else {
-                match path
-                    .strip_prefix("/api/workers/")
-                    .filter(|worker_id| !worker_id.is_empty())
-                {
-                    Some(worker_id) => match method {
-                        "PUT" => edits::save(db, request_locale(request), || {
-                            workers::put_worker(db, request, worker_id)
-                        }),
-                        "PATCH" => edits::save(db, request_locale(request), || {
-                            workers::patch_worker(db, request, worker_id, id_source)
-                        }),
-                        "DELETE" => edits::save(db, request_locale(request), || {
-                            workers::delete_worker_route(db, request, worker_id)
-                        }),
-                        _ => return json_response(501, json!({ "message": "Not implemented." })),
-                    },
-                    None => return json_response(501, json!({ "message": "Not implemented." })),
-                }
-            }
-        }
+        _ => return json_response(501, json!({ "message": "Not implemented." })),
     };
 
     handled.unwrap_or_else(|error: Error| error_response(&error))
@@ -181,11 +109,6 @@ mod tests {
         let (db, ids) = seeded();
 
         for (method, path) in [
-            ("GET", "/api/workers"),
-            ("GET", "/api/attributes"),
-            ("GET", "/api/worksite"),
-            ("GET", "/api/dataset"),
-            ("GET", "/api/runtime"),
             ("DELETE", "/api/worksite/active"),
             ("PATCH", "/api/settings"),
             ("GET", "/api/settings/extra"),

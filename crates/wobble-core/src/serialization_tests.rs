@@ -561,28 +561,6 @@ fn language_name_requires_a_non_blank_string() {
     assert!(!is_language_name(&json!(42)));
 }
 
-#[test]
-fn import_contacts_require_a_non_empty_batch_of_named_contacts() {
-    assert!(!is_worker_import_contacts(&json!([])));
-    assert!(is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin" }])
-    ));
-    assert!(!is_worker_import_contacts(&json!([{ "name": "   " }])));
-    assert!(!is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin" }, { "name": "" }])
-    ));
-}
-
-#[test]
-fn import_contacts_reject_non_string_but_present_contact_details() {
-    assert!(!is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin", "email": 42 }])
-    ));
-    assert!(is_worker_import_contacts(
-        &json!([{ "name": "Rosalind Franklin", "phone": "(555) 010-0199" }])
-    ));
-}
-
 // The asymmetries the TS guards rely on, pinned so a tidy-up cannot erase them.
 
 #[test]
@@ -656,13 +634,6 @@ fn worker_notes_reject_an_unparseable_edited_at() {
             "timestamp": "2026-01-01T00:00:00.000Z",
             "editedAt": "yesterday"
         }
-    ])));
-}
-
-#[test]
-fn import_contacts_allow_extra_keys() {
-    assert!(is_worker_import_contacts(&json!([
-        { "name": "Rosalind Franklin", "extra": true }
     ])));
 }
 

@@ -1,8 +1,8 @@
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::db::{open_seeded, Db};
 use crate::handle::Request;
 use crate::id::{CounterId, RandomId};
-use crate::router::dispatch;
 use crate::sync::capture::{
     apply_remote_data_envelope_on_db, bootstrap_joined_worksite, enable_worksite_sync,
     load_current_epoch_material, save_device_identity, update_member_registry,

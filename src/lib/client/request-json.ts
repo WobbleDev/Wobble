@@ -1,13 +1,9 @@
-import { appliedLocale } from '#lib/i18n/locale.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { parseApiResponse } from './api-response.ts';
 import { sendApiRequest } from './transport.ts';
 
 /** Request header naming the Active Worksite (matches `crates/wobble-core/src/request_worksite.rs`). */
 export const activeWorksiteHeaderName = 'x-wobble-worksite';
-
-/** Request header naming the applied app locale (matches `crates/wobble-core/src/handlers/attributes.rs`). */
-export const appLocaleHeaderName = 'x-wobble-locale';
 
 /**
  * The init for a request whose body is JSON: the method, the JSON content type and the
@@ -19,15 +15,6 @@ export function jsonInit(method: string, body: unknown): RequestInit {
 		method,
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body)
-	};
-}
-
-/** `jsonInit` that also names the applied app locale, for a request that generates text. */
-export function localizedJsonInit(method: string, body: unknown): RequestInit {
-	const init = jsonInit(method, body);
-	return {
-		...init,
-		headers: { ...(init.headers as Record<string, string>), [appLocaleHeaderName]: appliedLocale() }
 	};
 }
 
@@ -69,19 +56,6 @@ export async function requestJson<T>(
 
 /** The number the core gave a saved edit, which Undo takes; null when nothing changed. */
 export type EditNumber = number | null;
-
-/** Sends a write, and answers its reply body with the edit's number. */
-export async function requestEdit(
-	path: string,
-	init: RequestInit,
-	fallbackMessage: (status: number) => string
-): Promise<{ body: unknown; edit: EditNumber }> {
-	const response = await sendApiRequest(path, withActiveWorksiteHeader(init));
-	const body = await parseApiResponse(response, fallbackMessage);
-	const edit = response.headers.get('x-wobble-edit');
-
-	return { body, edit: edit === null ? null : Number(edit) };
-}
 
 /** Sends a request whose reply body no caller reads, confirming only that it succeeded. */
 export async function requestVoid(

@@ -3,9 +3,9 @@ use serde_json::json;
 
 use crate::worker_persistence::insert_bare_worker;
 
+use crate::actions::fixtures::dispatch;
 use crate::db::{open_seeded, Db};
 use crate::id::{counter_id, CounterId};
-use crate::router::dispatch;
 use crate::test_support::request;
 use crate::worksite_persistence::resolve_active_worksite;
 

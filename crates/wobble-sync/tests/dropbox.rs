@@ -146,6 +146,15 @@ fn unwrap_account(peer: &Peer, check: impl FnOnce(&DropboxAccount)) {
     .unwrap();
 }
 
+fn callback_port(redirect: &str) -> u16 {
+    let url = url::Url::parse(redirect).unwrap();
+    assert_eq!(
+        (url.host_str(), url.path()),
+        (Some("127.0.0.1"), "/callback")
+    );
+    url.port().unwrap()
+}
+
 #[tokio::test]
 async fn pkce_port_fallback_state_single_callback_and_refresh() {
     timeout(Duration::from_secs(10), async {
@@ -153,7 +162,9 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         let peer = Peer::new("a");
         let api = peer.api(&s);
         peer.with_db(|db| clear_dropbox_account(db.conn())).unwrap();
-        let _occupied = TcpListener::bind(("127.0.0.1", 53682)).await.unwrap();
+        // The other tests' servers and connections get any free port, on Linux this one too. Then
+        // it is occupied already.
+        let occupied = TcpListener::bind(("127.0.0.1", 53682)).await.ok();
         let oauth = PendingOAuth::bind("fixture").await.unwrap();
         let link = oauth.browser_url().unwrap();
         assert!(
@@ -164,21 +175,22 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
         assert_eq!(args["code_challenge_method"], "S256");
         assert_eq!(args["token_access_type"], "offline");
-        assert_eq!(args["redirect_uri"], "http://127.0.0.1:53683/callback");
+        let port = callback_port(&args["redirect_uri"]);
+        assert!(occupied.is_none() || port != 53682);
         s.state().challenge = args["code_challenge"].to_string();
         let receiver = api.clone();
         let task = tokio::spawn(async move { receiver.authorize(oauth).await });
-        assert!(get(53683, "/callback?code=valid&state=bad")
+        assert!(get(port, "/callback?code=valid&state=bad")
             .await
             .contains("400"));
         assert!(get(
-            53683,
+            port,
             &format!("/callback?code=valid&state={}", args["state"])
         )
         .await
         .contains("200"));
         task.await.unwrap().unwrap();
-        assert!(TcpStream::connect(("127.0.0.1", 53683)).await.is_err());
+        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
         unwrap_account(&peer, |account| {
             assert_eq!(account.account_id, "dbid:a");
             assert_eq!(account.email.as_deref(), Some("organizer@example.test"));
@@ -189,12 +201,13 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         let link = oauth.browser_url().unwrap();
         let url = url::Url::parse(&link).unwrap();
         let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+        let port = callback_port(&args["redirect_uri"]);
         s.state().challenge = args["code_challenge"].to_string();
         s.state().fail_account = true;
         let receiver = api.clone();
         let task = tokio::spawn(async move { receiver.authorize(oauth).await });
         assert!(get(
-            53683,
+            port,
             &format!("/callback?code=valid&state={}", args["state"])
         )
         .await

@@ -3,8 +3,8 @@ use serde_json::json;
 use super::*;
 use crate::actions::fixtures::dispatch;
 use crate::db::open_seeded;
+use crate::handle::Response;
 use crate::id::CounterId;
-use crate::router::{json_response, message_response};
 use crate::test_support::request;
 
 fn rows(db: &Db, sql: &str) -> i64 {
@@ -21,9 +21,9 @@ const LEFT: Option<Undone> = Some(Undone {
     kept: 1,
 });
 
-/// The routes check before they write, so what an edit wrote before refusing is shown here.
+/// The actions check before they write, so what an edit wrote before refusing is shown here.
 #[test]
-fn an_edit_that_answers_an_error_or_fails_after_writing_leaves_nothing() {
+fn an_edit_that_fails_after_writing_leaves_nothing() {
     let db = open_seeded(":memory:", &CounterId::new()).unwrap();
     let written = "SELECT count(*) FROM workers";
     let write = || {
@@ -33,36 +33,31 @@ fn an_edit_that_answers_an_error_or_fails_after_writing_leaves_nothing() {
         )
     };
 
-    let refused = save(&db, "en", || {
-        write()?;
-        Ok(message_response(300, "refused"))
-    });
-    assert_eq!(refused.unwrap().status, 300);
-    assert_eq!(rows(&db, written), 0);
-
     let failed = save(&db, "en", || {
         write()?;
-        Err(crate::Error::Message("failed".to_owned()))
+        Err::<(), _>(crate::Error::Message("failed".to_owned()))
     });
     assert!(failed.is_err());
     assert_eq!(rows(&db, written), 0);
     assert_eq!(rows(&db, "SELECT count(*) FROM temp.edit_rows"), 0);
     assert_eq!(rows(&db, "SELECT count(*) FROM temp.edit_open"), 0);
 
-    let saved = save(&db, "en", || {
-        write()?;
-        Ok(json_response(200, json!({})))
-    });
-    assert_eq!(saved.unwrap().status, 200);
+    let saved = save(&db, "en", || Ok::<_, Error>(write()?));
+    assert!(saved.unwrap().1.is_some());
     assert_eq!(rows(&db, written), 1);
 }
 
-fn insert_worker(db: &Db, id: &str) -> Result<Response> {
+fn insert_worker(db: &Db, id: &str) -> Result<()> {
     db.conn().execute_batch(&format!(
         "INSERT INTO workers SELECT '{id}', id, 'Ada Example', '', '', 'Unassessed', '[]' \
          FROM worksites"
     ))?;
-    Ok(json_response(200, json!({})))
+    Ok(())
+}
+
+/// Saves a new Worker and answers the edit's number.
+fn save_worker(db: &Db, id: &str) -> u64 {
+    save(db, "en", || insert_worker(db, id)).unwrap().1.unwrap()
 }
 
 fn number(response: &Response) -> u64 {
@@ -83,7 +78,7 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
         .execute_batch("DELETE FROM worker_attributes")
         .unwrap();
     insert_worker(&db, "other").unwrap();
-    let added = number(&save(&db, "en", || insert_worker(&db, "added")).unwrap());
+    let added = save_worker(&db, "added");
     db.conn()
         .execute_batch("INSERT INTO worker_relationships VALUES ('added', 'other')")
         .unwrap();
@@ -97,7 +92,7 @@ fn an_undo_that_would_touch_more_than_the_edit_did_changes_nothing() {
 fn erase_and_restore_forget_the_edits() {
     for path in ["/api/erase", "/api/restore"] {
         let db = open_seeded(":memory:", &CounterId::new()).unwrap();
-        let added = number(&save(&db, "en", || insert_worker(&db, "added")).unwrap());
+        let added = save_worker(&db, "added");
 
         // Refused here for want of a confirmation, which the edits do not survive either.
         dispatch(
@@ -151,8 +146,7 @@ fn a_change_sync_cannot_send_is_refused() {
 
     let refused = save(&db, "en", || {
         conn.execute("UPDATE workers SET name = 'Bea Example'", [])?;
-        fold(conn, "worksite", "gone", "w")?;
-        Ok(json_response(200, json!({})))
+        fold(conn, "worksite", "gone", "w")
     });
 
     assert!(refused.is_err());
@@ -261,4 +255,32 @@ fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
     let undone = undo(&db, "en", number(&both)).unwrap().unwrap();
     assert_eq!((undone.restored, undone.kept), (2, 0));
     assert_eq!(shown(), before);
+}
+
+/// Something else that writes to a recorded table on the back of a settings change, as a route
+/// that forgot [`save`] would.
+const FORGETFUL: &str = "CREATE TEMP TRIGGER forgetful BEFORE INSERT ON main.app_settings BEGIN \
+     INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites; END";
+
+#[test]
+fn a_route_that_skips_save_fails_and_names_the_table() {
+    let ids = CounterId::new();
+    let db = open_seeded(":memory:", &ids).unwrap();
+    db.conn().execute_batch(FORGETFUL).unwrap();
+    let settings = json!({ "theme": "dark" });
+
+    let response =
+        crate::router::dispatch(&db, &request("PUT", "/api/settings", Some(settings)), &ids);
+
+    assert_eq!(response.status, 500, "{}", response.body);
+    let message = response.body["message"].as_str().unwrap();
+    assert!(
+        message.contains("Table agitations changed outside edits::save"),
+        "{message}"
+    );
+    assert_eq!(rows(&db, "SELECT count(*) FROM agitations"), 0);
+    // The request is over, and with it the guard.
+    db.conn()
+        .execute_batch("INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites")
+        .unwrap();
 }

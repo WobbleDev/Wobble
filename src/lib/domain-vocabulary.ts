@@ -118,8 +118,6 @@ export type { CardinalitySurface } from '#lib/client/generated/CardinalitySurfac
 
 export type { ConfigurationPreview } from '#lib/client/generated/ConfigurationPreview.ts';
 
-export type { ConfigurationPreviewAbbreviation } from '#lib/client/generated/ConfigurationPreviewAbbreviation.ts';
-
 export type { ConfigurationResolutions } from '#lib/client/generated/ConfigurationResolutions.ts';
 
 /** The empty answer for one kind: a blank Category, or a Tag with nothing chosen. */

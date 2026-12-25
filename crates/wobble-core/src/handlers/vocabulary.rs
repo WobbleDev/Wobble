@@ -31,11 +31,11 @@ pub(crate) struct AddLanguage {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct AgitationWrite {
-    id: String,
-    text: String,
+    pub(crate) id: String,
+    pub(crate) text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
-    merged_into: Option<String>,
+    pub(crate) merged_into: Option<String>,
 }
 
 /// A Language as a save carries it; `mergedInto` folds it into that kept Language.
@@ -43,11 +43,11 @@ pub(crate) struct AgitationWrite {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct LanguageWrite {
-    id: String,
-    name: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
-    merged_into: Option<String>,
+    pub(crate) merged_into: Option<String>,
 }
 
 #[derive(Deserialize)]

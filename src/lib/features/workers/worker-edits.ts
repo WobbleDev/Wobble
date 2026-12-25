@@ -5,7 +5,7 @@
  */
 import { getContext, setContext } from 'svelte';
 import type { EditNumber } from '#lib/client/request-json.ts';
-import type { WorkerBatchEntry } from '#lib/client/worker-writes-api.ts';
+import type { WorkerBatchChange } from '#lib/client/generated/WorkerBatchChange.ts';
 import type { AssessmentOption, Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { bulkCopy } from './copy.ts';
@@ -17,7 +17,7 @@ export type WorkerEditsHost = {
 	/** Saves one of the free-text fields; the core validates it. */
 	writeText: (workerId: string, field: WorkerTextField, value: string) => Promise<EditNumber>;
 	/** Changes several Workers in one edit, all of them or none. */
-	writeBatch: (patches: WorkerBatchEntry[]) => Promise<EditNumber>;
+	writeBatch: (changes: WorkerBatchChange[]) => Promise<EditNumber>;
 	/** Reads the Worksite again. Runs once per edit, after the write. */
 	refresh: () => Promise<void>;
 };
@@ -73,7 +73,11 @@ export function createWorkerEdits(host: WorkerEditsHost) {
 			const copy = bulkCopy();
 			return runBulkEdit(
 				workers,
-				(worker) => ({ id: worker.id, field: 'assessment', value: assessment }),
+				(worker) => ({
+					kind: 'edit',
+					id: worker.id,
+					change: { kind: 'assessment', value: assessment }
+				}),
 				{
 					field: copy.assessmentField,
 					fallback: copy.assessmentFailed(workers.length),

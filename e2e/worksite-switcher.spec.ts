@@ -177,11 +177,11 @@ test('edits made while a new Worksite is being read go to the one still on scree
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
 	await expect.poll(() => reads).toBe(1);
 
-	const edit = page.waitForRequest((sent) => sent.method() === 'PATCH');
+	const edit = page.waitForRequest((sent) => isCall(sent, 'editWorker'));
 	await page.getByRole('button', { name: `Edit assessment for ${worker}` }).click();
 	await page.getByRole('menuitemradio', { name: 'Leader' }).click();
 	const sent = await edit;
-	expect(sent.headers()[activeWorksiteHeaderName]).toBe(previous.id);
+	expect(JSON.parse(sent.postData() ?? '{}').worksite).toBe(previous.id);
 	expect((await sent.response())?.ok()).toBe(true);
 
 	release();
