@@ -2,7 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import CopyLabel from './copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
-	import { isTauriTransport } from '#lib/client/transport.ts';
+	import { isTauriTransport } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import DataErrorNotice from './data-error-notice.svelte';

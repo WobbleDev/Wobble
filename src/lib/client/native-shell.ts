@@ -6,7 +6,7 @@
  * both and rebuilds only the menu. Outside Tauri this is an explicit no-op.
  */
 import type { AppLocale } from '#lib/i18n/locale.ts';
-import { isTauriTransport } from './transport.ts';
+import { isTauriTransport } from './call.ts';
 
 export type NativeMenuLabels = {
 	edit: string;

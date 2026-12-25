@@ -1,5 +1,5 @@
-import { isRecord } from '#lib/client/api-decode.ts';
-import { isTauriTransport } from '#lib/client/transport.ts';
+import { isRecord } from '#lib/client/call.ts';
+import { isTauriTransport } from '#lib/client/call.ts';
 
 /** One event for native commits and the offline browser fixture. */
 export async function listenForSync(updated: (id: string, deliveryOnly?: boolean) => void) {

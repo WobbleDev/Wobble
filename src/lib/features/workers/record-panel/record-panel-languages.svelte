@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Languages as chips, in the same style as Agitations: only the ones this Worker
 	 * speaks, each with a × that removes it, and an Add language menu that offers the

@@ -11,7 +11,7 @@
 		pickRestorePath,
 		restoreBackup
 	} from '#lib/client/data-api.ts';
-	import { isTauriTransport } from '#lib/client/transport.ts';
+	import { isTauriTransport } from '#lib/client/call.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';

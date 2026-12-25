@@ -12,7 +12,7 @@ import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { pickAnswer } from '#lib/shared/workers/select-mode.ts';
 import { heldTagAnswerIds } from '../../answers.ts';
 import { ApiError } from '#lib/client/api-error.ts';
-import type { EditNumber } from '#lib/client/request-json.ts';
+import type { EditNumber } from '#lib/client/call.ts';
 import { core } from '#lib/client/generated/core.ts';
 import type { WorkerBatchChange } from '#lib/client/generated/WorkerBatchChange.ts';
 import { m } from '#lib/paraglide/messages.js';

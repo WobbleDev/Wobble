@@ -1,7 +1,34 @@
 import { appliedLocale } from '#lib/i18n/locale.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError, readErrorCode } from './api-error.ts';
-import { isTauriTransport } from './transport.ts';
+
+let desktop = false;
+
+/**
+ * Looks for the desktop shell's internals, so that the same build calls the core over IPC
+ * inside it and over `fetch` everywhere else. With an argument it sets the answer directly,
+ * which the specs use.
+ */
+export function initTransport(next?: 'http' | 'tauri'): void {
+	if (next !== undefined) desktop = next === 'tauri';
+	else if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) desktop = true;
+}
+
+/**
+ * Whether this session is inside the desktop shell. The shell is the only place that can
+ * ask the operating system for a file path, so the controls that need one ask this first.
+ */
+export function isTauriTransport(): boolean {
+	return desktop;
+}
+
+/** The number the core gave a saved edit, which Undo takes; null when nothing changed. */
+export type EditNumber = number | null;
+
+/** Whether an untrusted value is an object with keys. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 /** `worksite` names another Worksite than the remembered one; null names none. */
 export type CallOptions = { worksite?: string | null };
@@ -17,7 +44,7 @@ export async function call<T>(action: string, input: unknown, options?: CallOpti
 }
 
 /** What a save answers: its value, and the number Undo takes, or null if there is no Undo. */
-export type Saved<T> = { value: T; edit: number | null };
+export type Saved<T> = { value: T; edit: EditNumber };
 
 /** `call` for a save, which also answers the edit's number. */
 export async function save<T>(
@@ -38,7 +65,7 @@ export async function save<T>(
 		const code = readErrorCode(reply);
 		if (code !== undefined) {
 			const message = 'message' in reply ? String(reply.message) : code;
-			throw new ApiError(undefined, message, code, 'details' in reply ? reply.details : undefined);
+			throw new ApiError(message, code, 'details' in reply ? reply.details : undefined);
 		}
 	}
 	throw new Error('Server returned an invalid response.');

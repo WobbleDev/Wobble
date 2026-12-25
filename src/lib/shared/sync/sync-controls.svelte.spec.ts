@@ -44,7 +44,7 @@ it.each([
 	['sync_invite_expired', 'expired']
 ])('explains %s without echoing server details', async (code, copy) => {
 	const { action, form } = controls();
-	action.mockRejectedValue(new ApiError(409, 'internal detail', code));
+	action.mockRejectedValue(new ApiError('internal detail', code));
 	await form.run(join);
 	expect(form.error).toContain(copy);
 	expect(form.error).not.toContain('internal detail');
@@ -80,7 +80,7 @@ it('inspects a ticket locally and keeps its preview', async () => {
 });
 it('links Dropbox before enabling and halts if OAuth fails', async () => {
 	const { action, form } = controls();
-	action.mockRejectedValueOnce(new ApiError(409, 'oauth', 'sync_unavailable'));
+	action.mockRejectedValueOnce(new ApiError('oauth', 'sync_unavailable'));
 	await form.linkAndEnable();
 	expect(action).toHaveBeenCalledTimes(1);
 	expect(action).toHaveBeenCalledWith({ action: 'link' });
@@ -140,7 +140,7 @@ it('ignores late join success and failure after clearJoinState', async () => {
 	);
 	const first = form.run(join);
 	form.clearJoinState();
-	rejectJoin(new ApiError(500, 'late failure', 'sync_unavailable'));
+	rejectJoin(new ApiError('late failure', 'sync_unavailable'));
 	await first;
 	expect(form.error).toBe('');
 	expect(form.submitted).toBe('');

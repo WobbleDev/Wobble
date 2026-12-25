@@ -24,7 +24,7 @@ function setup(initial: SavedView[] = [], live: SavedViewSnapshot = workersSnaps
 		list: vi.fn(async () => stored),
 		create: vi.fn(async (name, snapshot) => {
 			if (stored.some((view) => view.name.toLowerCase() === name.toLowerCase())) {
-				throw new ApiError(409, 'taken', 'view_name_taken');
+				throw new ApiError('taken', 'view_name_taken');
 			}
 			const view = savedView(`new-${nextId++}`, name, snapshot);
 			stored = [...stored, view];

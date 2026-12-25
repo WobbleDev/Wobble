@@ -89,7 +89,7 @@ describe('the merge model', () => {
 			.mockResolvedValueOnce({ ...conflicted, readSet: 'digest-2' });
 		const h = host({
 			preview,
-			merge: vi.fn().mockRejectedValue(new ApiError(undefined, 'changed', 'merge_stale'))
+			merge: vi.fn().mockRejectedValue(new ApiError('changed', 'merge_stale'))
 		});
 		const model = createMergeModel(h, [ana, anna]);
 		await model.chooseSurvivor('a');

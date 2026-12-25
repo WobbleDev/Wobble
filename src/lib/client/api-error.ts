@@ -1,5 +1,5 @@
 /**
- * An error reply from the core: the status, the core's diagnostic message, and the
+ * An error reply from the core: the core's diagnostic message and the
  * stable code the UI maps to its own copy (ADR-0024). The code crosses the client
  * boundary as untrusted data — anything that is not a string counts as absent, and the
  * caller falls back to generic copy.
@@ -9,15 +9,12 @@
  * A caller must narrow it through a decoder before using any part of it.
  */
 export class ApiError extends Error {
-	/** The HTTP status, which an action's failure does not have. */
-	readonly status?: number;
 	readonly code?: string;
 	readonly details: unknown;
 
-	constructor(status: number | undefined, message: string, code?: string, details?: unknown) {
+	constructor(message: string, code?: string, details?: unknown) {
 		super(message);
 		this.name = 'ApiError';
-		this.status = status;
 		this.code = code;
 		this.details = details;
 	}

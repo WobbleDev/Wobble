@@ -4,7 +4,7 @@
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { dataErrorCopy, revealLogFolder, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import { core } from '#lib/client/generated/core.ts';
-	import { isTauriTransport } from '#lib/client/transport.ts';
+	import { isTauriTransport } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';

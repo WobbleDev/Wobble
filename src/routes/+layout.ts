@@ -4,7 +4,7 @@ import type { LayoutLoad } from './$types';
 import { core } from '#lib/client/generated/core.ts';
 import { defaultAppSettings } from '#lib/shared/app/app-settings.ts';
 import { activeWorksite } from '#lib/shell/active-worksite.ts';
-import { initApiTransport } from '#lib/client/transport.ts';
+import { initTransport } from '#lib/client/call.ts';
 import { showWindowAfterFirstPaint } from '#lib/client/tauri-window.ts';
 import {
 	applyAppLocale,
@@ -37,7 +37,7 @@ function confirmSavedLocale(dataset: WorksiteDataset, preferredLanguages: string
 export const ssr = false;
 
 export const load: LayoutLoad = async () => {
-	initApiTransport();
+	initTransport();
 	// Show the window on the start-up screen (app.html) rather than waiting for the
 	// dataset: the window starts hidden so it is never seen blank.
 	void showWindowAfterFirstPaint().catch((error) => {

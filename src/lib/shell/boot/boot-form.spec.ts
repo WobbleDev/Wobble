@@ -77,7 +77,7 @@ describe('boot credential submission', () => {
 	});
 	it('shows a coded refusal without retaining the server diagnostic or submitted secret', async () => {
 		const events = host();
-		events.unlock.mockRejectedValue(new ApiError(401, 'private diagnostic', 'boot_wrong_key'));
+		events.unlock.mockRejectedValue(new ApiError('private diagnostic', 'boot_wrong_key'));
 		const form = createBootForm(locked, events);
 		form.passphrase = 'private credential';
 		await form.submit();
@@ -93,7 +93,7 @@ describe('boot credential submission', () => {
 		['some_future_code', 'failed']
 	])('names a %s refusal as %s and stays on the form', async (code, failure) => {
 		const events = host();
-		events.unlock.mockRejectedValue(new ApiError(409, 'diagnostic', code));
+		events.unlock.mockRejectedValue(new ApiError('diagnostic', code));
 		const form = createBootForm(locked, events);
 		form.passphrase = 'accepted';
 		await form.submit();

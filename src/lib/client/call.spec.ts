@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '#lib/testing/http.ts';
+import { isTauriTransport, initTransport } from './call.ts';
 import { core } from './generated/core.ts';
-import { initApiTransport } from './transport.ts';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 afterEach(() => {
-	initApiTransport('http');
+	initTransport('http');
 	vi.unstubAllGlobals();
 	invoke.mockReset();
 });
@@ -39,7 +39,7 @@ describe('an action', () => {
 	});
 
 	it('sends the chosen Worksite and the language through the desktop shell', async () => {
-		initApiTransport('tauri');
+		initTransport('tauri');
 		vi.stubGlobal('localStorage', { getItem: () => 'ws-1' });
 		vi.stubGlobal('fetch', vi.fn());
 		invoke.mockResolvedValue({ value: { id: 'a1', text: 'Pay' }, edit: 1 });
@@ -72,7 +72,7 @@ describe('an action', () => {
 	});
 
 	it('hands on the details of a failure, and refuses a reply that is neither', async () => {
-		initApiTransport('tauri');
+		initTransport('tauri');
 		invoke.mockResolvedValueOnce({ code: 'changed', message: 'No.', details: { now: 2 } });
 		await expect(core.listLanguages(null)).rejects.toMatchObject({ details: { now: 2 } });
 
@@ -99,5 +99,18 @@ describe('an action', () => {
 		await core.listLanguages(null, { worksite: null });
 		expect(JSON.parse(fetchMock.mock.calls[1][1].body).worksite).toBeNull();
 		expect(storage.setItem).not.toHaveBeenCalled();
+	});
+});
+
+describe('initTransport', () => {
+	it('stays on fetch outside a Tauri webview', () => {
+		initTransport();
+		expect(isTauriTransport()).toBe(false);
+	});
+
+	it('switches to the shell inside a Tauri webview', () => {
+		vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+		initTransport();
+		expect(isTauriTransport()).toBe(true);
 	});
 });

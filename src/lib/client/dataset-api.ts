@@ -18,7 +18,7 @@ import {
 	isAbbreviationOrigin,
 	type AbbreviationOrigin
 } from '#lib/shared/text/abbreviation.ts';
-import { isRecord } from './api-decode.ts';
+import { isRecord } from './call.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
 import { core } from './generated/core.ts';
 

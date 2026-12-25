@@ -5,7 +5,10 @@ const { isTauriTransport, listen } = vi.hoisted(() => ({
 	listen: vi.fn()
 }));
 
-vi.mock('#lib/client/transport.ts', () => ({ isTauriTransport }));
+vi.mock('#lib/client/call.ts', async (original) => ({
+	...(await original()),
+	isTauriTransport
+}));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 import { listenForSync } from './sync-events.ts';

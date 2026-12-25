@@ -18,7 +18,7 @@ beforeEach(() => undo.mockClear());
 function setup() {
 	const stored = new Map<string, AssessmentOption>([['a', 'Supporter']]);
 	const writeAssessment = vi.fn(async (id: string, assessment: AssessmentOption) => {
-		if (!stored.has(id)) throw new ApiError(404, 'gone', 'worker_not_found');
+		if (!stored.has(id)) throw new ApiError('gone', 'worker_not_found');
 		stored.set(id, assessment);
 		return 7;
 	});
@@ -75,7 +75,7 @@ describe('one Assessment edit', () => {
 	it('says an edit the core has forgotten cannot be undone, and offers no second try', async () => {
 		const { edits } = setup();
 		const report = await edits.setAssessment(ada, 'Leader');
-		undo.mockRejectedValueOnce(new ApiError(409, 'gone', 'undo_expired'));
+		undo.mockRejectedValueOnce(new ApiError('gone', 'undo_expired'));
 		expect(await report.undo!()).toMatchObject({
 			restored: 0,
 			remaining: 0,
@@ -135,7 +135,7 @@ describe('one text field edit', () => {
 
 	it('neither refreshes nor offers Undo when the write was refused, and keeps the code', async () => {
 		const { writeText, refresh, edits } = setup();
-		writeText.mockRejectedValueOnce(new ApiError(404, 'gone', 'worker_not_found'));
+		writeText.mockRejectedValueOnce(new ApiError('gone', 'worker_not_found'));
 		const report = await edits.setText(ada, 'name', 'Ada Renamed');
 		expect(report).toMatchObject({ error: 'gone', errorCode: 'worker_not_found' });
 		expect(report.undo).toBeUndefined();

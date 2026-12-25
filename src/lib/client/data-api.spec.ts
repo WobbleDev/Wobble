@@ -28,7 +28,7 @@ describe('dataErrorCopy', () => {
 	it('gives every data-control code its own copy and keeps the core message as the detail', () => {
 		const fallback = 'The operation failed.';
 		const messages = codes.map((code) => {
-			const copy = dataErrorCopy(new ApiError(400, `core: ${code}`, code), fallback);
+			const copy = dataErrorCopy(new ApiError(`core: ${code}`, code), fallback);
 
 			expect(copy.message, code).not.toBe(fallback);
 			expect(copy.message.length, code).toBeGreaterThan(0);
@@ -41,7 +41,7 @@ describe('dataErrorCopy', () => {
 
 	it("falls back to the operation's copy for a code the UI does not know", () => {
 		expect(
-			dataErrorCopy(new ApiError(500, 'SQLite said no.', 'some_future_code'), 'Could not restore.')
+			dataErrorCopy(new ApiError('SQLite said no.', 'some_future_code'), 'Could not restore.')
 		).toEqual({ message: 'Could not restore.', detail: 'SQLite said no.' });
 	});
 

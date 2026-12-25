@@ -8,7 +8,7 @@
 	import { createDataTableActionState } from '../bulk-actions/action-state.svelte.ts';
 	import type { DataTableEditReport } from '../features.ts';
 	import { runSingleEdit } from '../bulk-actions/bulk-actions.ts';
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	import type { OptionChoice } from '../../answers.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatList } from '#lib/i18n/format.ts';

@@ -3,7 +3,7 @@
  * shell (the dev server, the shim, the Playwright runs), and the Tauri modules are
  * imported lazily so those paths never load them.
  */
-import { isTauriTransport } from './transport.ts';
+import { isTauriTransport } from './call.ts';
 
 /**
  * Shows the window, which tauri.conf.json starts hidden so the user never sees it blank.

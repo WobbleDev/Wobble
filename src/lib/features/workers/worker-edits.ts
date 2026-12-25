@@ -4,7 +4,7 @@
  * back to the edit model, which shows it.
  */
 import { getContext, setContext } from 'svelte';
-import type { EditNumber } from '#lib/client/request-json.ts';
+import type { EditNumber } from '#lib/client/call.ts';
 import type { WorkerBatchChange } from '#lib/client/generated/WorkerBatchChange.ts';
 import type { AssessmentOption, Worker, WorkerTextField } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';

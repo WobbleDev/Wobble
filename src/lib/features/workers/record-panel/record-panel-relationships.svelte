@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Relationships as chips: the other Worker's Assessment dot and name. The chip
 	 * opens that Worker's record; its inline × takes the pair off both records at
