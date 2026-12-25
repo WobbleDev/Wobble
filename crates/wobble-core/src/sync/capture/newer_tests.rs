@@ -430,3 +430,82 @@ fn a_device_only_waiting_for_an_earlier_change_can_still_invite() {
     assert_eq!(b.status(), (false, true));
     create_join_invite(b.db.conn(), &b.ws).unwrap();
 }
+
+/// Makes this database refuse a Worker called "Test Refused", or stops that.
+fn refuse(d: &Device, on: bool) {
+    let sql = if on {
+        "CREATE TRIGGER no_insert BEFORE INSERT ON workers WHEN NEW.name = 'Test Refused'
+           BEGIN SELECT RAISE(ABORT, 'refused'); END;
+         CREATE TRIGGER no_update BEFORE UPDATE ON workers WHEN NEW.name = 'Test Refused'
+           BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+    } else {
+        "DROP TRIGGER no_insert; DROP TRIGGER no_update;"
+    };
+    d.db.conn().execute_batch(sql).unwrap();
+}
+
+#[test]
+fn a_held_change_that_cannot_be_saved_costs_no_other_in_its_batch() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    a.add_worker("Test Nia");
+    b.receive(&a.drain()[0]).unwrap();
+    let id: String =
+        a.db.conn()
+            .query_row("SELECT id FROM workers WHERE name = 'Test Nia'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+    for name in ["Test One", "Test Refused", "Test Three"] {
+        a.call(
+            "editWorker",
+            &id,
+            Some(json!({ "field": "name", "value": name })),
+        );
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+    }
+    refuse(&b, true);
+    as_build(NEWER, || {
+        assert!(b.retry());
+        // The last one builds on the one that failed.
+        assert_eq!(b.count("sync_pending_envelopes"), 2);
+        assert!(b.has_worker("Test One"));
+        refuse(&b, false);
+        assert!(b.retry());
+    });
+    assert_eq!(b.count("sync_pending_envelopes"), 0);
+    assert!(b.has_worker("Test Three"));
+}
+
+#[test]
+fn a_held_snapshot_keeps_what_was_applied_before_it_in_the_same_batch() {
+    for refused_at_first in [false, true] {
+        let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+        let c = join(&a, "dev-c", SyncMode::AlwaysAvailableDropbox);
+        for bytes in a.drain() {
+            apply_remote_key_rotation_on_db(&b.db, &b.ws, &bytes).unwrap();
+        }
+        // A's snapshot has nothing of C's change, which B applies first.
+        c.add_worker("Test Cee");
+        b.receive(&c.reseal(&c.drain()[0], NEWER)).unwrap();
+        a.add_worker("Test Refused");
+        a.drain();
+        let snapshot = a.reseal(&seal_snapshot(a.db.conn(), &a.ws).unwrap(), NEWER);
+        apply_remote_snapshot_on_db(&b.db, &b.ws, &snapshot).unwrap();
+        a.add_worker("Test Later");
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+        as_build(NEWER, || {
+            if refused_at_first {
+                refuse(&b, true);
+                assert!(b.retry());
+                assert!(b.has_worker("Test Cee"));
+                assert_eq!(b.count("sync_pending_envelopes"), 2);
+                refuse(&b, false);
+            }
+            assert!(b.retry());
+        });
+        assert_eq!(b.count("sync_pending_envelopes"), 0);
+        for name in ["Test Cee", "Test Refused", "Test Later"] {
+            assert!(b.has_worker(name), "{name}");
+        }
+    }
+}

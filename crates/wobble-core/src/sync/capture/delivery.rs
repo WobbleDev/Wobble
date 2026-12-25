@@ -169,8 +169,48 @@ fn rejects_envelope(error: &Error) -> bool {
 /// held, are dropped.
 pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool> {
     let mut retry = HeldRetry::default();
-    while retry.next(conn, worksite_id)? {}
+    let mut doc = OpenDoc::default();
+    while retry.next(conn, worksite_id, &mut doc)? {}
+    doc.save(conn, worksite_id)?;
     Ok(retry.applied)
+}
+
+/// The Sync document, kept open while several deltas apply in one transaction. Writing it out
+/// takes far longer than importing a delta, so it is written once, by `save`.
+#[derive(Default)]
+struct OpenDoc {
+    /// None until needed, and again after an import that did not end in an applied delta.
+    crdt: Option<WorksiteCrdt>,
+    /// The deltas applied since the document was last written.
+    unsaved: Vec<Vec<u8>>,
+}
+
+impl OpenDoc {
+    /// Takes the document out. A caller that changed it without applying it leaves it out.
+    fn take(&mut self, conn: &Connection, worksite_id: &str) -> Result<WorksiteCrdt> {
+        if let Some(crdt) = self.crdt.take() {
+            return Ok(crdt);
+        }
+        let crdt = load_crdt(conn, worksite_id)?;
+        for delta in &self.unsaved {
+            crdt.import_bytes(delta)?;
+        }
+        Ok(crdt)
+    }
+
+    fn save(&mut self, conn: &Connection, worksite_id: &str) -> Result<()> {
+        if !self.unsaved.is_empty() {
+            let crdt = self.take(conn, worksite_id)?;
+            conn.execute(
+                "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
+                params![crdt.export_full_snapshot()?, worksite_id],
+            )?;
+            self.unsaved.clear();
+        }
+        // Whatever comes next may write it too.
+        self.crdt = None;
+        Ok(())
+    }
 }
 
 /// Whether anything is held for this Worksite, whatever it waits for.
@@ -201,22 +241,29 @@ impl HeldRetry {
     /// whether any are left to try. The database is free between calls, and stopping there
     /// leaves the rest held.
     pub fn step(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
+        let applied = self.applied;
+        let more = self.batch(db, worksite_id, budget);
+        if more.is_err() {
+            self.applied = applied;
+        }
+        more
+    }
+
+    fn batch(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
         let started = Instant::now();
         let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-        let applied = self.applied;
-        let mut more = self.next(&tx, worksite_id)?;
+        let mut doc = OpenDoc::default();
+        let mut more = self.next(&tx, worksite_id, &mut doc)?;
         while more && started.elapsed() < budget {
-            more = self.next(&tx, worksite_id)?;
+            more = self.next(&tx, worksite_id, &mut doc)?;
         }
-        if let Err(error) = tx.commit() {
-            self.applied = applied;
-            return Err(error.into());
-        }
+        doc.save(&tx, worksite_id)?;
+        tx.commit()?;
         Ok(more)
     }
 
     /// Retries one envelope, starting another pass if the last one got anywhere.
-    fn next(&mut self, conn: &Connection, worksite_id: &str) -> Result<bool> {
+    fn next(&mut self, conn: &Connection, worksite_id: &str, doc: &mut OpenDoc) -> Result<bool> {
         if self.pass.is_empty() {
             self.pass = conn
                 .prepare(
@@ -242,11 +289,18 @@ impl HeldRetry {
         if let Some((epoch, bytes)) = held {
             let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
             if epoch <= current as i64 {
+                let snapshot = DataEnvelope::decode(&bytes)
+                    .is_ok_and(|e| e.header.kind == DataEnvelopeKind::Snapshot);
+                if snapshot {
+                    // It reads and writes the stored document. Outside the savepoint, so that a
+                    // refused snapshot does not take back what was applied before it.
+                    doc.save(conn, worksite_id)?;
+                }
                 let retried = atomically(conn, |conn| {
-                    if DataEnvelope::decode(&bytes)?.header.kind == DataEnvelopeKind::Snapshot {
+                    if snapshot {
                         apply_snapshot(conn, worksite_id, &bytes, true)
                     } else {
-                        apply_one(conn, worksite_id, &bytes)
+                        apply_delta(conn, worksite_id, &bytes, doc)
                     }
                 });
                 match retried {
@@ -350,6 +404,20 @@ fn open_earlier(
 }
 
 fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<ApplyDataOutcome> {
+    let mut doc = OpenDoc::default();
+    let outcome = apply_delta(conn, worksite_id, serialized, &mut doc)?;
+    doc.save(conn, worksite_id)?;
+    Ok(outcome)
+}
+
+/// Applies one delta to the database and to `doc`, which the caller saves in the same
+/// transaction.
+fn apply_delta(
+    conn: &Connection,
+    worksite_id: &str,
+    serialized: &[u8],
+    doc: &mut OpenDoc,
+) -> Result<ApplyDataOutcome> {
     if serialized.len() > DataEnvelopeKind::Delta.max_serialized_bytes() {
         return Err(Error::coded(
             "sync_payload_too_large",
@@ -368,10 +436,10 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         return Ok(ApplyDataOutcome::Duplicate);
     }
 
-    let (lifecycle_str, crdt_blob): (String, Vec<u8>) = conn.query_row(
-        "SELECT lifecycle_state, crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+    let lifecycle_str: String = conn.query_row(
+        "SELECT lifecycle_state FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get(0),
     )?;
     if LifecycleState::parse(&lifecycle_str) != Some(LifecycleState::Active) {
         return Err(Error::coded(
@@ -419,8 +487,9 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         );
     }
 
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
+    let crdt = doc.take(conn, worksite_id)?;
     if crdt.is_missing_any(&body.parents)? {
+        doc.crdt = Some(crdt);
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
     let imported = crdt.import_delta(&body.crdt_bytes)?;
@@ -452,11 +521,6 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         }
     };
 
-    let updated_crdt = crdt.export_full_snapshot()?;
-    conn.execute(
-        "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
-        params![updated_crdt, worksite_id],
-    )?;
     conn.execute(
         "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id, delta_for_gc) VALUES (?1, ?2, 1)",
         params![worksite_id, verified_id.as_slice()],
@@ -467,6 +531,8 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         owe_snapshot(conn, worksite_id, &verified_id, header.epoch)?;
     }
 
+    doc.unsaved.push(body.crdt_bytes);
+    doc.crdt = Some(crdt);
     Ok(outcome)
 }
 
