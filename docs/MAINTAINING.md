@@ -254,16 +254,17 @@ Three files: `src/lib/shell/navigation-rail.svelte` (the control),
 
 ### 10. Save an edit
 
-Every Worksite edit goes through `edits::save` (routes) or a `save` entry in `actions.rs`. It opens
-the transaction, arms the recording triggers in `crates/wobble-core/src/edits/record.rs`, feeds the
-recorded row changes to Sync via `crates/wobble-core/src/edits/feed.rs`, and remembers them for
-`edits::undo`. In debug and test builds, a write guard aborts any direct change to a recorded table
-outside `edits::save` and `edits::undo` unless the caller names a reason from `edits::Exempt`.
+An edit to a Worksite is a `save` action, or `edits::save` around an older route. That opens the
+one transaction, records every row the edit changes, tells Sync from the record and keeps it for
+Undo. So the edit itself opens no transaction and never calls Sync. In debug and test builds,
+changing a recorded table any other way fails with the table's name; `Exempt` in
+`crates/wobble-core/src/edits/record.rs` lists what may.
 
-To add a new kind of edit:
+A new kind of edit, one that writes to a table not recorded yet, must:
 
-1. Add its table and columns to `TABLES` in `crates/wobble-core/src/edits/record.rs`.
-2. Add its branch to `crates/wobble-core/src/edits/feed.rs`.
+1. Add the table, with every column, to `TABLES` in the same file.
+2. Add its branch in `crates/wobble-core/src/edits/feed.rs`: `tell_sync`, `tell` and
+   `belongs_to_worker`. Until then a save that changes the table fails when Sync is on.
 
 ## Where to look when you are stuck
 

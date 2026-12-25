@@ -288,34 +288,30 @@ const MIGRATIONS: [Migration; 3] = [
 
 /// Runs and records every step newer than `source`, all in one transaction.
 fn upgrade(conn: &Connection, source: i64, migrations: &[Migration]) -> Result<()> {
-    crate::edits::exempt(conn, crate::edits::Exempt::DatabaseUpgrade, || {
-        let tx = conn.unchecked_transaction()?;
-        for migration in migrations.iter().filter(|step| step.version > source) {
-            (migration.apply)(&tx, source)?;
-            record_migration(&tx, migration.version, migration.name)?;
-        }
-        tx.commit()?;
-        Ok(())
-    })
+    let tx = conn.unchecked_transaction()?;
+    for migration in migrations.iter().filter(|step| step.version > source) {
+        (migration.apply)(&tx, source)?;
+        record_migration(&tx, migration.version, migration.name)?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// Bootstraps an empty database, keeps an already-current one, upgrades any version listed in
 /// `UPGRADABLE_SCHEMA_VERSIONS` to `CURRENT_SCHEMA_VERSION` in one transaction, and refuses the
 /// rest.
 pub fn apply_migrations(conn: &Connection) -> Result<()> {
-    crate::edits::exempt(conn, crate::edits::Exempt::DatabaseUpgrade, || {
-        let version = read_schema_version(conn)?;
-        if version == Some(CURRENT_SCHEMA_VERSION) {
-            return Ok(());
-        }
+    let version = read_schema_version(conn)?;
+    if version == Some(CURRENT_SCHEMA_VERSION) {
+        return Ok(());
+    }
 
-        if let Some(version) = version.filter(|version| is_upgradable_source(*version)) {
-            return upgrade(conn, version, &MIGRATIONS);
-        }
+    if let Some(version) = version.filter(|version| is_upgradable_source(*version)) {
+        return upgrade(conn, version, &MIGRATIONS);
+    }
 
-        refuse_unsupported(conn)?;
-        bootstrap(conn)
-    })
+    refuse_unsupported(conn)?;
+    bootstrap(conn)
 }
 
 /// Refuses a database this app can neither open nor upgrade. It only reads, so callers run it

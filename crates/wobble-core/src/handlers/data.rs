@@ -27,6 +27,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::db::Db;
+use crate::edits;
 use crate::error::Result;
 use crate::handle::{Request, Response};
 use crate::router::{coded_message_response, json_response, read_payload};
@@ -133,12 +134,11 @@ pub(crate) fn post_erase_keyed(
         Err(response) => return Ok(response),
     };
     let erase_result = (|| -> Result<()> {
+        let _exempt = edits::exempt(db.conn(), edits::Exempt::Erase);
         // Before the transaction, so the cascade from `worksites` overwrites what it frees.
         db.conn().execute_batch("PRAGMA secure_delete = ON;")?;
         let tx = db.conn().unchecked_transaction()?;
-        crate::edits::exempt(&tx, crate::edits::Exempt::Erase, || {
-            tx.execute("DELETE FROM worksites", [])
-        })?;
+        tx.execute("DELETE FROM worksites", [])?;
         crate::sync::lifecycle::wipe_all_sync_tables(&tx)?;
         tx.commit()?;
         Ok(())

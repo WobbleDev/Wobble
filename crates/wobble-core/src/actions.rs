@@ -250,12 +250,11 @@ impl<'a> Dispatch<'a> {
 
     #[allow(dead_code)]
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
-        edits::guard(self.db, || {
-            answer(self.context(false).and_then(|ctx| {
-                let input = self.input()?;
-                Ok((run(&ctx, input)?, None))
-            }))
-        })
+        let _guard = edits::guard(self.db.conn());
+        answer(self.context(false).and_then(|ctx| {
+            let input = self.input()?;
+            Ok((run(&ctx, input)?, None))
+        }))
     }
 }
 
@@ -290,17 +289,15 @@ impl Actions for Dispatch<'_> {
         if name != self.call.action {
             return;
         }
-        let done = edits::guard(self.db, || {
-            self.context(false).and_then(|ctx| {
-                if ctx.worksite.is_none() {
-                    return Err(Failure::new(
-                        "no_active_worksite",
-                        "There is no Active Worksite.",
-                    ));
-                }
-                let input = self.input()?;
-                edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
-            })
+        let done = self.context(false).and_then(|ctx| {
+            if ctx.worksite.is_none() {
+                return Err(Failure::new(
+                    "no_active_worksite",
+                    "There is no Active Worksite.",
+                ));
+            }
+            let input = self.input()?;
+            edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));
     }

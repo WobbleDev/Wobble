@@ -19,13 +19,7 @@ use crate::handle::Response;
 use crate::schema::Worksite;
 use crate::sync::capture::merge_target;
 
-pub(crate) use record::{exempt, fold, install, Exempt};
-
-/// Runs `body` with the debug/test write guard armed on `db`.
-#[cfg_attr(not(any(debug_assertions, test)), inline(always))]
-pub(crate) fn guard<T>(db: &Db, body: impl FnOnce() -> T) -> T {
-    record::guard(db.conn(), body)
-}
+pub(crate) use record::{exempt, fold, guard, install, Exempt};
 
 /// The response header that names a saved edit, for [`undo`].
 const EDIT_HEADER: &str = "x-wobble-edit";

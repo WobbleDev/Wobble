@@ -27,121 +27,115 @@ pub(crate) fn dispatch_keyed(
     id_source: &impl IdSource,
     secret: Option<&crate::key::Secret>,
 ) -> Response {
-    edits::guard(db, || {
-        // The data controls replace or destroy what Undo would put back, so they end it first.
-        if matches!(
-            (request.method.as_str(), request.path.as_str()),
-            ("DELETE", "/api/worksite") | ("POST", "/api/restore") | ("POST", "/api/erase")
-        ) {
-            db.history().borrow_mut().clear();
+    let _guard = edits::guard(db.conn());
+    // The data controls replace or destroy what Undo would put back, so they end it first.
+    if matches!(
+        (request.method.as_str(), request.path.as_str()),
+        ("DELETE", "/api/worksite") | ("POST", "/api/restore") | ("POST", "/api/erase")
+    ) {
+        db.history().borrow_mut().clear();
+    }
+    let handled = match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => {
+            Ok(crate::sync::api::dispatch(db, request, false, false)
+                .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
         }
-        let handled = match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/api/sync/account" | "/api/sync/status") | ("POST", "/api/sync") => Ok(
-                crate::sync::api::dispatch(db, request, false, false).unwrap_or_else(|e| {
-                    crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))
-                }),
-            ),
-            ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
-            ("GET", "/api/worksite") => worksite::get_worksite(db, request),
-            ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
-            ("DELETE", "/api/worksite") => worksite::delete_worksite_route(db, request),
-            ("PUT", "/api/worksite") => edits::save(db, request_locale(request), || {
-                worksite::put_worksite(db, request)
-            }),
-            ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
-            ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
-                attributes::put_attributes(db, request, id_source)
-            }),
-            ("POST", "/api/configuration/preview") => {
-                configuration::post_configuration_preview(db, request)
-            }
-            ("POST", "/api/configuration/abbreviations") => {
-                configuration::post_configuration_abbreviations(db, request)
-            }
-            ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
-            ("POST", "/api/worker-merge") => edits::save(db, request_locale(request), || {
-                worker_merge::post_merge(db, request, id_source)
-            }),
-            ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
-                workers::post_worker(db, request, id_source)
-            }),
-            ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
-                workers::post_batch(db, request, id_source)
-            }),
-            ("POST", "/api/undo") => undo::post_undo(db, request),
-            ("GET", "/api/dataset") => datasets::get_dataset(db, request),
-            ("GET", "/api/views") => views::get_views(db, request),
-            ("POST", "/api/views") => edits::save(db, request_locale(request), || {
-                views::post_view(db, request, id_source)
-            }),
-            ("GET", "/api/runtime") => runtime::get_runtime(db),
-            ("GET", "/api/settings") => settings::get_settings(db),
-            ("PUT", "/api/settings") => settings::put_settings(db, request),
-            ("DELETE", "/api/settings") => settings::delete_settings(db),
-            ("POST", "/api/backup") => backup::post_backup_keyed(db, request, secret),
-            ("GET", "/api/auto-backup") => auto_backup::get_status(db),
-            ("PUT", "/api/auto-backup") => auto_backup::put_auto_backup(db, request),
-            ("POST", "/api/auto-backup/run") => auto_backup::post_run(db, request, secret),
-            ("GET", "/api/data-file") => data::get_data_file(db),
-            ("POST", "/api/restore") if secret.is_some() => Err(Error::coded(
-                "database_recovery_required",
-                "Restore must run through the database lifecycle owner.",
-            )),
-            ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
-            (method, path) => {
-                // The dynamic routes, both keyed by a Worker id.
-                if let Some(worker_id) = path
-                    .strip_prefix("/api/worker-drafts/")
+        ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
+        ("GET", "/api/worksite") => worksite::get_worksite(db, request),
+        ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
+        ("DELETE", "/api/worksite") => worksite::delete_worksite_route(db, request),
+        ("PUT", "/api/worksite") => edits::save(db, request_locale(request), || {
+            worksite::put_worksite(db, request)
+        }),
+        ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
+        ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
+            attributes::put_attributes(db, request, id_source)
+        }),
+        ("POST", "/api/configuration/preview") => {
+            configuration::post_configuration_preview(db, request)
+        }
+        ("POST", "/api/configuration/abbreviations") => {
+            configuration::post_configuration_abbreviations(db, request)
+        }
+        ("POST", "/api/worker-merge/preview") => worker_merge::post_preview(db, request),
+        ("POST", "/api/worker-merge") => edits::save(db, request_locale(request), || {
+            worker_merge::post_merge(db, request, id_source)
+        }),
+        ("POST", "/api/workers") => edits::save(db, request_locale(request), || {
+            workers::post_worker(db, request, id_source)
+        }),
+        ("POST", "/api/workers/batch") => edits::save(db, request_locale(request), || {
+            workers::post_batch(db, request, id_source)
+        }),
+        ("POST", "/api/undo") => undo::post_undo(db, request),
+        ("GET", "/api/dataset") => datasets::get_dataset(db, request),
+        ("GET", "/api/views") => views::get_views(db, request),
+        ("POST", "/api/views") => edits::save(db, request_locale(request), || {
+            views::post_view(db, request, id_source)
+        }),
+        ("GET", "/api/runtime") => runtime::get_runtime(db),
+        ("GET", "/api/settings") => settings::get_settings(db),
+        ("PUT", "/api/settings") => settings::put_settings(db, request),
+        ("DELETE", "/api/settings") => settings::delete_settings(db),
+        ("POST", "/api/backup") => backup::post_backup_keyed(db, request, secret),
+        ("GET", "/api/auto-backup") => auto_backup::get_status(db),
+        ("PUT", "/api/auto-backup") => auto_backup::put_auto_backup(db, request),
+        ("POST", "/api/auto-backup/run") => auto_backup::post_run(db, request, secret),
+        ("GET", "/api/data-file") => data::get_data_file(db),
+        ("POST", "/api/restore") if secret.is_some() => Err(Error::coded(
+            "database_recovery_required",
+            "Restore must run through the database lifecycle owner.",
+        )),
+        ("POST", "/api/erase") => data::post_erase_keyed(db, request, secret),
+        (method, path) => {
+            // The dynamic routes, both keyed by a Worker id.
+            if let Some(worker_id) = path
+                .strip_prefix("/api/worker-drafts/")
+                .filter(|worker_id| !worker_id.is_empty())
+            {
+                match method {
+                    "GET" => drafts::get_worker_draft_route(db, request, worker_id),
+                    "PUT" => drafts::put_worker_draft_route(db, request, worker_id),
+                    "DELETE" => drafts::delete_worker_draft_route(db, request, worker_id),
+                    _ => return json_response(501, json!({ "message": "Not implemented." })),
+                }
+            } else if let Some(view_id) = path
+                .strip_prefix("/api/views/")
+                .filter(|view_id| !view_id.is_empty())
+            {
+                match method {
+                    "PUT" => edits::save(db, request_locale(request), || {
+                        views::put_view(db, request, view_id)
+                    }),
+                    "DELETE" => edits::save(db, request_locale(request), || {
+                        views::delete_view_route(db, request, view_id)
+                    }),
+                    _ => return json_response(501, json!({ "message": "Not implemented." })),
+                }
+            } else {
+                match path
+                    .strip_prefix("/api/workers/")
                     .filter(|worker_id| !worker_id.is_empty())
                 {
-                    match method {
-                        "GET" => drafts::get_worker_draft_route(db, request, worker_id),
-                        "PUT" => drafts::put_worker_draft_route(db, request, worker_id),
-                        "DELETE" => drafts::delete_worker_draft_route(db, request, worker_id),
-                        _ => return json_response(501, json!({ "message": "Not implemented." })),
-                    }
-                } else if let Some(view_id) = path
-                    .strip_prefix("/api/views/")
-                    .filter(|view_id| !view_id.is_empty())
-                {
-                    match method {
+                    Some(worker_id) => match method {
                         "PUT" => edits::save(db, request_locale(request), || {
-                            views::put_view(db, request, view_id)
+                            workers::put_worker(db, request, worker_id)
+                        }),
+                        "PATCH" => edits::save(db, request_locale(request), || {
+                            workers::patch_worker(db, request, worker_id, id_source)
                         }),
                         "DELETE" => edits::save(db, request_locale(request), || {
-                            views::delete_view_route(db, request, view_id)
+                            workers::delete_worker_route(db, request, worker_id)
                         }),
                         _ => return json_response(501, json!({ "message": "Not implemented." })),
-                    }
-                } else {
-                    match path
-                        .strip_prefix("/api/workers/")
-                        .filter(|worker_id| !worker_id.is_empty())
-                    {
-                        Some(worker_id) => match method {
-                            "PUT" => edits::save(db, request_locale(request), || {
-                                workers::put_worker(db, request, worker_id)
-                            }),
-                            "PATCH" => edits::save(db, request_locale(request), || {
-                                workers::patch_worker(db, request, worker_id, id_source)
-                            }),
-                            "DELETE" => edits::save(db, request_locale(request), || {
-                                workers::delete_worker_route(db, request, worker_id)
-                            }),
-                            _ => {
-                                return json_response(501, json!({ "message": "Not implemented." }))
-                            }
-                        },
-                        None => {
-                            return json_response(501, json!({ "message": "Not implemented." }))
-                        }
-                    }
+                    },
+                    None => return json_response(501, json!({ "message": "Not implemented." })),
                 }
             }
-        };
+        }
+    };
 
-        handled.unwrap_or_else(|error: Error| error_response(&error))
-    })
+    handled.unwrap_or_else(|error: Error| error_response(&error))
 }
 
 /// A status plus a canonical JSON body, with no headers.
