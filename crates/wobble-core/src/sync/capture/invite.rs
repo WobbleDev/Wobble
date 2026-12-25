@@ -19,10 +19,9 @@ pub struct Invite {
 }
 
 /// A new device starts from this device's copy and cannot open what was sent before it joined,
-/// so it would never get a change held here for an update. Retries first: an update may already
-/// have taught this Wobble to read it.
+/// so it would never get a change held here for an update. After the update, the key rotation
+/// in an approval applies what was held before that copy is made.
 fn require_up_to_date(conn: &Connection, worksite_id: &str) -> Result<()> {
-    drain_pending(conn, worksite_id)?;
     if held_state(conn, worksite_id)?.needs_update {
         return Err(Error::coded(
             "sync_unsupported_schema_version",

@@ -420,3 +420,13 @@ fn a_device_that_needs_an_update_cannot_invite_or_approve_until_it_has_it() {
         assert!(c.has_worker("Test Nia"), "{mode:?}");
     }
 }
+
+#[test]
+fn a_device_only_waiting_for_an_earlier_change_can_still_invite() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    a.add_worker("Test Nia");
+    a.add_worker("Test Bo");
+    b.receive(&a.drain()[1]).unwrap();
+    assert_eq!(b.status(), (false, true));
+    create_join_invite(b.db.conn(), &b.ws).unwrap();
+}
