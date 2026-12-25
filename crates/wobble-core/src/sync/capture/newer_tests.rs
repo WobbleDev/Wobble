@@ -578,3 +578,64 @@ fn a_text_is_given_to_a_new_device_held_in_order_and_applied_after_the_update() 
     as_build(NEWER, || b.retry());
     assert_eq!(text(&b), "\"Newer\"");
 }
+
+/// The version before text Attributes.
+const BEFORE_TEXT: u32 = 1;
+
+fn nickname() -> Value {
+    json!({ "id": "nick", "name": "Nickname", "kind": "text", "options": [] })
+}
+
+#[test]
+fn a_wobble_from_before_text_joins_only_after_its_update() {
+    for mode in [SyncMode::AlwaysAvailableDropbox, SyncMode::DirectArti] {
+        let a = Device::new("dev-a");
+        a.call("saveAttributes", "", Some(json!([nickname()])));
+        enable_worksite_sync_on_db(&a.db, &a.ws, mode, None).unwrap();
+        let b = Device::new("dev-b");
+        let (ticket, request, approval, keys) = invite(&a, &b, mode);
+        let join = || join_from_approval_on_db(&b.db, &ticket, &request, &approval, keys.as_ref());
+        let refused = as_build(BEFORE_TEXT, join).unwrap_err();
+        assert_eq!(refused.code(), Some("sync_unsupported_schema_version"));
+        assert_eq!(b.count("sync_worksite_state"), 0);
+        join().unwrap();
+        assert_eq!(b.count("worker_attributes WHERE kind = 'text'"), 1);
+    }
+}
+
+/// B edits the Attributes too while it holds the text field, which it does not know about.
+#[test]
+fn a_wobble_from_before_text_holds_it_and_its_own_edits_leave_it_alone() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    let list = |d: &Device| d.call("loadDataset", "", None)["attributes"].clone();
+    let mut fields = list(&a).as_array().unwrap().clone();
+    fields.push(nickname());
+    a.call("saveAttributes", "", Some(Value::Array(fields)));
+    a.add_worker("Ada Example");
+    let ada = a.call("loadDataset", "", None)["workers"][0]["id"].clone();
+    let answer = json!({ "attributeId": "nick", "value": "Addie" });
+    a.call("editWorker", ada.as_str().unwrap(), Some(answer));
+    let before = list(&b);
+    for bytes in a.drain() {
+        let held = as_build(BEFORE_TEXT, || b.receive(&bytes));
+        assert!(matches!(held, Ok(ApplyDataOutcome::Deferred { .. })));
+    }
+    assert_eq!(list(&b), before);
+
+    let mut fields = before.as_array().unwrap().clone();
+    fields[0]["name"] = json!("Renamed");
+    b.call("saveAttributes", "", Some(Value::Array(fields)));
+    for bytes in b.drain() {
+        a.receive(&b.reseal(&bytes, BEFORE_TEXT)).unwrap();
+    }
+    assert!(!as_build(BEFORE_TEXT, || b.retry()));
+
+    assert!(b.retry(), "the update applies what was held");
+    let shown = |d: &Device| {
+        let data = d.call("loadDataset", "", None);
+        json!([data["attributes"], data["workers"]])
+    };
+    assert_eq!(shown(&a), shown(&b));
+    assert_eq!(list(&b)[0]["name"], "Renamed");
+    assert_eq!(shown(&b)[1][0]["attributes"]["nick"], "Addie");
+}

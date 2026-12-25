@@ -325,23 +325,19 @@ pub(crate) fn validate_attribute_changes(
         }
     }
 
-    // Text and answer ids cannot be turned into each other, so nothing changes to or from a
-    // text, and no answer moves into one.
+    // Text and answer ids cannot be turned into each other. (A text with answers, such as one
+    // that receives a moved answer, is not a valid definition.)
     let is_text = |kind: &str| kind == WorkerAttributeKind::Text.as_str();
-    for definition in definitions {
-        let kind_changes = existing.iter().any(|previous| {
-            previous.id == definition.id && is_text(&previous.kind) != is_text(&definition.kind)
+    for previous in existing {
+        let kind_changes = definitions.iter().any(|definition| {
+            definition.id == previous.id && is_text(&previous.kind) != is_text(&definition.kind)
         });
-        let receives_an_answer = is_text(&definition.kind)
-            && moves
-                .iter()
-                .any(|detected| detected.target_attribute_id == definition.id);
-        if kind_changes || receives_an_answer {
+        if kind_changes {
             return Err(Error::coded(
                 "text_kind_fixed",
                 format!(
                     "Worker Attribute \"{}\" cannot change to or from a text.",
-                    definition.id
+                    previous.id
                 ),
             ));
         }
