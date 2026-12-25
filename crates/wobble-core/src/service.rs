@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::agitation_persistence::{
     assign_agitation, find_unknown_agitation_ids, save_worker_agitations, unassign_agitation,
@@ -778,42 +778,6 @@ pub(crate) fn attribute_definition_values(
         .iter()
         .map(serde_json::to_value)
         .collect::<serde_json::Result<Vec<Value>>>()?)
-}
-
-/// New Worker, which names a Worker and nothing else: creates an Unassessed Worker whose
-/// every Attribute answer is empty. The caller has already refused a blank name.
-pub fn create_named_worker(
-    conn: &Connection,
-    worksite: &Worksite,
-    name: &str,
-    id_source: &impl IdSource,
-) -> Result<WorkerCreateResult> {
-    let worksite = Some(worksite.clone());
-    let attributes = get_worker_attributes(conn, &worksite)?;
-
-    let mut attributes_value = serde_json::Map::new();
-    for attribute in &attributes {
-        let empty = if attribute.kind == "tag" {
-            json!([])
-        } else {
-            json!("")
-        };
-        attributes_value.insert(attribute.id.clone(), empty);
-    }
-
-    let update = WorkerUpdate {
-        name: name.to_owned(),
-        email: String::new(),
-        phone: String::new(),
-        assessment: "Unassessed".to_owned(),
-        attributes: Value::Object(attributes_value),
-        agitations: vec![],
-        languages: vec![],
-        relationships: vec![],
-        notes: json!([]),
-    };
-
-    create_worker(conn, worksite.as_ref(), &update, &attributes, id_source)
 }
 
 #[cfg(test)]

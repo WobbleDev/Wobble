@@ -271,28 +271,6 @@ fn create_result(result: WorkerCreateResult) -> Answer<Worker> {
 
 pub(crate) fn create_worker(ctx: &Ctx, input: CreateWorker) -> Answer<Worker> {
     let worksite = active(ctx)?;
-    let name_only = input.email.is_none()
-        && input.phone.is_none()
-        && input.assessment.is_none()
-        && input.attributes.is_none()
-        && input.agitations.is_none()
-        && input.languages.is_none()
-        && input.relationships.is_none()
-        && input.notes.is_none();
-
-    if name_only {
-        let name = input.name.trim();
-        if name.is_empty() {
-            return Err(invalid_worker(CONTACT_NAME_REQUIRED_MESSAGE));
-        }
-        return create_result(service::create_named_worker(
-            ctx.db.conn(),
-            worksite,
-            name,
-            &ctx.ids,
-        )?);
-    }
-
     let attributes = get_worker_attributes(ctx.db.conn(), &Some(worksite.clone()))?;
     let definition_values = attribute_definition_values(&attributes)?;
     let attributes_value = match input.attributes {

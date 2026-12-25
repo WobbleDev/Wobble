@@ -1,4 +1,4 @@
-//! The Worker merge routes: preview and commit. Undo is the shared `POST /api/undo`.
+//! The Worker merge routes: preview and commit. Undo is the shared `undo` action.
 
 use serde_json::{json, Value};
 

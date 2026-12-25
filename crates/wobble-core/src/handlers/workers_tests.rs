@@ -41,20 +41,7 @@ fn err(reply: Reply) -> Failure {
 
 /// Creates one Worker through `createWorker` and answers its minted id.
 fn create_worker_id(db: &Db, ids: &impl IdSource, name: &str) -> String {
-    let dataset = dispatch(db, &request("GET", "/api/dataset", None), ids);
-    let mut attributes = serde_json::Map::new();
-    for attribute in dataset.body["attributes"]
-        .as_array()
-        .expect("the Worksite's attributes")
-    {
-        let id = attribute["id"].as_str().expect("an attribute id");
-        let empty = if attribute["kind"].as_str() == Some("tag") {
-            json!([])
-        } else {
-            json!("")
-        };
-        attributes.insert(id.to_owned(), empty);
-    }
+    let attributes = empty_attributes(db, ids);
 
     let (worker, _) = ok(run(
         db,
@@ -66,7 +53,7 @@ fn create_worker_id(db: &Db, ids: &impl IdSource, name: &str) -> String {
             "email": "",
             "phone": "",
             "assessment": "Unassessed",
-            "attributes": Value::Object(attributes),
+            "attributes": attributes,
             "agitations": [],
             "languages": [],
             "relationships": [],
@@ -128,6 +115,14 @@ fn worker_saves_refuse_when_there_is_no_active_worksite() {
             }),
         ),
         ("deleteWorker", json!({ "id": "ghost" })),
+        (
+            "importWorkers",
+            json!({ "contacts": [{ "name": "Rosalind" }] }),
+        ),
+        (
+            "changeWorkers",
+            json!({ "changes": [{ "kind": "delete", "id": "ghost" }] }),
+        ),
     ] {
         let failure = err(run(&db, &ids, None, action, input));
         assert_eq!(failure.code, "no_active_worksite", "{action}");
@@ -816,4 +811,262 @@ fn undo_restores_an_edit_and_reports_undo_expired_when_unknown() {
     let expired = err(run(&db, &ids, None, "undo", json!({ "edit": edit_id })));
     assert_eq!(expired.code, "undo_expired");
     assert_eq!(expired.message, "This edit can no longer be undone.");
+}
+
+fn workers_of(db: &Db, ids: &impl IdSource) -> Value {
+    dispatch(db, &request("GET", "/api/dataset", None), ids).body["workers"].clone()
+}
+
+#[test]
+fn import_workers_refuses_a_bad_batch_and_creates_nobody() {
+    let (db, ids) = seeded();
+
+    for contacts in [
+        json!([]),
+        json!([{ "name": "Ada Test" }, { "name": "   " }]),
+        json!([{ "name": "Ada Test" }, { "row": 0, "name": "Grace Test" }]),
+        json!([{ "row": 2, "name": "Ada Test" }, { "row": 2, "name": "Grace Test" }]),
+    ] {
+        let input = json!({ "contacts": contacts });
+        let failure = err(run(&db, &ids, None, "importWorkers", input));
+        assert_eq!(failure.code, "invalid_worker", "{contacts}");
+        assert_eq!(
+            failure.message,
+            "Import must include at least one contact, and every contact must have a name.",
+            "{contacts}"
+        );
+        assert_eq!(workers_of(&db, &ids), json!([]), "{contacts}");
+    }
+}
+
+#[test]
+fn change_workers_refuses_an_unknown_attribute_answer_and_changes_nobody() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let grace = create_worker_id(&db, &ids, "Grace Hopper");
+    let attributes = empty_attributes(&db, &ids);
+    let (attribute_id, empty) = attributes
+        .as_object()
+        .and_then(|attributes| attributes.iter().next())
+        .expect("an Attribute");
+    let unknown = if empty.is_array() {
+        json!(["nope"])
+    } else {
+        json!("nope")
+    };
+    let before = workers_of(&db, &ids);
+
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "changeWorkers",
+        json!({
+            "changes": [
+                {
+                    "kind": "edit",
+                    "id": ada,
+                    "change": { "kind": "assessment", "value": "Leader" }
+                },
+                {
+                    "kind": "edit",
+                    "id": grace,
+                    "change": { "kind": "attribute", "attributeId": attribute_id, "value": unknown }
+                }
+            ]
+        }),
+    ));
+    assert_eq!(failure.code, "invalid_worker");
+    assert_eq!(workers_of(&db, &ids), before);
+}
+
+#[test]
+fn save_worker_replaces_the_whole_record_and_refuses_an_unknown_field() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let mut input = json!({
+        "id": ada,
+        "name": "Ada King",
+        "email": "ada@example.test",
+        "phone": "555.010.0100",
+        "assessment": "Leader",
+        "attributes": empty_attributes(&db, &ids),
+        "agitations": [],
+        "languages": [],
+        "relationships": [],
+        "notes": []
+    });
+
+    let (saved, edit) = ok(run(&db, &ids, None, "saveWorker", input.clone()));
+    assert!(edit.is_some());
+    assert_eq!(saved["name"], json!("Ada King"));
+    assert_eq!(saved["email"], json!("ada@example.test"));
+    assert_eq!(saved["phone"], json!("(555) 010-0100"));
+    assert_eq!(saved["assessment"], json!("Leader"));
+    assert_eq!(workers_of(&db, &ids)[0]["name"], json!("Ada King"));
+
+    input["nmae"] = json!("Ada Byron");
+    let failure = err(run(&db, &ids, None, "saveWorker", input));
+    assert_eq!(failure.code, "invalid_input");
+}
+
+#[test]
+fn create_and_edit_worker_refuse_a_misspelled_extra_field() {
+    let (db, ids) = seeded();
+
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "createWorker",
+        json!({ "name": "Ada Test", "emial": "ada@example.test" }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(workers_of(&db, &ids), json!([]));
+
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "assessment", "value": "Leader" },
+            "chnage": {}
+        }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(workers_of(&db, &ids)[0]["assessment"], json!("Unassessed"));
+}
+
+#[test]
+fn save_worker_keeps_the_notes_and_relationships_it_was_sent_and_refuses_repeated_ones() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let grace = create_worker_id(&db, &ids, "Grace Hopper");
+    let note =
+        json!({ "id": "n1", "text": "Met Tuesday", "timestamp": "2026-01-05T10:00:00.000Z" });
+    let mut input = json!({
+        "id": ada,
+        "name": "Ada Lovelace",
+        "email": "",
+        "phone": "",
+        "assessment": "Unassessed",
+        "attributes": empty_attributes(&db, &ids),
+        "agitations": [],
+        "languages": [],
+        "relationships": [grace],
+        "notes": [note]
+    });
+
+    let (saved, _) = ok(run(&db, &ids, None, "saveWorker", input.clone()));
+    assert_eq!(saved["notes"], json!([note]));
+    assert_eq!(saved["relationships"], json!([grace]));
+
+    for (field, repeated) in [
+        ("notes", json!([note, note])),
+        ("relationships", json!([grace, grace])),
+    ] {
+        let kept = input[field].take();
+        input[field] = repeated;
+        let failure = err(run(&db, &ids, None, "saveWorker", input.clone()));
+        assert_eq!(failure.code, "invalid_worker", "{field}");
+        input[field] = kept;
+    }
+}
+
+#[test]
+fn edit_worker_refuses_repeated_or_empty_ids_and_a_blank_note_and_changes_nothing() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let add = json!({ "id": ada, "change": { "kind": "addNote", "text": "First" } });
+    let (noted, _) = ok(run(&db, &ids, None, "editWorker", add));
+    let note = &notes_of(&noted)[0]["id"];
+    let before = workers_of(&db, &ids);
+
+    for (change, message) in [
+        (
+            json!({ "kind": "languages", "value": ["l1", "l1"] }),
+            "Invalid languages value.",
+        ),
+        (
+            json!({ "kind": "languages", "value": [""] }),
+            "Invalid languages value.",
+        ),
+        (
+            json!({ "kind": "agitations", "value": ["g1", "g1"] }),
+            "Invalid agitations value.",
+        ),
+        (
+            json!({ "kind": "agitations", "value": [""] }),
+            "Invalid agitations value.",
+        ),
+        (
+            json!({ "kind": "editNote", "noteId": note, "text": "  " }),
+            "A note needs text.",
+        ),
+    ] {
+        let input = json!({ "id": ada, "change": change });
+        let failure = err(run(&db, &ids, None, "editWorker", input));
+        assert_eq!(failure.code, "invalid_worker", "{change}");
+        assert_eq!(failure.message, message, "{change}");
+    }
+    assert_eq!(workers_of(&db, &ids), before);
+}
+
+#[test]
+fn delete_worker_answers_the_id_once_and_then_that_the_worker_is_gone() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let input = json!({ "id": ada });
+
+    let (deleted, edit) = ok(run(&db, &ids, None, "deleteWorker", input.clone()));
+    assert_eq!(deleted, json!(ada));
+    assert!(edit.is_some());
+    assert_eq!(workers_of(&db, &ids), json!([]));
+
+    let gone = err(run(&db, &ids, None, "deleteWorker", input));
+    assert_eq!(gone.code, "worker_not_found");
+}
+
+#[test]
+fn import_workers_stores_the_reviewed_answers_and_refuses_a_review_of_other_attributes() {
+    let (db, ids) = seeded();
+    let mut attributes =
+        dispatch(&db, &request("GET", "/api/dataset", None), &ids).body["attributes"].take();
+    let at = attributes
+        .as_array()
+        .and_then(|all| all.iter().position(|attribute| attribute["kind"] != "tag"))
+        .expect("a Single-Select Attribute");
+    attributes[at]["options"] = json!([{ "id": "nursing", "value": "Nursing" }]);
+    let saved = dispatch(
+        &db,
+        &request("PUT", "/api/attributes", Some(attributes.clone())),
+        &ids,
+    );
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    let reviewed: Vec<&Value> = attributes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|attribute| &attribute["id"])
+        .collect();
+    let id = attributes[at]["id"].as_str().expect("an Attribute id");
+    let contacts = json!([{ "row": 4, "name": "Ada Test", "attributes": { id: "nursing" } }]);
+
+    let stale = json!({ "contacts": contacts, "attributeIds": ["an-older-attribute"] });
+    let failure = err(run(&db, &ids, None, "importWorkers", stale));
+    assert_eq!(failure.code, "import_stale_vocabulary");
+    assert_eq!(workers_of(&db, &ids), json!([]));
+
+    let input = json!({ "contacts": contacts, "attributeIds": reviewed });
+    let (reply, edit) = ok(run(&db, &ids, None, "importWorkers", input));
+    let worker = &workers_of(&db, &ids)[0];
+    assert_eq!(
+        reply,
+        json!({ "imported": 1, "created": [{ "row": 4, "id": worker["id"] }] })
+    );
+    assert_eq!(worker["attributes"][id], json!("nursing"));
+    assert!(edit.is_some());
 }

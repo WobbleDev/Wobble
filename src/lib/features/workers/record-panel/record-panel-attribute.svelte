@@ -191,7 +191,7 @@
 		if (report.error) {
 			// The UI's words for a refused write, by the core's code (ADR-0024).
 			errorMessage =
-				report.errorCode === 'worker_not_found'
+				report.errorCode === 'worker_not_found' || report.errorCode === 'no_active_worksite'
 					? m.workers_save_worker_deleted()
 					: m.workers_save_field_failed({ field });
 			focusEditor();

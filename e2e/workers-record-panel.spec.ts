@@ -2786,30 +2786,32 @@ test('the Email row highlights as one box, icon included, and its copy button ke
 	expect(Math.abs(icon!.y + icon!.height / 2 - (box!.y + box!.height / 2))).toBeLessThanOrEqual(1);
 });
 
-test('saving for a Worker deleted elsewhere says so and keeps the typing', async ({
-	page,
-	request
-}) => {
-	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	await selectWorker(page, 'Ada Lovelace');
-	const ada = inspector(page, 'Ada Lovelace');
-	await onCall(page, 'editWorker', (route) =>
-		route.fulfill({
-			status: 200,
-			contentType: 'application/json',
-			body: JSON.stringify({ code: 'worker_not_found', message: 'Worker not found.' })
-		})
-	);
-	await ada.getByRole('button', { name: 'Edit email' }).click();
-	await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
-	await inlineField(page).getByLabel('Email', { exact: true }).press('Enter');
-	await expect(inlineField(page).getByRole('alert')).toHaveText(
-		'This worker was deleted, so the change could not be saved.'
-	);
-	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
-		'new@example.test'
-	);
-});
+for (const code of ['worker_not_found', 'no_active_worksite']) {
+	test(`saving for a Worker deleted elsewhere (${code}) says so and keeps the typing`, async ({
+		page,
+		request
+	}) => {
+		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+		await selectWorker(page, 'Ada Lovelace');
+		const ada = inspector(page, 'Ada Lovelace');
+		await onCall(page, 'editWorker', (route) =>
+			route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({ code, message: 'Refused.' })
+			})
+		);
+		await ada.getByRole('button', { name: 'Edit email' }).click();
+		await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
+		await inlineField(page).getByLabel('Email', { exact: true }).press('Enter');
+		await expect(inlineField(page).getByRole('alert')).toHaveText(
+			'This worker was deleted, so the change could not be saved.'
+		);
+		await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
+			'new@example.test'
+		);
+	});
+}
 
 test('a legacy worker id in the URL is ignored and stripped; the open record survives in-app return and clears on reload', async ({
 	page,
