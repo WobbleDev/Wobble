@@ -1846,3 +1846,220 @@ async fn the_worker_folds_changes_online_and_offline() {
     .await
     .expect("test timed out");
 }
+
+impl Peer {
+    fn seed_workers(&self, count: usize) {
+        let ws = self.ws();
+        let rows: Vec<_> = (1..=count)
+            .map(|n| wobble_core::service::ImportRow {
+                row: n as u32,
+                contact: wobble_core::service::WorkerImportContact {
+                    name: format!("Worker {n}"),
+                    email: Some(format!("worker{n}@example.test")),
+                    phone: None,
+                },
+                attributes: serde_json::Map::new(),
+            })
+            .collect();
+        self.with_db(|db| {
+            let tx = db.conn().unchecked_transaction()?;
+            let local = find_worksite(&tx, &ws)?.unwrap();
+            let outcome = wobble_core::service::import_reviewed_rows(
+                &tx,
+                &local,
+                &rows,
+                None,
+                &RandomId,
+            )?;
+            assert!(matches!(
+                outcome,
+                wobble_core::service::ImportOutcome::Created(created) if created.len() == count
+            ));
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+struct JoinCopyCounts {
+    late_change: usize,
+    cleanup: usize,
+    repair: usize,
+    bytes: u64,
+}
+
+async fn run_join_and_one_change(worker_count: usize, wait: Duration) -> JoinCopyCounts {
+    let s = Server::start().await;
+    let peers = ["a", "b", "c", "d", "e", "f", "g", "h"].map(Peer::new);
+    let [a, b, c, d, e, f, g, h] = &peers;
+    a.seed_workers(worker_count);
+    a.api(&s).enable(&a.ws()).await.unwrap();
+    for (peer, id) in [
+        (b, "b"),
+        (c, "c"),
+        (d, "d"),
+        (e, "e"),
+        (f, "f"),
+        (g, "g"),
+    ] {
+        a.add(&s, peer, id).await;
+    }
+    a.deliver(&s).await;
+    b.take_key_changes(&s);
+    a.edit("On its way");
+    a.deliver(&s).await;
+    b.add(&s, h, "h").await;
+    b.deliver(&s).await;
+
+    let history_start = {
+        let mut state = s.state();
+        state.calls.clear();
+        state.uploads.clear();
+        state.deleted.clear();
+        state.folders["1"].history.len()
+    };
+
+    let coordinators: Vec<_> = peers.iter().map(|peer| peer.coordinator(&s)).collect();
+    for one in &coordinators {
+        one.start_after_unlock().await.unwrap();
+    }
+
+    timeout(wait, async {
+        while !(peers.iter().all(|p| p.name() == "On its way")
+            && s.state().deleted.iter().any(|k| k == "Delta"))
+        {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("join and clean-up timed out");
+
+    timeout(wait, async {
+        loop {
+            let (uploads_before, target) = {
+                let state = s.state();
+                (
+                    state.uploads.len(),
+                    state.folders["1"].history.len().to_string(),
+                )
+            };
+            if peers
+                .iter()
+                .all(|p| p.site().dropbox_cursor.as_deref() == Some(target.as_str()))
+            {
+                sleep(Duration::from_millis(500)).await;
+                let (uploads_after, current) = {
+                    let state = s.state();
+                    (
+                        state.uploads.len(),
+                        state.folders["1"].history.len().to_string(),
+                    )
+                };
+                if uploads_after == uploads_before
+                    && current == target
+                    && peers
+                        .iter()
+                        .all(|p| p.site().dropbox_cursor.as_deref() == Some(current.as_str()))
+                {
+                    break;
+                }
+            } else {
+                sleep(Duration::from_millis(25)).await;
+            }
+        }
+    })
+    .await
+    .expect("clean-up did not settle");
+
+    for one in &coordinators {
+        one.shutdown().await.unwrap();
+    }
+
+    let state = s.state();
+    let total_snapshots = state
+        .uploads
+        .iter()
+        .filter(|(_, kind, _)| kind == "Snapshot")
+        .count();
+    let before_first_delete = state
+        .calls
+        .iter()
+        .take_while(|c| *c != "files/delete_batch:1")
+        .filter(|c| {
+            matches!(
+                c.as_str(),
+                "Snapshot:1" | "Delta:1" | "Ack:1" | "rotation:1"
+            )
+        })
+        .count();
+    let joiner_ack = state.uploads[..before_first_delete]
+        .iter()
+        .rposition(|(actor, kind, _)| actor == "dbid:h" && kind == "Ack")
+        .expect("joiner acknowledged the late change before clean-up");
+    let late_change = state.uploads[..joiner_ack]
+        .iter()
+        .filter(|(_, kind, _)| kind == "Snapshot")
+        .count();
+    let cleanup = state
+        .calls
+        .iter()
+        .filter(|c| *c == "files/delete_batch:1")
+        .count();
+    assert!(
+        total_snapshots >= late_change + cleanup,
+        "snapshot count {total_snapshots} < late_change {late_change} + cleanup {cleanup}"
+    );
+    let repair = total_snapshots - late_change - cleanup;
+
+    let file_sizes: Vec<u64> = state.folders["1"].history[history_start..]
+        .iter()
+        .filter(|v| {
+            v[".tag"] == "file"
+                && v["name"]
+                    .as_str()
+                    .is_some_and(|name| name.ends_with(".wbld"))
+        })
+        .map(|v| v["size"].as_u64().unwrap())
+        .collect();
+    assert_eq!(file_sizes.len(), state.uploads.len());
+    let bytes: u64 = state
+        .uploads
+        .iter()
+        .zip(file_sizes)
+        .filter(|((_, kind, _), _)| kind == "Snapshot")
+        .map(|(_, size)| size)
+        .sum();
+
+    JoinCopyCounts {
+        late_change,
+        cleanup,
+        repair,
+        bytes,
+    }
+}
+
+#[tokio::test]
+async fn a_join_and_one_change_upload_at_most_two_copies_with_eight_devices() {
+    let counts = run_join_and_one_change(5, Duration::from_secs(30)).await;
+    assert_eq!(
+        counts.repair, 0,
+        "expected no repair copies (late_change={}, cleanup={}, repair={})",
+        counts.late_change, counts.cleanup, counts.repair
+    );
+    assert!(
+        counts.cleanup <= 2,
+        "expected at most 2 clean-up copies (late_change={}, cleanup={}, repair={})",
+        counts.late_change, counts.cleanup, counts.repair
+    );
+}
+
+#[tokio::test]
+#[ignore = "manual measurement: run with --ignored --nocapture"]
+async fn join_copies_at_5000_workers() {
+    let counts = run_join_and_one_change(5_000, Duration::from_secs(300)).await;
+    eprintln!("copies-late-change={}", counts.late_change);
+    eprintln!("copies-cleanup={}", counts.cleanup);
+    eprintln!("copies-repair={}", counts.repair);
+    eprintln!("copies-bytes={}", counts.bytes);
+}
