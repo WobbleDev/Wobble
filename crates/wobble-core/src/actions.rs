@@ -254,6 +254,7 @@ impl<'a> Dispatch<'a> {
     }
 
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
+        let _guard = edits::guard(self.db.conn());
         answer(self.context(false).and_then(|ctx| {
             let input = self.input()?;
             Ok((run(&ctx, input)?, None))

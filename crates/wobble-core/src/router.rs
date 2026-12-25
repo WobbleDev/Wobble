@@ -27,6 +27,7 @@ pub(crate) fn dispatch_keyed(
     id_source: &impl IdSource,
     secret: Option<&crate::key::Secret>,
 ) -> Response {
+    let _guard = edits::guard(db.conn());
     // The data controls replace or destroy what Undo would put back, so they end it first.
     if matches!(
         (request.method.as_str(), request.path.as_str()),

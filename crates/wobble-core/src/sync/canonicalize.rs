@@ -1223,6 +1223,7 @@ pub fn project_to_sqlite(
     worksite_id: &str,
     canonical: &CanonicalWorksiteState,
 ) -> Result<()> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::SyncApply);
     let foreign = foreign_ids(conn, worksite_id, canonical)?;
     let isolated;
     let canonical = if foreign.is_empty() {
@@ -1523,6 +1524,7 @@ pub fn project_workers_incremental(
     raw_workers: &[RawWorker],
     answer_merges: &BTreeMap<String, String>,
 ) -> Result<bool> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::SyncApply);
     let mut live =
         conn.prepare_cached("SELECT 1 FROM workers WHERE id = ?1 AND worksite_id = ?2")?;
     for worker in raw_workers {

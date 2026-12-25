@@ -262,3 +262,31 @@ fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
     assert_eq!((undone.restored, undone.kept), (2, 0));
     assert_eq!(shown(), before);
 }
+
+/// Something else that writes to a recorded table on the back of a settings change, as a route
+/// that forgot [`save`] would.
+const FORGETFUL: &str = "CREATE TEMP TRIGGER forgetful BEFORE INSERT ON main.app_settings BEGIN \
+     INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites; END";
+
+#[test]
+fn a_route_that_skips_save_fails_and_names_the_table() {
+    let ids = CounterId::new();
+    let db = open_seeded(":memory:", &ids).unwrap();
+    db.conn().execute_batch(FORGETFUL).unwrap();
+    let settings = json!({ "theme": "dark" });
+
+    let response =
+        crate::router::dispatch(&db, &request("PUT", "/api/settings", Some(settings)), &ids);
+
+    assert_eq!(response.status, 500, "{}", response.body);
+    let message = response.body["message"].as_str().unwrap();
+    assert!(
+        message.contains("Table agitations changed outside edits::save"),
+        "{message}"
+    );
+    assert_eq!(rows(&db, "SELECT count(*) FROM agitations"), 0);
+    // The request is over, and with it the guard.
+    db.conn()
+        .execute_batch("INSERT INTO agitations SELECT 'a', id, 'Pay' FROM worksites")
+        .unwrap();
+}

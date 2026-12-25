@@ -892,51 +892,6 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    pub fn upsert_single_answer(&self, attribute_id: &str, answer: &StoredAnswer) -> Result<()> {
-        let tree = self.doc.get_tree(ROOT_ANSWER_TREE);
-        let index = self.answer_tree_index();
-        let parent = answer
-            .parent_id
-            .as_deref()
-            .and_then(|pid| index.get(pid).copied())
-            .map(TreeParentId::Node)
-            .unwrap_or(TreeParentId::Root);
-        if let Some(&existing) = index.get(&answer.id) {
-            Self::write_answer_meta(&tree, existing, attribute_id, answer)?;
-            if tree.parent(existing) != Some(parent) {
-                tree.mov(existing, parent).map_err(map_err)?;
-            }
-        } else {
-            let node_id = tree.create(parent).map_err(map_err)?;
-            Self::write_answer_meta(&tree, node_id, attribute_id, answer)?;
-        }
-        Ok(())
-    }
-
-    pub fn move_answer(
-        &self,
-        answer_id: &str,
-        target_attribute_id: &str,
-        new_parent_answer_id: Option<&str>,
-    ) -> Result<()> {
-        let tree = self.doc.get_tree(ROOT_ANSWER_TREE);
-        let index = self.answer_tree_index();
-        let Some(&node_id) = index.get(answer_id) else {
-            return Ok(());
-        };
-        let meta = tree.get_meta(node_id).map_err(map_err)?;
-        meta.insert("attribute_id", target_attribute_id)
-            .map_err(map_err)?;
-        let parent = new_parent_answer_id
-            .and_then(|pid| index.get(pid).copied())
-            .map(TreeParentId::Node)
-            .unwrap_or(TreeParentId::Root);
-        if tree.parent(node_id) != Some(parent) {
-            tree.mov(node_id, parent).map_err(map_err)?;
-        }
-        Ok(())
-    }
-
     pub fn delete_answer(&self, answer_id: &str, merged_into: Option<&str>) -> Result<()> {
         if let Some(target) = merged_into {
             let merges = self.doc.get_map(ROOT_ANSWER_MERGES);
