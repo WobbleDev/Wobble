@@ -1,6 +1,7 @@
 //! Remote envelope/snapshot application, peer acknowledgments, and F_ack compaction.
 use super::*;
 use crate::sync::crypto::is_newer;
+use std::time::{Duration, Instant};
 
 /// Outcome of applying a remote `DataEnvelope` to a Worksite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,20 +168,79 @@ fn rejects_envelope(error: &Error) -> bool {
 /// that turn out to be unacceptable, such as from a revoked device or an epoch this device never
 /// held, are dropped.
 pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool> {
-    let mut applied = false;
-    loop {
-        let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
-        let held: Vec<(Vec<u8>, i64, Vec<u8>)> = conn
-            .prepare(
-                "SELECT envelope_id, epoch, envelope_bytes FROM sync_pending_envelopes \
-                 WHERE worksite_id = ?1 ORDER BY epoch, rowid",
-            )?
-            .query_map(params![worksite_id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
-            .collect::<std::result::Result<_, _>>()?;
-        let mut progressed = false;
-        for (envelope_id, epoch, bytes) in held {
+    let mut retry = HeldRetry::default();
+    while retry.next(conn, worksite_id)? {}
+    Ok(retry.applied)
+}
+
+/// Whether anything is held for this Worksite, whatever it waits for.
+pub fn holds_envelopes(conn: &Connection, worksite_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
+        [worksite_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// [`drain_pending`] one envelope at a time, so that it can be left and taken up again. Each
+/// pass takes what was held when it began, oldest epoch and arrival first.
+#[derive(Default)]
+pub struct HeldRetry {
+    pass: std::collections::VecDeque<Vec<u8>>,
+    progressed: bool,
+    applied: bool,
+}
+
+impl HeldRetry {
+    /// Whether anything was applied so far.
+    pub fn applied(&self) -> bool {
+        self.applied
+    }
+
+    /// Retries held envelopes for about `budget`, and at least one, in one transaction. Says
+    /// whether any are left to try. The database is free between calls, and stopping there
+    /// leaves the rest held.
+    pub fn step(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
+        let started = Instant::now();
+        let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+        let applied = self.applied;
+        let mut more = self.next(&tx, worksite_id)?;
+        while more && started.elapsed() < budget {
+            more = self.next(&tx, worksite_id)?;
+        }
+        if let Err(error) = tx.commit() {
+            self.applied = applied;
+            return Err(error.into());
+        }
+        Ok(more)
+    }
+
+    /// Retries one envelope, starting another pass if the last one got anywhere.
+    fn next(&mut self, conn: &Connection, worksite_id: &str) -> Result<bool> {
+        if self.pass.is_empty() {
+            self.pass = conn
+                .prepare(
+                    "SELECT envelope_id FROM sync_pending_envelopes \
+                     WHERE worksite_id = ?1 ORDER BY epoch, rowid",
+                )?
+                .query_map(params![worksite_id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            self.progressed = false;
+        }
+        let Some(envelope_id) = self.pass.pop_front() else {
+            return Ok(false);
+        };
+        let held: Option<(i64, Vec<u8>)> = conn
+            .query_row(
+                "SELECT epoch, envelope_bytes FROM sync_pending_envelopes \
+                 WHERE worksite_id = ?1 AND envelope_id = ?2",
+                params![worksite_id, envelope_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        // Gone if something else applied it since the pass began.
+        if let Some((epoch, bytes)) = held {
+            let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
             if epoch <= current as i64 {
                 let retried = atomically(conn, |conn| {
                     if DataEnvelope::decode(&bytes)?.header.kind == DataEnvelopeKind::Snapshot {
@@ -193,8 +253,8 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool
                     Ok(ApplyDataOutcome::Deferred { .. }) => {}
                     Ok(outcome) => {
                         drop_held(conn, worksite_id, &envelope_id)?;
-                        applied |= outcome != ApplyDataOutcome::Duplicate;
-                        progressed = true;
+                        self.applied |= outcome != ApplyDataOutcome::Duplicate;
+                        self.progressed = true;
                     }
                     Err(error) if rejects_envelope(&error) => {
                         drop_held(conn, worksite_id, &envelope_id)?;
@@ -204,24 +264,16 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool
                 }
             }
         }
-        if !progressed {
-            return Ok(applied);
-        }
+        Ok(!self.pass.is_empty() || self.progressed)
     }
 }
 
-/// The retry after an unlock: an update may have taught this Wobble to read what an earlier
-/// one had to hold. Says whether anything was applied.
+/// The retry after an unlock, all at once: an update may have taught this Wobble to read what
+/// an earlier one had to hold. Says whether anything was applied.
 pub fn retry_held_envelopes_on_db(db: &Db, worksite_id: &str) -> Result<bool> {
-    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-    let holds: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
-        [worksite_id],
-        |r| r.get(0),
-    )?;
-    let applied = holds && drain_pending(&tx, worksite_id)?;
-    tx.commit()?;
-    Ok(applied)
+    let mut retry = HeldRetry::default();
+    while retry.step(db, worksite_id, Duration::MAX)? {}
+    Ok(retry.applied)
 }
 
 /// Verifies, decrypts, imports, canonicalizes, and atomically projects a remote `DataEnvelope`

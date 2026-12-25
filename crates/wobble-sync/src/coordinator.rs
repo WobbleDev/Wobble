@@ -1,9 +1,9 @@
 //! One cancellable worker per active enrollment. A listener is polled in the
 //! worker itself, so draining the JoinSet also closes every outstanding request.
 use super::*;
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use tokio::{
-    sync::{Mutex, MutexGuard},
+    sync::{watch, Mutex, MutexGuard},
     task::JoinSet,
     time::{interval_at, sleep, Instant, MissedTickBehavior},
 };
@@ -18,7 +18,11 @@ struct Running {
     tasks: JoinSet<()>,
     /// The retry of held changes. Apart from `tasks`, which counts the workers.
     retry: JoinSet<()>,
+    /// Worksites that held changes when the workers were stopped. Whatever stopped them may
+    /// apply those itself, so the app is still to be told.
+    unreported: Unreported,
 }
+type Unreported = Arc<std::sync::Mutex<BTreeSet<String>>>;
 pub struct SyncCoordinator<H> {
     host: H,
     factory: Box<Factory<H>>,
@@ -86,8 +90,21 @@ impl<H: Host> SyncCoordinator<H> {
     }
     pub async fn quiesce(&self) -> Quiesced<'_, H> {
         let mut state = self.running.lock().await;
-        state.tasks.shutdown().await;
+        // The workers first, so none starts when the retry it waits for is stopped.
+        state.tasks.abort_all();
         state.retry.shutdown().await;
+        state.tasks.shutdown().await;
+        // Nothing to note while the app is locked: the unlock retry reports what it applies.
+        let holding = self.host.with_db(|db| {
+            let mut holding = vec![];
+            for site in list_synced_worksites(db.conn())? {
+                if holds_envelopes(db.conn(), &site.worksite_id)? {
+                    holding.push(site.worksite_id);
+                }
+            }
+            Ok(holding)
+        });
+        lock(&state.unreported).extend(holding.unwrap_or_default());
         if let Some(tor) = &self.tor {
             let _ = tor.drain().await;
         }
@@ -137,22 +154,19 @@ impl<H: Host> SyncCoordinator<H> {
 impl<H: Host> Quiesced<'_, H> {
     fn spawn_workers(&mut self) -> Result<()> {
         if self.state.unlocked && !self.state.stopped {
-            // An update may let this build read what an earlier one had to hold. Here and not
-            // in a worker, so it happens for a Worksite with none. A task, because it can take
-            // seconds and the caller may be an unlock waiting to reply.
+            // An update may let this build read what an earlier one had to hold. Apart from
+            // the workers, so it happens for a Worksite with none. A task, because it can take
+            // seconds and the caller may be an unlock waiting to reply. The workers wait for
+            // it: a change they applied would retry everything held in one go.
             let host = self.owner.host.clone();
             let sites = host.with_db(|db| list_synced_worksites(db.conn()))?;
+            let (retried, held) = watch::channel(false);
+            let unreported = self.state.unreported.clone();
             self.state.retry.spawn(async move {
                 for site in sites {
-                    let ws = site.worksite_id;
-                    // A failure leaves them held for the next apply or unlock.
-                    if host
-                        .with_db(|db| retry_held_envelopes_on_db(db, &ws))
-                        .unwrap_or(false)
-                    {
-                        host.sync_updated(&ws);
-                    }
+                    retry_held(&host, &site.worksite_id, &unreported).await;
                 }
+                let _ = retried.send(true);
             });
             if let Some(tor) = &self.owner.tor {
                 for site in self
@@ -167,11 +181,11 @@ impl<H: Host> Quiesced<'_, H> {
                         ws: site.worksite_id,
                         tor: tor.clone(),
                     };
-                    self.state.tasks.spawn(worker.run());
+                    self.state.tasks.spawn(after(held.clone(), worker.run()));
                 }
             }
             for worker in self.owner.workers()? {
-                self.state.tasks.spawn(worker.run());
+                self.state.tasks.spawn(after(held.clone(), worker.run()));
             }
         }
         Ok(())
@@ -191,6 +205,37 @@ impl<H: Host> Drop for Quiesced<'_, H> {
             let _ = self.spawn_workers();
         }
     }
+}
+
+/// How long the database is left free between batches of held changes.
+const HELD_PAUSE: Duration = Duration::from_millis(10);
+
+/// Stopping this between batches leaves the rest held for the next unlock or resume.
+async fn retry_held<H: Host>(host: &H, ws: &str, unreported: &Unreported) {
+    let mut retry = HeldRetry::default();
+    // A failure leaves them held for the next apply or unlock.
+    while host
+        .with_db(|db| retry.step(db, ws, host.held_batch()))
+        .unwrap_or(false)
+    {
+        sleep(HELD_PAUSE).await;
+    }
+    let stopped_earlier = lock(unreported).remove(ws);
+    if retry.applied() || stopped_earlier {
+        host.sync_updated(ws);
+    }
+}
+
+fn lock(unreported: &Unreported) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+    unreported
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+async fn after(mut held: watch::Receiver<bool>, work: impl std::future::Future<Output = ()>) {
+    // An error means the retry ended without saying so; sync goes on either way.
+    let _ = held.wait_for(|done| *done).await;
+    work.await
 }
 
 struct Worker<H> {
