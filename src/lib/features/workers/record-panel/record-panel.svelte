@@ -199,8 +199,8 @@
 		notes: []
 	});
 
-	function onCreateWithAttributes(name: string): Promise<boolean> {
-		if (!creating) return Promise.resolve(false);
+	async function onCreateWithAttributes(name: string): Promise<boolean> {
+		if (!creating || !(await panelDraft.commitPending())) return false;
 		const values = Object.fromEntries(
 			attributes.map((attribute) => [
 				attribute.id,

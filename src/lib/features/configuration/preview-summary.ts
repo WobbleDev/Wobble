@@ -98,6 +98,15 @@ export function summarizePreview(
 					(candidate) => candidate.attributeId === change.id
 				);
 				if (impact && impact.holders.length > 0) {
+					if (saved.get(change.id)?.kind === 'text') {
+						return row(
+							change,
+							m.configuration_preview_group_remove_attribute_title({ name }),
+							m.configuration_preview_text_deleted({
+								workers: workerCount(impact.affectedWorkers)
+							})
+						);
+					}
 					return row(
 						change,
 						m.configuration_preview_group_remove_attribute_title({ name }),
@@ -299,8 +308,20 @@ export function previewSummarySentence(
 	changes: readonly ConfigurationPreview['changes'][number][] = [],
 	removedAnswers: readonly RemovedAnswerImpact[] = [],
 	removedAttributes: readonly ConfigurationPreview['removedAttributes'][number][] = [],
-	cardinality: readonly ConfigurationPreview['cardinality'][number][] = []
+	cardinality: readonly ConfigurationPreview['cardinality'][number][] = [],
+	textIds: readonly string[] = []
 ): string {
+	// Removing only text fields leaves nothing to choose.
+	if (
+		totals.affectedWorkers > 0 &&
+		changes.length > 0 &&
+		changes.every((change) => change.operation === 'remove' && textIds.includes(change.id))
+	) {
+		return m.configuration_preview_text_deleted({
+			workers: workerCount(totals.affectedWorkers)
+		});
+	}
+
 	// A lossy Attribute move removes values from their Attribute; it never adds them to the target.
 	if (
 		changes.some(

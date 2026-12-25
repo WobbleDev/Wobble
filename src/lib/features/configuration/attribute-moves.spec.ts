@@ -480,3 +480,17 @@ describe('pointer sibling reorder helpers', () => {
 		expect(moveAnswerBesideSibling(list, 'a', 'b', false)).toBeNull();
 	});
 });
+
+describe('a text Attribute', () => {
+	it('takes no value or branch', () => {
+		const source = createAttribute('a', 'Role', 'category', [{ id: 'cook', value: 'Cook' }]);
+		const text = createAttribute('b', 'Nickname', 'text');
+		expect(
+			moveRefusal(
+				[source, text],
+				{ attributeId: 'a', answerId: 'cook' },
+				{ attributeId: 'b', parentId: '' }
+			)
+		).toBe('A text field has no values.');
+	});
+});

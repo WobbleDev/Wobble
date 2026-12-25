@@ -84,6 +84,7 @@
 	"domain_attributes": "Atributos",
 	"domain_category": "Selección única",
 	"domain_tag": "Selección múltiple",
+	"domain_text": "Texto",
 	"domain_committee": "Comité organizador",
 	"domain_committee_coverage": "Comité",
 	"common_save": "Guardar",

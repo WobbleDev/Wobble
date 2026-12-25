@@ -59,7 +59,9 @@
 	const activeWorksite = getActiveWorksite();
 	const draftState = new ConfigurationDraftState(
 		untrack(() => ({
-			attributes,
+			get attributes() {
+				return attributes;
+			},
 			agitations,
 			languages,
 			worksite,
@@ -145,11 +147,6 @@
 		if (settled) returnFocusAfterSaveBar();
 	});
 
-	/** A text Attribute stays in the draft, so a save keeps it, but is not shown yet. */
-	const shownAttributes = $derived(
-		draftState.draftAttributes.filter((attribute) => attribute.type !== 'text')
-	);
-
 	/** The Add attribute control, which returns when the add form closes. */
 	let addAttributeButton = $state<HTMLButtonElement | null>(null);
 
@@ -162,7 +159,7 @@
 	function confirmDeleteAttribute() {
 		const id = draftState.pendingDeleteId;
 		if (!id) return;
-		const index = shownAttributes.findIndex((attribute) => attribute.id === id);
+		const index = draftState.draftAttributes.findIndex((attribute) => attribute.id === id);
 		draftState.deleteAttribute(id);
 		void tick().then(() => {
 			const rows = document.querySelectorAll<HTMLElement>('[data-testid="attribute-row"]');
@@ -245,8 +242,8 @@
 			{/if}
 
 			<AttributesEditor
-				attributes={shownAttributes}
-				allAttributes={draftState.draftAttributes}
+				attributes={draftState.draftAttributes}
+				savedIds={new Set(draftState.savedConfiguration.map((attribute) => attribute.id))}
 				treeLabel={attributeColumnTitle}
 				expandedIds={draftState.expandedIds}
 				saving={draftState.saving}

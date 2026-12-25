@@ -340,10 +340,15 @@ export function buildResolutionGroups(
 				answerId: '',
 				removedAttributeId: impact.attributeId,
 				title: m.configuration_preview_group_remove_attribute_title({ name }),
-				detail: m.configuration_preview_detail_remove_attribute({
-					name,
-					workers: workerCount(impact.affectedWorkers)
-				}),
+				detail:
+					saved.get(impact.attributeId)?.kind === 'text'
+						? m.configuration_preview_text_deleted({
+								workers: workerCount(impact.affectedWorkers)
+							})
+						: m.configuration_preview_detail_remove_attribute({
+								name,
+								workers: workerCount(impact.affectedWorkers)
+							}),
 				rows
 			};
 		});

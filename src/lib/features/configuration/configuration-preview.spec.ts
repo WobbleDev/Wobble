@@ -760,6 +760,59 @@ describe('Ticket 10 merged value resolutions', () => {
 	});
 });
 
+describe('removing a text field', () => {
+	const note: WorkerAttributeDefinition = {
+		id: 'note',
+		name: 'Shift note',
+		kind: 'text',
+		answers: []
+	};
+	const preview = previewOf({
+		totals: totalsOf(1, 1, 1),
+		changes: [
+			{
+				entity: 'attribute',
+				id: 'note',
+				operation: 'remove',
+				affectedWorkers: 1,
+				lossyWorkers: 1,
+				discardedValues: 1
+			}
+		],
+		removedAttributes: [
+			{
+				attributeId: 'note',
+				answerIds: [],
+				affectedWorkers: 1,
+				affectedDrafts: 0,
+				removedValues: 1,
+				holders: [workerHolder({ value: 'Keys', replacements: [] })]
+			}
+		]
+	});
+	const deleted = 'Text on 1 Worker is deleted.';
+
+	it('says in every place how many Workers lose their text', () => {
+		expect(summarizePreview(preview, [...saved, note], drafts(saved))[0].detail).toBe(deleted);
+		expect(buildResolutionGroups(preview, [...saved, note], drafts(saved), {})[0].detail).toBe(
+			deleted
+		);
+		const { totals, changes, removedAttributes } = preview;
+		const sentence = (all: typeof changes) =>
+			previewSummarySentence(totals, all, [], removedAttributes, [], ['note']);
+		expect(sentence(changes)).toBe(deleted);
+		expect(sentence([...changes, { ...changes[0], id: 'dept' }])).not.toBe(deleted);
+		expect(sentence([])).not.toBe(deleted);
+	});
+
+	it('says why a text cannot become a choice, in a preview and on Save', () => {
+		const error = new ApiError('diagnostic', 'text_kind_fixed');
+		const generic = new Error('offline');
+		expect(previewFailureMessage(error)).not.toBe(previewFailureMessage(generic));
+		expect(configurationSaveFailureMessage(error)).toBe(previewFailureMessage(error));
+	});
+});
+
 describe('Ticket 14 whole-Attribute removal resolutions', () => {
 	it('groups every holder of the removed Attribute and acknowledges it', () => {
 		const preview = previewOf({

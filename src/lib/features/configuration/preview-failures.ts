@@ -12,6 +12,8 @@ export function previewFailureMessage(error: unknown): string {
 	switch (code) {
 		case 'attribute_answers_in_use':
 			return m.configuration_answers_in_use();
+		case 'text_kind_fixed':
+			return m.configuration_error_text_kind_fixed();
 		case 'configuration_answer_has_children':
 			return m.configuration_error_answer_has_children();
 		case 'configuration_merge_invalid':
@@ -42,6 +44,8 @@ export function configurationSaveFailureMessage(error: unknown): string {
 			return m.configuration_error_resolution_required();
 		case 'configuration_replacement_invalid':
 			return m.configuration_error_replacement_invalid();
+		case 'text_kind_fixed':
+			return m.configuration_error_text_kind_fixed();
 		case 'configuration_answer_has_children':
 			return m.configuration_error_answer_has_children();
 		case 'configuration_merge_invalid':

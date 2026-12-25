@@ -110,6 +110,7 @@ export function answerDisplay(
 	values: WorkerAttributeValues | undefined
 ): string | string[] {
 	const held = values?.[attribute.id];
+	if (attribute.kind === 'text') return typeof held === 'string' ? held : '';
 	const display = (id: string): string =>
 		attribute.answers.some((answer) => answer.id === id)
 			? answerDisplayLabel(attribute.answers, id)

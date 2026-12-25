@@ -13,6 +13,8 @@
 	import { kindMode } from '#lib/shared/workers/select-mode.ts';
 	import { countAnswerPopulation } from '#lib/shared/workers/worker-population.ts';
 	import {
+		attributeTypeChoices,
+		attributeTypeHelp,
 		attributeTypeLabel,
 		toWorkerAttributeDefinition,
 		type AttributeAnswerDraft,
@@ -48,6 +50,8 @@
 		focusedId: string | null;
 		onToggleExpanded: (id: string) => void;
 		allAttributes: readonly AttributeDraft[];
+		/** Whether the Attribute is already saved. */
+		saved: boolean;
 		onRequestDelete: (id: string) => void;
 		onMoveAttribute: (id: string, direction: -1 | 1) => boolean;
 		onAddOption: (attribute: AttributeDraft, parentId?: string, value?: string) => string | null;
@@ -87,6 +91,7 @@
 		focusedId,
 		onToggleExpanded,
 		allAttributes,
+		saved,
 		onRequestDelete,
 		onMoveAttribute,
 		onAddOption,
@@ -129,10 +134,17 @@
 		})
 	);
 	const attributeType = $derived(attributeTypeLabel(attribute.type));
-	const typeHelp = $derived(
-		attribute.type === 'category'
-			? m.configuration_single_select_help()
-			: m.configuration_multi_select_help()
+	const typeHelp = $derived(attributeTypeHelp(attribute.type));
+	/** A text holds no values: it has a name, a place in the order and a delete. */
+	const isText = $derived(attribute.type === 'text');
+	const workersWithText = $derived(
+		isText ? workers.filter((worker) => Boolean(worker.attributes[attribute.id])).length : 0
+	);
+	const workersAnswering = $derived(isText ? workersWithText : counts.workersAnswering);
+	const typeOptions = $derived(attributeTypeChoices(attribute, saved));
+	/** The Type the compact row's control switches to next. */
+	const nextType = $derived(
+		typeOptions[(typeOptions.indexOf(attribute.type) + 1) % typeOptions.length]
 	);
 	const displayName = $derived(attribute.name || m.configuration_attribute_untitled());
 	const accessibleName = $derived(`${displayName}, ${attributeType}`);
@@ -223,14 +235,14 @@
 		onRemoveOption(attribute.id, optionId);
 	}
 
-	function toggleType() {
+	function changeType(next: AttributeDraft['type']) {
 		// The Attribute's setting governs only its top level (ADR 0043): a value with
 		// sub-values and no mode of its own keeps the mode it has been following.
 		const following = kindMode(attribute.type);
 		for (const answer of attribute.answers) {
 			if (!answer.mode && hasChildAnswers(attribute, answer.id)) answer.mode = following;
 		}
-		attribute.type = attribute.type === 'category' ? 'tag' : 'category';
+		attribute.type = next;
 	}
 
 	const answerActions: AnswerActions = {
@@ -280,21 +292,29 @@
 		onToggleExpanded(attribute.id);
 	}
 
-	/** The type as a two-way control in list and detail: each side names what it is or switches to. */
-	const typeChoices = $derived([
-		{
-			type: 'category' as const,
-			short: m.configuration_type_single_short(),
-			long: m.domain_category(),
-			help: m.configuration_single_select_help()
-		},
-		{
-			type: 'tag' as const,
-			short: m.configuration_type_multi_short(),
-			long: m.domain_tag(),
-			help: m.configuration_multi_select_help()
-		}
-	]);
+	/** The type as a control in list and detail: each side names what it is or switches to. */
+	const typeChoices = $derived(
+		[
+			{
+				type: 'category' as const,
+				short: m.configuration_type_single_short(),
+				long: m.domain_category(),
+				help: m.configuration_single_select_help()
+			},
+			{
+				type: 'tag' as const,
+				short: m.configuration_type_multi_short(),
+				long: m.domain_tag(),
+				help: m.configuration_multi_select_help()
+			},
+			{
+				type: 'text' as const,
+				short: m.domain_text(),
+				long: m.domain_text(),
+				help: m.configuration_text_help()
+			}
+		].filter((choice) => typeOptions.includes(choice.type))
+	);
 </script>
 
 {#snippet removalChoice(parent: AttributeAnswerDraft)}
@@ -461,8 +481,9 @@
 			{@render reorderHandle(
 				'relative z-[2] -mx-1.5 size-6 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 coarse:opacity-100'
 			)}
+			<!-- Above the row's button while a value is placed, so a refusal can say why. -->
 			<div
-				class="relative min-w-0"
+				class={cn('relative min-w-0', placement.source && 'z-[2]')}
 				data-placement-attribute={attribute.id}
 				data-placement-parent=""
 			>
@@ -486,40 +507,48 @@
 				class={cn(
 					'pointer-events-none text-[0.8125rem] text-ink-3 [@media(hover:hover)]:group-focus-within/row:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-0'
 				)}
-				count={counts.workersAnswering}
+				count={workersAnswering}
 			/>
 			{@render deleteButton('absolute top-1/2 right-1.5 z-[2] size-7 -translate-y-1/2')}
 		{:else}
-			<button
-				type="button"
-				class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
-				aria-label={m.configuration_attribute_toggle({ name: displayName })}
-				aria-expanded={expanded}
-				aria-controls={`${attribute.id}-answers`}
-				disabled={saving}
-				onpointerdown={(event) => event.stopPropagation()}
-				onclick={() => onToggleExpanded(attribute.id)}
-			>
-				<ChevronDownIcon
-					class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
-				/>
-			</button>
+			{#if isText}
+				<span></span>
+			{:else}
+				<button
+					type="button"
+					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
+					aria-label={m.configuration_attribute_toggle({ name: displayName })}
+					aria-expanded={expanded}
+					aria-controls={`${attribute.id}-answers`}
+					disabled={saving}
+					onpointerdown={(event) => event.stopPropagation()}
+					onclick={() => onToggleExpanded(attribute.id)}
+				>
+					<ChevronDownIcon
+						class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
+					/>
+				</button>
+			{/if}
 
 			<div class="flex min-w-0 flex-wrap items-center gap-1">
 				{@render reorderHandle('')}
 				<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					{@render nameEditor(false)}
-					{#if !nameEdit.editing}
+					{#if !nameEdit.editing && typeOptions.length === 1}
+						<span class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2"
+							>{attributeType}</span
+						>
+					{:else if !nameEdit.editing}
 						<button
 							type="button"
 							class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
 							aria-label={m.configuration_attribute_type_toggle({
 								current: attributeType,
-								next: attribute.type === 'category' ? m.domain_tag() : m.domain_category()
+								next: attributeTypeLabel(nextType)
 							})}
 							aria-pressed={attribute.type === 'tag'}
 							title={`${attributeType}: ${typeHelp}`}
-							onclick={toggleType}
+							onclick={() => changeType(nextType)}
 						>
 							{attributeType}
 						</button>
@@ -532,7 +561,7 @@
 				</div>
 			</div>
 
-			<OutlineCount count={counts.workersAnswering} />
+			<OutlineCount count={workersAnswering} />
 			<div class="flex items-center justify-end">
 				{@render deleteButton('size-tap md:size-7')}
 			</div>
@@ -542,7 +571,7 @@
 		{/if}
 	</div>
 
-	{#if expanded}
+	{#if expanded && (detail || !isText)}
 		<!-- In list and detail, the whole block fills the detail column beside the list. -->
 		<div
 			transition:fold={{ floating: detail, reduced: reducedMotion() }}
@@ -560,36 +589,44 @@
 				{#if nameEdit.error}
 					<Field.Error id={`${attribute.id}-name-error`}>{nameEdit.error}</Field.Error>
 				{/if}
-				<div
-					role="group"
-					aria-label={m.configuration_attribute_type()}
-					class="mt-2 inline-flex gap-0.5 rounded-control border border-rule p-0.5"
-				>
-					{#each typeChoices as choice (choice.type)}
-						{@const on = attribute.type === choice.type}
-						<button
-							type="button"
-							class={cn(
-								'min-h-7 rounded-sm px-3 text-[0.8125rem] text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap',
-								on && 'bg-hover font-semibold text-ink'
-							)}
-							aria-label={on
-								? choice.long
-								: m.configuration_attribute_type_toggle({
-										current: attributeType,
-										next: choice.long
-									})}
-							aria-pressed={on}
-							title={on ? `${choice.long}: ${choice.help}` : `${attributeType}: ${typeHelp}`}
-							disabled={saving}
-							onclick={() => {
-								if (!on) toggleType();
-							}}
-						>
-							{choice.short}
-						</button>
-					{/each}
-				</div>
+				{#if typeChoices.length === 1}
+					<p class="mt-2 text-sm font-semibold">{attributeType}</p>
+				{:else}
+					<div
+						role="group"
+						aria-label={m.configuration_attribute_type()}
+						class="mt-2 inline-flex gap-0.5 rounded-control border border-rule p-0.5"
+					>
+						{#each typeChoices as choice (choice.type)}
+							{@const on = attribute.type === choice.type}
+							<button
+								type="button"
+								class={cn(
+									'min-h-7 rounded-sm px-3 text-[0.8125rem] text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap',
+									on && 'bg-hover font-semibold text-ink'
+								)}
+								aria-label={on
+									? choice.long
+									: m.configuration_attribute_type_toggle({
+											current: attributeType,
+											next: choice.long
+										})}
+								aria-pressed={on}
+								title={on ? `${choice.long}: ${choice.help}` : `${attributeType}: ${typeHelp}`}
+								disabled={saving}
+								onclick={() => {
+									if (!on) changeType(choice.type);
+								}}
+							>
+								{choice.short}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+			{#if isText}
+				<p id={`${attribute.id}-answers`} class="mt-2 text-sm text-ink-3">{typeHelp}</p>
+			{:else if detail}
 				<div
 					aria-hidden="true"
 					class="mt-4 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
@@ -605,37 +642,39 @@
 					<span></span>
 				</div>
 			{/if}
-			<!-- One guide line for the root answers' level (a tree only; the detail is a ruled table). -->
-			<div
-				id={`${attribute.id}-answers`}
-				role="group"
-				data-testid="attribute-answers"
-				class={cn(
-					!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
-				)}
-			>
-				{#each roots as answer (answer.id)}
-					<AnswerOutline
-						{answer}
-						{placement}
-						attributeId={attribute.id}
-						attributeType={attribute.type}
-						depth={2}
-						allAnswers={answers}
-						{expandedIds}
-						{counts}
-						disabled={saving}
-						{focusedId}
-						actions={answerActions}
-						{onToggleExpanded}
-						{onFocusRow}
-						{detail}
-					/>
-				{/each}
-				{#if !roots.length}
-					<p class="px-2 py-1.5 text-sm text-ink-3">{m.configuration_no_answers()}</p>
-				{/if}
-			</div>
+			{#if !isText}
+				<!-- One guide line for the root answers' level (a tree only; the detail is a ruled table). -->
+				<div
+					id={`${attribute.id}-answers`}
+					role="group"
+					data-testid="attribute-answers"
+					class={cn(
+						!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
+					)}
+				>
+					{#each roots as answer (answer.id)}
+						<AnswerOutline
+							{answer}
+							{placement}
+							attributeId={attribute.id}
+							attributeType={attribute.type}
+							depth={2}
+							allAnswers={answers}
+							{expandedIds}
+							{counts}
+							disabled={saving}
+							{focusedId}
+							actions={answerActions}
+							{onToggleExpanded}
+							{onFocusRow}
+							{detail}
+						/>
+					{/each}
+					{#if !roots.length}
+						<p class="px-2 py-1.5 text-sm text-ink-3">{m.configuration_no_answers()}</p>
+					{/if}
+				</div>
+			{/if}
 			{#if placement.destination?.attributeId === attribute.id}
 				<div
 					class="sticky bottom-0 z-20 grid min-w-0 gap-0.5 rounded-control border border-rule-strong bg-panel p-2 text-xs leading-4 text-ink-2 shadow-sm {detail
@@ -661,14 +700,16 @@
 					<Field.Error>{attribute.removalError}</Field.Error>
 				</div>
 			{/if}
-			<AttributeTools
-				{attribute}
-				{saving}
-				{onAddOption}
-				onCreated={(id) => void enterCreatedAnswer(id, { kind: 'root' })}
-				{placement}
-				{detail}
-			/>
+			{#if !isText}
+				<AttributeTools
+					{attribute}
+					{saving}
+					{onAddOption}
+					onCreated={(id) => void enterCreatedAnswer(id, { kind: 'root' })}
+					{placement}
+					{detail}
+				/>
+			{/if}
 		</div>
 	{/if}
 	{#if !expanded && placement.destination?.attributeId === attribute.id}

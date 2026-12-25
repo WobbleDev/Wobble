@@ -57,81 +57,20 @@ Each recipe is: what you want → the files to open → what to change.
 
 ### 1. Add a field to a Worker
 
-A Worker field has to be added everywhere that carries it. The steps below add a free-text field,
-like Phone. Searching for `phone` shows the places in each file. Several of them are lists that
-nothing checks for you: miss one and the app still builds, but the value is lost on a save, a merge
-or a sync.
+For one line of text per Worker, no code is needed: add it in Configuration, as an Attribute of
+Type Text.
 
-Saving it, in the Rust core:
+A new kind of field (a number, a date, long text) is code. Make it a new Attribute Type, so that
+saving, Undo and Sync already carry it, and search for `WorkerAttributeKind::Text` and
+`kind === 'text'` to find the places that treat a Type differently:
 
-1. **Request type:** `crates/wobble-core/src/service.rs`. Add the field to `WorkerUpdate`, marked
-   `#[serde(default)]` so that unsaved drafts from before the field existed still open. Add it to the
-   statement in `update_worker`.
-2. **Validation:** `crates/wobble-core/src/serialization.rs`. Add it to `WorkerTextField`, which
-   covers both the whole-record save and the single-field save. A format rule goes in
-   `crates/wobble-core/src/worker_request.rs`.
-3. **Database column and migration:** `crates/wobble-core/src/schema.rs`. Add the column after the
-   last one in `CREATE TABLE workers`, with `DEFAULT ''`. Add a step to `MIGRATIONS` that adds it to
-   older databases, raise `CURRENT_SCHEMA_VERSION` and add the old version to
-   `UPGRADABLE_SCHEMA_VERSIONS` and to the versions named in the message in `refuse_unsupported`.
-   Add the column to the insert statement in `crates/wobble-core/src/persistence/worker.rs`, and
-   update [Data storage](../README.md#data-storage).
-   - A test compares the table's SQL text in upgraded and new databases, so write the new line the
-     way SQLite writes an added column: `, nickname TEXT NOT NULL DEFAULT '');` on its own line after
-     `notes`, with no comma ending the `notes` line.
-   - Some tests in `crates/wobble-core/src/schema_tests.rs` make an "old" database by relabelling a
-     new one, and then fail with "duplicate column name". Drop the column in those tests; the
-     migration is not wrong.
-4. **Dataset assembly:** `crates/wobble-core/src/assembly.rs`. Add it to `Worker` and read it in
-   `to_worker`. Columns are read by position, so `relationships` and everything after it moves up by
-   one.
-5. **Merging two Workers:** `crates/wobble-core/src/worker_merge.rs`, everywhere `phone` appears,
-   and the field labels in `src/lib/features/workers/merge/merge-dialog.svelte`.
-
-Showing and editing it, in TypeScript:
-
-6. **Generated types:** run `npm run gen:types`. It rewrites
-   `src/lib/client/generated/Worker.ts` and `src/lib/client/generated/WorkerUpdate.ts`; do not edit
-   them by hand.
-7. **Client decoding:** `src/lib/client/dataset-api.ts` passes each Worker through as sent, so a
-   text field needs nothing there. `createWorker` in `src/lib/client/worker-writes-api.ts` has to
-   send an empty value.
-8. **Vocabulary:** `src/lib/domain-vocabulary.ts`. Add it to `workerTextFields`. `npm run check`
-   then lists other places that build a Worker, such as
-   `src/lib/features/workers/worker-update.ts`.
-9. **Table column**, only if the table should show it:
-   `src/lib/features/workers/data-table/columns/columns.ts`. Add the column's id to
-   `workersColumnIds` in `src/lib/features/saved-views/saved-view-references.ts` and to
-   `BUILTIN_WORKER_COLUMNS` in `crates/wobble-core/src/sync/canonicalize.rs`, or saved views drop it.
-10. **Record panel:** `src/lib/features/workers/record-panel/record-panel-contact.svelte` is where
-    Email and Phone are edited. Also extend `fieldKind` in
-    `src/lib/features/workers/record-panel/record-panel-field.svelte` and `textFieldLabel` in
-    `src/lib/features/workers/worker-edits.ts`. Its words go in `messages/en.json`
-    and `messages/es-419.json`.
-
-Getting it to other devices:
-
-11. **Sync document:** `crates/wobble-core/src/sync/crdt.rs`. Add it to `RawWorker`, to the two
-    places that read it back, to `seed_into` and to `upsert_worker`. An edit of an existing
-    Worker uses `TABLES` in `crates/wobble-core/src/edits/record.rs` and `tell_worker` in
-    `crates/wobble-core/src/edits/feed.rs`: add it to both.
-12. **Capture:** `crates/wobble-core/src/sync/capture/hooks.rs`, in `worker_to_update`.
-13. **Projection:** `crates/wobble-core/src/sync/canonicalize.rs`, which writes synced Workers back
-    to the database. Add it to `CanonicalWorker`, `canonicalize`, `project_to_sqlite` and
-    `project_workers_incremental`.
-    In `canonicalize`, include the block that fills a surviving Worker's empty fields from the
-    absorbed one (look for `w.phone.is_empty()`). The compiler does not flag it, and without it the
-    value is lost when two devices merge the same pair in opposite directions.
-14. **Two-device test:** `crates/wobble-core/tests/sync/edits.rs`. Add the field to the
-    `update_worker` case, and add a row of its own for the single-field edit.
-
-A whole-record save must contain every text field, so many existing Rust tests answer 400 until
-their Worker bodies include the new one.
+- the core: the Type itself, what counts as a valid value, merging two Workers, and Sync;
+- the app: Configuration's Type list, the record panel, the table, and the pages that only work
+  with a set of choices (grouping, filters, Overview, bulk changes and import);
+- the words in `messages/en*` and `messages/es-419*`, and a two-device test in
+  `crates/wobble-core/tests/sync/`.
 
 Then run `npm run verify`.
-`contract/vocabulary.json` changes only for a field with a fixed set of choices.
-A new action is needed only if the existing Worker actions cannot carry the field. CSV import does not
-pick the field up by itself; see `src/lib/features/workers/contact-import/`.
 
 ### 2. Change an Assessment colour
 

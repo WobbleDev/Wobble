@@ -46,6 +46,7 @@
 	"workers_agitation_search": "Buscar asuntos laborales",
 	"workers_agitations_heading": "Asuntos laborales",
 	"workers_assessment_action": "evaluación",
+	"workers_text_too_long": "{field} admite hasta {max} caracteres.",
 	"workers_assessment_invalid": "Selecciona una evaluación válida.",
 	"workers_assessment_save_failed": "No se pudo guardar la evaluación.",
 	"workers_attributes_heading": "Atributos",

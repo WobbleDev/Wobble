@@ -27,8 +27,8 @@
 <!--
   The add form is a well inside the Attributes column, not a card inside a card: the
   column already supplies the panel, so the form takes the recess step and reads as one
-  inline editor. Both Attribute types are offered here; the inline type control on each
-  row can change it later.
+  inline editor. Every Attribute type is offered here; the inline type control on each
+  row can change it until the first Save, and between the two choice types after that.
 -->
 <div class="rounded-item border border-rule bg-inset p-3" data-testid="add-attribute-form">
 	<form class="grid gap-3" onsubmit={onSubmit}>

@@ -51,18 +51,28 @@ fn code(peer: &Peer, action: &str, input: Value) -> &'static str {
     }
 }
 
-/// Answers the edit's number.
-fn merge(peer: &Peer, survivor: &str, absorbed: &str) -> u64 {
+/// Merges, keeping the survivor's name, with `texts` as the side chosen for the text field.
+/// `None` expects no question about it. Answers the edit's number.
+fn merge_choosing(peer: &Peer, survivor: &str, absorbed: &str, texts: Option<&str>) -> u64 {
     let ids = json!({ "survivorId": survivor, "absorbedId": absorbed });
     let preview = peer.done("previewMerge", ids.clone());
-    assert_eq!(preview["attributeConflicts"], json!([]));
+    let asked = preview["attributeConflicts"].as_array().unwrap().len();
+    assert_eq!(asked, usize::from(texts.is_some()));
     let mut input = ids;
     input["readSet"] = preview["readSet"].clone();
-    input["decisions"] = json!({ "scalars": { "name": "survivor" }, "attributes": {} });
+    let mut decisions = json!({ "scalars": { "name": "survivor" }, "attributes": {} });
+    if let Some(side) = texts {
+        decisions["attributes"][NICK] = json!(side);
+    }
+    input["decisions"] = decisions;
     match peer.act("mergeWorkers", input) {
         Reply::Done { edit, .. } => edit.expect("a merge gives an Undo number"),
         Reply::Failed(failure) => panic!("{failure:?}"),
     }
+}
+
+fn merge(peer: &Peer, survivor: &str, absorbed: &str) -> u64 {
+    merge_choosing(peer, survivor, absorbed, None)
 }
 
 /// Two devices with a text field and two Workers who have not answered it.
@@ -246,14 +256,16 @@ fn two_devices_end_up_equal_after_create_answer_edit_merge_and_delete() {
 }
 
 #[test]
-fn the_kept_workers_text_wins_a_merge() {
-    let (a, b, ada, other) = two_devices();
-    write(&a, &ada, "Kept");
-    write(&a, &other, "Folded");
-    merge(&a, &ada, &other);
-    exchange(&a, &b);
-    assert_eq!(text(&a, &ada), "Kept");
-    assert_eq!(text(&b, &ada), "Kept");
+fn a_merge_asks_which_of_two_texts_to_keep() {
+    for (side, kept) in [("survivor", "Kept"), ("absorbed", "Folded")] {
+        let (a, b, ada, other) = two_devices();
+        write(&a, &ada, "Kept");
+        write(&a, &other, "Folded");
+        merge_choosing(&a, &ada, &other, Some(side));
+        exchange(&a, &b);
+        assert_eq!(text(&a, &ada), kept);
+        assert_eq!(text(&b, &ada), kept);
+    }
 }
 
 #[test]
@@ -263,7 +275,8 @@ fn undo_of_a_merge_puts_both_texts_back_on_both_devices() {
         write(&a, &ada, kept);
         write(&a, &other, folded);
         exchange(&a, &b);
-        let edit = merge(&a, &ada, &other);
+        let side = (!kept.is_empty()).then_some("survivor");
+        let edit = merge_choosing(&a, &ada, &other, side);
         exchange(&a, &b);
         a.done("undo", json!({ "edit": edit }));
         exchange(&a, &b);

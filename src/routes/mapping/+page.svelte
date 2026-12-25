@@ -12,6 +12,7 @@
 	<WorkerRelationshipMap
 		workers={data.workers}
 		attributes={choiceAttributes(data.attributes)}
+		cardAttributes={data.attributes}
 		languages={data.languages}
 		agitations={data.agitations}
 		{person}

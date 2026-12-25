@@ -417,13 +417,12 @@ fn plan(
             None
         } else if mine_ids.is_empty() {
             Some(theirs.clone())
-        } else if attribute.kind == WorkerAttributeKind::Text.as_str() {
-            // The kept Worker's text wins.
-            None
-        } else if resolve_ids(&attribute.kind, &attribute.options, &union)
-            .1
-            .is_empty()
+        } else if attribute.kind != WorkerAttributeKind::Text.as_str()
+            && resolve_ids(&attribute.kind, &attribute.options, &union)
+                .1
+                .is_empty()
         {
+            // Two texts cannot both be kept, so those go to the question below.
             Some(shape_value(&attribute.kind, &attribute.options, &union))
         } else {
             attribute_conflicts.push(AttributeConflict {
