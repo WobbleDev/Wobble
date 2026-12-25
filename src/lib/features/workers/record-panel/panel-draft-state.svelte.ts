@@ -3,6 +3,7 @@
  * what a stored draft reopens, and the restored-draft message. One per panel.
  */
 import { getContext, setContext } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
 import type {
 	Worker,
 	WorkerAttributeDefinition,
@@ -161,6 +162,19 @@ export class PanelDraftState {
 	setNoteEdit(noteId: string, value: PendingNoteDraft | undefined) {
 		if (value === undefined) delete this.open.noteEdits[noteId];
 		else this.open.noteEdits[noteId] = value;
+	}
+
+	/** New Worker: the open text editors, each by the commit that adds its text to the create. */
+	private pending = new SvelteSet<() => Promise<boolean>>();
+
+	registerPending(commit: () => Promise<boolean>): () => void {
+		this.pending.add(commit);
+		return () => this.pending.delete(commit);
+	}
+
+	/** Answers false when a text was refused; its editor stays open with the reason. */
+	async commitPending(): Promise<boolean> {
+		return (await Promise.all([...this.pending].map((commit) => commit()))).every(Boolean);
 	}
 
 	/** Records the choice an open Attribute editor holds, or closes it. */

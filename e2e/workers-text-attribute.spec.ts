@@ -3,7 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { call } from './calls.ts';
 import { appReady } from './page-ready.ts';
-import { openWorkers } from './pages.ts';
+import { openMapping, openWorkers } from './pages.ts';
 import { addWorkers } from './worksite-builder.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -63,6 +63,11 @@ test('text is entered, refused when long, edited, cleared, undone and kept over 
 	await expect(input).toHaveValue('x'.repeat(201));
 	await popover.getByRole('button', { name: 'Cancel' }).click();
 	await expect(reading).toHaveText('Opens on Mondays');
+	// Characters, as the core counts them.
+	await save('😀'.repeat(200));
+	await expect(reading).toHaveText('😀'.repeat(200));
+	await save('Opens on Mondays');
+	await expect(reading).toHaveText('Opens on Mondays');
 
 	await save('');
 	await expect(reading).toHaveText(`No ${FIELD}`);
@@ -74,7 +79,7 @@ test('text is entered, refused when long, edited, cleared, undone and kept over 
 	await expect(row).toContainText('Opens on Mondays');
 });
 
-test('unsaved text stays as a draft when another Worker is opened', async ({ page, request }) => {
+test('unsaved text comes back as a draft after a reload', async ({ page, request }) => {
 	const id = await addTextField(request);
 	await addWorkers(
 		request,
@@ -86,11 +91,108 @@ test('unsaved text stays as a draft when another Worker is opened', async ({ pag
 	const { input, reading } = editor(page);
 	await reading.click();
 	await input.fill('Half typed');
-	await expect(page.getByTestId('draft-status')).toContainText(/stored|saved/i);
+	await expect(page.getByTestId('draft-status')).toHaveText('Draft kept on this computer');
 	await page.reload();
 	await appReady(page);
-	await openRecord(page, 'Bea Example');
+	const panel = await openRecord(page, 'Bea Example');
 	await expect(input).toHaveValue('Half typed');
+	// Nobody has touched it yet, so pressing elsewhere leaves it a draft and does not save it.
+	await expect(page.getByTestId('draft-status')).toHaveText('Draft kept on this computer');
+	await panel.getByText('Attributes', { exact: true }).click();
+	await panel.getByRole('button', { name: 'Edit email' }).click();
+	await panel.getByRole('textbox', { name: 'Email' }).fill('bea@example.test');
+	await panel.getByRole('textbox', { name: 'Email' }).press('Enter');
+	await expect(panel.getByRole('button', { name: 'Edit email' })).toHaveText('bea@example.test');
+	await expect(input).toHaveValue('Half typed');
+	await panel.getByRole('button', { name: 'Discard' }).click();
+	await expect(input).toHaveCount(0);
+	await page.reload();
+	await appReady(page);
+	await expect(page.getByRole('row', { name: /Bea Example/ })).toContainText(`No ${FIELD}`);
+});
+
+test('leaving a text saves it, and one that is too long stays to be fixed', async ({
+	page,
+	request
+}) => {
+	const id = await addTextField(request);
+	await addWorkers(
+		request,
+		['Mia Example', 'Ned Example'].map((name) => ({ name, attributes: { [id]: '' } }))
+	);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openWorkers(page);
+	const panel = await openRecord(page, 'Mia Example');
+	const { popover, input, reading } = editor(page);
+	const row = page.getByRole('row', { name: /Mia Example/ });
+
+	await reading.click();
+	await input.fill('Left behind');
+	await panel.getByText('Attributes', { exact: true }).click();
+	await expect(popover).toHaveCount(0);
+	await expect(reading).toHaveText('Left behind');
+
+	// Its own value button, beside the open editor, is no exception.
+	await reading.click();
+	await input.pressSequentially('Pressed again');
+	await reading.click({ position: { x: 4, y: 4 } });
+	await expect(popover).toHaveCount(0);
+	await expect(reading).toHaveText('Pressed again');
+
+	await reading.click();
+	await input.fill('Moved on');
+	await openRecord(page, 'Ned Example');
+	await expect(panel.getByRole('heading', { name: /Ned Example/ })).toBeVisible();
+	await expect(row).toContainText('Moved on');
+	await page.getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(row).toContainText('Pressed again');
+	await expect(reading).toHaveText(`No ${FIELD}`);
+
+	await reading.click();
+	await input.fill('x'.repeat(201));
+	await openRecord(page, 'Mia Example');
+	await expect(popover.getByRole('alert')).toBeVisible();
+	await expect(panel.getByRole('heading', { name: /Ned Example/ })).toBeVisible();
+	await expect(input).toHaveValue('x'.repeat(201));
+});
+
+test('pressing the Name again while it is edited saves it', async ({ page, request }) => {
+	const id = await addTextField(request);
+	await addWorkers(request, [{ name: 'Max Example', attributes: { [id]: '' } }]);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openWorkers(page);
+	const panel = await openRecord(page, 'Max Example');
+	const name = panel.getByRole('heading', { level: 2 }).getByRole('button');
+	await name.click();
+	await editor(page).popover.getByRole('textbox', { name: 'Name' }).fill('Maxine Example');
+	await name.click({ position: { x: 4, y: 4 } });
+	await expect(page.getByRole('row', { name: /Maxine Example/ })).toBeVisible();
+});
+
+test('New Worker takes the text still being typed, and waits for one that is too long', async ({
+	page,
+	request
+}) => {
+	const id = await addTextField(request);
+	await addWorkers(request, [{ name: 'Ona Example', attributes: { [id]: '' } }]);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openWorkers(page);
+	await page.getByRole('button', { name: 'New Worker' }).first().click();
+	const { popover, input, reading } = editor(page);
+	const name = page.getByTestId('record-panel').getByRole('textbox', { name: 'Name' });
+	await name.fill('Pia Example');
+	await reading.click();
+	await input.fill('y'.repeat(201));
+	await name.click();
+	await name.press('Enter');
+	await expect(popover.getByRole('alert')).toBeVisible();
+	await expect(input).toHaveValue('y'.repeat(201));
+	await expect(page.getByRole('row', { name: /Pia Example/ })).toHaveCount(0);
+
+	await input.fill('Typed last');
+	await name.click();
+	await name.press('Enter');
+	await expect(page.getByRole('row', { name: /Pia Example/ })).toContainText('Typed last');
 });
 
 test('New Worker takes text, and the column sorts with empty ones last', async ({
@@ -140,7 +242,7 @@ test('New Worker takes text, and the column sorts with empty ones last', async (
 
 test('a merge offers both texts, and fills a gap without asking', async ({ page, request }) => {
 	const id = await addTextField(request);
-	const [, , gap] = await addWorkers(
+	await addWorkers(
 		request,
 		[
 			['Gus Example', 'Early shift'],
@@ -172,7 +274,6 @@ test('a merge offers both texts, and fills a gap without asking', async ({ page,
 			.check();
 	};
 
-	expect(gap).toBeTruthy();
 	await open('Ivy Example', 'Gus Example');
 	await expect(dialog.getByRole('group', { name: 'Name' })).toBeVisible();
 	await expect(dialog.getByRole('group', { name: FIELD })).toHaveCount(0);
@@ -219,6 +320,25 @@ test('filters, bulk changes, Overview and map grouping leave text out', async ({
 	}
 });
 
+test("the map's tooltip and Worker card show the text", async ({ page, request }) => {
+	const id = await addTextField(request);
+	const [workerId] = await addWorkers(request, [{ name: 'Kay Example', attributes: { [id]: '' } }]);
+	const edited = await call(
+		request,
+		'editWorker',
+		{ attributeId: id, value: 'By the dock' },
+		{ id: workerId }
+	);
+	expect(edited.ok(), await edited.text()).toBeTruthy();
+	await openMapping(page);
+	const dot = page.getByRole('button', { name: /Kay Example/ }).first();
+	await dot.hover();
+	await expect(page.locator('.lc-tooltip-root')).toContainText('By the dock');
+	await dot.click();
+	await expect(page.getByRole('button', { name: 'Close worker details' })).toBeVisible();
+	await expect(page.locator('dl').getByText('By the dock')).toBeVisible();
+});
+
 test('200 characters without spaces fit the table and a phone', async ({ page, request }) => {
 	const id = await addTextField(request);
 	const [workerId] = await addWorkers(request, [{ name: 'Kit Example', attributes: { [id]: '' } }]);
@@ -239,6 +359,12 @@ test('200 characters without spaces fit the table and a phone', async ({ page, r
 		// Cut inside its own cell.
 		const box = await cell.boundingBox();
 		expect(box!.width).toBeLessThan(600);
+		const cut = await cell.locator('span').evaluate((node) => ({
+			overflow: getComputedStyle(node).textOverflow,
+			hidden: node.scrollWidth - node.clientWidth
+		}));
+		expect(cut.overflow).toBe('ellipsis');
+		expect(cut.hidden).toBeGreaterThan(0);
 		await openRecord(page, 'Kit Example');
 		await expect(editor(page).reading).toBeVisible();
 		await editor(page).reading.scrollIntoViewIfNeeded();

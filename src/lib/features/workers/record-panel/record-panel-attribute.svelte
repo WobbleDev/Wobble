@@ -32,6 +32,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { copyAttributeValue, sameAttributeValue } from './panel-draft.ts';
 	import { getPanelDraft } from './panel-draft-state.svelte.ts';
+	import { getEditModel } from '../edit-model.svelte.ts';
 
 	type Props = {
 		worker: Worker;
@@ -58,6 +59,7 @@
 	}: Props = $props();
 
 	const panelDraft = getPanelDraft();
+	const editModel = getEditModel();
 	const choices = $derived(answerChoices(attribute));
 	const isText = $derived(attribute.kind === 'text');
 
@@ -100,18 +102,27 @@
 		return () => panelDraft.setAttribute(attribute.id, undefined);
 	});
 
+	// An open text is saved before the selection moves or a Worker is created, as Name is.
+	$effect(() => {
+		if (!isText || !editing) return;
+		const save = () => commit(false);
+		return mode === 'pending' ? panelDraft.registerPending(save) : editModel.registerDraft(save);
+	});
+
 	function focusTrigger() {
 		void tick().then(() => trigger?.focus());
 	}
 
-	/** The first control an editor focuses: the chosen radio, else the first radio or checkbox. */
-	function focusEditor() {
+	/** The control an editor focuses: the chosen radio, else the first; a text is selected on opening. */
+	function focusEditor(opening = false) {
 		void tick().then(() => {
 			const control =
 				form?.querySelector<HTMLInputElement>('input:checked') ??
 				form?.querySelector<HTMLInputElement>('input') ??
 				null;
 			control?.focus();
+			// Selecting once typing has begun would make the next key replace it.
+			if (opening && isText && draft === savedValue()) control?.select();
 		});
 	}
 
@@ -122,9 +133,10 @@
 		editing = true;
 	}
 
-	/** The popover's own open and close (Escape, a click elsewhere) reach the same paths as the buttons. */
+	/** The popover's own open and close reach the same paths as the buttons: a text is saved. */
 	function setOpen(open: boolean) {
 		if (open) startEditing();
+		else if (editing && isText) void commit();
 		else if (editing) cancel();
 	}
 
@@ -160,9 +172,14 @@
 	 * `refocus` is false when the view flushes the draft to move off the Worker; the
 	 * value button is about to be replaced by the next record's.
 	 */
-	async function commit(refocus = true): Promise<boolean> {
-		if (saving) return true;
+	function commit(refocus = true): Promise<boolean> {
+		inFlight ??= commitNow(refocus).finally(() => (inFlight = null));
+		return inFlight;
+	}
+	/** A second commit waits for the first one's real answer. */
+	let inFlight: Promise<boolean> | null = null;
 
+	async function commitNow(refocus: boolean): Promise<boolean> {
 		const next = nextValue();
 		// Checked here too: New Worker asks the core only when the Worker is created.
 		if (isText && [...(next as string)].length > TEXT_ATTRIBUTE_MAX_CHARS) {
@@ -244,12 +261,24 @@
 			<Popover.Content
 				align="start"
 				collisionPadding={8}
+				trapFocus={!isText}
 				class="w-64 gap-2 p-2"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
-					if (!restoredOpen) focusEditor();
+					if (!restoredOpen) focusEditor(true);
 				}}
 				onCloseAutoFocus={(event) => event.preventDefault()}
+				onEscapeKeydown={(event) => {
+					event.preventDefault();
+					cancel();
+				}}
+				onInteractOutside={(event) => {
+					if (!isText) return;
+					// Clicking away saves what is typed, as Name does. A restored draft nobody has
+					// touched stays open, to keep or discard from the banner.
+					event.preventDefault();
+					if (!restoredOpen) void commit(false);
+				}}
 			>
 				<!-- Escape is caught on the way up from the form's own controls. -->
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -273,7 +302,10 @@
 						{#if isText}
 							<Input
 								value={typeof draft === 'string' ? draft : ''}
-								oninput={(event) => (draft = event.currentTarget.value)}
+								oninput={(event) => {
+									restoredOpen = false;
+									draft = event.currentTarget.value;
+								}}
 								aria-label={attribute.name}
 								aria-invalid={errorMessage ? true : undefined}
 							/>
