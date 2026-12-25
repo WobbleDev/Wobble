@@ -2,6 +2,7 @@
  * The live Configuration draft for the current visit. It owns the unsaved edits, so
  * the navigation rail can warn before you switch Worksite.
  */
+import { ApiError } from '#lib/client/api-error.ts';
 import { core } from '#lib/client/generated/core.ts';
 import { onDestroy, tick, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -37,6 +38,7 @@ import {
 import {
 	createAttribute,
 	fromWorkerAttributeDefinitions,
+	toWorkerAttributeDefinition,
 	toWorkerAttributeDefinitions,
 	type AttributeDraft,
 	type AttributeType
@@ -169,6 +171,7 @@ export class ConfigurationDraftState {
 	private readonly refresh: () => Promise<void>;
 
 	constructor(options: {
+		/** Read again whenever the stored Attributes change. */
 		attributes: readonly WorkerAttributeDefinition[];
 		agitations: readonly Agitation[];
 		languages: readonly Language[];
@@ -198,6 +201,12 @@ export class ConfigurationDraftState {
 			// A save confirmation describes the draft it saved; a new edit clears it so the
 			// next save can announce itself again.
 			if (unsaved) this.saveAnnouncement = '';
+		});
+
+		// Another device can add or remove an Attribute while this page is open.
+		$effect(() => {
+			const stored = options.attributes;
+			untrack(() => this.takeStoredAttributes(stored));
 		});
 
 		// Any draft edit makes a pending preview obsolete: the organizer confirmed a
@@ -235,6 +244,37 @@ export class ConfigurationDraftState {
 			newAgitationText: this.agitations.input,
 			newLanguageName: this.languages.input
 		};
+	}
+
+	/**
+	 * Takes the Attributes added or removed elsewhere since the page opened, and keeps every
+	 * unsaved edit. Without this a Save would delete the added ones, with their values, and
+	 * bring the removed ones back.
+	 */
+	takeStoredAttributes(stored: readonly WorkerAttributeDefinition[]) {
+		const has = (list: readonly { id: string }[], id: string) =>
+			list.some((attribute) => attribute.id === id);
+		const added = fromWorkerAttributeDefinitions(
+			stored.filter(({ id }) => !has(this.savedConfiguration, id) && !has(this.draftAttributes, id))
+		);
+		const removed = this.savedConfiguration.filter((saved) => {
+			if (has(stored, saved.id)) return false;
+			const draft = this.draftAttributes.find(({ id }) => id === saved.id);
+			return (
+				!draft ||
+				(!draft.newOption.trim() &&
+					JSON.stringify(toWorkerAttributeDefinition(draft)) === JSON.stringify(saved))
+			);
+		});
+		if (!added.length && !removed.length) return;
+		this.savedConfiguration = [
+			...this.savedConfiguration.filter(({ id }) => !has(removed, id)),
+			...toWorkerAttributeDefinitions(added)
+		];
+		this.draftAttributes = [
+			...this.draftAttributes.filter(({ id }) => !has(removed, id)),
+			...added
+		];
 	}
 
 	toggleExpanded(id: string) {
@@ -368,7 +408,10 @@ export class ConfigurationDraftState {
 							base: pending.base,
 							resolutions: pending.resolutions
 						})
-					: core.saveAttributes({ attributes: attributeWrites(nextConfiguration) });
+					: core.saveAttributes({
+							attributes: attributeWrites(nextConfiguration),
+							known: this.savedConfiguration.map((attribute) => attribute.id)
+						});
 				saves.push(
 					save.then(() => {
 						savedAny = true;
@@ -430,8 +473,10 @@ export class ConfigurationDraftState {
 			this.previewFlow.settleSave({ clearChoices: false });
 			this.errorMessage = configurationSaveFailureMessage(error);
 			// The parts that did save are real: refresh the header, nav rail and Workers data so
-			// they stop showing the old values (for example the old Worksite name).
-			if (savedAny) {
+			// they stop showing the old values (for example the old Worksite name). A stale save
+			// needs the Attributes it did not know before it can be tried again.
+			const stale = error instanceof ApiError && error.code === 'stale_configuration_preview';
+			if (savedAny || stale) {
 				this.refreshingData = true;
 				try {
 					await this.refresh();
