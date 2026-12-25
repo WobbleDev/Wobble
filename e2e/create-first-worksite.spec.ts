@@ -81,7 +81,7 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	await expect(setupDialog).toBeHidden();
 	await expect(page.getByRole('button', { name: 'Import contacts' })).toBeVisible();
 
-	const firstWorksite = (await callInPage<WorksiteBody>(page, 'readWorksite')).body.worksite;
+	const firstWorksite = (await callInPage<WorksiteBody>(page, 'loadDataset')).body.worksite;
 	expect(firstWorksite.name).toBe('My Worksite');
 
 	const secondWorksite = (await callInPage<WorksiteBody>(page, 'createWorksite')).body.worksite;
@@ -117,7 +117,7 @@ test('new Worksites open setup, accept an optional name and import contacts only
 	await importer.getByRole('button', { name: 'Done' }).click();
 
 	await expect(page).toHaveURL(/\/overview$/);
-	const activeWorksite = (await callInPage<WorksiteBody>(page, 'readWorksite')).body.worksite;
+	const activeWorksite = (await callInPage<WorksiteBody>(page, 'loadDataset')).body.worksite;
 	expect(activeWorksite).toEqual(
 		expect.objectContaining({ id: secondWorksite.id, name: 'Onboarding test' })
 	);
@@ -156,7 +156,7 @@ for (const variant of [
 		// Independent of the first-run state the spec above consumes: create a Worksite
 		// and point both the context header and the app's stored memory at it.
 		const created = await call(request, 'createWorksite');
-		expect(created.status()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const { worksite } = (await created.json()) as { worksite: { id: string; name: string } };
 		await activateWorksite(context, worksite.id);
 		await followActiveWorksite(context);
@@ -164,7 +164,7 @@ for (const variant of [
 		const puts: unknown[] = [];
 		page.on('request', (sent) => {
 			if (isCall(sent, 'changeWorksite')) {
-				puts.push(sent.postDataJSON());
+				puts.push(sent.postDataJSON().input);
 			}
 		});
 
@@ -195,7 +195,7 @@ for (const variant of [
 		await page.reload();
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		expect(new URL(page.url()).searchParams.has('setup')).toBe(false);
-		const reloaded = await call(request, 'readWorksite', undefined, {
+		const reloaded = await call(request, 'loadDataset', undefined, {
 			headers: { [activeWorksiteHeaderName]: worksite.id }
 		});
 		const persisted = (await reloaded.json()) as { worksite: { name: string } };
@@ -210,7 +210,7 @@ for (const action of ['Skip setup', 'Finish setup', 'Import contacts'] as const)
 		request
 	}) => {
 		const created = await call(request, 'createWorksite');
-		expect(created.status()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const { worksite } = (await created.json()) as { worksite: { id: string } };
 		await activateWorksite(context, worksite.id);
 		await followActiveWorksite(context);
@@ -244,7 +244,7 @@ test.describe('Spanish creation template', () => {
 		request
 	}) => {
 		const created = await call(request, 'createWorksite', { templateLocale: 'es-419' });
-		expect(created.status()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const { worksite } = (await created.json()) as {
 			worksite: { id: string; name: string };
 		};

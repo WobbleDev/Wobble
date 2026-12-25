@@ -36,14 +36,13 @@ export const calls = {
 	previewMerge: 'POST /call',
 	mergeWorkers: 'POST /call',
 
-	loadDataset: 'GET /api/dataset',
-	countWorkers: 'GET /api/worksite/counts',
-	readWorksite: 'GET /api/worksite',
-	createWorksite: 'POST /api/worksite',
-	chooseWorksite: 'PUT /api/worksite/active',
-	changeWorksite: 'PUT /api/worksite',
-	deleteWorksite: 'DELETE /api/worksite',
-	readRuntime: 'GET /api/runtime',
+	loadDataset: 'POST /call',
+	countWorkers: 'POST /call',
+	createWorksite: 'POST /call',
+	chooseWorksite: 'POST /call',
+	changeWorksite: 'POST /call',
+	deleteWorksite: 'POST /call',
+	readRuntime: 'POST /call',
 
 	readSettings: 'GET /api/settings',
 	saveSettings: 'PUT /api/settings',
@@ -93,8 +92,34 @@ const moved: Partial<Record<CallName, string>> = {
 	listViews: 'views',
 	createView: 'view',
 	changeView: 'view',
-	deleteView: 'viewId'
+	deleteView: 'viewId',
+	countWorkers: 'counts',
+	createWorksite: 'worksite',
+	chooseWorksite: 'worksite',
+	changeWorksite: 'worksite',
+	deleteWorksite: 'worksite'
 };
+
+/** The actions that change nothing. */
+const reads: ReadonlySet<CallName> = new Set<CallName>([
+	'loadDataset',
+	'countWorkers',
+	'readRuntime',
+	'listLanguages',
+	'listAgitations',
+	'readDraft',
+	'listViews',
+	'previewConfiguration',
+	'suggestAbbreviations',
+	'previewMerge',
+	'readSettings',
+	'readDataFile',
+	'bootStatus',
+	'syncStatus'
+]);
+
+/** Whether this action changes nothing. */
+export const isRead = (name: CallName): boolean => reads.has(name);
 
 /** Converts a legacy patch payload into a tagged `WorkerChange`, passing tagged ones through. */
 function toWorkerChange(input: unknown): unknown {
@@ -173,7 +198,10 @@ function failureStatus(code: string | undefined): number {
 			return 409;
 		case 'worker_not_found':
 		case 'view_not_found':
+		case 'worksite_not_found':
 			return 404;
+		case 'database_locked':
+			return 423;
 		case 'database':
 		case 'stored_data_invalid':
 		case 'unexpected':

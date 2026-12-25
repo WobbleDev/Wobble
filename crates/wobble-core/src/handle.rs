@@ -409,16 +409,15 @@ impl App {
         reply
     }
 
-    /// [`Self::call`] for a host that holds the call as JSON text, and answers in JSON.
-    pub fn call_json(&self, call: &str, id_source: &dyn IdSource) -> Value {
-        let reply = match serde_json::from_str(call) {
+    /// [`Self::call`] for a host that holds the call as JSON text.
+    pub fn call_json(&self, call: &str, id_source: &dyn IdSource) -> actions::Reply {
+        match serde_json::from_str(call) {
             Ok(call) => self.call(call, id_source),
             Err(_) => actions::Reply::Failed(actions::Failure::new(
                 "invalid_input",
                 "The request is not valid.",
             )),
-        };
-        serde_json::to_value(reply).expect("a reply serializes")
+        }
     }
 
     fn run_action(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {

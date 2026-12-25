@@ -42,7 +42,7 @@ fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Res
             }
             Response {
                 status: match failure.code {
-                    "worker_not_found" | "view_not_found" => 404,
+                    "worker_not_found" | "view_not_found" | "worksite_not_found" => 404,
                     "no_active_worksite"
                     | "undo_expired"
                     | "view_name_taken"
@@ -112,12 +112,11 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             ids,
         )
     };
-    // A body that is not JSON goes on as null, which the actions refuse.
-    let mut body: Value = request
-        .body
-        .as_deref()
-        .and_then(|body| serde_json::from_str(body).ok())
-        .unwrap_or_default();
+    // Text that is not JSON goes on as text, for the action to refuse.
+    let mut body = match request.body.as_deref().map(str::trim) {
+        None | Some("") => Value::Null,
+        Some(text) => serde_json::from_str(text).unwrap_or_else(|_| text.into()),
+    };
     // An address with an id at its end, as the part before it and the id.
     let (of, id) = match request.path.rsplit_once('/') {
         Some((of, id)) if !id.is_empty() => (of, id),
@@ -216,6 +215,30 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             let reply = run("deleteView", json!({ "id": id }));
             return respond(reply, 200, wrap("viewId"));
         }
+        ("GET", "/api/worksite/counts", _) => {
+            return respond(run("countWorkers", body), 200, wrap("counts"));
+        }
+        ("GET", "/api/worksite", _) => {
+            return respond(
+                run("loadDataset", body),
+                200,
+                |mut value| json!({ "worksite": value["worksite"].take() }),
+            );
+        }
+        ("POST", "/api/worksite", _) => {
+            return respond(run("createWorksite", body), 201, wrap("worksite"));
+        }
+        ("PUT", "/api/worksite", _) => {
+            return respond(run("changeWorksite", body), 200, wrap("worksite"));
+        }
+        ("DELETE", "/api/worksite", _) => {
+            return respond(run("deleteWorksite", body), 200, wrap("worksite"));
+        }
+        ("PUT", "/api/worksite/active", _) => {
+            return respond(run("chooseWorksite", body), 200, wrap("worksite"));
+        }
+        ("GET", "/api/dataset", _) => return respond(run("loadDataset", body), 200, |value| value),
+        ("GET", "/api/runtime", _) => return respond(run("readRuntime", body), 200, |value| value),
         _ => {}
     }
 

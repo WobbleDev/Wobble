@@ -281,11 +281,11 @@ describe('the preview-then-save flow', () => {
 	};
 
 	it('saves a harmless edit straight away, with no preview request', async () => {
-		const { calls } = scriptFetch({ 'PUT /api/worksite': () => ({ body: { worksite: {} } }) });
+		const { calls } = scriptFetch({ 'CALL changeWorksite': () => ({ body: {} }) });
 		const draft = open();
 		draft.worksiteName = 'Dockside Depot';
 		await draft.saveAll();
-		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['PUT /api/worksite']);
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['CALL changeWorksite']);
 		expect(draft.hasUnsavedDraft).toBe(false);
 		expect(draft.saveAnnouncement).not.toBe('');
 		expect(draft.saving).toBe(false);
@@ -413,7 +413,9 @@ describe('the preview-then-save flow', () => {
 	});
 
 	it('keeps the save failure on screen and the draft intact', async () => {
-		scriptFetch({ 'PUT /api/worksite': () => ({ status: 500, body: { message: 'Disk full.' } }) });
+		scriptFetch({
+			'CALL changeWorksite': () => ({ status: 500, body: { message: 'Disk full.' } })
+		});
 		const draft = open();
 		draft.worksiteName = 'Dockside Depot';
 		await draft.saveAll();

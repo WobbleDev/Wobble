@@ -35,20 +35,6 @@ export function resetAppSettings(): Promise<AppSettings> {
 	);
 }
 
-/**
- * Reads the running installation's identity: build, platform, application version and
- * the active database schema. The core resolves them from the process itself; the
- * browser shows Unavailable for anything it cannot resolve.
- */
-export function getRuntimeInfo(): Promise<RuntimeReply> {
-	return requestJson(
-		'/api/runtime',
-		{},
-		(status) => `Could not read the runtime details (HTTP ${status}).`,
-		(value) => value as RuntimeReply
-	);
-}
-
 function decodeLogs(value: unknown): RecentLogs {
 	if (
 		!isRecord(value) ||

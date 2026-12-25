@@ -20,7 +20,7 @@ import {
 } from '#lib/shared/text/abbreviation.ts';
 import { isRecord } from './api-decode.ts';
 import { readStoredActiveWorksiteId } from './active-worksite-storage.ts';
-import { activeWorksiteHeaderName, requestJson } from './request-json.ts';
+import { core } from './generated/core.ts';
 
 function decodeAnswers(value: unknown): AttributeAnswer[] {
 	if (!Array.isArray(value)) throw new Error('Server returned an invalid attribute.');
@@ -92,6 +92,12 @@ function decodeAttribute(value: unknown): WorkerAttributeDefinition {
 	};
 }
 
+function expectArray<T>(value: unknown, label: string): T[] {
+	if (!Array.isArray(value)) throw new Error(`Server returned an invalid ${label}.`);
+
+	return value as T[];
+}
+
 function decodeList<T>(value: unknown, decode: (item: unknown) => T, label: string): T[] {
 	if (!Array.isArray(value)) throw new Error(`Server returned an invalid ${label}.`);
 
@@ -105,24 +111,19 @@ export function decodeWorksiteDataset(value: unknown): WorksiteDataset {
 	const reply = value as DatasetReply;
 
 	return {
-		workers: decodeList(reply.workers, (item) => item as Worker, 'Worker list'),
+		workers: expectArray<Worker>(reply.workers, 'Worker list'),
 		attributes: decodeList(reply.attributes, decodeAttribute, 'attribute list'),
-		agitations: decodeList(reply.agitations, (item) => item as Agitation, 'agitation list'),
-		languages: decodeList(reply.languages, (item) => item as Language, 'language list'),
+		agitations: expectArray<Agitation>(reply.agitations, 'agitation list'),
+		languages: expectArray<Language>(reply.languages, 'language list'),
 		worksite: reply.worksite ?? null,
-		worksites: decodeList(reply.worksites, (item) => item as Worksite, 'Worksite list'),
+		worksites: expectArray<Worksite>(reply.worksites, 'Worksite list'),
 		settings: value.settings
 	};
 }
 
 /** Reads one full snapshot of the named Worksite, or of the remembered one when it is left out. */
-export function getWorksiteDataset(
+export async function getWorksiteDataset(
 	id: string | null = readStoredActiveWorksiteId()
 ): Promise<WorksiteDataset> {
-	return requestJson(
-		'/api/dataset',
-		{ cache: 'no-store', headers: id === null ? {} : { [activeWorksiteHeaderName]: id } },
-		(status) => `Could not load the worksite (HTTP ${status}).`,
-		decodeWorksiteDataset
-	);
+	return decodeWorksiteDataset(await core.loadDataset(null, { worksite: id }));
 }

@@ -86,7 +86,7 @@ export const entries: Record<string, ContextEntry> = {
 		],
 		tests: [
 			'npm run preview:scenario -- workers-filtered',
-			'npm run test:unit -- --run src/lib/features/workers/worker-edits.spec.ts src/lib/features/workers/data-table/columns/columns.spec.ts src/lib/features/workers/data-table/columns/columns.characterization.spec.ts src/lib/features/workers/data-table/bulk-actions/bulk-actions.spec.ts src/lib/client/workers-api.characterization.spec.ts',
+			'npm run test:unit -- --run src/lib/features/workers/worker-edits.spec.ts src/lib/features/workers/data-table/columns/columns.spec.ts src/lib/features/workers/data-table/columns/columns.characterization.spec.ts src/lib/features/workers/data-table/bulk-actions/bulk-actions.spec.ts src/lib/client/call.spec.ts',
 			'npm run test:e2e:regular -- e2e/workers-write-requests.spec.ts e2e/workers-record-panel.spec.ts e2e/bulk-actions.spec.ts e2e/operation-feedback.spec.ts e2e/i18n-workers.spec.ts',
 			'cargo test -p wobble-core --lib -- worker_request::tests service::tests'
 		]

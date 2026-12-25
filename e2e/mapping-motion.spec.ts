@@ -67,7 +67,9 @@ async function open(page: Page, motion: 'reduce' | 'no-preference') {
 	let served = structuredClone(dataset);
 	await page.emulateMedia({ reducedMotion: motion });
 	await page.setViewportSize({ width: 1280, height: 860 });
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: served }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: served, edit: null } })
+	);
 	await page.clock.install();
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
@@ -110,7 +112,9 @@ async function select(page: Page) {
 
 test('the first reveal does not play when motion is reduced', async ({ page }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: dataset }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: dataset, edit: null } })
+	);
 	await page.clock.install();
 	await page.goto('/mapping', { waitUntil: 'commit' });
 	await page.clock.pauseAt(new Date(Date.now() + 60_000));
@@ -130,7 +134,9 @@ for (const touched of [false, true]) {
 		page
 	}) => {
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		await onCall(page, 'loadDataset', (route) => route.fulfill({ json: dataset }));
+		await onCall(page, 'loadDataset', (route) =>
+			route.fulfill({ json: { value: dataset, edit: null } })
+		);
 		await page.clock.install();
 		await page.goto('/mapping', { waitUntil: 'commit' });
 		await page.clock.pauseAt(new Date(Date.now() + 60_000));

@@ -8,10 +8,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded_legacy_fixture, Db};
 use wobble_core::handle::{App, Response};
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 use crate::common::http::request;
 use crate::common::{remove_database, temp_db_path};
@@ -88,10 +88,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         reply
     };
 
-    record("GET", "/api/worksite/counts", None, None);
-    record("GET", "/api/worksite", Some(&worksite_id), None);
-    record("POST", "/api/worksite", None, Some(json!({})));
-    record("GET", "/api/dataset", Some(&worksite_id), None);
     record("GET", "/api/settings", None, None);
     record(
         "PUT",
@@ -113,7 +109,6 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
         None,
         Some(json!({ "force": false })),
     );
-    record("GET", "/api/runtime", None, None);
     record("GET", "/api/data-file", None, None);
     record("GET", "/api/sync/status", Some(&worksite_id), None);
     record("GET", "/api/sync/account", None, None);
@@ -169,8 +164,8 @@ fn capture_refusals() -> Vec<ResponseFixture> {
     drop(db);
     let app = App::locked(&db_path);
 
-    let resp = app.handle(&request("GET", "/api/dataset", None, None), &ids);
-    keep("GET", "/api/dataset", Value::Null, 423, resp);
+    let resp = app.handle(&request("GET", "/api/settings", None, None), &ids);
+    keep("GET", "/api/settings", Value::Null, 423, resp);
 
     let passphrase = "synthetic contract passphrase";
     let body = json!({ "passphrase": passphrase, "confirm": passphrase });

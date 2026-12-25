@@ -5,11 +5,15 @@ import type { AddLanguage } from './AddLanguage.ts';
 import type { Agitation } from './Agitation.ts';
 import type { ChangeView } from './ChangeView.ts';
 import type { ChangeWorkers } from './ChangeWorkers.ts';
+import type { ChangeWorksite } from './ChangeWorksite.ts';
+import type { ChooseWorksite } from './ChooseWorksite.ts';
 import type { ConfigurationPreview } from './ConfigurationPreview.ts';
 import type { ConfigurationPreviewAbbreviation } from './ConfigurationPreviewAbbreviation.ts';
 import type { ConfigurationProposal } from './ConfigurationProposal.ts';
 import type { CreateView } from './CreateView.ts';
 import type { CreateWorker } from './CreateWorker.ts';
+import type { CreateWorksite } from './CreateWorksite.ts';
+import type { DatasetReply } from './DatasetReply.ts';
 import type { DeleteDraft } from './DeleteDraft.ts';
 import type { DeleteView } from './DeleteView.ts';
 import type { DeleteWorker } from './DeleteWorker.ts';
@@ -22,6 +26,7 @@ import type { MergePreview } from './MergePreview.ts';
 import type { MergeWorkers } from './MergeWorkers.ts';
 import type { PreviewMerge } from './PreviewMerge.ts';
 import type { ReadDraft } from './ReadDraft.ts';
+import type { RuntimeReply } from './RuntimeReply.ts';
 import type { SaveAgitations } from './SaveAgitations.ts';
 import type { SaveAttributes } from './SaveAttributes.ts';
 import type { SaveConfiguration } from './SaveConfiguration.ts';
@@ -34,8 +39,24 @@ import type { Undone } from './Undone.ts';
 import type { Worker } from './Worker.ts';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition.ts';
 import type { WorkerDraft } from './WorkerDraft.ts';
+import type { Worksite } from './Worksite.ts';
+import type { WorksiteCount } from './WorksiteCount.ts';
 
 export const core = {
+	loadDataset: (input: null, options?: CallOptions) =>
+		call<DatasetReply>('loadDataset', input, options),
+	countWorkers: (input: null, options?: CallOptions) =>
+		call<Array<WorksiteCount>>('countWorkers', input, options),
+	createWorksite: (input: CreateWorksite | null, options?: CallOptions) =>
+		call<Worksite>('createWorksite', input, options),
+	chooseWorksite: (input: ChooseWorksite, options?: CallOptions) =>
+		call<Worksite>('chooseWorksite', input, options),
+	changeWorksite: (input: ChangeWorksite, options?: CallOptions) =>
+		save<Worksite>('changeWorksite', input, options),
+	deleteWorksite: (input: null, options?: CallOptions) =>
+		call<Worksite | null>('deleteWorksite', input, options),
+	readRuntime: (input: null, options?: CallOptions) =>
+		call<RuntimeReply>('readRuntime', input, options),
 	listAgitations: (input: null, options?: CallOptions) =>
 		call<Array<Agitation>>('listAgitations', input, options),
 	addAgitation: (input: AddAgitation, options?: CallOptions) =>

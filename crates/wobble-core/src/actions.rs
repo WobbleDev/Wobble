@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::handlers::{
-    attributes, configuration, drafts, undo, views, vocabulary, worker_merge, workers,
+    attributes, configuration, datasets, drafts, runtime, undo, views, vocabulary, worker_merge,
+    workers, worksite,
 };
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
@@ -16,11 +17,18 @@ use crate::{edits, Error};
 
 /// Every action, once. How it is listed decides what Sync does around it:
 /// - `read` changes nothing.
-/// - `save` edits the Worksite inside [`edits::save_value`], so Undo and Sync both get it.
+/// - `save` edits the Worksite inside [`edits::save`], so Undo and Sync both get it.
 /// - `change` writes in its own transaction (Undo itself, a new Worksite, settings, a backup).
 ///   It runs without a Worksite too, so one that needs it refuses for itself.
 /// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
 fn actions(a: &mut impl Actions) {
+    a.read("loadDataset", datasets::load_dataset);
+    a.read("countWorkers", worksite::count_workers);
+    a.change("createWorksite", worksite::create_worksite);
+    a.change("chooseWorksite", worksite::choose_worksite);
+    a.save("changeWorksite", worksite::change_worksite);
+    a.replace("deleteWorksite", worksite::delete_worksite);
+    a.read("readRuntime", runtime::read_runtime);
     a.read("listAgitations", vocabulary::list_agitations);
     a.save("addAgitation", vocabulary::add_agitation);
     a.save("saveAgitations", vocabulary::save_agitations);
@@ -80,8 +88,6 @@ pub(crate) trait Actions {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
-    // The first replace action takes its `allow` out.
-    #[allow(dead_code)]
     fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
 }
 
@@ -96,7 +102,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// The Active Worksite, or the refusal of a call that has none.
+    /// The Worksite this works on, for an action that cannot do without one.
     pub(crate) fn active(&self) -> Answer<&Worksite> {
         self.worksite
             .as_ref()
@@ -189,8 +195,9 @@ pub enum Effect {
 pub fn route_effect(method: &str, path: &str) -> Effect {
     match (method, path) {
         ("POST", "/api/boot-unlock" | "/api/boot-create") => Effect::Unlocks,
-        ("POST", "/api/restore" | "/api/boot-change-passphrase" | "/api/erase")
-        | ("DELETE", "/api/worksite") => Effect::ReplacesData,
+        ("POST", "/api/restore" | "/api/boot-change-passphrase" | "/api/erase") => {
+            Effect::ReplacesData
+        }
         ("GET", _) => Effect::Read,
         _ => Effect::Save,
     }
@@ -335,7 +342,7 @@ impl Actions for Dispatch<'_> {
         let done = self.context(false).and_then(|ctx| {
             ctx.active()?;
             let input = self.input()?;
-            edits::save_value(ctx.db, &ctx.locale, || run(&ctx, input))
+            edits::save(ctx.db, &ctx.locale, || run(&ctx, input))
         });
         self.reply = Some(answer(done));
     }

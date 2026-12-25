@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use http::{Request, Response};
+use wobble_core::actions::Reply;
 use wobble_core::handle::{App, Request as ForwardedRequest, Response as ForwardedResponse};
 use wobble_core::id::{CounterId, IdSource, RandomId};
 use wobble_core::key::BOOT_STATUS_PATH;
@@ -240,12 +241,12 @@ fn serve_action(app: &App, request: &ForwardedRequest, ids: &ShimIds) -> Respons
         call["worksite"] = id.as_str().into();
     }
     let reply = app.call_json(&call.to_string(), ids);
-    let status = if reply["code"] == "unknown_action" {
-        501
-    } else {
-        200
+    let status = match &reply {
+        Reply::Failed(failure) if failure.code == "unknown_action" => 501,
+        _ => 200,
     };
-    json_response(status, &reply.to_string())
+    let body = serde_json::to_string(&reply).expect("a reply serializes");
+    json_response(status, &body)
 }
 
 /// Answers from the in-memory core the request names, or drops it.
@@ -467,8 +468,14 @@ mod tests {
     fn two_tests_at_once_never_see_each_others_workers() {
         let cores = &mut Cores::Memory(HashMap::new());
         for name in ["first", "second"] {
-            let (status, _) = ask(cores, Some(name), "POST", "/api/worksite", "");
-            assert_eq!(status, 201);
+            let (status, _) = ask(
+                cores,
+                Some(name),
+                "POST",
+                "/call",
+                r#"{"action":"createWorksite","input":null}"#,
+            );
+            assert_eq!(status, 200);
         }
         for (name, worker) in [("first", "Ada Lovelace"), ("second", "Grace Hopper")] {
             let body = format!(r#"{{"action":"createWorker","input":{{"name":"{worker}"}}}}"#);
@@ -477,17 +484,41 @@ mod tests {
             assert!(reply.contains(r#""value""#), "{reply}");
         }
 
-        let (_, first) = ask(cores, Some("first"), "GET", "/api/dataset", "");
+        let (_, first) = ask(
+            cores,
+            Some("first"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(first.contains("Ada Lovelace") && !first.contains("Grace Hopper"));
-        let (_, second) = ask(cores, Some("second"), "GET", "/api/dataset", "");
+        let (_, second) = ask(
+            cores,
+            Some("second"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(second.contains("Grace Hopper") && !second.contains("Ada Lovelace"));
 
         // A dropped database starts again empty, and the other keeps its data.
         let (status, _) = ask(cores, Some("first"), "DELETE", DATABASE_PATH, "");
         assert_eq!(status, 200);
-        let (_, first) = ask(cores, Some("first"), "GET", "/api/dataset", "");
+        let (_, first) = ask(
+            cores,
+            Some("first"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(!first.contains("Ada Lovelace"));
-        let (_, second) = ask(cores, Some("second"), "GET", "/api/dataset", "");
+        let (_, second) = ask(
+            cores,
+            Some("second"),
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert!(second.contains("Grace Hopper"));
     }
 
@@ -497,7 +528,13 @@ mod tests {
         let (status, boot) = ask(cores, Some("only"), "GET", "/api/boot-status", "");
         assert_eq!(status, 200);
         assert!(boot.contains(r#""state":"open""#) && boot.contains(r#""encrypted":true"#));
-        let (status, _) = ask(cores, None, "GET", "/api/dataset", "");
+        let (status, _) = ask(
+            cores,
+            None,
+            "POST",
+            "/call",
+            r#"{"action":"loadDataset","input":null}"#,
+        );
         assert_eq!(status, 400);
     }
 

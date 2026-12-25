@@ -1,10 +1,9 @@
-//! Active Worksite for a request: reads the x-wobble-worksite header and provides the no-worksite reply.
+//! Active Worksite for a request: reads the x-wobble-worksite header.
 
 use rusqlite::Connection;
-use serde_json::json;
 
 use crate::error::Result;
-use crate::handle::{Request, Response};
+use crate::handle::Request;
 use crate::schema::Worksite;
 use crate::worksite_persistence::{find_worksite, resolve_active_worksite};
 
@@ -24,15 +23,6 @@ pub fn request_locale(request: &Request) -> &str {
         .map(|(_, value)| value.trim())
         .filter(|value| !value.is_empty())
         .unwrap_or("en")
-}
-
-/// The one reply for a request that needs an Active Worksite and has none.
-pub fn no_active_worksite_response() -> Response {
-    Response {
-        status: 409,
-        body: json!({ "message": "There is no Active Worksite." }),
-        headers: Vec::new(),
-    }
 }
 
 /// The Active Worksite a request names, read from its explicit header. A request
@@ -164,20 +154,19 @@ mod tests {
         request.method = "DELETE".to_owned();
         assert_eq!(resolve_request_worksite(db.conn(), &request).unwrap(), None);
 
-        let response = crate::handlers::worksite::delete_worksite_route(&db, &request).unwrap();
-        assert_eq!(response.status, 409);
-        assert_eq!(list_worksites(db.conn()).unwrap(), survivors);
-    }
-
-    #[test]
-    fn the_no_active_worksite_reply_is_the_shared_409() {
-        let response = no_active_worksite_response();
-
-        assert_eq!(response.status, 409);
-        assert_eq!(
-            response.body,
-            json!({ "message": "There is no Active Worksite." })
+        let reply = crate::actions::call(
+            &db,
+            crate::actions::Call {
+                action: "deleteWorksite".to_owned(),
+                input: serde_json::Value::Null,
+                worksite: Some(second.id.clone()),
+                locale: None,
+            },
+            &ids,
         );
-        assert!(response.headers.is_empty());
+        assert!(
+            matches!(reply, crate::actions::Reply::Failed(failure) if failure.code == "no_active_worksite")
+        );
+        assert_eq!(list_worksites(db.conn()).unwrap(), survivors);
     }
 }

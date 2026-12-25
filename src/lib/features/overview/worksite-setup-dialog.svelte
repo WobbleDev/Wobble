@@ -10,7 +10,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
-	import { saveWorksiteName } from '#lib/client/configuration-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import type { Worksite } from '#lib/domain-vocabulary.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { replaceCurrentUrl } from '#lib/shared/app/navigation.ts';
@@ -36,7 +36,7 @@
 	async function saveName() {
 		const name = worksiteName.trim();
 		if (name) {
-			await saveWorksiteName(name);
+			await core.changeWorksite({ name });
 			await activeWorksite.refresh();
 		}
 	}

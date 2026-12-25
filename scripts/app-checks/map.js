@@ -47,7 +47,7 @@ export async function page(check, config) {
 
 	async function seed() {
 		await api('createData', { passphrase, confirm: passphrase });
-		const { worksite } = await api('createWorksite', {});
+		const worksite = await api('createWorksite');
 		const definitions = [
 			['department', 'Department', ['Front of House', 'Back of House', 'Dock']],
 			['role', 'Role', ['Lead', 'Crew']]

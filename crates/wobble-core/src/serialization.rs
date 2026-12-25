@@ -761,21 +761,6 @@ pub fn is_language_ids(value: &Value) -> bool {
         && has_unique_values(ids)
 }
 
-/// `isCommitteeGoal`: a whole number of workers per Leader, 1 to 100.
-/// JS `Number.isInteger` accepts integer-valued floats, so `5.0` and `1e2`
-/// pass here too; NaN and infinity are rejected by `is_finite`.
-pub fn is_committee_goal(value: &Value) -> bool {
-    match value.as_i64() {
-        Some(target) => (COMMITTEE_GOAL_MINIMUM..=COMMITTEE_GOAL_MAXIMUM).contains(&target),
-        None => value.as_f64().is_some_and(|target| {
-            target.is_finite()
-                && target.fract() == 0.0
-                && target >= COMMITTEE_GOAL_MINIMUM as f64
-                && target <= COMMITTEE_GOAL_MAXIMUM as f64
-        }),
-    }
-}
-
 /// `isWorkerEmail`: an address-shaped string, so an obvious non-address never reaches
 /// the database. The rule is deliberately shallow — one `@`, something either side of
 /// it, and a dotted domain — because the core's job is to refuse what is plainly not an

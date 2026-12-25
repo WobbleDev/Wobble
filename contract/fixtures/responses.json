@@ -1,106 +1,6 @@
 [
   {
     "method": "GET",
-    "path": "/api/worksite/counts",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "counts": [
-        {
-          "workers": 0,
-          "worksiteId": "00000000-0000-4000-8000-000000000001"
-        }
-      ]
-    }
-  },
-  {
-    "method": "GET",
-    "path": "/api/worksite",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "worksite": {
-        "committeeGoal": 5,
-        "id": "00000000-0000-4000-8000-000000000001",
-        "name": "My Worksite"
-      }
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/worksite",
-    "requestBody": {},
-    "status": 201,
-    "body": {
-      "worksite": {
-        "committeeGoal": 5,
-        "id": "00000000-0000-4000-8000-000000000005",
-        "name": "My Worksite 2"
-      }
-    }
-  },
-  {
-    "method": "GET",
-    "path": "/api/dataset",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "agitations": [],
-      "attributes": [
-        {
-          "id": "00000000-0000-4000-8000-000000000002",
-          "kind": "category",
-          "name": "Department",
-          "options": []
-        },
-        {
-          "id": "00000000-0000-4000-8000-000000000003",
-          "kind": "category",
-          "name": "Role",
-          "options": []
-        },
-        {
-          "id": "00000000-0000-4000-8000-000000000004",
-          "kind": "tag",
-          "name": "Shifts",
-          "options": []
-        }
-      ],
-      "languages": [],
-      "settings": {
-        "colorBlindAssessments": false,
-        "dateFormat": "system",
-        "density": "standard",
-        "increaseContrast": false,
-        "language": "system",
-        "reduceMotion": "system",
-        "rememberWindow": true,
-        "textSize": "100",
-        "theme": "system",
-        "timeFormat": "system"
-      },
-      "workers": [],
-      "worksite": {
-        "committeeGoal": 5,
-        "id": "00000000-0000-4000-8000-000000000001",
-        "name": "My Worksite"
-      },
-      "worksites": [
-        {
-          "committeeGoal": 5,
-          "id": "00000000-0000-4000-8000-000000000001",
-          "name": "My Worksite"
-        },
-        {
-          "committeeGoal": 5,
-          "id": "00000000-0000-4000-8000-000000000005",
-          "name": "My Worksite 2"
-        }
-      ]
-    }
-  },
-  {
-    "method": "GET",
     "path": "/api/settings",
     "requestBody": null,
     "status": 200,
@@ -214,18 +114,6 @@
   },
   {
     "method": "GET",
-    "path": "/api/runtime",
-    "requestBody": null,
-    "status": 200,
-    "body": {
-      "appVersion": "0.0.1",
-      "build": "wobble-core 0.0.1 (debug)",
-      "platform": "macOS · Apple silicon",
-      "schemaVersion": 31
-    }
-  },
-  {
-    "method": "GET",
     "path": "/api/data-file",
     "requestBody": null,
     "status": 200,
@@ -281,13 +169,6 @@
           "mode": "off",
           "pendingRequests": 0,
           "worksiteId": "00000000-0000-4000-8000-000000000001"
-        },
-        {
-          "activeCount": 0,
-          "lifecycleState": "active",
-          "mode": "off",
-          "pendingRequests": 0,
-          "worksiteId": "00000000-0000-4000-8000-000000000005"
         }
       ]
     }
@@ -305,7 +186,7 @@
   },
   {
     "method": "GET",
-    "path": "/api/dataset",
+    "path": "/api/settings",
     "requestBody": null,
     "status": 423,
     "body": {

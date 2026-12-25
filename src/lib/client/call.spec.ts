@@ -79,4 +79,25 @@ describe('an action', () => {
 		invoke.mockResolvedValueOnce({ message: 'No.' });
 		await expect(core.listLanguages(null)).rejects.toThrow('invalid response');
 	});
+
+	it('sends an explicit worksite override without touching stored selection', async () => {
+		const storage = {
+			getItem: vi.fn(() => 'ws-stored'),
+			setItem: vi.fn(),
+			removeItem: vi.fn()
+		};
+		vi.stubGlobal('localStorage', storage);
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(jsonResponse({ value: [], edit: null }))
+			.mockResolvedValueOnce(jsonResponse({ value: [], edit: null }));
+		vi.stubGlobal('fetch', fetchMock);
+
+		await core.listLanguages(null, { worksite: 'ws-other' });
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body).worksite).toBe('ws-other');
+
+		await core.listLanguages(null, { worksite: null });
+		expect(JSON.parse(fetchMock.mock.calls[1][1].body).worksite).toBeNull();
+		expect(storage.setItem).not.toHaveBeenCalled();
+	});
 });

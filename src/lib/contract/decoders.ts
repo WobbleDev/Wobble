@@ -1,12 +1,6 @@
-import {
-	decodeDataFile,
-	decodeSafetyCopyPath,
-	decodeSettings,
-	decodeWorksiteId
-} from '#lib/client/api-decode.ts';
+import { decodeDataFile, decodeSafetyCopyPath, decodeSettings } from '#lib/client/api-decode.ts';
 import { decodeAutoBackupStatus } from '#lib/client/auto-backup-api.ts';
 import { decodeBootStatus } from '#lib/client/boot-api.ts';
-import { decodeWorksiteDataset } from '#lib/client/dataset-api.ts';
 import { decodeSyncAccount, decodeSyncReply, decodeSyncStatus } from '#lib/client/sync-api.ts';
 
 type Decoder = (body: unknown, requestBody: unknown) => unknown;
@@ -21,11 +15,9 @@ const decoders: Record<string, Decoder> = {
 	'PUT /api/auto-backup': decodeAutoBackupStatus,
 	'POST /api/auto-backup/run': decodeAutoBackupStatus,
 	'GET /api/boot-status': (body) => decodeBootStatus(body),
-	'GET /api/dataset': (body) => decodeWorksiteDataset(body),
 	'GET /api/settings': (body) => decodeSettings(body),
 	'PUT /api/settings': (body) => decodeSettings(body),
 	'DELETE /api/settings': (body) => decodeSettings(body),
-	'POST /api/worksite': (body) => decodeWorksiteId(body),
 	'GET /api/data-file': (body) => decodeDataFile(body),
 	'GET /api/sync/status': (body) => decodeSyncStatus(body),
 	'GET /api/sync/account': (body) => decodeSyncAccount(body),

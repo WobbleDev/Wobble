@@ -115,7 +115,7 @@ pub(crate) fn post_backup_keyed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::router::dispatch;
+    use crate::actions::fixtures::dispatch;
     use crate::test_support::{request, seeded};
     use crate::worksite_persistence::list_worksites;
 

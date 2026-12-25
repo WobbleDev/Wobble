@@ -57,12 +57,12 @@ describe('sendApiRequest', () => {
 		initApiTransport('tauri');
 		invoke.mockResolvedValue({ status: 200, headers: [], body: { settings: {} } });
 
-		// The dataset load passes `{ cache: 'no-store' }` and nothing else.
-		const response = await sendApiRequest('/api/dataset', { cache: 'no-store' });
+		// The settings load passes `{ cache: 'no-store' }` and nothing else.
+		const response = await sendApiRequest('/api/settings', { cache: 'no-store' });
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'GET',
-			path: '/api/dataset',
+			path: '/api/settings',
 			query: '',
 			headers: [],
 			body: null
@@ -81,8 +81,8 @@ describe('initApiTransport', () => {
 		initApiTransport();
 
 		expect(isTauriTransport()).toBe(false);
-		await expect(sendApiRequest('/api/dataset', {})).resolves.toBe(response);
-		expect(fetchMock).toHaveBeenCalledWith('/api/dataset', {});
+		await expect(sendApiRequest('/api/settings', {})).resolves.toBe(response);
+		expect(fetchMock).toHaveBeenCalledWith('/api/settings', {});
 		expect(invoke).not.toHaveBeenCalled();
 	});
 
@@ -92,11 +92,11 @@ describe('initApiTransport', () => {
 
 		initApiTransport();
 		expect(isTauriTransport()).toBe(true);
-		await sendApiRequest('/api/dataset', {});
+		await sendApiRequest('/api/settings', {});
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'GET',
-			path: '/api/dataset',
+			path: '/api/settings',
 			query: '',
 			headers: [],
 			body: null
