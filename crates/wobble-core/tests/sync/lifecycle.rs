@@ -339,14 +339,7 @@ fn b5_restored_backup_rehydrates_when_sync_is_enabled_again() {
         worksite_sync_status(conn, &ws).unwrap(),
         (SyncMode::AlwaysAvailableDropbox, LifecycleState::Active)
     );
-    let blob: Vec<u8> = conn
-        .query_row(
-            "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-            params![ws],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let raw = WorksiteCrdt::from_bytes(&blob)
+    let raw = load_crdt(conn, &ws)
         .unwrap()
         .extract_raw_state()
         .unwrap();

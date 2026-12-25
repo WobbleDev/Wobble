@@ -361,6 +361,7 @@ impl<H: Host> Worker<H> {
                 }
             result=&mut catchup=>{result?;}
         }
+        self.fold();
         let current = self.site()?;
         if current.epoch != site.epoch
             || current.dropbox_shared_folder_id != site.dropbox_shared_folder_id
@@ -370,9 +371,17 @@ impl<H: Host> Worker<H> {
         loop {
             tokio::select! {
                 event=&mut listener=>return event,
-                _=ticks.tick()=>self.flush(false).await?,
+                _=ticks.tick()=>{
+                    self.flush(false).await?;
+                    self.fold();
+                }
             }
         }
+    }
+    /// Between passes, so that edits rarely pay for it. A failure leaves the changes stored,
+    /// and the edit that reaches the limit reports it.
+    fn fold(&self) {
+        let _ = self.host.with_db(|db| fold_sync_changes(db, &self.ws));
     }
     fn cursor(&self, site: &SyncedWorksite, cursor: Option<&str>) -> Result<()> {
         if site.mode == SyncMode::AlwaysAvailableDropbox {

@@ -175,8 +175,8 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool
     Ok(retry.applied)
 }
 
-/// The Sync document, kept open while several deltas apply in one transaction. Writing it out
-/// takes far longer than importing a delta, so it is written once, by `save`.
+/// The Sync document, kept open while several deltas apply in one transaction, so that it is
+/// loaded once. `save` stores what was applied.
 #[derive(Default)]
 struct OpenDoc {
     /// None until needed, and again after an import that did not end in an applied delta.
@@ -200,11 +200,14 @@ impl OpenDoc {
 
     fn save(&mut self, conn: &Connection, worksite_id: &str) -> Result<()> {
         if !self.unsaved.is_empty() {
+            // It holds them all already, unless it was dropped.
             let crdt = self.take(conn, worksite_id)?;
-            conn.execute(
-                "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
-                params![crdt.export_full_snapshot()?, worksite_id],
-            )?;
+            for delta in &self.unsaved {
+                add_change(conn, worksite_id, delta)?;
+            }
+            if changes_reach(conn, worksite_id, FOLD_AT_ONCE)? {
+                store_crdt(conn, worksite_id, &crdt)?;
+            }
             self.unsaved.clear();
         }
         // Whatever comes next may write it too.
@@ -552,12 +555,7 @@ pub fn export_joiner_bootstrap_snapshot(
     conn: &Connection,
     worksite_id: &str,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
-    let crdt_blob: Vec<u8> = conn.query_row(
-        "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-        params![worksite_id],
-        |r| r.get(0),
-    )?;
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
+    let crdt = load_crdt(conn, worksite_id)?;
     let shallow_raw = crdt.export_shallow_bootstrap_snapshot()?;
     let shallow_zstd = zstd::bulk::compress(&shallow_raw, 3)
         .map_err(|e| Error::Message(format!("Failed to zstd-compress shallow snapshot: {e}")))?;
@@ -781,11 +779,10 @@ pub fn try_compact_local_history_at_f_ack(
         return Ok(false);
     };
     conn.execute(
-        "UPDATE sync_worksite_state \
-         SET crdt_doc_blob = ?1, last_compacted_frontier = ?2 \
-         WHERE worksite_id = ?3",
-        params![compacted, f_ack.encode(), worksite_id],
+        "UPDATE sync_worksite_state SET last_compacted_frontier = ?1 WHERE worksite_id = ?2",
+        params![f_ack.encode(), worksite_id],
     )?;
+    replace_document(conn, worksite_id, &compacted)?;
     Ok(true)
 }
 
@@ -874,10 +871,7 @@ fn apply_snapshot(
             }
         }
         project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?)?)?;
-        conn.execute(
-            "UPDATE sync_worksite_state SET crdt_doc_blob=?2 WHERE worksite_id=?1",
-            params![ws, incoming.export_full_snapshot()?],
-        )?;
+        store_crdt(conn, ws, &incoming)?;
     }
     record_seen(conn, ws, &hash)?;
     note_snapshot(conn, ws, &hash)?;

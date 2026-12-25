@@ -108,16 +108,7 @@ impl Peer {
     }
 
     pub fn crdt(&self) -> WorksiteCrdt {
-        let blob: Vec<u8> = self
-            .db
-            .conn()
-            .query_row(
-                "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-                params![self.ws],
-                |r| r.get(0),
-            )
-            .unwrap();
-        WorksiteCrdt::from_bytes(&blob).unwrap()
+        load_crdt(self.db.conn(), &self.ws).unwrap()
     }
 
     pub fn capture(&self, mutate: impl FnOnce(&WorksiteCrdt) -> wobble_core::Result<()>) {
@@ -164,12 +155,10 @@ pub fn pair_after(prepare: impl FnOnce(&Peer)) -> (Peer, Peer) {
         .add_peer(b.identity.peer_record(None, None, None))
         .unwrap();
     update_member_registry(a.db.conn(), &a.ws, &registry).unwrap();
-    let snapshot =
-        a.db.conn()
-            .query_row("SELECT crdt_doc_blob FROM sync_worksite_state", [], |r| {
-                r.get::<_, Vec<u8>>(0)
-            })
-            .unwrap();
+    let snapshot = load_crdt(a.db.conn(), &a.ws)
+        .unwrap()
+        .export_full_snapshot()
+        .unwrap();
     bootstrap_joined_worksite(
         b.db.conn(),
         &b.ws,

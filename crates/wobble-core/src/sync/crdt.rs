@@ -294,6 +294,11 @@ impl WorksiteCrdt {
         Ok(Self { doc })
     }
 
+    /// The id this document writes under from here on.
+    pub(crate) fn set_peer_id(&self, peer_id: PeerID) -> Result<()> {
+        self.doc.set_peer_id(peer_id).map_err(map_err)
+    }
+
     pub fn peer_id(&self) -> PeerID {
         self.doc.peer_id()
     }
