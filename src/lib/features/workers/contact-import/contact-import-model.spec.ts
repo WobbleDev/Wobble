@@ -9,7 +9,8 @@ import {
 } from './contact-import-model.svelte.ts';
 
 function file(text: string, name = 'workers.csv') {
-	return { name, text: async () => text };
+	const bytes = new TextEncoder().encode(text);
+	return { name, arrayBuffer: async () => bytes.buffer };
 }
 
 const attribute = { id: 'a1', name: 'A1', kind: 'tag' as const, answers: [] };
@@ -113,11 +114,11 @@ describe('the contact import', () => {
 	});
 
 	it('invalidates late file reads on replacement, reset, close, or Worksite change', async () => {
-		let resolveFirst!: (value: string) => void;
+		let resolveFirst!: (value: ArrayBuffer) => void;
 		const slowFile = {
 			name: 'slow.csv',
-			text: () =>
-				new Promise<string>((resolve) => {
+			arrayBuffer: () =>
+				new Promise<ArrayBuffer>((resolve) => {
 					resolveFirst = resolve;
 				})
 		};
@@ -126,7 +127,7 @@ describe('the contact import', () => {
 		expect(model.reading).toBe(true);
 
 		model.cancelPendingRead();
-		resolveFirst(csv);
+		resolveFirst(new TextEncoder().encode(csv).buffer);
 		expect(await pending).toBe(false);
 		expect(model.stage).toBe('upload');
 		expect(model.hasFile).toBe(false);
@@ -321,6 +322,57 @@ describe('the contact import', () => {
 		await model.chooseFile(file('Name,Phone\n'));
 		expect(model.error).toEqual({ code: 'empty' });
 		expect(model.stage).toBe('upload');
+	});
+
+	it('refuses a Windows-1252 file with accents and never imports replacement characters', async () => {
+		const model = createContactImport(host());
+		const csvText = 'Name,Email\nRené Example,rene@example.com\nSofía Example,sofia@example.com\n';
+		const win1252Bytes = Uint8Array.from(csvText, (char) => char.charCodeAt(0));
+		const win1252File = new File([win1252Bytes], 'workers.csv', { type: 'text/csv' });
+
+		expect(await model.chooseFile(win1252File)).toBe(false);
+		expect(model.error).toEqual({ code: 'not_utf8' });
+		expect(model.stage).toBe('upload');
+		expect(model.hasFile).toBe(false);
+		expect(model.rows.some((row) => row.name.includes('\uFFFD'))).toBe(false);
+	});
+
+	it('refuses a UTF-8 file that already contains a replacement character', async () => {
+		const model = createContactImport(host());
+		const mangled = new File(['Name,Email\nRen\uFFFD Example,rene@example.com\n'], 'workers.csv', {
+			type: 'text/csv'
+		});
+
+		expect(await model.chooseFile(mangled)).toBe(false);
+		expect(model.error).toEqual({ code: 'not_utf8' });
+		expect(model.stage).toBe('upload');
+		expect(model.hasFile).toBe(false);
+	});
+
+	it('imports UTF-8 files with and without a byte order mark with accents intact', async () => {
+		const csvText = 'Name,Email\nRené Example,rene@example.com\nSofía Example,sofia@example.com\n';
+		const utf8Bytes = new TextEncoder().encode(csvText);
+		const bomBytes = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8Bytes]);
+
+		for (const bytes of [utf8Bytes, bomBytes]) {
+			const h = host();
+			const model = createContactImport(h);
+			const csvFile = new File([bytes], 'workers.csv', { type: 'text/csv' });
+
+			expect(await model.chooseFile(csvFile)).toBe(true);
+			expect(model.error).toBeNull();
+			expect(model.stage).toBe('mapping');
+			expect(model.headers).toEqual(['Name', 'Email']);
+			expect(model.reviewRows()).toBe(true);
+			expect(await model.commit()).toBe(true);
+			expect(h.importRows).toHaveBeenCalledWith(
+				[
+					{ row: 2, name: 'René Example', email: 'rene@example.com', phone: '' },
+					{ row: 3, name: 'Sofía Example', email: 'sofia@example.com', phone: '' }
+				],
+				['a1']
+			);
+		}
 	});
 
 	describe('mapping helpers', () => {

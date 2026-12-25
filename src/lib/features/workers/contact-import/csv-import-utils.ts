@@ -19,7 +19,7 @@ export type ContactCsvColumns = {
 };
 
 /** Why a CSV could not be read; the dialog words it, never the parser's text. */
-export type ContactCsvErrorCode = 'parse' | 'empty';
+export type ContactCsvErrorCode = 'parse' | 'empty' | 'not_utf8';
 
 export class ContactCsvError extends Error {
 	readonly code: ContactCsvErrorCode;
@@ -32,6 +32,23 @@ export class ContactCsvError extends Error {
 		this.code = code;
 		this.row = row;
 	}
+}
+
+/**
+ * Decodes raw CSV bytes strictly as UTF-8 and refuses invalid byte sequences
+ * or replacement characters so accented letters are never silently lost.
+ */
+export function decodeUtf8Csv(bytes: ArrayBuffer | Uint8Array): string {
+	let text: string;
+	try {
+		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+	} catch {
+		throw new ContactCsvError('not_utf8', 'The CSV file must be saved as UTF-8.');
+	}
+	if (text.includes('\uFFFD')) {
+		throw new ContactCsvError('not_utf8', 'The CSV file contains invalid characters.');
+	}
+	return text;
 }
 
 /**

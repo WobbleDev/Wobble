@@ -103,6 +103,8 @@
 				return m.workers_import_parse_error({ row: error.row });
 			case 'empty':
 				return m.workers_import_empty();
+			case 'not_utf8':
+				return m.workers_import_not_utf8();
 			case 'read_failed':
 				return m.workers_import_read_failed();
 			case 'stale_vocabulary':

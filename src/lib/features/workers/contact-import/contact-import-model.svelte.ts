@@ -22,6 +22,7 @@ import {
 import type { ExistingContact } from './duplicate-signals.ts';
 import {
 	ContactCsvError,
+	decodeUtf8Csv,
 	mapContactCsvRow,
 	parseContactCsv,
 	type ContactCsvColumns
@@ -62,9 +63,9 @@ export type PendingFileReplacement = {
 /** What went wrong, for the dialog to word. */
 export type ImportError =
 	| { code: 'parse'; row: number }
-	| { code: 'empty' | 'read_failed' | 'import_failed' | 'stale_vocabulary' };
+	| { code: 'empty' | 'not_utf8' | 'read_failed' | 'import_failed' | 'stale_vocabulary' };
 
-export type ContactImportFile = { name: string; text(): Promise<string> };
+export type ContactImportFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
 
 function isValidHeaderIndex(index: number | undefined, headerCount: number): boolean {
 	return index !== undefined && Number.isInteger(index) && index >= 0 && index < headerCount;
@@ -335,7 +336,9 @@ export function createContactImport(host: ContactImportHost) {
 		reading = true;
 		error = null;
 		try {
-			const parsed = await parseContactCsv(await file.text());
+			const text = decodeUtf8Csv(await file.arrayBuffer());
+			if (token !== readGeneration) return false;
+			const parsed = await parseContactCsv(text);
 			if (token !== readGeneration) return false;
 			// The vocabulary the review is read against, taken with the file.
 			const nextSnapshot = await host.snapshot();
@@ -358,9 +361,11 @@ export function createContactImport(host: ContactImportHost) {
 			error =
 				cause instanceof ContactCsvError && cause.code === 'parse'
 					? { code: 'parse', row: cause.row ?? 1 }
-					: cause instanceof ContactCsvError
-						? { code: 'empty' }
-						: { code: 'read_failed' };
+					: cause instanceof ContactCsvError && cause.code === 'not_utf8'
+						? { code: 'not_utf8' }
+						: cause instanceof ContactCsvError
+							? { code: 'empty' }
+							: { code: 'read_failed' };
 			return false;
 		} finally {
 			if (token === readGeneration) reading = false;

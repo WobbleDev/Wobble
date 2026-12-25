@@ -1,7 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { mapContactCsvRow, parseContactCsv, type ContactCsvColumns } from './csv-import-utils.ts';
+import {
+	ContactCsvError,
+	decodeUtf8Csv,
+	mapContactCsvRow,
+	parseContactCsv,
+	type ContactCsvColumns
+} from './csv-import-utils.ts';
 
 const columns: ContactCsvColumns = { name: 0, email: 1, phone: 2 };
+
+describe('decodeUtf8Csv', () => {
+	it('decodes UTF-8 bytes with and without a byte-order mark', () => {
+		const text = 'Name,Email\nRené Example,rene@example.com\n';
+		const utf8 = new TextEncoder().encode(text);
+		const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8]);
+
+		expect(decodeUtf8Csv(utf8)).toBe(text);
+		expect(decodeUtf8Csv(withBom)).toBe(text);
+	});
+
+	it('rejects non-UTF-8 bytes with a not_utf8 error', () => {
+		const win1252 = Uint8Array.from('Name\nRené Example\n', (char) => char.charCodeAt(0));
+		try {
+			decodeUtf8Csv(win1252);
+			expect.unreachable();
+		} catch (error) {
+			expect(error).toBeInstanceOf(ContactCsvError);
+			expect((error as ContactCsvError).code).toBe('not_utf8');
+		}
+	});
+
+	it('rejects UTF-8 bytes containing a replacement character', () => {
+		const mangled = new TextEncoder().encode('Name\nRen\uFFFD Example\n');
+		try {
+			decodeUtf8Csv(mangled);
+			expect.unreachable();
+		} catch (error) {
+			expect(error).toBeInstanceOf(ContactCsvError);
+			expect((error as ContactCsvError).code).toBe('not_utf8');
+		}
+	});
+});
 
 describe('parseContactCsv', () => {
 	it('reads the header row and the data rows', async () => {
