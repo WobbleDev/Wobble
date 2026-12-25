@@ -252,51 +252,35 @@ mod tests {
     }
 
     #[test]
-    fn suggest_abbreviations_follows_the_call_locale() {
-        let (db, ids) = seeded();
-        let worksite = resolve_active_worksite(db.conn(), None).unwrap();
-        let proposal = json!({
-            "attributes": [{
-                "id": "dept",
-                "name": "Department",
-                "kind": "category",
-                "options": [{ "id": "a", "value": "Departamento" }]
-            }],
-            "agitations": [],
-            "languages": []
-        });
+    fn a_suggestion_a_preview_and_a_save_abbreviate_in_the_language_of_the_call() {
+        for (locale, form) in [("en", "Departame…"), ("es", "Depto.")] {
+            let (db, ids) = seeded();
+            let mut input = json!({
+                "attributes": [{
+                    "id": "dept",
+                    "name": "Department",
+                    "kind": "category",
+                    "options": [{ "id": "a", "value": "Departamento" }]
+                }],
+                "agitations": [],
+                "languages": []
+            });
+            let answer = |action, input| match run(&db, &ids, action, None, Some(locale), input) {
+                Reply::Done { value, .. } => value,
+                Reply::Failed(failure) => panic!("{action}: {failure:?}"),
+            };
 
-        let en = run(
-            &db,
-            &ids,
-            "suggestAbbreviations",
-            worksite.as_ref().map(|w| w.id.as_str()),
-            Some("en"),
-            proposal.clone(),
-        );
-        let es = run(
-            &db,
-            &ids,
-            "suggestAbbreviations",
-            worksite.as_ref().map(|w| w.id.as_str()),
-            Some("es"),
-            proposal,
-        );
-
-        let en_form = match en {
-            Reply::Done { value, edit } => {
-                assert_eq!(edit, None);
-                value[0]["abbreviation"].as_str().unwrap().to_owned()
-            }
-            Reply::Failed(failure) => panic!("unexpected en failure: {failure:?}"),
-        };
-        let es_form = match es {
-            Reply::Done { value, edit } => {
-                assert_eq!(edit, None);
-                value[0]["abbreviation"].as_str().unwrap().to_owned()
-            }
-            Reply::Failed(failure) => panic!("unexpected es failure: {failure:?}"),
-        };
-        assert_ne!(en_form, es_form);
+            let suggested = answer("suggestAbbreviations", input.clone());
+            assert_eq!(suggested[0]["abbreviation"], form);
+            let preview = answer("previewConfiguration", input.clone());
+            assert_eq!(preview["abbreviations"][0]["abbreviation"], form);
+            let save = json!({
+                "attributes": input["attributes"].take(),
+                "base": preview["base"],
+                "resolutions": {}
+            });
+            let saved = answer("saveConfiguration", save);
+            assert_eq!(saved[0]["options"][0]["abbreviation"], form);
+        }
     }
 }
