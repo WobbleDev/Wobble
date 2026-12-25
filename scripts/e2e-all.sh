@@ -124,9 +124,11 @@ for suite in $suites; do
 			fi
 			start_shim "$db" "$suite_dir/server-$base.log"
 			echo "  -- isolated spec: $spec"
+			# Only this spec gives each worker a server of its own.
+			if [ "$base" = no-scroll-density ]; then spec_workers=2; else spec_workers=1; fi
 			set +e
 			# shellcheck disable=SC2086
-			WOBBLE_E2E_REUSE=1 WOBBLE_E2E_PORT=$port WOBBLE_E2E_SUITE=isolated WOBBLE_E2E_DB=$db npx playwright test $flaky_flag "$spec"
+			WOBBLE_E2E_WORKERS=${WOBBLE_E2E_WORKERS:-$spec_workers} WOBBLE_E2E_REUSE=1 WOBBLE_E2E_PORT=$port WOBBLE_E2E_SUITE=isolated WOBBLE_E2E_DB=$db npx playwright test $flaky_flag "$spec"
 			spec_status=$?
 			set -e
 			stop_shim
