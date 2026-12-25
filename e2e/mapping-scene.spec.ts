@@ -52,7 +52,9 @@ async function open(
 	viewport = fixture.viewport,
 	motion: 'reduce' | 'no-preference' = 'reduce'
 ) {
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: fixture.dataset }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: fixture.dataset, edit: null } })
+	);
 	await page.setViewportSize(viewport);
 	await page.emulateMedia({ colorScheme: 'light', reducedMotion: motion });
 	await page.goto(url);

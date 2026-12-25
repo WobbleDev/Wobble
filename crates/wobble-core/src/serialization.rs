@@ -761,21 +761,6 @@ pub fn is_language_ids(value: &Value) -> bool {
         && has_unique_values(ids)
 }
 
-/// `isCommitteeGoal`: a whole number of workers per Leader, 1 to 100.
-/// JS `Number.isInteger` accepts integer-valued floats, so `5.0` and `1e2`
-/// pass here too; NaN and infinity are rejected by `is_finite`.
-pub fn is_committee_goal(value: &Value) -> bool {
-    match value.as_i64() {
-        Some(target) => (COMMITTEE_GOAL_MINIMUM..=COMMITTEE_GOAL_MAXIMUM).contains(&target),
-        None => value.as_f64().is_some_and(|target| {
-            target.is_finite()
-                && target.fract() == 0.0
-                && target >= COMMITTEE_GOAL_MINIMUM as f64
-                && target <= COMMITTEE_GOAL_MAXIMUM as f64
-        }),
-    }
-}
-
 /// `isWorkerImportContacts`: a non-empty batch of named contacts, with a string
 /// email and phone when present. Extra keys are allowed — TS checks no key set.
 pub fn is_worker_import_contacts(value: &Value) -> bool {

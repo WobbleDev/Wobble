@@ -419,7 +419,7 @@ test('switching Worksite empties the panel', async ({ page, request }) => {
 	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();
 
 	const created = await call(request, 'createWorksite');
-	expect(created.status(), await created.text()).toBe(201);
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const other = ((await created.json()) as { worksite: { id: string; name: string } }).worksite;
 	await page.reload();
 	await appReady(page);

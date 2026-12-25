@@ -89,7 +89,7 @@ test('a new process locks existing data and exact credentials restore the same d
 		await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
 		expect((await storageCreated).status()).toBe(200);
 		const created = await call(app.request, 'createWorksite');
-		expect(created.status()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const renamed = await call(app.request, 'changeWorksite', { name: 'Private Worksite' });
 		expect(renamed.status()).toBe(200);
 		const before = await (await call(app.request, 'loadDataset')).json();

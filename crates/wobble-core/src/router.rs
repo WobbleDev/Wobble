@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 use crate::db::Db;
 use crate::handle::{Request, Response};
 use crate::handlers::{
-    attributes, auto_backup, backup, configuration, data, datasets, drafts, runtime, settings,
-    undo, views, worker_merge, workers, worksite,
+    attributes, auto_backup, backup, configuration, data, drafts, settings, undo, views,
+    worker_merge, workers,
 };
 use crate::id::IdSource;
 use crate::read_json_request::read_json_request;
@@ -30,7 +30,7 @@ pub(crate) fn dispatch_keyed(
     // The data controls replace or destroy what Undo would put back, so they end it first.
     if matches!(
         (request.method.as_str(), request.path.as_str()),
-        ("DELETE", "/api/worksite") | ("POST", "/api/restore") | ("POST", "/api/erase")
+        ("POST", "/api/restore") | ("POST", "/api/erase")
     ) {
         db.history().borrow_mut().clear();
     }
@@ -39,14 +39,6 @@ pub(crate) fn dispatch_keyed(
             Ok(crate::sync::api::dispatch(db, request, false, false)
                 .unwrap_or_else(|e| crate::sync::api::failure(e.code().unwrap_or("sync_invalid"))))
         }
-        ("GET", "/api/worksite/counts") => worksite::get_worksite_counts(db),
-        ("GET", "/api/worksite") => worksite::get_worksite(db, request),
-        ("POST", "/api/worksite") => worksite::post_worksite(db, request, id_source),
-        ("DELETE", "/api/worksite") => worksite::delete_worksite_route(db, request),
-        ("PUT", "/api/worksite") => edits::save(db, request_locale(request), || {
-            worksite::put_worksite(db, request)
-        }),
-        ("PUT", "/api/worksite/active") => worksite::put_active_worksite(db, request),
         ("PUT", "/api/attributes") => edits::save(db, request_locale(request), || {
             attributes::put_attributes(db, request, id_source)
         }),
@@ -67,12 +59,10 @@ pub(crate) fn dispatch_keyed(
             workers::post_batch(db, request, id_source)
         }),
         ("POST", "/api/undo") => undo::post_undo(db, request),
-        ("GET", "/api/dataset") => datasets::get_dataset(db, request),
         ("GET", "/api/views") => views::get_views(db, request),
         ("POST", "/api/views") => edits::save(db, request_locale(request), || {
             views::post_view(db, request, id_source)
         }),
-        ("GET", "/api/runtime") => runtime::get_runtime(db),
         ("GET", "/api/settings") => settings::get_settings(db),
         ("PUT", "/api/settings") => settings::put_settings(db, request),
         ("DELETE", "/api/settings") => settings::delete_settings(db),
@@ -184,7 +174,7 @@ pub(crate) fn read_payload(request: &Request) -> std::result::Result<Value, Resp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{first_worksite, request, seeded, HEADER};
+    use crate::test_support::{request, seeded};
 
     #[test]
     fn unported_routes_and_methods_stay_501() {
@@ -193,6 +183,9 @@ mod tests {
         for (method, path) in [
             ("GET", "/api/workers"),
             ("GET", "/api/attributes"),
+            ("GET", "/api/worksite"),
+            ("GET", "/api/dataset"),
+            ("GET", "/api/runtime"),
             ("DELETE", "/api/worksite/active"),
             ("PATCH", "/api/settings"),
             ("GET", "/api/settings/extra"),
@@ -202,19 +195,5 @@ mod tests {
             assert_eq!(response.body, json!({ "message": "Not implemented." }));
             assert!(response.headers.is_empty());
         }
-    }
-
-    #[test]
-    fn an_empty_worksite_header_behaves_like_no_header() {
-        let (db, ids) = seeded();
-        let first = first_worksite(&db);
-        dispatch(&db, &request("POST", "/api/worksite", None), &ids);
-
-        let mut empty_header = request("GET", "/api/worksite", None);
-        empty_header
-            .headers
-            .push((HEADER.to_owned(), String::new()));
-        let response = dispatch(&db, &empty_header, &ids);
-        assert_eq!(response.body["worksite"]["id"], json!(first));
     }
 }

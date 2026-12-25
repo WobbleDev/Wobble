@@ -6,7 +6,7 @@ import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition';
 import type { Worksite } from './Worksite';
 
 /**
- * Success body for `GET /api/dataset`: the whole worksite in one reply.
+ * Success body for `loadDataset`: the whole worksite in one reply.
  */
 export type DatasetReply = {
 	workers: Array<Worker>;

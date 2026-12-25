@@ -74,7 +74,7 @@ describe('ConfigurationDraftState', () => {
 
 	it('keeps the draft and shows the error when a save fails', async () => {
 		const { calls } = scriptFetch({
-			'PUT /api/worksite': () => {
+			'CALL changeWorksite': () => {
 				throw new Error('disk full');
 			}
 		});
@@ -90,13 +90,15 @@ describe('ConfigurationDraftState', () => {
 		// A failed save must not claim success; the error is announced by the bar instead.
 		expect(draft.saveAnnouncement).toBe('');
 		// The real client encoded the name the Rust core would have received.
-		expect(calls).toEqual([{ method: 'PUT', path: '/api/worksite', body: { name: 'Warehouse' } }]);
+		expect(calls).toEqual([
+			{ method: 'CALL', path: 'changeWorksite', body: { name: 'Warehouse' } }
+		]);
 	});
 
 	it('retries a failed save with the same payload and clears the error on success', async () => {
 		let attempts = 0;
 		const { calls } = scriptFetch({
-			'PUT /api/worksite': () => {
+			'CALL changeWorksite': () => {
 				attempts += 1;
 				if (attempts === 1) throw new Error('disk full');
 				return {};
@@ -109,8 +111,8 @@ describe('ConfigurationDraftState', () => {
 		await draft.saveAll();
 
 		expect(calls).toEqual([
-			{ method: 'PUT', path: '/api/worksite', body: { name: 'Warehouse' } },
-			{ method: 'PUT', path: '/api/worksite', body: { name: 'Warehouse' } }
+			{ method: 'CALL', path: 'changeWorksite', body: { name: 'Warehouse' } },
+			{ method: 'CALL', path: 'changeWorksite', body: { name: 'Warehouse' } }
 		]);
 		expect(draft.errorMessage).toBe('');
 		expect(draft.savedWorksiteName).toBe('Warehouse');
@@ -630,7 +632,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 describe('ConfigurationDraftState refresh after a save', () => {
 	it('asks for one refresh after a save of several parts', async () => {
 		scriptFetch({
-			'PUT /api/worksite': () => ({}),
+			'CALL changeWorksite': () => ({}),
 			'CALL saveAgitations': () => ({})
 		});
 		const refresh = vi.fn(async () => {});
@@ -647,7 +649,7 @@ describe('ConfigurationDraftState refresh after a save', () => {
 
 	it('also refreshes when only part of a save succeeds', async () => {
 		scriptFetch({
-			'PUT /api/worksite': () => ({}),
+			'CALL changeWorksite': () => ({}),
 			'CALL saveAgitations': () => {
 				throw new Error('disk full');
 			}
@@ -665,7 +667,7 @@ describe('ConfigurationDraftState refresh after a save', () => {
 	});
 
 	it('says when the refresh fails, and a retry clears the message', async () => {
-		scriptFetch({ 'PUT /api/worksite': () => ({}) });
+		scriptFetch({ 'CALL changeWorksite': () => ({}) });
 		const refresh = vi.fn(async () => {}).mockRejectedValueOnce(new Error('offline'));
 		const draft = openDraft(refresh);
 		draft.worksiteName = 'Warehouse';

@@ -234,15 +234,15 @@ source; do not copy it here, because two copies drift.
 
 ### 7. Delete a Worksite
 
-`src/lib/features/configuration/worksite-danger-zone.svelte` is the control, and
-`src/lib/client/configuration-api.ts` sends the deletion. Deleting is a hard cascade — read
-the local decision record on Worksite deletion before touching it.
+`src/lib/features/configuration/worksite-danger-zone.svelte` is the control; it calls
+`core.deleteWorksite(null)`. Deleting is a hard cascade — read the local decision record on Worksite
+deletion before touching it.
 
 ### 8. Switch the Active Worksite
 
 Three files: `src/lib/shell/navigation-rail.svelte` (the control),
-`src/lib/client/worksite-api.ts` (the request), and `crates/wobble-core/src/persistence/worksite.rs`
-(what the core does with it).
+`src/lib/shell/active-worksite.ts` (which calls `core.chooseWorksite`), and
+`crates/wobble-core/src/persistence/worksite.rs` (what the core does with it).
 
 ### 9. Add an action
 

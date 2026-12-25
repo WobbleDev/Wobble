@@ -68,10 +68,10 @@ describe('the Active Worksite header', () => {
 		stubStorage('w1');
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
-		await requestVoid('/api/worksite', jsonInit('PUT', { name: 'Ward' }), () => 'failed');
+		await requestVoid('/api/settings', jsonInit('PUT', { theme: 'dark' }), () => 'failed');
 
 		expect(sendApiRequest).toHaveBeenCalledWith(
-			'/api/worksite',
+			'/api/settings',
 			expect.objectContaining({
 				headers: {
 					'content-type': 'application/json',
@@ -86,13 +86,13 @@ describe('the Active Worksite header', () => {
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
 		await requestVoid(
-			'/api/worksite',
+			'/api/settings',
 			{ method: 'PUT', headers: new Headers({ 'Content-Type': 'application/json' }) },
 			() => 'failed'
 		);
 
 		expect(sendApiRequest).toHaveBeenCalledWith(
-			'/api/worksite',
+			'/api/settings',
 			expect.objectContaining({
 				headers: {
 					'content-type': 'application/json',
@@ -107,13 +107,13 @@ describe('the Active Worksite header', () => {
 		sendApiRequest.mockResolvedValue(jsonResponse({}));
 
 		await requestVoid(
-			'/api/worksite',
+			'/api/settings',
 			{ method: 'PUT', headers: [['content-type', 'application/json']] },
 			() => 'failed'
 		);
 
 		expect(sendApiRequest).toHaveBeenCalledWith(
-			'/api/worksite',
+			'/api/settings',
 			expect.objectContaining({
 				headers: {
 					'content-type': 'application/json',

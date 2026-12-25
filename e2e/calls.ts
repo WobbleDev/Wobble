@@ -38,14 +38,13 @@ export const calls = {
 	previewMerge: 'POST /api/worker-merge/preview',
 	mergeWorkers: 'POST /api/worker-merge',
 
-	loadDataset: 'GET /api/dataset',
-	countWorkers: 'GET /api/worksite/counts',
-	readWorksite: 'GET /api/worksite',
-	createWorksite: 'POST /api/worksite',
-	chooseWorksite: 'PUT /api/worksite/active',
-	changeWorksite: 'PUT /api/worksite',
-	deleteWorksite: 'DELETE /api/worksite',
-	readRuntime: 'GET /api/runtime',
+	loadDataset: 'POST /call',
+	countWorkers: 'POST /call',
+	createWorksite: 'POST /call',
+	chooseWorksite: 'POST /call',
+	changeWorksite: 'POST /call',
+	deleteWorksite: 'POST /call',
+	readRuntime: 'POST /call',
 
 	readSettings: 'GET /api/settings',
 	saveSettings: 'PUT /api/settings',
@@ -71,8 +70,18 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
-/** What the tests call the list or the record that a moved action takes and answers. */
-const moved: Partial<Record<CallName, string>> = {
+/**
+ * What the tests call the list or the record that a moved action takes and answers;
+ * `null` marks a moved action whose reply value is already flat and unkeyed.
+ */
+const moved: Partial<Record<CallName, string | null>> = {
+	loadDataset: null,
+	countWorkers: 'counts',
+	createWorksite: 'worksite',
+	chooseWorksite: 'worksite',
+	changeWorksite: 'worksite',
+	deleteWorksite: 'worksite',
+	readRuntime: null,
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
@@ -81,11 +90,32 @@ const moved: Partial<Record<CallName, string>> = {
 	saveAgitations: 'agitations'
 };
 
+const readActions = new Set<CallName>([
+	'loadDataset',
+	'countWorkers',
+	'readRuntime',
+	'listLanguages',
+	'listAgitations',
+	'readDraft',
+	'listViews',
+	'readSettings',
+	'readDataFile',
+	'bootStatus',
+	'syncStatus',
+	'previewConfiguration',
+	'suggestAbbreviations'
+]);
+
+/** Whether this action is read-only. */
+export function isRead(name: CallName): boolean {
+	return readActions.has(name);
+}
+
 /** The body of a request for this action. */
 function bodyOf(name: CallName, input: unknown): unknown {
+	if (!(name in moved)) return input;
 	const key = moved[name];
-	if (!key) return input;
-	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
+	return { action: name, input: Array.isArray(input) && key ? { [key]: input } : (input ?? null) };
 }
 
 /** A moved action's answer as the tests read it: a status, and the value under its key. */
@@ -94,12 +124,20 @@ function answerOf(
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
+	if (!(name in moved) || status !== 200) return { status, body };
 	const reply = body as { value?: unknown; code?: string; message?: string };
 	const key = moved[name];
-	if (!key || status !== 200) return { status, body };
-	if ('value' in reply) return { status, body: { [key]: reply.value } };
+	if ('value' in reply) return { status, body: key ? { [key]: reply.value } : reply.value };
+	const failureStatus =
+		reply.code === 'no_active_worksite'
+			? 409
+			: reply.code === 'database_locked'
+				? 423
+				: reply.code === 'worksite_not_found'
+					? 404
+					: 400;
 	return {
-		status: reply.code === 'no_active_worksite' ? 409 : 400,
+		status: failureStatus,
 		body: { message: reply.message }
 	};
 }

@@ -6,7 +6,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::vocabulary;
+use crate::handlers::{datasets, runtime, vocabulary, worksite};
 use crate::id::IdSource;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
@@ -19,6 +19,13 @@ use crate::{edits, Error};
 ///   It runs without a Worksite too, so one that needs it refuses for itself.
 /// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
 fn actions(a: &mut impl Actions) {
+    a.read("loadDataset", datasets::load_dataset);
+    a.read("countWorkers", worksite::count_workers);
+    a.change("createWorksite", worksite::create_worksite);
+    a.change("chooseWorksite", worksite::choose_worksite);
+    a.save("changeWorksite", worksite::change_worksite);
+    a.replace("deleteWorksite", worksite::delete_worksite);
+    a.read("readRuntime", runtime::read_runtime);
     a.read("listAgitations", vocabulary::list_agitations);
     a.save("addAgitation", vocabulary::add_agitation);
     a.save("saveAgitations", vocabulary::save_agitations);
@@ -51,10 +58,7 @@ pub(crate) type Answer<T> = Result<T, Failure>;
 pub(crate) trait Actions {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
-    // The first action of each kind takes its `allow` out.
-    #[allow(dead_code)]
     fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
-    #[allow(dead_code)]
     fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
 }
 
@@ -129,6 +133,21 @@ pub enum Reply {
     Failed(Failure),
 }
 
+impl Reply {
+    /// Converts the reply into JSON without cloning `value`, which can hold thousands of Workers.
+    pub(crate) fn into_value(self) -> Value {
+        match self {
+            Self::Done { value, edit } => {
+                let mut map = serde_json::Map::with_capacity(2);
+                map.insert("value".to_owned(), value);
+                map.insert("edit".to_owned(), edit.map_or(Value::Null, Value::from));
+                Value::Object(map)
+            }
+            Self::Failed(failure) => serde_json::to_value(failure).expect("a failure serializes"),
+        }
+    }
+}
+
 /// What an action or a route does to the data, which decides what Sync does around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -145,8 +164,9 @@ pub enum Effect {
 pub fn route_effect(method: &str, path: &str) -> Effect {
     match (method, path) {
         ("POST", "/api/boot-unlock" | "/api/boot-create") => Effect::Unlocks,
-        ("POST", "/api/restore" | "/api/boot-change-passphrase" | "/api/erase")
-        | ("DELETE", "/api/worksite") => Effect::ReplacesData,
+        ("POST", "/api/restore" | "/api/boot-change-passphrase" | "/api/erase") => {
+            Effect::ReplacesData
+        }
         ("GET", _) => Effect::Read,
         _ => Effect::Save,
     }
@@ -248,7 +268,6 @@ impl<'a> Dispatch<'a> {
             .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
     }
 
-    #[allow(dead_code)]
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
         answer(self.context(false).and_then(|ctx| {
             let input = self.input()?;

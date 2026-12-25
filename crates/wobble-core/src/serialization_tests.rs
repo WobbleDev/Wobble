@@ -562,33 +562,6 @@ fn language_name_requires_a_non_blank_string() {
 }
 
 #[test]
-fn committee_goal_accepts_whole_numbers_from_one_to_one_hundred() {
-    assert!(is_committee_goal(&json!(1)));
-    assert!(is_committee_goal(&json!(5)));
-    assert!(is_committee_goal(&json!(100)));
-}
-
-#[test]
-fn committee_goal_rejects_non_integers_out_of_range_values_and_non_numbers() {
-    assert!(!is_committee_goal(&json!(0)));
-    assert!(!is_committee_goal(&json!(101)));
-    assert!(!is_committee_goal(&json!(1.5)));
-    assert!(!is_committee_goal(&json!(-1)));
-    assert!(!is_committee_goal(&json!("5")));
-    // Number.NaN and Number.POSITIVE_INFINITY have no JSON representation.
-    assert!(!is_committee_goal(&Value::Null));
-}
-
-#[test]
-fn committee_goal_accepts_integer_valued_floats_like_js() {
-    // JS is_committee_goal = Number.isInteger(value) && 1 <= value <= 100.
-    assert!(is_committee_goal(&json!(5.0))); // Number.isInteger(5.0) === true
-    assert!(is_committee_goal(&json!(1e2))); // 100.0
-    assert!(!is_committee_goal(&json!(1.5)));
-    assert!(!is_committee_goal(&json!(0.0)));
-}
-
-#[test]
 fn import_contacts_require_a_non_empty_batch_of_named_contacts() {
     assert!(!is_worker_import_contacts(&json!([])));
     assert!(is_worker_import_contacts(

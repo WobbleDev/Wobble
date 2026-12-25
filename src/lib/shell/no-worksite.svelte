@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { resolve } from '$app/paths';
-	import { createWorksite } from '#lib/client/worksite-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { createFirstWorksiteSetup } from '#lib/features/overview/first-worksite.svelte.ts';
 	import { appliedLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -13,7 +13,8 @@
 		let createdWorksiteId = '';
 		const firstWorksite = createFirstWorksiteSetup({
 			create: async () => {
-				createdWorksiteId = await createWorksite(appliedLocale());
+				const created = await core.createWorksite({ templateLocale: appliedLocale() });
+				createdWorksiteId = created.id;
 			},
 			navigate: () =>
 				activeWorksite.open(createdWorksiteId, {

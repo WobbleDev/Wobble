@@ -418,7 +418,7 @@ impl App {
                 "The request is not valid.",
             )),
         };
-        serde_json::to_value(reply).expect("a reply serializes")
+        reply.into_value()
     }
 
     fn run_action(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {

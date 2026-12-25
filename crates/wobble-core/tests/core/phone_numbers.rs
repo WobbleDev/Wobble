@@ -54,11 +54,27 @@ impl Harness {
             .to_owned()
     }
 
-    /// The stored Phone of this Worker, read back through the dataset route.
+    fn dataset(&self) -> Value {
+        match self.app.call(
+            wobble_core::actions::Call {
+                action: "loadDataset".to_owned(),
+                input: Value::Null,
+                worksite: None,
+                locale: None,
+            },
+            &self.ids,
+        ) {
+            wobble_core::actions::Reply::Done { value, .. } => value,
+            wobble_core::actions::Reply::Failed(failure) => {
+                panic!("loadDataset failed: {failure:?}")
+            }
+        }
+    }
+
+    /// The stored Phone of this Worker, read back through the dataset action.
     fn stored_phone(&self, worker_id: &str) -> String {
-        let dataset = self.handle("GET", "/api/dataset", None);
-        assert_eq!(dataset.status, 200, "{}", dataset.body);
-        dataset.body["workers"]
+        let dataset = self.dataset();
+        dataset["workers"]
             .as_array()
             .expect("the Worksite's workers")
             .iter()
@@ -72,8 +88,8 @@ impl Harness {
 impl Harness {
     /// A whole-record update body with every field defaulted and this Phone.
     fn update_body(&self, name: &str, phone: &str) -> Value {
-        let dataset = self.handle("GET", "/api/dataset", None);
-        let attributes: serde_json::Map<String, Value> = dataset.body["attributes"]
+        let dataset = self.dataset();
+        let attributes: serde_json::Map<String, Value> = dataset["attributes"]
             .as_array()
             .expect("the Worksite's attributes")
             .iter()
@@ -259,9 +275,8 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
         .collect();
     assert_eq!(rows, [1, 2, 3, 4, 5, 6, 7]);
 
-    let dataset = harness.handle("GET", "/api/dataset", None);
-    assert_eq!(dataset.status, 200, "{}", dataset.body);
-    let phones: BTreeMap<String, String> = dataset.body["workers"]
+    let dataset = harness.dataset();
+    let phones: BTreeMap<String, String> = dataset["workers"]
         .as_array()
         .expect("the Worksite's workers")
         .iter()

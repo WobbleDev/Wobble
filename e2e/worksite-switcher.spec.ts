@@ -24,7 +24,7 @@ test('the navigation rail creates and switches Worksites without carrying prior 
 
 	await expect(page).toHaveURL(/\/overview\?setup=1$/);
 	const firstWorksiteResponse = await createFirst;
-	const firstWorksite = (await firstWorksiteResponse.json()).worksite;
+	const firstWorksite = (await firstWorksiteResponse.json()).value;
 	await expect(
 		page.getByRole('button', { name: `Active Worksite: ${firstWorksite.name}` })
 	).toBeVisible();
@@ -41,7 +41,7 @@ test('the navigation rail creates and switches Worksites without carrying prior 
 
 	await expect(page).toHaveURL(/\/overview\?setup=1$/);
 	const secondWorksiteResponse = await createSecond;
-	const secondWorksite = (await secondWorksiteResponse.json()).worksite;
+	const secondWorksite = (await secondWorksiteResponse.json()).value;
 	await expect(
 		page.getByRole('button', { name: `Active Worksite: ${secondWorksite.name}` })
 	).toBeVisible();
@@ -80,7 +80,7 @@ test('the navigation rail creates and switches Worksites without carrying prior 
 async function openFirstOfTwo(browser: Browser, baseURL: string, request: APIRequestContext) {
 	const make = async (name: string) => {
 		const created = await call(request, 'createWorksite');
-		expect(created.status()).toBe(201);
+		expect(created.ok(), await created.text()).toBeTruthy();
 		const { worksite } = (await created.json()) as { worksite: { id: string } };
 		const headers = { [activeWorksiteHeaderName]: worksite.id };
 		expect((await call(request, 'changeWorksite', { name }, { headers })).ok()).toBe(true);
@@ -142,7 +142,9 @@ test('a new Worksite that cannot be read is not switched to', async ({
 	request
 }) => {
 	const { context, page, previous } = await openFirstOfTwo(browser, baseURL!, request);
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ status: 500, body: '{}' }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { code: 'unexpected', message: 'Read failed.' } })
+	);
 
 	await page.getByRole('button', { name: `Active Worksite: ${previous.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
@@ -205,7 +207,7 @@ test('a new Worksite that gets shown stays remembered when a later read fails', 
 			return route.fulfill({ response });
 		}
 		if (reads === 2) return route.continue();
-		return route.fulfill({ status: 500, body: '{}' });
+		return route.fulfill({ json: { code: 'unexpected', message: 'Read failed.' } });
 	});
 	// Lets the save's held reply land before the switch is accepted.
 	await onCall(page, 'chooseWorksite', async (route) => {
@@ -220,8 +222,8 @@ test('a new Worksite that gets shown stays remembered when a later read fails', 
 	const created = page.waitForResponse((response) => isCall(response.request(), 'createWorksite'));
 	await page.getByRole('button', { name: `Active Worksite: ${previous.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
-	const { worksite } = (await (await created).json()) as {
-		worksite: { id: string; name: string };
+	const { value: worksite } = (await (await created).json()) as {
+		value: { id: string; name: string };
 	};
 
 	await expect(
@@ -281,14 +283,14 @@ for (const variant of [
 		await page.getByRole('menuitem', { name: 'New Worksite' }).click();
 
 		await expect(page).toHaveURL(/\/overview\?setup=1$/);
-		const { worksite } = (await (await created).json()) as {
-			worksite: { id: string; name: string };
+		const { value: worksite } = (await (await created).json()) as {
+			value: { id: string; name: string };
 		};
 
 		const puts: unknown[] = [];
 		page.on('request', (sent) => {
 			if (isCall(sent, 'changeWorksite')) {
-				puts.push(sent.postDataJSON());
+				puts.push(sent.postDataJSON().input);
 			}
 		});
 

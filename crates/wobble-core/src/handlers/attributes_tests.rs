@@ -1,8 +1,8 @@
 use super::*;
+use crate::actions::fixtures::dispatch;
 use crate::assembly::read_workers;
 use crate::attribute_persistence::get_worker_attributes;
 use crate::id::CounterId;
-use crate::router::dispatch;
 use crate::test_support::{first_worksite, request, seeded};
 use crate::worksite_persistence::{delete_worksite, resolve_active_worksite};
 use serde_json::json;
@@ -13,7 +13,7 @@ fn put_attributes_resolves_the_active_worksite_before_it_reads_the_body() {
     let id = first_worksite(&db);
     delete_worksite(db.conn(), &id).unwrap();
 
-    let mut malformed = Request {
+    let malformed = Request {
         method: "PUT".to_owned(),
         path: "/api/attributes".to_owned(),
         query: String::new(),
@@ -27,15 +27,6 @@ fn put_attributes_resolves_the_active_worksite_before_it_reads_the_body() {
     assert_eq!(
         response.body,
         json!({ "message": "There is no Active Worksite." })
-    );
-
-    // The worksite PUT reads its body first, so the same body is a 400 there.
-    malformed.path = "/api/worksite".to_owned();
-    let response = dispatch(&db, &malformed, &ids);
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Request body must contain valid JSON." })
     );
 }
 

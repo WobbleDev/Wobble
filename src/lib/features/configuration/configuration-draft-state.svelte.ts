@@ -16,9 +16,7 @@ import type {
 import {
 	attributeWrites,
 	saveAttributes,
-	saveConfigurationAttributes,
-	saveWorksiteCommitteeGoal,
-	saveWorksiteName
+	saveConfigurationAttributes
 } from '#lib/client/configuration-api.ts';
 import { configurationSaveFailureMessage } from './preview-failures.ts';
 import {
@@ -342,7 +340,7 @@ export class ConfigurationDraftState {
 			if (plan.worksiteName.dirty) {
 				const nextName = plan.worksiteName.snapshot;
 				saves.push(
-					saveWorksiteName(nextName).then(() => {
+					core.changeWorksite({ name: nextName }).then(() => {
 						savedAny = true;
 						this.savedWorksiteName = nextName;
 					})
@@ -351,7 +349,7 @@ export class ConfigurationDraftState {
 			if (plan.committeeGoal.dirty) {
 				const nextTarget = plan.committeeGoal.snapshot;
 				saves.push(
-					saveWorksiteCommitteeGoal(nextTarget).then(() => {
+					core.changeWorksite({ committeeGoal: nextTarget }).then(() => {
 						savedAny = true;
 						this.savedCommitteeGoal = nextTarget;
 						this.draftCommitteeGoal = String(nextTarget);

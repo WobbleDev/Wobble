@@ -34,7 +34,9 @@ async function seedSevenRelationships(request: APIRequestContext): Promise<strin
 async function openDenseFloor(page: Page) {
 	await page.setViewportSize(FLOOR);
 	// The captured ring is the dense synthetic worksite: sixty Workers in eight clusters.
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: density.dataset }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: density.dataset, edit: null } })
+	);
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
 	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(60);
@@ -73,7 +75,9 @@ test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear o
 	await page.setViewportSize(FLOOR);
 	// A captured ring Worksite in which one resting name has nowhere to stand but under the
 	// bottom bar. Which one depends on the Worker ids, so a freshly made Worksite rarely does.
-	await onCall(page, 'loadDataset', (route) => route.fulfill({ json: underKey.dataset }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: underKey.dataset, edit: null } })
+	);
 	await page.goto(`/mapping?group=${underKey.dataset.attributes[0].id}`);
 	await waitForMapInteraction(page);
 	await waitForSceneReady(page);

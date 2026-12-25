@@ -164,8 +164,19 @@ mod tests {
         request.method = "DELETE".to_owned();
         assert_eq!(resolve_request_worksite(db.conn(), &request).unwrap(), None);
 
-        let response = crate::handlers::worksite::delete_worksite_route(&db, &request).unwrap();
-        assert_eq!(response.status, 409);
+        let reply = crate::actions::call(
+            &db,
+            crate::actions::Call {
+                action: "deleteWorksite".to_owned(),
+                input: serde_json::Value::Null,
+                worksite: Some(second.id.clone()),
+                locale: None,
+            },
+            &ids,
+        );
+        assert!(
+            matches!(reply, crate::actions::Reply::Failed(failure) if failure.code == "no_active_worksite")
+        );
         assert_eq!(list_worksites(db.conn()).unwrap(), survivors);
     }
 

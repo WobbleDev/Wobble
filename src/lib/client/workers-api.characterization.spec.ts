@@ -8,10 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scriptFetch } from '#lib/testing/http.ts';
 import {
 	attributeWrites,
-	deleteWorksite,
 	previewConfiguration,
 	saveAttributes,
-	saveWorksiteName,
 	suggestAbbreviations
 } from './configuration-api.ts';
 import {
@@ -177,22 +175,6 @@ const cases: Case[] = [
 			}
 		],
 		refused: 'Could not save attributes (HTTP 500).'
-	},
-	{
-		name: 'deleteWorksite',
-		call: () => deleteWorksite(),
-		method: 'DELETE',
-		path: '/api/worksite',
-		body: undefined,
-		refused: 'Could not delete the worksite (HTTP 500).'
-	},
-	{
-		name: 'saveWorksiteName',
-		call: () => saveWorksiteName('Harbour Depot'),
-		method: 'PUT',
-		path: '/api/worksite',
-		body: { name: 'Harbour Depot' },
-		refused: 'Could not save the worksite name (HTTP 500).'
 	},
 	{
 		name: 'previewConfiguration',

@@ -10,6 +10,7 @@
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use wobble_core::actions::{Call, Reply};
 use wobble_core::handle::{App, Request, Response};
 use wobble_core::id::RandomId;
 use wobble_core::sync::capture::enable_worksite_sync_on_db;
@@ -35,6 +36,23 @@ fn call(app: &App, method: &str, path: &str, worksite: Option<&str>, body: Value
         response.body
     );
     response
+}
+
+fn load_dataset(app: &App, worksite: Option<&str>) -> Reply {
+    let reply = app.call(
+        Call {
+            action: "loadDataset".to_owned(),
+            input: Value::Null,
+            worksite: worksite.map(str::to_owned),
+            locale: None,
+        },
+        &RandomId,
+    );
+    assert!(
+        matches!(reply, Reply::Done { .. }),
+        "loadDataset failed: {reply:?}"
+    );
+    reply
 }
 
 fn text(value: &Value) -> &str {
@@ -70,7 +88,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", json!({ "sync": "on" }));
         }
         ("time", [runs, reply_file]) => {
-            let dataset = call(&app, "GET", "/api/dataset", None, Value::Null).body;
+            let dataset = match load_dataset(&app, None) {
+                Reply::Done { value, .. } => value,
+                Reply::Failed(failure) => panic!("loadDataset failed: {failure:?}"),
+            };
             let worksite = text(&dataset["worksite"]["id"]).to_owned();
             let worker = format!("/api/workers/{}", text(&dataset["workers"][0]["id"]));
             let queued = || {
@@ -95,7 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 edit_ms.push(start.elapsed().as_secs_f64() * 1000.0);
 
                 let start = Instant::now();
-                let response = call(&app, "GET", "/api/dataset", Some(&worksite), Value::Null);
+                let response = load_dataset(&app, Some(&worksite));
                 dataset_ms.push(start.elapsed().as_secs_f64() * 1000.0);
                 reply = Some(response);
             }

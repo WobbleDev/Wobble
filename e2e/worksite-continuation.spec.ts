@@ -22,7 +22,7 @@ test('the Worksite menu counts agree with each Worksite, and an empty one offers
 	const created = page.waitForResponse((response) => isCall(response.request(), 'createWorksite'));
 	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
-	const empty = (await (await created).json()).worksite;
+	const empty = (await (await created).json()).value;
 	await page
 		.getByRole('dialog', { name: 'Set up your worksite' })
 		.getByRole('button', { name: 'Skip setup' })

@@ -81,9 +81,12 @@ function runtime(config, page, calls) {
 	// The app's calls to the core go through `fetch`, with the command's arguments as the body.
 	window.fetch = async (input, init) => {
 		const url = String(input instanceof Request ? input.url : input);
-		if (!url.startsWith('ipc://localhost/api_request')) return nativeFetch(input, init);
-		const { method, path } = JSON.parse(init.body);
-		const entry = { name: nameOf(method, path), sent: performance.now(), replied: 0 };
+		const isApiRequest = url.startsWith('ipc://localhost/api_request');
+		const isCall = url.startsWith('ipc://localhost/call');
+		if (!isApiRequest && !isCall) return nativeFetch(input, init);
+		const body = JSON.parse(init.body);
+		const name = isCall ? body.request.action : nameOf(body.method, body.path);
+		const entry = { name, sent: performance.now(), replied: 0 };
 		requests.push(entry);
 		const response = await nativeFetch(input, init);
 		entry.replied = performance.now();

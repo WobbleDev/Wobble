@@ -829,7 +829,7 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 	await appReady(page);
 
 	// Nothing worksite-scoped remains; the settings registry and schema are kept.
-	const worksite = (await (await call(request, 'readWorksite')).json()) as {
+	const worksite = (await (await call(request, 'loadDataset')).json()) as {
 		worksite: unknown;
 	};
 	expect(worksite.worksite).toBeNull();

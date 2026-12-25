@@ -209,6 +209,22 @@ fn write_v28(path: &str) -> Vec<String> {
 }
 
 fn get(app: &App, path: &str) -> Value {
+    if path == "/api/dataset" {
+        return match app.call(
+            wobble_core::actions::Call {
+                action: "loadDataset".to_owned(),
+                input: Value::Null,
+                worksite: Some(WORKSITE.to_owned()),
+                locale: None,
+            },
+            &RandomId,
+        ) {
+            wobble_core::actions::Reply::Done { value, .. } => value,
+            wobble_core::actions::Reply::Failed(failure) => {
+                panic!("loadDataset failed: {failure:?}")
+            }
+        };
+    }
     let reply = app.handle(&request("GET", path, Some(WORKSITE), None), &RandomId);
     assert_eq!(reply.status, 200, "{path}: {}", reply.body);
     reply.body

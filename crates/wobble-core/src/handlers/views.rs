@@ -154,7 +154,7 @@ pub(crate) fn delete_view_route(db: &Db, request: &Request, id: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use crate::router::dispatch;
+    use crate::actions::fixtures::dispatch;
     use crate::test_support::{first_worksite, request_for, seeded};
     use serde_json::{json, Value};
 
