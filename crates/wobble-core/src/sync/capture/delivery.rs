@@ -298,7 +298,7 @@ impl HeldRetry {
                 }
                 let retried = atomically(conn, |conn| {
                     if snapshot {
-                        apply_snapshot(conn, worksite_id, &bytes, true)
+                        apply_snapshot(conn, worksite_id, &bytes)
                     } else {
                         apply_delta(conn, worksite_id, &bytes, doc)
                     }
@@ -527,6 +527,9 @@ fn apply_delta(
     )?;
     record_peer_activity(conn, worksite_id, &body.author_device_id)?;
     drop_held(conn, worksite_id, &verified_id)?;
+    if header.epoch < epoch {
+        owe_snapshot(conn, worksite_id, &verified_id, header.epoch)?;
+    }
 
     doc.unsaved.push(body.crdt_bytes);
     doc.crdt = Some(crdt);
@@ -544,24 +547,6 @@ pub fn apply_remote_data_envelope_on_db(
     let outcome = apply_remote_data_envelope(&tx, worksite_id, serialized)?;
     tx.commit()?;
     Ok(outcome)
-}
-
-/// Exports a zstd-compressed shallow snapshot strictly for **initial joiner bootstrap**
-/// (never used for active-peer local compaction without `F_ack`).
-pub fn export_joiner_bootstrap_snapshot(
-    conn: &Connection,
-    worksite_id: &str,
-) -> Result<(Vec<u8>, Vec<u8>)> {
-    let crdt_blob: Vec<u8> = conn.query_row(
-        "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-        params![worksite_id],
-        |r| r.get(0),
-    )?;
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
-    let shallow_raw = crdt.export_shallow_bootstrap_snapshot()?;
-    let shallow_zstd = zstd::bulk::compress(&shallow_raw, 3)
-        .map_err(|e| Error::Message(format!("Failed to zstd-compress shallow snapshot: {e}")))?;
-    Ok((shallow_raw, shallow_zstd))
 }
 
 /// This device's signed, encrypted statement of the version it holds, for its peers.
@@ -827,7 +812,7 @@ pub(super) fn covers_vv(a: &VersionVector, b: &VersionVector) -> bool {
 }
 pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<ApplyDataOutcome> {
     let outcome = atomically(db.conn(), |conn| {
-        let outcome = apply_snapshot(conn, ws, bytes, false)?;
+        let outcome = apply_snapshot(conn, ws, bytes)?;
         if matches!(outcome, ApplyDataOutcome::AppliedFull { .. }) {
             drain_pending(conn, ws)?;
         }
@@ -836,13 +821,8 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
     Ok(outcome)
 }
 
-/// Merges one snapshot. A `held` one may have been overtaken by a rotation while it waited.
-fn apply_snapshot(
-    conn: &Connection,
-    ws: &str,
-    bytes: &[u8],
-    held: bool,
-) -> Result<ApplyDataOutcome> {
+/// Merges one snapshot. A rotation may have overtaken it, in the folder or while it was held.
+fn apply_snapshot(conn: &Connection, ws: &str, bytes: &[u8]) -> Result<ApplyDataOutcome> {
     require_active(conn, ws)?;
     let hash = *blake3::hash(bytes).as_bytes();
     if envelope_seen(conn, ws, &hash)? {
@@ -851,7 +831,7 @@ fn apply_snapshot(
     }
     let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
     let claimed = DataEnvelope::decode(bytes)?.header;
-    let (header, body, _) = if held && claimed.epoch < epoch {
+    let (header, body, _) = if claimed.epoch < epoch {
         open_earlier(conn, ws, bytes, &claimed, &registry)?
     } else {
         DataEnvelope::open_any_version(bytes, ws, epoch, &id, &key, &registry)?
@@ -864,7 +844,8 @@ fn apply_snapshot(
     let local = load_crdt(conn, ws)?;
     let ours = local.oplog_vv();
     let theirs = incoming.oplog_vv();
-    if !covers_vv(&ours, &theirs) {
+    let news = !covers_vv(&ours, &theirs);
+    if news {
         // Preserve concurrent offline edits. Refuse replacement if shallow history
         // makes it impossible to prove the result covers both replicas.
         if !covers_vv(&theirs, &ours) {
@@ -882,7 +863,56 @@ fn apply_snapshot(
     record_seen(conn, ws, &hash)?;
     note_snapshot(conn, ws, &hash)?;
     record_peer_activity(conn, ws, &author)?;
+    // One sealed at this epoch with all we have already gives a new member what we owed it.
+    if header.epoch == epoch && covers_vv(&theirs, &ours) {
+        snapshot_published(conn, ws)?;
+    } else if news && header.epoch < epoch {
+        owe_snapshot(conn, ws, &hash, header.epoch)?;
+    }
     Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })
+}
+
+/// A device that joined after `sent_in` started from a copy that may lack this change, and
+/// cannot open what was sent before it joined. Over Dropbox, only a snapshot gets it there, so
+/// mark the change as owing one. Direct sends whatever the other side lacks.
+fn owe_snapshot(conn: &Connection, ws: &str, id: &[u8; 32], sent_in: u64) -> Result<()> {
+    if crate::sync::lifecycle::worksite_sync_status(conn, ws)?.0 != SyncMode::AlwaysAvailableDropbox
+    {
+        return Ok(());
+    }
+    let (epoch, _, _, registry) = load_current_epoch_material(conn, ws)?;
+    let store = load_key_store(conn, ws)?;
+    let joined_since = registry.active_peers.keys().any(|peer| {
+        store
+            .epochs
+            .range(sent_in..epoch)
+            .any(|(_, earlier)| earlier.registry.active_peer(peer).is_none())
+    });
+    if joined_since {
+        conn.execute(
+            "UPDATE sync_envelopes_seen SET delta_for_gc=2 WHERE worksite_id=?1 AND envelope_id=?2",
+            params![ws, id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether a change applied here still has to reach a newer member in a snapshot.
+pub fn owes_snapshot(conn: &Connection, ws: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_envelopes_seen WHERE worksite_id=?1 AND delta_for_gc=2)",
+        [ws],
+        |r| r.get(0),
+    )?)
+}
+
+/// Settles what [`owes_snapshot`] reports, leaving those changes to compaction again.
+pub fn snapshot_published(conn: &Connection, ws: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_envelopes_seen SET delta_for_gc=1 WHERE worksite_id=?1 AND delta_for_gc=2",
+        [ws],
+    )?;
+    Ok(())
 }
 
 pub fn compute_f_ack(conn: &Connection, ws: &str) -> Result<Option<Frontiers>> {

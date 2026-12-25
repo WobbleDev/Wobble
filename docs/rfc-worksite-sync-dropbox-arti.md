@@ -111,7 +111,7 @@ Uses each organizer's free Dropbox Basic account as a blind encrypted shared fol
 - **2 GB Basic Quota Garbage Collection & Integrity Guards:**
   - Check each file's size in Dropbox `list_folder` metadata before downloading (reject files exceeding the encrypted cap for deltas/snapshots).
   - Flush local edits before signing an acknowledgement. Once all active peers cover `F_ack`, publish the replacement snapshot before deleting compacted deltas, superseded snapshots and obsolete acknowledgements via `/2/files/delete_batch`. Ignore deletion notifications for known envelope IDs.
-  - Shallow snapshots bootstrap fresh joiners. Rotation, repair and GC snapshots retain all history since `last_compacted_frontier` so concurrent offline edits can merge.
+  - Joiner, rotation, repair and GC snapshots retain all history since `last_compacted_frontier` so concurrent offline edits can merge. A device that applies, after someone joined, a change sent before the join publishes a snapshot, because the joiner cannot open that change.
   - Handle `email_unverified` with a one-click retry prompt, `too_many_write_operations` / `429` with exponential backoff + jitter honoring `Retry-After`, and cursor `reset` / rogue deletion by re-uploading a fresh full snapshot from local state.
 - **SSRF Defense:** Hardcode and allowlist only official Dropbox API domains (`api.dropboxapi.com`, `content.dropboxapi.com`, `notify.dropboxapi.com`) over HTTPS.
 - **Privacy Caveat (Shown Before Enabling & Before Joining):** Dropbox cannot read any campaign records or Worksite titles, but Dropbox knows which Dropbox accounts share each folder (including if one account joins multiple Worksites), upload timestamps, and connecting IP addresses.
@@ -212,7 +212,7 @@ A per-Worksite **Loro (`1.20`)** CRDT document serves as the synced source of tr
 
 ### 5.1 Loro Shallow Snapshot Compaction Rule
 
-- Shallow exports bootstrap joiners, recover missing history and repair remote deletions. Receiving a snapshot must preserve local edits. Remote delta GC waits for full local coverage at `F_ack`, successful local compaction and confirmed snapshot upload.
+- Snapshots bootstrap joiners, recover missing history and repair remote deletions. Receiving a snapshot must preserve local edits. Remote delta GC waits for full local coverage at `F_ack`, successful local compaction and confirmed snapshot upload.
 - Local history compaction on active peers (and Dropbox folder delta GC) is gated to `F_ack`: every other active device has sent a signed ack covering it. Acks only rise, are clamped to what this device holds, and never move compaction behind `last_compacted_frontier`. A delta older than the compacted history fails with `sync_needs_snapshot`.
 - **Loro peer id:** `BLAKE3("wobble-loro-peer-v1" || device_id || worksite_id || enrollment_id)`. `enrollment_id` is random per enable, re-enable or join, so a device that rejoins never reuses operation numbers.
 - **Field-level writes:** an edit emits only the fields it changed and never writes `deleted` or `merged_into`.
