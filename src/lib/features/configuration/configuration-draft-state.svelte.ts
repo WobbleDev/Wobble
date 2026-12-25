@@ -14,7 +14,7 @@ import type {
 	WorkerAttributeDefinition,
 	Worksite
 } from '#lib/domain-vocabulary.ts';
-import { attributeWrites } from '#lib/client/configuration-api.ts';
+import { attributeWrites, type AttributeWrite } from '#lib/client/configuration-api.ts';
 import { configurationSaveFailureMessage } from './preview-failures.ts';
 import {
 	hasPreviewableConfigurationChanges,
@@ -38,12 +38,12 @@ import {
 import {
 	createAttribute,
 	fromWorkerAttributeDefinitions,
-	toWorkerAttributeDefinition,
 	toWorkerAttributeDefinitions,
 	type AttributeDraft,
 	type AttributeType
 } from './attribute-draft.ts';
 import { getAttributeNameError } from './attribute-validation.ts';
+import { takeStoredAttributes, takeStoredValues } from './stored-changes.ts';
 
 import { AnswerEditing } from './answer-editing.svelte.ts';
 import { PreviewFlow } from './preview-flow.svelte.ts';
@@ -169,9 +169,15 @@ export class ConfigurationDraftState {
 	);
 
 	private readonly refresh: () => Promise<void>;
+	/** The stored lists this page last read or saved; a Save is refused if they have changed since. */
+	private readonly known: {
+		attributes: AttributeWrite[];
+		agitations: Agitation[];
+		languages: Language[];
+	};
 
 	constructor(options: {
-		/** Read again whenever the stored Attributes change. */
+		/** Read again whenever the stored Attributes, Agitations or Languages change. */
 		attributes: readonly WorkerAttributeDefinition[];
 		agitations: readonly Agitation[];
 		languages: readonly Language[];
@@ -182,6 +188,11 @@ export class ConfigurationDraftState {
 	}) {
 		this.refresh = options.refresh;
 		const { attributes, agitations, languages, worksite, configurationDraft } = options;
+		this.known = {
+			attributes: attributeWrites(attributes),
+			agitations: [...agitations],
+			languages: [...languages]
+		};
 
 		this.worksiteName = untrack(() => worksite.name);
 		this.savedWorksiteName = untrack(() => worksite.name);
@@ -203,10 +214,18 @@ export class ConfigurationDraftState {
 			if (unsaved) this.saveAnnouncement = '';
 		});
 
-		// Another device can add or remove an Attribute while this page is open.
+		// Another device can change Attributes, Agitations or Languages while this page is open.
 		$effect(() => {
 			const stored = options.attributes;
 			untrack(() => this.takeStoredAttributes(stored));
+		});
+		$effect(() => {
+			const stored = options.agitations;
+			untrack(() => this.takeStoredAgitations(stored));
+		});
+		$effect(() => {
+			const stored = options.languages;
+			untrack(() => this.takeStoredLanguages(stored));
 		});
 
 		// Any draft edit makes a pending preview obsolete: the organizer confirmed a
@@ -247,34 +266,39 @@ export class ConfigurationDraftState {
 	}
 
 	/**
-	 * Takes the Attributes added or removed elsewhere since the page opened, and keeps every
-	 * unsaved edit. Without this a Save would delete the added ones, with their values, and
-	 * bring the removed ones back.
+	 * Takes the stored lists each time they change, by a Save here or on another device, and
+	 * keeps every unsaved edit. Without this a Save would undo what the other device changed.
 	 */
 	takeStoredAttributes(stored: readonly WorkerAttributeDefinition[]) {
-		const has = (list: readonly { id: string }[], id: string) =>
-			list.some((attribute) => attribute.id === id);
-		const added = fromWorkerAttributeDefinitions(
-			stored.filter(({ id }) => !has(this.savedConfiguration, id) && !has(this.draftAttributes, id))
+		this.known.attributes = attributeWrites(stored);
+		this.draftAttributes = takeStoredAttributes(
+			this.savedConfiguration,
+			this.draftAttributes,
+			stored
 		);
-		const removed = this.savedConfiguration.filter((saved) => {
-			if (has(stored, saved.id)) return false;
-			const draft = this.draftAttributes.find(({ id }) => id === saved.id);
-			return (
-				!draft ||
-				(!draft.newOption.trim() &&
-					JSON.stringify(toWorkerAttributeDefinition(draft)) === JSON.stringify(saved))
-			);
-		});
-		if (!added.length && !removed.length) return;
-		this.savedConfiguration = [
-			...this.savedConfiguration.filter(({ id }) => !has(removed, id)),
-			...toWorkerAttributeDefinitions(added)
-		];
-		this.draftAttributes = [
-			...this.draftAttributes.filter(({ id }) => !has(removed, id)),
-			...added
-		];
+		this.savedConfiguration = toWorkerAttributeDefinitions(fromWorkerAttributeDefinitions(stored));
+	}
+
+	takeStoredAgitations(stored: readonly Agitation[]) {
+		this.known.agitations = [...stored];
+		this.agitations.draft = takeStoredValues(
+			this.savedAgitations,
+			this.agitations.draft,
+			stored,
+			'text'
+		);
+		this.savedAgitations = stored.map((agitation) => ({ ...agitation }));
+	}
+
+	takeStoredLanguages(stored: readonly Language[]) {
+		this.known.languages = [...stored];
+		this.languages.draft = takeStoredValues(
+			this.savedLanguages,
+			this.languages.draft,
+			stored,
+			'name'
+		);
+		this.savedLanguages = stored.map((language) => ({ ...language }));
 	}
 
 	toggleExpanded(id: string) {
@@ -402,19 +426,22 @@ export class ConfigurationDraftState {
 			if (plan.attributes.dirty) {
 				const nextConfiguration = plan.attributes.snapshot;
 				const pending = this.previewFlow.pendingSave;
+				const known = this.known.attributes;
 				const save = pending
 					? core.saveConfiguration({
 							attributes: attributeWrites(nextConfiguration),
 							base: pending.base,
-							resolutions: pending.resolutions
+							resolutions: pending.resolutions,
+							known
 						})
 					: core.saveAttributes({
 							attributes: attributeWrites(nextConfiguration),
-							known: this.savedConfiguration.map((attribute) => attribute.id)
+							known
 						});
 				saves.push(
-					save.then(() => {
+					save.then(({ value }) => {
 						savedAny = true;
+						this.known.attributes = value;
 						this.savedConfiguration = nextConfiguration.map((attribute) => ({
 							...attribute,
 							answers: visibleValues(attribute.answers).map(
@@ -440,27 +467,33 @@ export class ConfigurationDraftState {
 			if (plan.agitations.dirty) {
 				const nextAgitations = plan.agitations.snapshot;
 				saves.push(
-					core.saveAgitations({ agitations: nextAgitations }).then(() => {
-						savedAny = true;
-						this.savedAgitations = visibleValues(nextAgitations).map(({ id, text }) => ({
-							id,
-							text
-						}));
-						this.agitations.draft = visibleValues(this.agitations.draft);
-					})
+					core
+						.saveAgitations({ agitations: nextAgitations, known: this.known.agitations })
+						.then(({ value }) => {
+							savedAny = true;
+							this.known.agitations = value;
+							this.savedAgitations = visibleValues(nextAgitations).map(({ id, text }) => ({
+								id,
+								text
+							}));
+							this.agitations.draft = visibleValues(this.agitations.draft);
+						})
 				);
 			}
 			if (plan.languages.dirty) {
 				const nextLanguages = plan.languages.snapshot;
 				saves.push(
-					core.saveLanguages({ languages: nextLanguages }).then(() => {
-						savedAny = true;
-						this.savedLanguages = visibleValues(nextLanguages).map(({ id, name }) => ({
-							id,
-							name
-						}));
-						this.languages.draft = visibleValues(this.languages.draft);
-					})
+					core
+						.saveLanguages({ languages: nextLanguages, known: this.known.languages })
+						.then(({ value }) => {
+							savedAny = true;
+							this.known.languages = value;
+							this.savedLanguages = visibleValues(nextLanguages).map(({ id, name }) => ({
+								id,
+								name
+							}));
+							this.languages.draft = visibleValues(this.languages.draft);
+						})
 				);
 			}
 

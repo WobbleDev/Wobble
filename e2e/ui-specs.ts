@@ -1,6 +1,7 @@
 /** Read-only specs the `ui` suite runs side by side, each test on its own in-memory database. */
 export const uiSpecs = [
 	'**/configuration-text-attribute.spec.ts',
+	'**/configuration-two-devices.spec.ts',
 	'**/design-polish.spec.ts',
 	'**/i18n-overview-mapping.spec.ts',
 	'**/i18n-shell.spec.ts',

@@ -461,9 +461,7 @@ test('@ticket-11 a stale move preview is refused and leaves the hierarchy unchan
 
 	await confirmMove(page).click();
 	await expect(preview).toHaveCount(0);
-	await expect(
-		page.getByText(/The Worksite changed since these effects were checked/)
-	).toBeVisible();
+	await expect(page.getByText(/The Worksite changed while you were editing/)).toBeVisible();
 
 	// The stale plan changed nothing: the branch is still under Central.
 	const after = await dataset(request);

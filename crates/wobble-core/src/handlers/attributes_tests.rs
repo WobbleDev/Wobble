@@ -521,36 +521,121 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
     );
 }
 
+/// Every kind of change another device can save, against a page that has not read it yet.
 #[test]
-fn a_save_that_never_saw_a_stored_attribute_is_refused_instead_of_deleting_it() {
+fn a_save_from_an_outdated_list_is_refused_and_undoes_nothing() {
     let (db, ids) = seeded();
-    let role = json!({ "id": "role", "name": "Role", "kind": "category", "options": [] });
+    let field = |name: &str, kind: &str, options: Value| json!({ "id": "shift", "name": name, "kind": kind, "options": options });
     let note = json!({ "id": "note", "name": "Note", "kind": "text", "options": [] });
-    expect_done(save_attributes_call(&db, &ids, None, json!([role, note])));
-    let save = |attributes: Value, known: Value| {
+    let (day, night) = (
+        json!({ "id": "day", "value": "Day" }),
+        json!({ "id": "night", "value": "Night" }),
+    );
+    let stored =
+        || dispatch(&db, &request("loadDataset", "", None), &ids).body["attributes"].clone();
+    let save = |action: &str, input: Value| {
         call(
             &db,
             Call {
-                action: "saveAttributes".to_owned(),
-                input: json!({ "attributes": attributes, "known": known }),
+                action: action.to_owned(),
+                input,
                 worksite: None,
                 locale: None,
             },
             &ids,
         )
     };
-    let stored =
-        || dispatch(&db, &request("loadDataset", "", None), &ids).body["attributes"].clone();
-    let before = stored();
 
-    let refused = expect_failed(save(json!([role]), json!(["role"])));
-    assert_eq!(refused.code, "stale_configuration_preview");
-    assert_eq!(stored(), before);
+    let resolutions = json!({
+        "removedAnswers": [], "removedAttributes": [], "cardinality": [], "attributeMoves": [], "modeChanges": []
+    });
 
-    // The page that knows it may keep it, or remove it.
-    expect_done(save(json!([note, role]), json!(["role"])));
-    expect_done(save(json!([role]), json!(["role", "note"])));
-    assert_eq!(stored().as_array().unwrap().len(), 1);
+    let first = json!([field("Shift", "tag", json!([day, night])), note]);
+    for changed in [
+        json!([field("Shift", "tag", json!([day, night]))]),
+        json!([field("Shift", "tag", json!([day, night])), note, { "id": "new", "name": "New", "kind": "text", "options": [] }]),
+        json!([note, field("Shift", "tag", json!([day, night]))]),
+        json!([field("Rota", "tag", json!([day, night])), note]),
+        json!([field("Shift", "category", json!([day, night])), note]),
+        json!([
+            field(
+                "Shift",
+                "tag",
+                json!([day, night, { "id": "eve", "value": "Evening" }])
+            ),
+            note
+        ]),
+        json!([
+            field(
+                "Shift",
+                "tag",
+                json!([{ "id": "day", "value": "Early" }, night])
+            ),
+            note
+        ]),
+        json!([field("Shift", "tag", json!([night, day])), note]),
+        json!([
+            field(
+                "Shift",
+                "tag",
+                json!([day, { "id": "night", "value": "Night", "parentId": "day" }])
+            ),
+            note
+        ]),
+        json!([
+            field(
+                "Shift",
+                "tag",
+                json!([{ "id": "day", "value": "Day", "abbreviation": "DD", "abbreviationOrigin": "edited" }, night])
+            ),
+            note
+        ]),
+    ] {
+        expect_done(save_attributes_call(&db, &ids, None, first.clone()));
+        let known = stored();
+        // The page's own list is what it read, so an ordinary save goes through.
+        expect_done(save(
+            "saveAttributes",
+            json!({ "attributes": first, "known": known }),
+        ));
+
+        expect_done(save_attributes_call(&db, &ids, None, changed.clone()));
+        let after = stored();
+        let refused = expect_failed(save(
+            "saveAttributes",
+            json!({ "attributes": first, "known": known }),
+        ));
+        assert_eq!(refused.code, "stale_configuration_preview", "{changed}");
+
+        // A preview is computed from the stored list, so its base alone would let this through.
+        let base = expect_done(save(
+            "previewConfiguration",
+            json!({ "attributes": first, "agitations": [], "languages": [] }),
+        ))["base"]
+            .clone();
+        let refused = expect_failed(save(
+            "saveConfiguration",
+            json!({
+                "attributes": first,
+                "base": base,
+                "resolutions": resolutions,
+                "known": known
+            }),
+        ));
+        assert_eq!(refused.code, "stale_configuration_preview", "{changed}");
+        assert_eq!(stored(), after);
+
+        // Read again, the same save is allowed.
+        expect_done(save(
+            "saveConfiguration",
+            json!({
+                "attributes": first,
+                "base": base,
+                "resolutions": resolutions,
+                "known": after
+            }),
+        ));
+    }
 }
 
 #[test]

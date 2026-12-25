@@ -365,7 +365,8 @@ describe('the preview-then-save flow', () => {
 		expect(calls[1].body).toMatchObject({
 			attributes: [{ id: 'dept' }],
 			base: 'base-1',
-			resolutions: { removedAttributes: [{ attributeId: 'shifts' }] }
+			resolutions: { removedAttributes: [{ attributeId: 'shifts' }] },
+			known: [{ id: 'dept' }, { id: 'shifts' }]
 		});
 	});
 

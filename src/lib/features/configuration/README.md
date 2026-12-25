@@ -6,6 +6,9 @@ about its Workers, the Agitations and Languages they can hold, and its own delet
 `configuration-draft.ts` holds the unsaved draft and its rules, and
 `configuration-draft-state.svelte.ts` owns that draft for the visit — which is why the
 sidebar can warn about unsaved changes before you switch Worksite.
+`stored-changes.ts` takes what another device saves into the open draft and keeps the person's
+edits. Each Save also sends the list the page last read, and the core refuses it if that list
+is out of date.
 
 Configuration belongs to one Worksite. It owns that Worksite's Sync section (`#sync`) directly below the Worksite bar and above Attributes: enabling or turning off sync, inviting coworkers, reviewing join requests and authorized devices, and resolving lifecycle recovery states. Installation-wide controls (Theme, Density, backups, passphrase and this computer's Dropbox account) are Settings.
 
