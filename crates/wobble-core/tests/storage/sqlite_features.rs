@@ -248,7 +248,7 @@ fn non_v12_handle_returns_500_for_every_request() {
 
     let app = App::open_legacy_fixture(&path);
     for (method, path) in [
-        ("GET", "/api/settings"),
+        ("GET", "/api/runtime"),
         ("GET", "/api/worksite"),
         ("GET", "/api/dataset"),
         ("POST", "/api/workers"),

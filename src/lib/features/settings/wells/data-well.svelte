@@ -2,12 +2,9 @@
 	import CopyLabel from '../copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { getContext, onDestroy } from 'svelte';
-	import {
-		dataErrorCopy,
-		getDataFile,
-		revealDataFile,
-		type DataErrorCopy
-	} from '#lib/client/data-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
+	import type { DataFileInfo } from '#lib/client/generated/DataFileInfo.ts';
+	import { dataErrorCopy, revealDataFile, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
@@ -37,7 +34,7 @@
 		const request = ++latestLoad;
 		dataFilePathError = null;
 		try {
-			const file = await getDataFile();
+			const file: DataFileInfo = await core.readDataFile(null);
 			if (request !== latestLoad) return;
 			dataFilePath = file.path;
 			dataFileSizeBytes = file.sizeBytes;

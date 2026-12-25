@@ -6,8 +6,10 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::handlers::vocabulary;
+use crate::event_log::EventLog;
+use crate::handlers::{auto_backup, backup, data, diagnostics, settings, vocabulary};
 use crate::id::IdSource;
+use crate::key::Secret;
 use crate::request_worksite::resolve_named_worksite;
 use crate::schema::Worksite;
 use crate::{edits, Error};
@@ -25,6 +27,15 @@ fn actions(a: &mut impl Actions) {
     a.read("listLanguages", vocabulary::list_languages);
     a.save("addLanguage", vocabulary::add_language);
     a.save("saveLanguages", vocabulary::save_languages);
+    a.read("readSettings", settings::read_settings);
+    a.change("saveSettings", settings::save_settings);
+    a.change("resetSettings", settings::reset_settings);
+    a.change("backUp", backup::back_up);
+    a.read("readAutoBackup", auto_backup::read_auto_backup);
+    a.change("changeAutoBackup", auto_backup::change_auto_backup);
+    a.change("runAutoBackup", auto_backup::run_auto_backup);
+    a.read("readDataFile", data::read_data_file);
+    a.read("readLogs", diagnostics::read_logs);
 }
 
 #[cfg(not(feature = "ts"))]
@@ -51,9 +62,8 @@ pub(crate) type Answer<T> = Result<T, Failure>;
 pub(crate) trait Actions {
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
-    // The first action of each kind takes its `allow` out.
-    #[allow(dead_code)]
     fn change<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
+    // The first replace action takes this `allow` out.
     #[allow(dead_code)]
     fn replace<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
 }
@@ -66,6 +76,8 @@ pub(crate) struct Ctx<'a> {
     /// The language the organizer is writing in, "en" when the call names none.
     pub locale: String,
     pub ids: Ids<'a>,
+    pub secret: Option<&'a Secret>,
+    pub log: Option<&'a EventLog>,
 }
 
 /// The host's ids, sized so that they pass to the persistence functions.
@@ -198,26 +210,53 @@ pub(crate) fn listed_name(name: &str) -> Option<&'static str> {
 
 /// Runs one action on the open database.
 pub fn call(db: &Db, call: Call, ids: &dyn IdSource) -> Reply {
-    dispatch(actions, db, call, ids)
+    call_with_env(db, call, ids, None, None)
 }
 
-struct Dispatch<'a> {
-    db: &'a Db,
+/// Runs one action on the open database with the installation credential and diagnostics log.
+pub(crate) fn call_with_env(
+    db: &Db,
     call: Call,
-    ids: &'a dyn IdSource,
-    reply: Option<Reply>,
+    ids: &dyn IdSource,
+    secret: Option<&Secret>,
+    log: Option<&EventLog>,
+) -> Reply {
+    dispatch_with_env(actions, db, call, ids, secret, log)
 }
 
+#[cfg(test)]
 fn dispatch<'a>(
     list: impl FnOnce(&mut Dispatch<'a>),
     db: &'a Db,
     call: Call,
     ids: &'a dyn IdSource,
 ) -> Reply {
+    dispatch_with_env(list, db, call, ids, None, None)
+}
+
+struct Dispatch<'a> {
+    db: &'a Db,
+    call: Call,
+    ids: &'a dyn IdSource,
+    secret: Option<&'a Secret>,
+    log: Option<&'a EventLog>,
+    reply: Option<Reply>,
+}
+
+fn dispatch_with_env<'a>(
+    list: impl FnOnce(&mut Dispatch<'a>),
+    db: &'a Db,
+    call: Call,
+    ids: &'a dyn IdSource,
+    secret: Option<&'a Secret>,
+    log: Option<&'a EventLog>,
+) -> Reply {
     let mut dispatch = Dispatch {
         db,
         call,
         ids,
+        secret,
+        log,
         reply: None,
     };
     list(&mut dispatch);
@@ -240,6 +279,8 @@ impl<'a> Dispatch<'a> {
             )?,
             locale: locale.to_owned(),
             ids: Ids(self.ids),
+            secret: self.secret,
+            log: self.log,
         })
     }
 
@@ -248,7 +289,6 @@ impl<'a> Dispatch<'a> {
             .map_err(|_| Failure::new("invalid_input", "The request is not valid."))
     }
 
-    #[allow(dead_code)]
     fn write<I: Input, O: Output>(&mut self, run: Run<I, O>) -> Reply {
         answer(self.context(false).and_then(|ctx| {
             let input = self.input()?;

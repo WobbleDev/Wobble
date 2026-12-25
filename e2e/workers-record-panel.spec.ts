@@ -8,7 +8,17 @@ import { openWorkers } from './pages.ts';
 import { settledBox } from './settled-box.ts';
 import { waitForMapReady } from './map.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
-import { call, isCall, isCoreRequest, nameOf, offCall, onCall, waitForCall } from './calls.ts';
+import {
+	call,
+	isCall,
+	isCoreRequest,
+	isRead,
+	nameOf,
+	offCall,
+	onCall,
+	waitForCall,
+	type CallName
+} from './calls.ts';
 
 /**
  * The desktop record panel (ticket 01 of workers-record-panel).
@@ -3190,7 +3200,8 @@ test.describe('E6 folds product-gap-10 Languages card', () => {
 		const mutations: string[] = [];
 		page.on('request', (mutation) => {
 			if (isCoreRequest(mutation) && mutation.method() !== 'GET') {
-				mutations.push(nameOf(mutation));
+				const name = nameOf(mutation);
+				if (!isRead(name as CallName)) mutations.push(name);
 			}
 		});
 

@@ -131,16 +131,19 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
         }
     }
     let app = App::locked(&path);
-    for route in [
-        "/api/dataset",
-        "/api/settings",
-        "/api/worksite",
-        "/api/data-file",
-    ] {
+    for route in ["/api/dataset", "/api/worksite"] {
         let response = app.handle(&req("GET", route), &ids);
         assert_eq!(response.status, 423);
         assert_eq!(response.body["code"], "database_locked");
         assert!(!response.body.to_string().contains("Private Worksite"));
+    }
+    for action in ["readSettings", "readDataFile"] {
+        let reply = app.call_json(
+            &json!({ "action": action, "input": null, "worksite": null }).to_string(),
+            &ids,
+        );
+        assert_eq!(reply["code"], "database_locked", "{action}: {reply}");
+        assert!(!reply.to_string().contains("Private Worksite"));
     }
     assert_eq!(
         app.handle(
@@ -298,17 +301,11 @@ fn window_preference_is_unavailable_until_authenticated() {
         200
     );
     assert_eq!(app.unlocked_window_preference().unwrap(), Some(true));
-    let response = app.handle(
-        &Request {
-            method: "PUT".to_owned(),
-            path: "/api/settings".to_owned(),
-            query: String::new(),
-            headers: vec![],
-            body: Some(json!({"rememberWindow":false}).to_string()),
-        },
+    let reply = app.call_json(
+        &json!({ "action": "saveSettings", "input": { "rememberWindow": false }, "worksite": null }).to_string(),
         &ids,
     );
-    assert_eq!(response.status, 200);
+    assert!(reply.get("value").is_some(), "{reply}");
     assert_eq!(app.unlocked_window_preference().unwrap(), Some(false));
 }
 #[test]
@@ -491,7 +488,6 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         req("PUT", "/api/workers/Zed%20Testname"),
         req("DELETE", "/api/workers/zed.testname@example.test"),
         post("/api/zed.testname@example.test", person.clone()),
-        post("/api/settings", person.clone()),
         post(
             "/api/sync",
             json!({ "action": "enable", "mode": "direct_arti" }),
@@ -510,12 +506,10 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
             "/api/restore",
             json!({ "path": backup_path, "sourcePassphrase": "passphrase for zed" }),
         ),
-        post("/api/backup", json!({ "path": backup_path })),
         post(
             "/api/boot-unlock",
             json!({ "passphrase": "passphrase for zed" }),
         ),
-        post("/api/auto-backup/run", json!({ "force": true })),
         post("/api/erase", json!({ "confirm": "Zed Testname" })),
     ];
     for request in &requests {
@@ -537,6 +531,9 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
     for (action, input) in [
         ("addLanguage", json!({ "name": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname", "x": 1 })),
+        ("saveSettings", person.clone()),
+        ("backUp", json!({ "path": backup_path })),
+        ("runAutoBackup", json!({ "force": true })),
         ("Zed Testname", person.clone()),
     ] {
         let call = json!({ "action": action, "input": input, "worksite": null });
@@ -546,16 +543,21 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
     for line in [
         "action name=addLanguage\n",
         "action name=addLanguage code=invalid_input\n",
+        "action name=saveSettings code=invalid_input\n",
+        "action name=backUp code=backup_destination_invalid\n",
+        "action name=runAutoBackup\n",
         "action name=unknown code=unknown_action\n",
     ] {
         assert!(logged.contains(line), "{line} is not in the log:\n{logged}");
     }
 
-    // Something was logged (the log works), and the reader sees it through the route.
-    let served = app.handle(&req("GET", "/api/logs"), &ids);
-    assert_eq!(served.status, 200);
-    assert_eq!(served.body["available"], json!(true));
-    let served_lines = served.body["lines"].as_array().unwrap();
+    // Something was logged (the log works), and the reader sees it through the action.
+    let served = app.call_json(
+        &json!({ "action": "readLogs", "input": null, "worksite": null }).to_string(),
+        &ids,
+    );
+    assert_eq!(served["value"]["available"], json!(true));
+    let served_lines = served["value"]["lines"].as_array().unwrap();
     assert!(served_lines.len() >= 4, "{served_lines:?}");
 
     let mut seen = 0;
@@ -875,19 +877,61 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .find(|(name, _)| name == "x-wobble-edit")
         .unwrap();
     let edit: u64 = edit.parse().unwrap();
-    for (path, body) in [
-        ("/api/backup", json!({ "path": backup })),
-        (
+    let backup_reply = app.call_json(
+        &json!({ "action": "backUp", "input": { "path": backup }, "worksite": null }).to_string(),
+        &ids,
+    );
+    assert!(backup_reply.get("value").is_some(), "{backup_reply}");
+    let response = app.handle(
+        &post(
             "/api/restore",
             json!({ "path": backup, "sourcePassphrase": "installation" }),
         ),
-    ] {
-        let response = app.handle(&post(path, body), &ids);
-        assert_eq!(response.status, 200, "{path}: {}", response.body);
-    }
+        &ids,
+    );
+    assert_eq!(response.status, 200, "/api/restore: {}", response.body);
 
     let body = json!({ "edit": edit });
     let response = app.handle(&in_worksite("POST", "/api/undo", &worksite, body), &ids);
 
     assert_eq!(response.body["code"], json!("undo_expired"));
+}
+
+#[test]
+fn read_logs_answers_when_locked_and_rejects_bad_input() {
+    let files = Files::new();
+    let logs = files.0.join("logs");
+    let mut app = App::locked(&files.path());
+    app.set_event_log(&logs);
+    let ids = CounterId::new();
+
+    let ok = app.call_json(
+        &json!({ "action": "readLogs", "input": { "lines": 10 }, "worksite": null }).to_string(),
+        &ids,
+    );
+    assert_eq!(ok["value"]["available"], json!(true));
+    let lines = ok["value"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].as_str().unwrap().contains("app_started"));
+
+    let empty = app.call_json(
+        &json!({ "action": "readLogs", "input": {}, "worksite": null }).to_string(),
+        &ids,
+    );
+    assert_eq!(empty["value"]["lines"], json!(lines));
+
+    for bad in [
+        json!([]),
+        json!({ "lines": -1 }),
+        json!({ "lines": 1.5 }),
+        json!({ "lines": "10" }),
+        json!({ "lines": null }),
+        json!({ "extra": 1 }),
+    ] {
+        let reply = app.call_json(
+            &json!({ "action": "readLogs", "input": bad, "worksite": null }).to_string(),
+            &ids,
+        );
+        assert_eq!(reply["code"], json!("invalid_input"), "{bad}: {reply}");
+    }
 }

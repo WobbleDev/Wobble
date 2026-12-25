@@ -93,29 +93,7 @@ fn capture_canonical_responses() -> Vec<ResponseFixture> {
     record("POST", "/api/worksite", None, Some(json!({})));
     record("GET", "/api/views", Some(&worksite_id), None);
     record("GET", "/api/dataset", Some(&worksite_id), None);
-    record("GET", "/api/settings", None, None);
-    record(
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "dark" })),
-    );
-    record("DELETE", "/api/settings", None, None);
-    record("GET", "/api/auto-backup", None, None);
-    record(
-        "PUT",
-        "/api/auto-backup",
-        None,
-        Some(json!({ "enabled": true, "frequency": "daily" })),
-    );
-    record(
-        "POST",
-        "/api/auto-backup/run",
-        None,
-        Some(json!({ "force": false })),
-    );
     record("GET", "/api/runtime", None, None);
-    record("GET", "/api/data-file", None, None);
     record("GET", "/api/sync/status", Some(&worksite_id), None);
     record("GET", "/api/sync/account", None, None);
     let added = record(

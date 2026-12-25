@@ -188,14 +188,8 @@ const ROUTES: &[&str] = &[
     "/api/dataset",
     "/api/views",
     "/api/runtime",
-    "/api/settings",
-    "/api/backup",
-    "/api/auto-backup/run",
-    "/api/auto-backup",
-    "/api/data-file",
     "/api/restore",
     "/api/erase",
-    "/api/logs",
     "/api/worker-drafts/:id",
     "/api/views/:id",
     "/api/workers/:id",
@@ -309,7 +303,7 @@ mod tests {
 
     #[test]
     fn routes_are_patterns_and_unknown_paths_are_not_echoed() {
-        assert_eq!(route_of("/api/settings"), ("/api/settings", None));
+        assert_eq!(route_of("/api/worksite"), ("/api/worksite", None));
         assert_eq!(route_of("/api/workers"), ("/api/workers", None));
         assert_eq!(
             route_of("/api/workers/abc-123"),

@@ -1,16 +1,24 @@
-import {
-	getAutoBackup,
-	runAutoBackup,
-	saveAutoBackup,
-	type AutoBackupChange,
-	type AutoBackupStatus
-} from '#lib/client/auto-backup-api.ts';
+import { core } from '#lib/client/generated/core.ts';
+import type { AutoBackupFrequency } from '#lib/client/generated/AutoBackupFrequency.ts';
+import type { AutoBackupStatus } from '#lib/client/generated/AutoBackupStatus.ts';
+import type { ChangeAutoBackup } from '#lib/client/generated/ChangeAutoBackup.ts';
 import { m } from '#lib/paraglide/messages.js';
+
+export type { AutoBackupFrequency, AutoBackupStatus, ChangeAutoBackup };
+
+export const autoBackupFrequencies = [
+	'daily',
+	'weekly'
+] as const satisfies readonly AutoBackupFrequency[];
 
 /** How often the open app asks the core whether a copy is due; the core decides, so this is only a prompt. */
 export const AUTO_BACKUP_CHECK_MS = 30 * 60 * 1000;
 
 export const autoBackupContextKey = Symbol('auto-backup');
+
+async function runAutoBackup(force = false): Promise<AutoBackupStatus> {
+	return (await core.runAutoBackup({ force })).autoBackup;
+}
 
 /**
  * The scheduled backup as the open app sees it: the status, the keeper that prompts the core
@@ -40,7 +48,7 @@ export function createAutoBackup() {
 	   is retried at the next check, and a failed copy is already reported in `status.failure`. */
 	async function check(): Promise<void> {
 		try {
-			const current = await getAutoBackup();
+			const current = await core.readAutoBackup(null);
 			status = current.enabled ? await runAutoBackup(false) : current;
 		} catch {
 			/* retried at the next check */
@@ -63,11 +71,11 @@ export function createAutoBackup() {
 			const timer = setInterval(() => void check(), AUTO_BACKUP_CHECK_MS);
 			return () => clearInterval(timer);
 		},
-		refresh: () => guarded(() => getAutoBackup()),
+		refresh: () => guarded(() => core.readAutoBackup(null)),
 		/** Saves a change; turning it on also writes the first copy straight away. */
-		async change(change: AutoBackupChange): Promise<void> {
+		async change(change: ChangeAutoBackup): Promise<void> {
 			await guarded(async () => {
-				const saved = await saveAutoBackup(change);
+				const saved = await core.changeAutoBackup(change);
 				return saved.enabled ? runAutoBackup(false) : saved;
 			});
 		},

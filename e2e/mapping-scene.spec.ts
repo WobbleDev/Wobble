@@ -16,6 +16,7 @@ import subgrouped from './fixtures/mapping-reset-zoom-subgrouped.json' with { ty
 import { randomUUID } from 'node:crypto';
 import { settled, waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { observeWrites } from './api.ts';
 import { call, onCall } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
@@ -472,7 +473,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 	};
 
 	const workerNames = ['Alex', 'Blair', 'Casey', 'Drew'] as const;
-	const writeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 	async function createLanguages(request: APIRequestContext): Promise<Record<string, string>> {
 		const languages: Record<string, string> = {};
@@ -692,10 +692,7 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		request
 	}) => {
 		const seeded = await seedFixture(request);
-		const writes: string[] = [];
-		page.on('request', (call) => {
-			if (writeMethods.includes(call.method())) writes.push(`${call.method()} ${call.url()}`);
-		});
+		const writes = observeWrites(page);
 
 		await openMapping(page);
 		await selectOnMap(page, seeded.workerIds.Alex);

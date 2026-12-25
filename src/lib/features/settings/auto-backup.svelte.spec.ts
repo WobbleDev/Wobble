@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AutoBackupStatus } from '#lib/client/auto-backup-api.ts';
+import type { AutoBackupStatus } from '#lib/client/generated/AutoBackupStatus.ts';
 import { AUTO_BACKUP_CHECK_MS, createAutoBackup } from './auto-backup.svelte.ts';
 
 const api = vi.hoisted(() => ({
-	getAutoBackup: vi.fn(),
+	readAutoBackup: vi.fn(),
 	runAutoBackup: vi.fn(),
-	saveAutoBackup: vi.fn()
+	changeAutoBackup: vi.fn()
 }));
-vi.mock('#lib/client/auto-backup-api.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/client/auto-backup-api.ts')>()),
-	...api
-}));
+vi.mock('#lib/client/generated/core.ts', () => ({ core: api }));
 
 const off: AutoBackupStatus = {
 	available: true,
@@ -29,13 +26,13 @@ afterEach(() => vi.useRealTimers());
 
 describe('the automatic backup keeper', () => {
 	it('checks on start and every half hour until stopped, asking for a copy while it is on', async () => {
-		api.getAutoBackup.mockResolvedValue(on);
-		api.runAutoBackup.mockResolvedValue(on);
+		api.readAutoBackup.mockResolvedValue(on);
+		api.runAutoBackup.mockResolvedValue({ autoBackup: on, ran: true });
 		const backup = createAutoBackup();
 		const stop = backup.start();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(api.runAutoBackup).toHaveBeenCalledTimes(1);
-		expect(api.runAutoBackup).toHaveBeenLastCalledWith(false);
+		expect(api.runAutoBackup).toHaveBeenLastCalledWith({ force: false });
 		expect(backup.status).toEqual(on);
 
 		await vi.advanceTimersByTimeAsync(AUTO_BACKUP_CHECK_MS);
@@ -52,8 +49,8 @@ describe('the automatic backup keeper', () => {
 			code: 'auto_backup_failed',
 			message: 'The automatic backup could not be written.'
 		};
-		api.getAutoBackup.mockResolvedValue(on);
-		api.runAutoBackup.mockResolvedValue({ ...on, failure });
+		api.readAutoBackup.mockResolvedValue(on);
+		api.runAutoBackup.mockResolvedValue({ autoBackup: { ...on, failure }, ran: true });
 		const backup = createAutoBackup();
 		backup.start()();
 		await vi.advanceTimersByTimeAsync(0);
@@ -62,18 +59,18 @@ describe('the automatic backup keeper', () => {
 	});
 
 	it('sends nothing but a read while it is off', async () => {
-		api.getAutoBackup.mockResolvedValue(off);
+		api.readAutoBackup.mockResolvedValue(off);
 		const backup = createAutoBackup();
 		const stop = backup.start();
 		await vi.advanceTimersByTimeAsync(AUTO_BACKUP_CHECK_MS);
 		stop();
-		expect(api.getAutoBackup).toHaveBeenCalledTimes(2);
+		expect(api.readAutoBackup).toHaveBeenCalledTimes(2);
 		expect(api.runAutoBackup).not.toHaveBeenCalled();
 		expect(backup.status).toEqual(off);
 	});
 
 	it('stays quiet when a background check cannot reach the core', async () => {
-		api.getAutoBackup.mockRejectedValue(new Error('offline'));
+		api.readAutoBackup.mockRejectedValue(new Error('offline'));
 		const backup = createAutoBackup();
 		backup.start()();
 		await vi.advanceTimersByTimeAsync(0);
@@ -82,17 +79,20 @@ describe('the automatic backup keeper', () => {
 	});
 
 	it('turning it on saves, then writes the first copy at once', async () => {
-		api.saveAutoBackup.mockResolvedValue(on);
-		api.runAutoBackup.mockResolvedValue({ ...on, lastBackupAt: '2026-01-02T03:04:05Z' });
+		api.changeAutoBackup.mockResolvedValue(on);
+		api.runAutoBackup.mockResolvedValue({
+			autoBackup: { ...on, lastBackupAt: '2026-01-02T03:04:05Z' },
+			ran: true
+		});
 		const backup = createAutoBackup();
 		await backup.change({ enabled: true });
-		expect(api.saveAutoBackup).toHaveBeenCalledWith({ enabled: true });
-		expect(api.runAutoBackup).toHaveBeenCalledWith(false);
+		expect(api.changeAutoBackup).toHaveBeenCalledWith({ enabled: true });
+		expect(api.runAutoBackup).toHaveBeenCalledWith({ force: false });
 		expect(backup.status?.lastBackupAt).toBe('2026-01-02T03:04:05Z');
 	});
 
 	it('turning it off saves and does not run a copy', async () => {
-		api.saveAutoBackup.mockResolvedValue(off);
+		api.changeAutoBackup.mockResolvedValue(off);
 		const backup = createAutoBackup();
 		await backup.change({ enabled: false });
 		expect(api.runAutoBackup).not.toHaveBeenCalled();
@@ -100,12 +100,12 @@ describe('the automatic backup keeper', () => {
 	});
 
 	it('Back up now forces a copy, and a refused change says so', async () => {
-		api.runAutoBackup.mockResolvedValue(on);
+		api.runAutoBackup.mockResolvedValue({ autoBackup: on, ran: true });
 		const backup = createAutoBackup();
 		await backup.backUpNow();
-		expect(api.runAutoBackup).toHaveBeenCalledWith(true);
+		expect(api.runAutoBackup).toHaveBeenCalledWith({ force: true });
 
-		api.saveAutoBackup.mockRejectedValue(new Error('refused'));
+		api.changeAutoBackup.mockRejectedValue(new Error('refused'));
 		await backup.change({ frequency: 'weekly' });
 		expect(backup.error).not.toBe('');
 		expect(backup.busy).toBe(false);

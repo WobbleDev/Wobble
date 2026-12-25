@@ -47,11 +47,15 @@ export const calls = {
 	deleteWorksite: 'DELETE /api/worksite',
 	readRuntime: 'GET /api/runtime',
 
-	readSettings: 'GET /api/settings',
-	saveSettings: 'PUT /api/settings',
-	resetSettings: 'DELETE /api/settings',
-	backUp: 'POST /api/backup',
-	readDataFile: 'GET /api/data-file',
+	readSettings: 'POST /call',
+	saveSettings: 'POST /call',
+	resetSettings: 'POST /call',
+	backUp: 'POST /call',
+	readAutoBackup: 'POST /call',
+	changeAutoBackup: 'POST /call',
+	runAutoBackup: 'POST /call',
+	readDataFile: 'POST /call',
+	readLogs: 'POST /call',
 
 	bootStatus: 'GET /api/boot-status',
 	createData: 'POST /api/boot-create',
@@ -71,21 +75,58 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
+/** Actions that only read state and send no write. */
+const reads = new Set<CallName>([
+	'readSettings',
+	'readAutoBackup',
+	'readDataFile',
+	'readLogs',
+	'listLanguages',
+	'listAgitations',
+	'previewConfiguration',
+	'suggestAbbreviations',
+	'loadDataset',
+	'countWorkers',
+	'readWorksite',
+	'readRuntime',
+	'readDraft',
+	'listViews',
+	'bootStatus',
+	'syncStatus'
+]);
+
+/** Whether an action only reads state and sends no write. */
+export function isRead(name: CallName): boolean {
+	return reads.has(name);
+}
+
 /** What the tests call the list or the record that a moved action takes and answers. */
-const moved: Partial<Record<CallName, string>> = {
+const moved: Partial<Record<CallName, string | null>> = {
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
 	listAgitations: 'agitations',
 	addAgitation: 'agitation',
-	saveAgitations: 'agitations'
+	saveAgitations: 'agitations',
+	readSettings: 'settings',
+	saveSettings: 'settings',
+	resetSettings: 'settings',
+	backUp: null,
+	readAutoBackup: null,
+	changeAutoBackup: null,
+	runAutoBackup: null,
+	readDataFile: null,
+	readLogs: null
 };
 
 /** The body of a request for this action. */
 function bodyOf(name: CallName, input: unknown): unknown {
+	if (!(name in moved)) return input;
 	const key = moved[name];
-	if (!key) return input;
-	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
+	return {
+		action: name,
+		input: key && Array.isArray(input) ? { [key]: input } : (input ?? null)
+	};
 }
 
 /** A moved action's answer as the tests read it: a status, and the value under its key. */
@@ -94,12 +135,13 @@ function answerOf(
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
+	if (!(name in moved) || status !== 200) return { status, body };
 	const reply = body as { value?: unknown; code?: string; message?: string };
 	const key = moved[name];
-	if (!key || status !== 200) return { status, body };
-	if ('value' in reply) return { status, body: { [key]: reply.value } };
+	if ('value' in reply) return { status, body: key ? { [key]: reply.value } : reply.value };
 	return {
-		status: reply.code === 'no_active_worksite' ? 409 : 400,
+		status:
+			reply.code === 'no_active_worksite' ? 409 : reply.code === 'database_locked' ? 423 : 400,
 		body: { message: reply.message }
 	};
 }

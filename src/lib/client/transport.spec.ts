@@ -17,8 +17,8 @@ describe('sendApiRequest', () => {
 		const fetchMock = vi.fn().mockResolvedValue(response);
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(sendApiRequest('/api/settings', { method: 'GET' })).resolves.toBe(response);
-		expect(fetchMock).toHaveBeenCalledWith('/api/settings', { method: 'GET' });
+		await expect(sendApiRequest('/api/dataset', { method: 'GET' })).resolves.toBe(response);
+		expect(fetchMock).toHaveBeenCalledWith('/api/dataset', { method: 'GET' });
 	});
 
 	it('invokes api_request on the tauri transport and synthesises the reply', async () => {

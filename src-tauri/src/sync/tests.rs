@@ -15,6 +15,7 @@ use tokio::{
     time::{sleep, timeout, Instant},
 };
 use wobble_core::{
+    actions::{Call, Reply},
     key::Secret,
     open_database::OpenDatabase,
     persistence::worksite::create_worksite,
@@ -641,49 +642,94 @@ fn worker_names(desktop: &Desktop) -> Vec<String> {
         .unwrap()
 }
 
-impl Operation {
-    /// A request this operation accepts.
-    fn request(self, s: &Synced) -> Request {
+enum Entry {
+    Route(Request),
+    Action(Call),
+}
+
+enum Outcome {
+    Route(Response),
+    Action(Reply),
+}
+
+impl Outcome {
+    fn succeeded(&self) -> bool {
         match self {
-            Self::Export => post(
-                "/api/backup",
-                json!({"path":s.temp.0.join("export.sqlite")}),
+            Self::Route(response) => response.status == 200,
+            Self::Action(reply) => matches!(reply, Reply::Done { .. }),
+        }
+    }
+
+    fn assert_failed(&self, expected_status: u16, expected_code: &str) {
+        match self {
+            Self::Route(response) => {
+                assert_eq!(response.status, expected_status, "{:?}", response.body)
+            }
+            Self::Action(reply) => assert!(
+                matches!(reply, Reply::Failed(failure) if failure.code == expected_code),
+                "{reply:?}"
             ),
+        }
+    }
+
+    fn debug_text(&self) -> String {
+        match self {
+            Self::Route(response) => format!("{:?}", response.body),
+            Self::Action(reply) => format!("{reply:?}"),
+        }
+    }
+}
+
+impl Operation {
+    /// An entry this operation accepts.
+    fn entry(self, s: &Synced) -> Entry {
+        match self {
+            Self::Export => Entry::Action(Call {
+                action: "backUp".into(),
+                input: json!({ "path": s.temp.0.join("export.sqlite") }),
+                worksite: None,
+                locale: None,
+            }),
             Self::Restore => {
                 let backup = s.temp.0.join("source.sqlite");
                 drop(
                     OpenDatabase::create(&backup, Secret::from_passphrase("backup").unwrap())
                         .unwrap(),
                 );
-                post(
+                Entry::Route(post(
                     "/api/restore",
                     json!({"path":backup,"sourcePassphrase":"backup"}),
-                )
+                ))
             }
-            Self::PassphraseChange => post(
+            Self::PassphraseChange => Entry::Route(post(
                 "/api/boot-change-passphrase",
                 json!({"current":"local","next":"next","confirm":"next"}),
-            ),
+            )),
             Self::DeleteWorksite => {
                 let mut delete = post("/api/worksite", Value::Null);
                 delete.method = "DELETE".into();
                 delete
                     .headers
                     .push(("x-wobble-worksite".into(), s.ws.clone()));
-                delete
+                Entry::Route(delete)
             }
-            Self::Erase => post("/api/erase", json!({"confirm":"erase"})),
+            Self::Erase => Entry::Route(post("/api/erase", json!({"confirm":"erase"}))),
         }
     }
 
     /// A request that fails inside the operation itself, and the status it fails with.
-    fn failing_request(self, s: &Synced) -> (Request, u16) {
-        let mut request = self.request(s);
-        let status = match self {
+    fn failing_entry(self, s: &Synced) -> (Entry, u16, &'static str) {
+        let mut entry = self.entry(s);
+        let (status, code) = match self {
             Self::Export => {
                 let missing = s.temp.0.join("missing").join("export.sqlite");
-                request.body = Some(json!({ "path": missing }).to_string());
-                400
+                entry = Entry::Action(Call {
+                    action: "backUp".into(),
+                    input: json!({ "path": missing }),
+                    worksite: None,
+                    locale: None,
+                });
+                (400, "backup_destination_invalid")
             }
             // The backup passes the first checks, so this fails with the live database closed.
             Self::Restore => {
@@ -695,12 +741,14 @@ impl Operation {
                     .conn()
                     .execute_batch("DROP TABLE app_settings;")
                     .unwrap();
-                500
+                (500, "restore_failed")
             }
             Self::PassphraseChange => {
-                request.body =
-                    Some(json!({"current":"wrong","next":"next","confirm":"next"}).to_string());
-                401
+                if let Entry::Route(request) = &mut entry {
+                    request.body =
+                        Some(json!({"current":"wrong","next":"next","confirm":"next"}).to_string());
+                }
+                (401, "wrong_key")
             }
             // Both delete the Worksite's row, which the database is made to refuse.
             Self::DeleteWorksite | Self::Erase => {
@@ -714,38 +762,60 @@ impl Operation {
                         Ok(())
                     })
                     .unwrap();
-                500
+                (500, "failed")
             }
         };
-        (request, status)
+        (entry, status, code)
     }
 }
 
-/// Dispatches a request and stops inside its handler, which holds the database lock. Send
+/// Dispatches an entry and stops inside its handler, which holds the database lock. Send
 /// `true` to run the real operation, or `false` to leave the database untouched. The returned
 /// future is not polled again until the caller awaits it, so dropping it instead abandons the
 /// operation with nothing after the handler done.
 async fn hold(
     desktop: &Desktop,
-    request: Request,
+    entry: Entry,
 ) -> (
-    Pin<Box<impl Future<Output = Result<(Response, Option<bool>), &'static str>> + '_>>,
+    Pin<Box<impl Future<Output = Result<Outcome, &'static str>> + '_>>,
     Sender<bool>,
 ) {
     let (entered, inside) = tokio::sync::oneshot::channel();
     let (release, run) = channel();
-    let mut dispatched = Box::pin(desktop.dispatch_with(request, move |app, request| {
-        entered.send(()).unwrap();
-        if run.recv().unwrap() {
-            app.handle(request, &RandomId)
-        } else {
-            Response {
-                status: 503,
-                headers: vec![],
-                body: Value::Null,
-            }
+    let mut dispatched = Box::pin(async move {
+        match entry {
+            Entry::Route(request) => desktop
+                .dispatch_with(request, move |app, request| {
+                    entered.send(()).unwrap();
+                    if run.recv().unwrap() {
+                        app.handle(request, &RandomId)
+                    } else {
+                        Response {
+                            status: 503,
+                            headers: vec![],
+                            body: Value::Null,
+                        }
+                    }
+                })
+                .await
+                .map(|(response, _)| Outcome::Route(response)),
+            Entry::Action(call) => desktop
+                .call_with(call, move |app, call| {
+                    entered.send(()).unwrap();
+                    if run.recv().unwrap() {
+                        app.call(call, &RandomId)
+                    } else {
+                        Reply::Failed(wobble_core::actions::Failure {
+                            code: "cancelled",
+                            message: "cancelled".into(),
+                            details: None,
+                        })
+                    }
+                })
+                .await
+                .map(Outcome::Action),
         }
-    }));
+    });
     tokio::select! {
         biased;
         _ = &mut dispatched => panic!("the request finished without reaching its handler"),
@@ -756,7 +826,7 @@ async fn hold(
 
 async fn holds_sync_still(operation: Operation) {
     let s = synced().await;
-    let (dispatched, release) = hold(&s.desktop, operation.request(&s)).await;
+    let (dispatched, release) = hold(&s.desktop, operation.entry(&s)).await;
 
     // The stalled upload and subscription are dropped, and nothing replaces them.
     wait_for(|| s.mock.1.open.load(Ordering::SeqCst) == 0).await;
@@ -776,8 +846,8 @@ async fn holds_sync_still(operation: Operation) {
 
     s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
     release.send(true).unwrap();
-    let (reply, _) = dispatched.await.unwrap();
-    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    let outcome = dispatched.await.unwrap();
+    assert!(outcome.succeeded(), "{}", outcome.debug_text());
 
     if operation == Operation::PassphraseChange {
         wait_for(|| s.queued.iter().all(|path| s.mock.count(path) > 0)).await;
@@ -791,13 +861,18 @@ async fn holds_sync_still(operation: Operation) {
 
 async fn resumes_after_failure(operation: Operation) {
     let s = synced().await;
-    let (request, status) = operation.failing_request(&s);
+    let (entry, status, code) = operation.failing_entry(&s);
     s.mock.1.accept_uploads.store(true, Ordering::SeqCst);
-    let (reply, _) = s.desktop.dispatch(request).await.unwrap();
-    assert_eq!(reply.status, status, "{:?}", reply.body);
+    let outcome = match entry {
+        Entry::Route(request) => Outcome::Route(s.desktop.dispatch(request).await.unwrap().0),
+        Entry::Action(call) => Outcome::Action(s.desktop.call(call).await.unwrap()),
+    };
+    outcome.assert_failed(status, code);
     if operation == Operation::Restore {
-        // It got as far as taking a safety copy.
-        assert!(reply.body["recoveryPath"].is_string(), "{:?}", reply.body);
+        if let Outcome::Route(reply) = &outcome {
+            // It got as far as taking a safety copy.
+            assert!(reply.body["recoveryPath"].is_string(), "{:?}", reply.body);
+        }
     }
 
     assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
@@ -810,18 +885,21 @@ async fn resumes_after_failure(operation: Operation) {
 }
 
 /// Export leaves Sync running: it only locks the database while it copies.
-async fn export_while_syncing(request: impl FnOnce(&Synced) -> (Request, u16)) {
+async fn export_while_syncing(entry: impl FnOnce(&Synced) -> (Entry, Option<(u16, &'static str)>)) {
     let s = synced().await;
-    let (request, status) = request(&s);
-    let (dispatched, release) = hold(&s.desktop, request).await;
+    let (entry, expected_failure) = entry(&s);
+    let (dispatched, release) = hold(&s.desktop, entry).await;
 
     assert!(s.desktop.core.app.try_lock().is_err());
     assert!(s.mock.1.open.load(Ordering::SeqCst) > 0);
     assert_eq!(s.desktop.coordinator.worker_count().await, 1);
 
     release.send(true).unwrap();
-    let (reply, _) = dispatched.await.unwrap();
-    assert_eq!(reply.status, status, "{:?}", reply.body);
+    let outcome = dispatched.await.unwrap();
+    match expected_failure {
+        None => assert!(outcome.succeeded(), "{}", outcome.debug_text()),
+        Some((status, code)) => outcome.assert_failed(status, code),
+    }
     assert_eq!(worker_names(&s.desktop), ["Synthetic Queued"]);
     assert_eq!(outbox(&s.desktop, &s.ws), s.queued);
     assert_eq!(s.desktop.coordinator.worker_count().await, 1);
@@ -831,7 +909,7 @@ async fn export_while_syncing(request: impl FnOnce(&Synced) -> (Request, u16)) {
 /// in a new `Desktop`. `written` says whether the handler had done its work by then.
 async fn quit_partway(operation: Operation, written: bool) {
     let s = synced().await;
-    let (dispatched, release) = hold(&s.desktop, operation.request(&s)).await;
+    let (dispatched, release) = hold(&s.desktop, operation.entry(&s)).await;
     release.send(written).unwrap();
     // Dropping the pause restarts Sync, which waits here for the handler to release the database.
     drop(dispatched);
@@ -892,9 +970,11 @@ storage_tests! {
     failed_passphrase_change_resumes_sync => resumes_after_failure(Operation::PassphraseChange);
     failed_worksite_deletion_resumes_sync => resumes_after_failure(Operation::DeleteWorksite);
     failed_erase_resumes_sync => resumes_after_failure(Operation::Erase);
-    export_leaves_sync_running => export_while_syncing(|s| (Operation::Export.request(s), 200));
-    failed_export_leaves_sync_running =>
-        export_while_syncing(|s| Operation::Export.failing_request(s));
+    export_leaves_sync_running => export_while_syncing(|s| (Operation::Export.entry(s), None));
+    failed_export_leaves_sync_running => export_while_syncing(|s| {
+        let (entry, status, code) = Operation::Export.failing_entry(s);
+        (entry, Some((status, code)))
+    });
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]

@@ -1,9 +1,6 @@
-import { isAppSettings, type AppSettings } from '#lib/shared/app/app-settings.ts';
-import type { DataFileInfo } from '#lib/client/generated/DataFileInfo.ts';
 import type { ImportReply } from '#lib/client/generated/ImportReply.ts';
 import type { WorksiteReply } from '#lib/client/generated/WorksiteReply.ts';
 
-export type { DataFileInfo };
 export type { ImportReply as ImportResult };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,22 +47,6 @@ export function decodeWorksiteCounts(value: unknown): Record<string, number> {
 	return byId;
 }
 
-/** Narrows a successful data-file body; an unreadable field stays null rather than invented. */
-export function decodeDataFile(value: unknown): DataFileInfo {
-	const path = isRecord(value) ? value.path : undefined;
-	if (typeof path !== 'string' || path.length === 0) {
-		throw new Error('Server returned an invalid data file path.');
-	}
-
-	const size = isRecord(value) ? value.sizeBytes : undefined;
-	const sizeBytes = typeof size === 'number' && Number.isInteger(size) && size >= 0 ? size : null;
-	const modified = isRecord(value) ? value.modifiedAt : undefined;
-	const modifiedAt =
-		typeof modified === 'string' && !Number.isNaN(Date.parse(modified)) ? modified : null;
-
-	return { path, sizeBytes, modifiedAt };
-}
-
 /** Narrows a successful restore or erase body to the safety copy it wrote. */
 export function decodeSafetyCopyPath(value: unknown): string {
 	const path = isRecord(value) ? value.safetyCopyPath : undefined;
@@ -74,14 +55,4 @@ export function decodeSafetyCopyPath(value: unknown): string {
 	}
 
 	return path;
-}
-
-/** Narrows a successful settings body to the AppSettings it carries. */
-export function decodeSettings(value: unknown): AppSettings {
-	const settings = isRecord(value) ? value.settings : undefined;
-	if (!isAppSettings(settings)) {
-		throw new Error('Settings response was invalid.');
-	}
-
-	return settings;
 }

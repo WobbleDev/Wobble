@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::Value;
 
+use crate::actions::{Answer, Ctx, Failure};
 use crate::db::Db;
 use crate::error::Result;
 use crate::handle::{Request, Response};
@@ -40,24 +41,20 @@ const ERASE_FAILED_CODE: &str = "erase_failed";
 const DATA_FILE_PATH_MISSING_MESSAGE: &str = "The database has no file path.";
 const ERASE_CONFIRMATION_MESSAGE: &str = "Type erase to confirm.";
 
-/// `GET /api/data-file` — the path this installation's database was opened with, with the
-/// main file's size and the latest write time across the main file and its WAL. It names no
-/// Worksite, so it answers the same whichever Worksite a request carries (or none).
-pub(crate) fn get_data_file(db: &Db) -> Result<Response> {
-    match db.path() {
+/// The path this installation's database was opened with, with the main file's size and the
+/// latest write time across the main file and its WAL. It names no Worksite, so it answers the
+/// same whichever Worksite a call carries (or none).
+pub(crate) fn read_data_file(ctx: &Ctx, _: ()) -> Answer<DataFileInfo> {
+    match ctx.db.path() {
         Some(path) => {
-            let (size_bytes, modified_at) = database_file_metadata(db.conn(), path);
-            Ok(json_response(
-                200,
-                serde_json::to_value(DataFileInfo {
-                    path: path.to_string_lossy().into_owned(),
-                    size_bytes,
-                    modified_at,
-                })?,
-            ))
+            let (size_bytes, modified_at) = database_file_metadata(ctx.db.conn(), path);
+            Ok(DataFileInfo {
+                path: path.to_string_lossy().into_owned(),
+                size_bytes,
+                modified_at,
+            })
         }
-        None => Ok(coded_message_response(
-            400,
+        None => Err(Failure::new(
             DATA_FILE_NO_PATH_CODE,
             DATA_FILE_PATH_MISSING_MESSAGE,
         )),
