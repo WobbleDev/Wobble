@@ -2,7 +2,7 @@
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-	import { getContext } from 'svelte';
+	import { getContext, tick } from 'svelte';
 	import { storeActiveWorksiteId } from '#lib/client/active-worksite-storage.ts';
 	import { core } from '#lib/client/generated/core.ts';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
@@ -21,6 +21,7 @@
 	const settings = getContext<AppSettingsContext>(appSettingsContextKey);
 
 	let resetOpen = $state(false);
+	let resetError = $state('');
 	let eraseOpen = $state(false);
 	let eraseConfirmation = $state('');
 	/* The core requires exactly 'erase', so the UI arms on nothing looser. */
@@ -29,16 +30,23 @@
 	let erasing = $state(false);
 	let eraseError = $state<DataErrorCopy | null>(null);
 	let unstripped = $state<string[]>([]);
+	let resetAction = $state<HTMLButtonElement | null>(null);
 	let resetCancel = $state<HTMLButtonElement | null>(null);
 	let eraseCancel = $state<HTMLButtonElement | null>(null);
 	let eraseSafetyCopy = $state('');
 
+	/* The app frame shows a failed reset too, but at the top of the page: a dialog that closed
+	   would look as if it had worked. It stays open to say so, and to try again. */
 	async function resetSettings(): Promise<void> {
-		try {
-			await settings.reset();
-		} finally {
-			resetOpen = false;
-		}
+		resetError = '';
+		await settings.reset();
+		if (!settings.saveError) resetOpen = false;
+		// Cancelled in the meantime, the app frame alone says so.
+		if (!resetOpen) return;
+		resetError = settings.saveError;
+		// The button lost focus while it was disabled.
+		await tick();
+		resetAction?.focus();
 	}
 
 	/* Erase is live in the browser too: it needs no file picker. The core keeps the schema
@@ -102,7 +110,12 @@
 	</div>
 </SettingsWell>
 
-<AlertDialog.Root bind:open={resetOpen}>
+<AlertDialog.Root
+	bind:open={resetOpen}
+	onOpenChange={(open) => {
+		if (!open) resetError = '';
+	}}
+>
 	<AlertDialog.Content
 		onOpenAutoFocus={(event) => {
 			event.preventDefault();
@@ -113,9 +126,16 @@
 			<AlertDialog.Title>{m.settings_reset_dialog_title()}</AlertDialog.Title>
 			<AlertDialog.Description>{m.settings_reset_dialog_description()}</AlertDialog.Description>
 		</AlertDialog.Header>
+		{#if resetError}
+			<p role="alert" class="text-sm text-state-error">{resetError}</p>
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel bind:ref={resetCancel}>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action disabled={settings.saving} onclick={() => void resetSettings()}>
+			<AlertDialog.Action
+				bind:ref={resetAction}
+				disabled={settings.saving}
+				onclick={() => void resetSettings()}
+			>
 				{m.settings_reset_dialog_action()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

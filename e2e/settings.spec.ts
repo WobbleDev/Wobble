@@ -670,6 +670,37 @@ test('window controls are hidden in the browser dev shim', async ({ page }) => {
 	await expect(windowWell.getByRole('button', { name: 'Reset window' })).toHaveCount(0);
 });
 
+test('a reset that fails keeps its dialog open, says so and can be tried again', async ({
+	page
+}) => {
+	await page.goto('/settings');
+	await appReady(page);
+	const resetButton = page.getByRole('button', { name: 'Reset settings…' });
+	await resetButton.click();
+	const dialog = page.getByRole('alertdialog');
+	const confirm = dialog.getByRole('button', { name: 'Reset settings', exact: true });
+
+	await onCall(page, 'resetSettings', (route) => route.abort());
+	await confirm.press('Enter');
+	await expect(dialog.getByRole('alert')).toContainText('Could not reset settings.');
+	await expect(confirm).toBeFocused();
+
+	// Cancelled and opened again, it starts afresh.
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(dialog).toBeHidden();
+	await resetButton.click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+	await confirm.press('Enter');
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await offCall(page, 'resetSettings');
+	await confirm.press('Enter');
+	await expect(dialog).toBeHidden();
+	await expect(resetButton).toBeFocused();
+	await expect(page.getByText('Could not reset settings.')).toHaveCount(0);
+});
+
 test('resetting settings restores the defaults, rewrites the cache and keeps the data', async ({
 	page,
 	request,
