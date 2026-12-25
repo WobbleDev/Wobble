@@ -39,3 +39,5 @@ mod text;
 mod transport;
 #[path = "sync/undo.rs"]
 mod undo;
+#[path = "sync/undo_timing.rs"]
+mod undo_timing;

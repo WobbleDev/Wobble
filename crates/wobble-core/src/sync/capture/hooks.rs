@@ -144,9 +144,14 @@ where
 /// CRDT bytes per delta, leaving room under the envelope cap for parents and the signature.
 const MAX_DELTA_CRDT_BYTES: usize = 1536 * 1024;
 
-/// Stores what the Sync document holds for a Worksite, in the caller's transaction.
-pub(crate) fn project_document(conn: &Connection, worksite_id: &str) -> Result<()> {
-    let raw = load_crdt(conn, worksite_id)?.extract_raw_state()?;
+/// Stores what the Sync document holds for these Workers, and for everyone in a merge with them,
+/// in the caller's transaction.
+pub(crate) fn project_document_workers(
+    conn: &Connection,
+    worksite_id: &str,
+    ids: &BTreeSet<String>,
+) -> Result<()> {
+    let raw = load_crdt(conn, worksite_id)?.extract_raw_state_around(ids)?;
     project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)
 }
 
@@ -156,9 +161,7 @@ pub(crate) fn merged_into(conn: &Connection, worksite_id: &str) -> Result<BTreeS
     let Some(document) = document(conn, worksite_id)? else {
         return Ok(BTreeSet::new());
     };
-    let workers = document.extract_raw_state()?.workers;
-    let merged = workers.into_iter().filter(|worker| !worker.deleted);
-    Ok(merged.filter_map(|worker| worker.merged_into).collect())
+    Ok(document.worker_merges().into_values().collect())
 }
 
 /// Whom the Sync document of a Worksite holds this Worker as merged into.

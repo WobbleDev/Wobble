@@ -166,6 +166,9 @@ pub struct RawCrdtState {
     pub workers: Vec<RawWorker>,
     pub relationships: BTreeSet<(String, String)>,
     pub saved_views: Vec<RawSavedView>,
+    /// The Workers to store, when not all were read. The others in `workers` are only there to
+    /// place these: whom they know, and everyone in a merge.
+    pub only: Option<BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -1252,6 +1255,66 @@ impl WorksiteCrdt {
 
     /// Extracts the complete raw CRDT state for deterministic canonicalization.
     pub fn extract_raw_state(&self) -> Result<RawCrdtState> {
+        self.extract(None)
+    }
+
+    /// The same, but of the Workers only `ids` and whoever a change to them can reach.
+    pub fn extract_raw_state_around(&self, ids: &BTreeSet<String>) -> Result<RawCrdtState> {
+        self.extract(Some(ids))
+    }
+
+    /// The Workers to store when `ids` changed, and all it takes to read them: a merge joins
+    /// everyone in it, and a Relationship is stored under whoever each end was merged into.
+    fn workers_around(
+        &self,
+        ids: &BTreeSet<String>,
+        relationships: &BTreeSet<(String, String)>,
+    ) -> (BTreeSet<String>, BTreeSet<String>) {
+        let merges = self.worker_merges();
+        let mut only = ids.clone();
+        let mut size = 0;
+        while size < only.len() {
+            size = only.len();
+            for (from, into) in &merges {
+                if only.contains(from) || only.contains(into) {
+                    only.extend([from.clone(), into.clone()]);
+                }
+            }
+        }
+        let mut read = only.clone();
+        for (a, b) in relationships {
+            if only.contains(a) || only.contains(b) {
+                read.extend([a.clone(), b.clone()]);
+            }
+        }
+        read.extend(merges.into_iter().flat_map(|(from, into)| [from, into]));
+        (only, read)
+    }
+
+    /// Whom each Worker is merged into, by those that point at someone, deleted or not.
+    pub fn worker_merges(&self) -> BTreeMap<String, String> {
+        let workers = self.doc.get_map(ROOT_WORKERS);
+        let merge = |id: String| {
+            let loro::ValueOrContainer::Container(worker) = workers.get(&id)? else {
+                return None;
+            };
+            let worker = worker.into_map().ok()?;
+            let into = get_str(&worker, "merged_into").filter(|into| !into.is_empty())?;
+            Some((id, into))
+        };
+        let ids = workers.keys().map(|id| id.to_string());
+        ids.filter_map(merge).collect()
+    }
+
+    fn relationships(&self) -> BTreeSet<(String, String)> {
+        let root = self.doc.get_map(ROOT_RELATIONSHIPS);
+        let held = root.keys().filter(|key| get_bool(&root, key) == Some(true));
+        held.filter_map(|key| split_edge_key(&key))
+            .map(|(a, b)| if a <= b { (a, b) } else { (b, a) })
+            .collect()
+    }
+
+    fn extract(&self, ids: Option<&BTreeSet<String>>) -> Result<RawCrdtState> {
         let meta = self.doc.get_map(ROOT_META);
         let name = get_str(&meta, "name")
             .unwrap_or_else(|| crate::schema::DEFAULT_WORKSITE_NAME.to_owned());
@@ -1369,95 +1432,20 @@ impl WorksiteCrdt {
             }
         }
 
-        let mut workers = Vec::new();
-        let workers_root = self.doc.get_map(ROOT_WORKERS);
-        for key in workers_root.keys() {
-            let id = key.to_string();
-            if let Some(loro::ValueOrContainer::Container(c)) = workers_root.get(&id) {
-                if let Ok(w) = c.into_map() {
-                    let mut w_attrs = BTreeMap::new();
-                    if let Some(loro::ValueOrContainer::Container(ac)) = w.get("attributes") {
-                        if let Ok(am) = ac.into_map() {
-                            for ak in am.keys() {
-                                let ak_s = ak.to_string();
-                                if let Some(v) = get_str(&am, &ak_s) {
-                                    w_attrs.insert(ak_s, v);
-                                }
-                            }
-                        }
-                    }
-                    let mut w_ags = BTreeSet::new();
-                    if let Some(loro::ValueOrContainer::Container(ac)) = w.get("agitations") {
-                        if let Ok(am) = ac.into_map() {
-                            for ak in am.keys() {
-                                let ak_s = ak.to_string();
-                                if get_bool(&am, &ak_s).unwrap_or(false) {
-                                    w_ags.insert(ak_s);
-                                }
-                            }
-                        }
-                    }
-                    let mut w_langs = BTreeSet::new();
-                    if let Some(loro::ValueOrContainer::Container(lc)) = w.get("languages") {
-                        if let Ok(lm) = lc.into_map() {
-                            for lk in lm.keys() {
-                                let lk_s = lk.to_string();
-                                if get_bool(&lm, &lk_s).unwrap_or(false) {
-                                    w_langs.insert(lk_s);
-                                }
-                            }
-                        }
-                    }
-                    let mut w_notes = Vec::new();
-                    if let Some(loro::ValueOrContainer::Container(nc)) = w.get("notes") {
-                        if let Ok(nm) = nc.into_map() {
-                            for nk in nm.keys() {
-                                let nk_s = nk.to_string();
-                                if let Some(loro::ValueOrContainer::Container(ec)) = nm.get(&nk_s) {
-                                    if let Ok(em) = ec.into_map() {
-                                        w_notes.push(RawWorkerNote {
-                                            id: nk_s,
-                                            text: get_str(&em, "text").unwrap_or_default(),
-                                            timestamp: get_str(&em, "timestamp")
-                                                .unwrap_or_default(),
-                                            edited_at: get_str(&em, "edited_at")
-                                                .filter(|s| !s.is_empty()),
-                                            deleted: get_bool(&em, "deleted").unwrap_or(false),
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    workers.push(RawWorker {
-                        id,
-                        name: get_str(&w, "name").unwrap_or_default(),
-                        email: get_str(&w, "email").unwrap_or_default(),
-                        phone: get_str(&w, "phone").unwrap_or_default(),
-                        assessment: get_str(&w, "assessment")
-                            .unwrap_or_else(|| "Unassessed".to_owned()),
-                        deleted: get_bool(&w, "deleted").unwrap_or(false),
-                        merged_into: get_str(&w, "merged_into").filter(|s| !s.is_empty()),
-                        merged_as: merge_copies(&w),
-                        attributes: w_attrs,
-                        agitations: w_ags,
-                        languages: w_langs,
-                        notes: w_notes,
-                    });
-                }
+        let relationships = self.relationships();
+        let (only, read) = match ids {
+            Some(ids) => {
+                let (only, read) = self.workers_around(ids, &relationships);
+                (Some(only), read)
             }
-        }
-
-        let mut relationships = BTreeSet::new();
-        let rel_root = self.doc.get_map(ROOT_RELATIONSHIPS);
-        for key in rel_root.keys() {
-            let k = key.to_string();
-            if get_bool(&rel_root, &k).unwrap_or(false) {
-                if let Some((a, b)) = split_edge_key(&k) {
-                    relationships.insert(if a <= b { (a, b) } else { (b, a) });
-                }
+            None => {
+                let workers = self.doc.get_map(ROOT_WORKERS);
+                let all = workers.keys().map(|id| id.to_string());
+                (None, all.collect())
             }
-        }
+        };
+        let read = read.iter().filter_map(|id| self.extract_raw_worker(id));
+        let workers = read.collect();
 
         let mut saved_views = Vec::new();
         let views_root = self.doc.get_map(ROOT_SAVED_VIEWS);
@@ -1492,6 +1480,7 @@ impl WorksiteCrdt {
             workers,
             relationships,
             saved_views,
+            only,
         })
     }
 }

@@ -552,3 +552,49 @@ fn erase_ends_the_undo() {
     );
     assert_eq!(f.undo(&done["edit"]).1["code"], "undo_expired");
 }
+
+#[test]
+fn undo_of_a_merge_with_sync_does_not_rewrite_unrelated_workers() {
+    use crate::sync::capture::enable_worksite_sync_on_db;
+    use crate::sync::SyncMode;
+
+    let f = fixture();
+    let a = f.worker(json!({ "name": "Ana Example", "email": "ana@example.test" }));
+    let b = f.worker(json!({ "name": "Ana Example", "phone": "(555) 123-4567" }));
+    // Known to the one who comes back, so read but not written.
+    let unrelated = f.worker(json!({ "name": "Una Example", "relationships": [b] }));
+
+    enable_worksite_sync_on_db(&f.db, &f.worksite, SyncMode::AlwaysAvailableDropbox, None).unwrap();
+
+    let (status, done) = f.merge(&a, &b, NONE());
+    assert_eq!(status, 200, "{done}");
+
+    f.db.conn()
+        .execute_batch(
+            "CREATE TEMP TABLE test_worker_writes (id TEXT NOT NULL);
+             CREATE TEMP TRIGGER test_worker_insert AFTER INSERT ON main.workers
+             BEGIN INSERT INTO test_worker_writes (id) VALUES (NEW.id); END;
+             CREATE TEMP TRIGGER test_worker_update AFTER UPDATE ON main.workers
+             BEGIN INSERT INTO test_worker_writes (id) VALUES (NEW.id); END;
+             CREATE TEMP TRIGGER test_worker_delete AFTER DELETE ON main.workers
+             BEGIN INSERT INTO test_worker_writes (id) VALUES (OLD.id); END;",
+        )
+        .unwrap();
+
+    assert_eq!(f.undo(&done["edit"]), restored());
+
+    let written: BTreeSet<String> =
+        f.db.conn()
+            .prepare("SELECT id FROM temp.test_worker_writes")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<BTreeSet<_>>>()
+            .unwrap();
+
+    assert_eq!(
+        written,
+        BTreeSet::from([a, b]),
+        "Undo of a merge with Sync on rewrote unrelated Worker {unrelated}"
+    );
+}
