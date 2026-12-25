@@ -181,7 +181,7 @@
 	"workers_import_no_file": "No file chosen",
 	"workers_import_no_problems": "No problems",
 	"workers_import_not_ten_digits": "Not a 10-digit number",
-	"workers_import_not_utf8": "This file is not UTF-8. Save it as CSV UTF-8 and try again.",
+	"workers_import_not_utf8": "The text in this file can't be read. Save it as CSV UTF-8, then choose it again.",
 	"workers_import_page": "Page {page} of {pages}",
 	"workers_import_page_next": "Next page",
 	"workers_import_page_previous": "Previous page",

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	ContactCsvError,
 	decodeUtf8Csv,
 	mapContactCsvRow,
 	parseContactCsv,
@@ -10,35 +9,32 @@ import {
 const columns: ContactCsvColumns = { name: 0, email: 1, phone: 2 };
 
 describe('decodeUtf8Csv', () => {
-	it('decodes UTF-8 bytes with and without a byte-order mark', () => {
-		const text = 'Name,Email\nRené Example,rene@example.com\n';
-		const utf8 = new TextEncoder().encode(text);
-		const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8]);
+	const line = 'Name\tShift note\nRené Example\tSofía\n';
+	const latin1 = Uint8Array.from(line, (char) => char.charCodeAt(0));
+	const macRoman = latin1.map((byte) => ({ 0xe9: 0x8e, 0xed: 0x92 })[byte] ?? byte);
+	const utf16 = (text: string) =>
+		new Uint8Array(new Uint16Array(Array.from(text, (char) => char.charCodeAt(0))).buffer);
 
-		expect(decodeUtf8Csv(utf8)).toBe(text);
-		expect(decodeUtf8Csv(withBom)).toBe(text);
+	it.each([
+		['Windows-1252, from Excel on Windows', latin1],
+		['Mac Roman, from Excel on a Mac', macRoman],
+		['UTF-16, from Excel as Unicode Text', utf16('\uFEFF' + line)],
+		['UTF-16 without a byte order mark', utf16('Name\nAda Example\n')]
+	])('refuses %s', (_, bytes) => {
+		expect(() => decodeUtf8Csv(bytes.buffer)).toThrow(
+			expect.objectContaining({ code: 'not_utf8' }) as Error
+		);
 	});
 
-	it('rejects non-UTF-8 bytes with a not_utf8 error', () => {
-		const win1252 = Uint8Array.from('Name\nRené Example\n', (char) => char.charCodeAt(0));
-		try {
-			decodeUtf8Csv(win1252);
-			expect.unreachable();
-		} catch (error) {
-			expect(error).toBeInstanceOf(ContactCsvError);
-			expect((error as ContactCsvError).code).toBe('not_utf8');
-		}
+	it('reads UTF-8 with and without a byte order mark', () => {
+		expect(decodeUtf8Csv(new TextEncoder().encode(line).buffer)).toBe(line);
+		expect(decodeUtf8Csv(new TextEncoder().encode('\uFEFF' + line).buffer)).toBe(line);
 	});
 
-	it('rejects UTF-8 bytes containing a replacement character', () => {
-		const mangled = new TextEncoder().encode('Name\nRen\uFFFD Example\n');
-		try {
-			decodeUtf8Csv(mangled);
-			expect.unreachable();
-		} catch (error) {
-			expect(error).toBeInstanceOf(ContactCsvError);
-			expect((error as ContactCsvError).code).toBe('not_utf8');
-		}
+	it('reads a file whose letters were lost before it was saved as UTF-8', () => {
+		// Saving it again would not bring them back, and the rest of the file is good.
+		const text = 'Name\nRen\uFFFD Example\nAda Example\n';
+		expect(decodeUtf8Csv(new TextEncoder().encode(text).buffer)).toBe(text);
 	});
 });
 

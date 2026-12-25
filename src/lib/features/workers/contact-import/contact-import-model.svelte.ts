@@ -358,14 +358,9 @@ export function createContactImport(host: ContactImportHost) {
 			return true;
 		} catch (cause) {
 			if (token !== readGeneration) return false;
-			error =
-				cause instanceof ContactCsvError && cause.code === 'parse'
-					? { code: 'parse', row: cause.row ?? 1 }
-					: cause instanceof ContactCsvError && cause.code === 'not_utf8'
-						? { code: 'not_utf8' }
-						: cause instanceof ContactCsvError
-							? { code: 'empty' }
-							: { code: 'read_failed' };
+			if (!(cause instanceof ContactCsvError)) error = { code: 'read_failed' };
+			else if (cause.code === 'parse') error = { code: 'parse', row: cause.row ?? 1 };
+			else error = { code: cause.code };
 			return false;
 		} finally {
 			if (token === readGeneration) reading = false;

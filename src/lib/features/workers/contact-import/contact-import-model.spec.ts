@@ -324,6 +324,17 @@ describe('the contact import', () => {
 		expect(model.stage).toBe('upload');
 	});
 
+	it('says whether a file is broken at a row, has no rows, or cannot be read at all', async () => {
+		const model = createContactImport(host());
+		expect(await model.chooseFile(file('Name\nAda\n"Grace'))).toBe(false);
+		expect(model.error).toEqual({ code: 'parse', row: 3 });
+		expect(await model.chooseFile(file('Name\n'))).toBe(false);
+		expect(model.error).toEqual({ code: 'empty' });
+		const arrayBuffer = () => Promise.reject(new Error('gone'));
+		expect(await model.chooseFile({ name: 'gone.csv', arrayBuffer })).toBe(false);
+		expect(model.error).toEqual({ code: 'read_failed' });
+	});
+
 	it('refuses a Windows-1252 file with accents and never imports replacement characters', async () => {
 		const model = createContactImport(host());
 		const csvText = 'Name,Email\nRené Example,rene@example.com\nSofía Example,sofia@example.com\n';
@@ -331,19 +342,6 @@ describe('the contact import', () => {
 		const win1252File = new File([win1252Bytes], 'workers.csv', { type: 'text/csv' });
 
 		expect(await model.chooseFile(win1252File)).toBe(false);
-		expect(model.error).toEqual({ code: 'not_utf8' });
-		expect(model.stage).toBe('upload');
-		expect(model.hasFile).toBe(false);
-		expect(model.rows.some((row) => row.name.includes('\uFFFD'))).toBe(false);
-	});
-
-	it('refuses a UTF-8 file that already contains a replacement character', async () => {
-		const model = createContactImport(host());
-		const mangled = new File(['Name,Email\nRen\uFFFD Example,rene@example.com\n'], 'workers.csv', {
-			type: 'text/csv'
-		});
-
-		expect(await model.chooseFile(mangled)).toBe(false);
 		expect(model.error).toEqual({ code: 'not_utf8' });
 		expect(model.stage).toBe('upload');
 		expect(model.hasFile).toBe(false);
