@@ -547,6 +547,55 @@ impl WorksiteCrdt {
     pub fn answer_merges(&self) -> BTreeMap<String, String> {
         self.merge_targets(ROOT_ANSWER_MERGES)
     }
+
+    pub(crate) fn agitation_merges(&self) -> BTreeMap<String, String> {
+        self.merge_targets("agitation_merges")
+    }
+
+    pub(crate) fn language_merges(&self) -> BTreeMap<String, String> {
+        self.merge_targets("language_merges")
+    }
+
+    /// Extracts `ids` plus every non-deleted Worker with a `merged_into` pointer and its target,
+    /// so merge chains and cycles resolve without reading unrelated Workers' fields.
+    pub(crate) fn extract_raw_workers_for_projection(
+        &self,
+        ids: &BTreeSet<String>,
+    ) -> Vec<RawWorker> {
+        let mut needed = ids.clone();
+        let workers_root = self.doc.get_map(ROOT_WORKERS);
+        for key in workers_root.keys() {
+            let id = key.to_string();
+            if let Some(loro::ValueOrContainer::Container(c)) = workers_root.get(&id) {
+                if let Ok(w) = c.into_map() {
+                    if !get_bool(&w, "deleted").unwrap_or(false) {
+                        if let Some(target) = get_str(&w, "merged_into").filter(|s| !s.is_empty()) {
+                            needed.insert(id);
+                            needed.insert(target);
+                        }
+                    }
+                }
+            }
+        }
+        needed
+            .iter()
+            .filter_map(|id| self.extract_raw_worker(id))
+            .collect()
+    }
+
+    pub(crate) fn extract_relationships(&self) -> BTreeSet<(String, String)> {
+        let mut relationships = BTreeSet::new();
+        let rel_root = self.doc.get_map(ROOT_RELATIONSHIPS);
+        for key in rel_root.keys() {
+            let k = key.to_string();
+            if get_bool(&rel_root, &k).unwrap_or(false) {
+                if let Some((a, b)) = split_edge_key(&k) {
+                    relationships.insert(if a <= b { (a, b) } else { (b, a) });
+                }
+            }
+        }
+        relationships
+    }
     /// Stores a copy of a Worker about to be merged away, as this device knows it. Each device
     /// writes its own key, so that two concurrent merges keep both copies, and takes out the
     /// copies it has seen.
@@ -1448,16 +1497,7 @@ impl WorksiteCrdt {
             }
         }
 
-        let mut relationships = BTreeSet::new();
-        let rel_root = self.doc.get_map(ROOT_RELATIONSHIPS);
-        for key in rel_root.keys() {
-            let k = key.to_string();
-            if get_bool(&rel_root, &k).unwrap_or(false) {
-                if let Some((a, b)) = split_edge_key(&k) {
-                    relationships.insert(if a <= b { (a, b) } else { (b, a) });
-                }
-            }
-        }
+        let relationships = self.extract_relationships();
 
         let mut saved_views = Vec::new();
         let views_root = self.doc.get_map(ROOT_SAVED_VIEWS);

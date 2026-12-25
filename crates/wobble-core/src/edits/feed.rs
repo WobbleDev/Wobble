@@ -11,7 +11,7 @@ use crate::attribute_migration::{answers_from_json, PositionedWorkerAttributeDef
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
 use crate::sync::capture::{
-    capture_worksite_mutation, merged_into, project_document, worker_to_update,
+    capture_worksite_mutation, merged_into, project_document_workers, worker_to_update,
 };
 use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
@@ -48,7 +48,7 @@ pub(super) fn tell_sync(
         by_worksite.entry(worksite).or_default().push(row);
     }
     for (worksite, rows) in by_worksite {
-        let mut brought_back = false;
+        let mut brought_back = BTreeSet::new();
         capture_worksite_mutation(conn, &worksite, |crdt| {
             // Before the folds: a merged answer is taken out of its Attribute first.
             tell_attributes(crdt, locale, &rows)?;
@@ -58,8 +58,8 @@ pub(super) fn tell_sync(
         })?;
         // Another device may have edited a Worker while it was deleted or merged away here, so
         // what is stored becomes what the document holds, not what the Undo wrote.
-        if brought_back {
-            project_document(conn, &worksite)?;
+        if !brought_back.is_empty() {
+            project_document_workers(conn, &worksite, &brought_back)?;
         }
     }
     Ok(())
@@ -174,7 +174,7 @@ fn merge_target(crdt: &WorksiteCrdt, id: &str) -> Option<String> {
     held.merged_into.filter(|_| !held.deleted)
 }
 
-/// Answers whether this brought back a Worker the document held as deleted or merged away.
+/// Answers the Workers this brought back from being deleted or merged away in the document.
 fn tell(
     conn: &Connection,
     crdt: &WorksiteCrdt,
@@ -182,7 +182,7 @@ fn tell(
     rows: &[&Row],
     folds: &[Fold],
     unmerged: Option<&str>,
-) -> Result<bool> {
+) -> Result<BTreeSet<String>> {
     let (mut edited, mut added) = (BTreeSet::new(), BTreeSet::new());
     // The Workers whose values and lists stay as the document holds them: a deleted or merged
     // one keeps them there, and one that comes back may have had them changed by another device
@@ -211,7 +211,7 @@ fn tell(
     // A Worker the document has never held is sent whole: its changed fields alone would
     // leave a partial Worker there.
     let mut sent_whole = BTreeSet::new();
-    let mut brought_back = false;
+    let mut brought_back = BTreeSet::new();
     for id in edited {
         if as_held.contains(id) {
             continue;
@@ -235,12 +235,12 @@ fn tell(
                 crdt.set_worker_field(id, "merged_into", "")?;
             }
             as_held.insert(id);
-            brought_back = true;
+            brought_back.insert(id.to_owned());
         } else if added.contains(id) {
             crdt.restore_worker(id)?;
             as_held.insert(id);
             links_held.insert(id);
-            brought_back = true;
+            brought_back.insert(id.to_owned());
         } else if held.merged_into.is_some() {
             // Shown here, so it came back.
             keep_apart(crdt, id)?;
