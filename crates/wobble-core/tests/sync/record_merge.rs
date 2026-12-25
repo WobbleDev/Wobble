@@ -636,3 +636,55 @@ fn undo_of_a_delete_of_someone_since_merged_away_stores_who_took_them_over() {
     assert_eq!(shown(&d.a), shown(&d.b));
     assert_eq!(knows(&d.a, &d.keep), sorted([&d.third, &di]));
 }
+
+/// Each arrives on its own, so the Worker who took them over has to be stored again too.
+#[test]
+fn a_relationship_shown_through_a_merge_goes_when_the_merge_or_the_duplicate_does() {
+    for deleted in [false, true] {
+        let d = duplicates();
+        let di = d.a.add_worker("Di Example");
+        settle(&d.a, &d.b);
+        let merged = merge(&d.a, &d.keep, &d.fold);
+        // Not having heard of the merge.
+        tie(&d.b, &d.fold, &di, "add");
+        if deleted {
+            d.b.call("deleteWorker", &d.fold, None);
+        } else {
+            assert_eq!(undo(&d.a, merged), restored());
+        }
+        let (from, to) = if deleted { (&d.b, &d.a) } else { (&d.a, &d.b) };
+        let [first, last] = &from.drain()[..] else {
+            panic!("two changes");
+        };
+        to.receive(first).unwrap();
+        assert_eq!(knows(to, &d.keep), sorted([&d.third, &di]), "{deleted}");
+        to.receive(last).unwrap();
+
+        let left = if deleted { &d.third } else { &d.fold };
+        assert_eq!(knows(to, &d.keep), sorted([left]), "{deleted}");
+        settle(&d.a, &d.b);
+        assert_eq!(shown(&d.a), shown(&d.b), "{deleted}");
+    }
+}
+
+#[test]
+fn a_relationship_shown_through_a_merge_moves_when_another_device_merged_them_elsewhere() {
+    let Fixture { a, b, .. } = fixture();
+    let [one, two, twice, di, ed] = ["Al", "Bo", "Cy", "Di", "Ed"].map(|n| a.add_worker(n));
+    settle(&a, &b);
+    merge(&a, &one, &twice);
+    // As a third device adds it, which has not heard of the merge.
+    a.capture(|doc| doc.set_relationship(&twice, &di, true));
+    tie(&b, &di, &ed, "add");
+    merge(&b, &two, &twice);
+    let [first, last] = &b.drain()[..] else {
+        panic!("two changes");
+    };
+    a.receive(first).unwrap();
+    assert_eq!(knows(&a, &one), [di.clone()]);
+
+    a.receive(last).unwrap();
+
+    assert_eq!(knows(&a, &one), [""; 0]);
+    assert_eq!(knows(&a, &two), [di]);
+}

@@ -164,15 +164,14 @@ fn held_count(peer: &Peer) -> i64 {
 fn worksite_change_timing_at_5000_workers() {
     let (a, b) = pair_after(seed_5000_workers);
 
-    let count_b: i64 = b
-        .db
-        .conn()
-        .query_row(
-            "SELECT COUNT(*) FROM workers WHERE worksite_id = ?1",
-            params![b.ws],
-            |r| r.get(0),
-        )
-        .unwrap();
+    let count_b: i64 =
+        b.db.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM workers WHERE worksite_id = ?1",
+                params![b.ws],
+                |r| r.get(0),
+            )
+            .unwrap();
     assert_eq!(count_b, WORKER_COUNT as i64);
 
     // (a) Time one live Worksite name change from another device.

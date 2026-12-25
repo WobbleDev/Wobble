@@ -571,10 +571,7 @@ impl WorksiteCrdt {
                     }
                     fields_only = false;
                 }
-                (ROOT_META, None) if !changed.updated.contains_key("locale") => {
-                    fields_only = false;
-                }
-                (ROOT_SAVED_VIEWS, _) => fields_only = false,
+                (ROOT_META, None) | (ROOT_SAVED_VIEWS, _) => fields_only = false,
                 _ => return Ok(Touched::Everyone),
             }
         }

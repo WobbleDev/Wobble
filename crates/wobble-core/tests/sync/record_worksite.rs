@@ -199,15 +199,14 @@ fn a_worksite_name_change_from_another_device_does_not_rewrite_workers() {
     b.receive(&sent[0]).unwrap();
     assert_eq!(shown(&b)[1]["name"], "Example Depot");
 
-    let written: BTreeSet<String> = b
-        .db
-        .conn()
-        .prepare("SELECT id FROM temp.test_worker_writes")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<BTreeSet<_>>>()
-        .unwrap();
+    let written: BTreeSet<String> =
+        b.db.conn()
+            .prepare("SELECT id FROM temp.test_worker_writes")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<BTreeSet<_>>>()
+            .unwrap();
 
     assert!(
         written.is_empty(),
