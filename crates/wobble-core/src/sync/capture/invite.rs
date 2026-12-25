@@ -18,10 +18,24 @@ pub struct Invite {
     pub inviter_ed25519_pk: [u8; 32],
 }
 
+/// A new device starts from this device's copy and cannot open what was sent before it joined,
+/// so it would never get a change held here for an update. After the update, the key rotation
+/// in an approval applies what was held before that copy is made.
+fn require_up_to_date(conn: &Connection, worksite_id: &str) -> Result<()> {
+    if held_state(conn, worksite_id)?.needs_update {
+        return Err(Error::coded(
+            "sync_unsupported_schema_version",
+            "Update Wobble on this device first.",
+        ));
+    }
+    Ok(())
+}
+
 /// Records a single-use invite, with this device's signed list of who may approve it.
 pub fn create_join_invite(conn: &Connection, worksite_id: &str) -> Result<Invite> {
     atomically(conn, |conn| {
         require_active(conn, worksite_id)?;
+        require_up_to_date(conn, worksite_id)?;
         let identity = load_device_identity(conn)?
             .ok_or_else(|| Error::Message("Missing sync_device_identity.".to_owned()))?;
         let (epoch, _, epoch_key, registry) = load_current_epoch_material(conn, worksite_id)?;
@@ -102,6 +116,7 @@ pub fn approve_join_request(
 ) -> Result<JoinApproval> {
     atomically(conn, |conn| {
         require_active(conn, worksite_id)?;
+        require_up_to_date(conn, worksite_id)?;
         let row = conn
             .query_row(
                 "SELECT bootstrap_secret, delegation FROM sync_pending_invites \

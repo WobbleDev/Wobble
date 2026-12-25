@@ -377,3 +377,135 @@ fn joining_what_a_newer_wobble_shared_says_to_update() {
     assert_eq!(b.count("sync_worksite_state"), 0);
     join().unwrap();
 }
+
+#[test]
+fn a_device_that_needs_an_update_cannot_invite_or_approve_until_it_has_it() {
+    for mode in [SyncMode::AlwaysAvailableDropbox, SyncMode::DirectArti] {
+        let (a, b) = pair(mode);
+        let c = Device::new("dev-c");
+        // Made while B could still read everything.
+        let ticket = create_join_invite(b.db.conn(), &b.ws).unwrap();
+        let (request, keys) = if mode == SyncMode::DirectArti {
+            let (request, keys) = direct_request(c.db.conn(), &ticket).unwrap();
+            (request, Some(keys))
+        } else {
+            let identity = load_device_identity(c.db.conn()).unwrap().unwrap();
+            let request =
+                JoinRequest::create(ticket.worksite_tag, &identity, &ticket.bootstrap_secret)
+                    .unwrap();
+            (request, None)
+        };
+        a.add_worker("Test Nia");
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+        assert_eq!(b.status(), (true, false));
+
+        let approve = || approve_join_request(b.db.conn(), &b.ws, ticket.invite_id, &request);
+        let refused = create_join_invite(b.db.conn(), &b.ws).map(|_| ());
+        assert_eq!(
+            refused.unwrap_err().code(),
+            Some("sync_unsupported_schema_version")
+        );
+        assert_eq!(
+            approve().map(|_| ()).unwrap_err().code(),
+            Some("sync_unsupported_schema_version")
+        );
+        assert_eq!(b.count("sync_pending_invites"), 1, "the invite is kept");
+
+        // Updated, with the held change not yet retried: it goes to the new device.
+        as_build(NEWER, || {
+            let approval = approve().unwrap();
+            join_from_approval_on_db(&c.db, &ticket, &request, &approval, keys.as_ref()).unwrap();
+            create_join_invite(b.db.conn(), &b.ws).unwrap();
+        });
+        assert!(c.has_worker("Test Nia"), "{mode:?}");
+    }
+}
+
+#[test]
+fn a_device_only_waiting_for_an_earlier_change_can_still_invite() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    a.add_worker("Test Nia");
+    a.add_worker("Test Bo");
+    b.receive(&a.drain()[1]).unwrap();
+    assert_eq!(b.status(), (false, true));
+    create_join_invite(b.db.conn(), &b.ws).unwrap();
+}
+
+/// Makes this database refuse a Worker called "Test Refused", or stops that.
+fn refuse(d: &Device, on: bool) {
+    let sql = if on {
+        "CREATE TRIGGER no_insert BEFORE INSERT ON workers WHEN NEW.name = 'Test Refused'
+           BEGIN SELECT RAISE(ABORT, 'refused'); END;
+         CREATE TRIGGER no_update BEFORE UPDATE ON workers WHEN NEW.name = 'Test Refused'
+           BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+    } else {
+        "DROP TRIGGER no_insert; DROP TRIGGER no_update;"
+    };
+    d.db.conn().execute_batch(sql).unwrap();
+}
+
+#[test]
+fn a_held_change_that_cannot_be_saved_costs_no_other_in_its_batch() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    a.add_worker("Test Nia");
+    b.receive(&a.drain()[0]).unwrap();
+    let id: String =
+        a.db.conn()
+            .query_row("SELECT id FROM workers WHERE name = 'Test Nia'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+    for name in ["Test One", "Test Refused", "Test Three"] {
+        a.call(
+            "editWorker",
+            &id,
+            Some(json!({ "field": "name", "value": name })),
+        );
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+    }
+    refuse(&b, true);
+    as_build(NEWER, || {
+        assert!(b.retry());
+        // The last one builds on the one that failed.
+        assert_eq!(b.count("sync_pending_envelopes"), 2);
+        assert!(b.has_worker("Test One"));
+        refuse(&b, false);
+        assert!(b.retry());
+    });
+    assert_eq!(b.count("sync_pending_envelopes"), 0);
+    assert!(b.has_worker("Test Three"));
+}
+
+#[test]
+fn a_held_snapshot_keeps_what_was_applied_before_it_in_the_same_batch() {
+    for refused_at_first in [false, true] {
+        let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+        let c = join(&a, "dev-c", SyncMode::AlwaysAvailableDropbox);
+        for bytes in a.drain() {
+            apply_remote_key_rotation_on_db(&b.db, &b.ws, &bytes).unwrap();
+        }
+        // A's snapshot has nothing of C's change, which B applies first.
+        c.add_worker("Test Cee");
+        b.receive(&c.reseal(&c.drain()[0], NEWER)).unwrap();
+        a.add_worker("Test Refused");
+        a.drain();
+        let snapshot = a.reseal(&seal_snapshot(a.db.conn(), &a.ws).unwrap(), NEWER);
+        apply_remote_snapshot_on_db(&b.db, &b.ws, &snapshot).unwrap();
+        a.add_worker("Test Later");
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+        as_build(NEWER, || {
+            if refused_at_first {
+                refuse(&b, true);
+                assert!(b.retry());
+                assert!(b.has_worker("Test Cee"));
+                assert_eq!(b.count("sync_pending_envelopes"), 2);
+                refuse(&b, false);
+            }
+            assert!(b.retry());
+        });
+        assert_eq!(b.count("sync_pending_envelopes"), 0);
+        for name in ["Test Cee", "Test Refused", "Test Later"] {
+            assert!(b.has_worker(name), "{name}");
+        }
+    }
+}

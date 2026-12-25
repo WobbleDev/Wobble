@@ -41,7 +41,8 @@ it.each([
 	['email_unverified', 'Verify'],
 	['email_mismatch', 'received'],
 	['sync_invite_revoked', 'Access changed'],
-	['sync_invite_expired', 'expired']
+	['sync_invite_expired', 'expired'],
+	['sync_unsupported_schema_version', 'Update Wobble on this device']
 ])('explains %s without echoing server details', async (code, copy) => {
 	const { action, form } = controls();
 	action.mockRejectedValue(new ApiError('internal detail', code));
