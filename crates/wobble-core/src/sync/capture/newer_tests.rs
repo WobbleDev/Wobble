@@ -460,7 +460,7 @@ fn a_held_change_that_cannot_be_saved_costs_no_other_in_its_batch() {
                 r.get(0)
             })
             .unwrap();
-    for name in ["Test One", "Test Refused", "Test Three"] {
+    for name in ["Test One", "Test Refused"] {
         a.call(
             "editWorker",
             &id,
@@ -468,17 +468,42 @@ fn a_held_change_that_cannot_be_saved_costs_no_other_in_its_batch() {
         );
         b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
     }
+    a.add_worker("Test Three");
+    b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
     refuse(&b, true);
     as_build(NEWER, || {
         assert!(b.retry());
         // The last one builds on the one that failed.
         assert_eq!(b.count("sync_pending_envelopes"), 2);
         assert!(b.has_worker("Test One"));
+        assert!(!b.retry());
         refuse(&b, false);
         assert!(b.retry());
     });
     assert_eq!(b.count("sync_pending_envelopes"), 0);
-    assert!(b.has_worker("Test Three"));
+    for name in ["Test Refused", "Test Three"] {
+        assert!(b.has_worker(name), "{name}");
+    }
+}
+
+#[test]
+fn held_edits_of_two_workers_are_both_stored() {
+    let (a, b) = pair(SyncMode::AlwaysAvailableDropbox);
+    let names = ["Test Ada", "Test Bo"];
+    let ids = names.map(|name| {
+        a.add_worker(name);
+        b.receive(&a.drain()[0]).unwrap();
+        let sql = "SELECT id FROM workers WHERE name = ?1";
+        let id: String = a.db.conn().query_row(sql, [name], |r| r.get(0)).unwrap();
+        id
+    });
+    for (id, name) in ids.iter().zip(["Test Adela", "Test Bobo"]) {
+        let body = json!({ "field": "name", "value": name });
+        a.call("editWorker", id, Some(body));
+        b.receive(&a.reseal(&a.drain()[0], NEWER)).unwrap();
+    }
+    as_build(NEWER, || assert!(b.retry()));
+    assert!(b.has_worker("Test Adela") && b.has_worker("Test Bobo"));
 }
 
 #[test]

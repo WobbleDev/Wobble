@@ -40,7 +40,7 @@ use crate::error::{Error, Result};
 use crate::sync::canonicalize::{
     canonicalize, foreign_ids, project_to_sqlite, project_workers_incremental,
 };
-use crate::sync::crdt::{stable_peer_id, WorksiteCrdt};
+use crate::sync::crdt::{stable_peer_id, Touched, WorksiteCrdt};
 use crate::sync::crypto::{
     default_device_name, elected_merger, merged_registry, revoked_by_any, rotation_conflict,
     sanitize_device_name, sanitize_or_default_device_name, BootstrapSecret, DataEnvelope,

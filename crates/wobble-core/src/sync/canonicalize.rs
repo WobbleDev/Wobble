@@ -1386,96 +1386,7 @@ pub fn project_to_sqlite(
         }
     }
 
-    // 5. Workers: delete ONLY removed/merged-away workers, and upsert surviving workers with
-    //    targeted `ON CONFLICT(id) DO UPDATE` (NEVER `INSERT OR REPLACE`).
-    let stores = |id: &str| canonical.only.as_ref().is_none_or(|only| only.contains(id));
-    let surviving_worker_ids: HashSet<&str> =
-        canonical.workers.iter().map(|w| w.id.as_str()).collect();
-    {
-        let mut del =
-            conn.prepare_cached("DELETE FROM workers WHERE worksite_id = ?1 AND id = ?2")?;
-        for id in &worker_ids(conn, worksite_id)? {
-            if stores(id) && !surviving_worker_ids.contains(id.as_str()) {
-                del.execute(params![worksite_id, id])?;
-            }
-        }
-    }
-    {
-        let mut upsert_worker = conn.prepare_cached(
-            "INSERT INTO workers (id, worksite_id, name, email, phone, assessment, notes) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-             ON CONFLICT(id) DO UPDATE SET \
-               name = excluded.name, \
-               email = excluded.email, \
-               phone = excluded.phone, \
-               assessment = excluded.assessment, \
-               notes = excluded.notes \
-             WHERE workers.worksite_id = excluded.worksite_id",
-        )?;
-        for w in canonical.workers.iter().filter(|w| stores(&w.id)) {
-            let notes_json = serde_json::to_string(&w.notes)?;
-            upsert_worker.execute(params![
-                w.id,
-                worksite_id,
-                w.name,
-                w.email,
-                w.phone,
-                w.assessment,
-                notes_json
-            ])?;
-        }
-    }
-
-    // 6. Worker attribute values, agitations, languages, and relationships.
-    let live = worker_ids(conn, worksite_id)?;
-    let stored: Vec<&String> = live.iter().filter(|id| stores(id)).collect();
-    let stored = serde_json::to_string(&stored)?;
-    for (table, id) in [
-        ("worker_attribute_values", "worker_id"),
-        ("worker_agitations", "worker_id"),
-        ("worker_languages", "worker_id"),
-        ("worker_relationships", "worker_a_id"),
-        ("worker_relationships", "worker_b_id"),
-    ] {
-        conn.prepare_cached(&format!(
-            "DELETE FROM {table} WHERE {id} IN (SELECT value FROM json_each(?1))"
-        ))?
-        .execute([&stored])?;
-    }
-
-    {
-        let mut ins_val = conn.prepare_cached(
-            "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) VALUES (?1, ?2, ?3)",
-        )?;
-        let mut ins_ag = conn.prepare_cached(
-            "INSERT INTO worker_agitations (worker_id, agitation_id) VALUES (?1, ?2)",
-        )?;
-        let mut ins_lang = conn.prepare_cached(
-            "INSERT INTO worker_languages (worker_id, language_id) VALUES (?1, ?2)",
-        )?;
-        for w in canonical.workers.iter().filter(|w| stores(&w.id)) {
-            for (attr_id, val) in &w.attributes {
-                ins_val.execute(params![w.id, attr_id, serde_json::to_string(val)?])?;
-            }
-            for ag_id in &w.agitations {
-                ins_ag.execute(params![w.id, ag_id])?;
-            }
-            for lang_id in &w.languages {
-                ins_lang.execute(params![w.id, lang_id])?;
-            }
-        }
-    }
-
-    {
-        let mut ins_rel = conn.prepare_cached(
-            "INSERT OR IGNORE INTO worker_relationships (worker_a_id, worker_b_id) VALUES (?1, ?2)",
-        )?;
-        for (a, b) in &canonical.relationships {
-            ins_rel.execute(params![a, b])?;
-        }
-    }
-
-    // 7. Saved views (delete removed, park names, upsert).
+    // 5. Saved views (delete removed, park names, upsert).
     let surviving_view_ids: HashSet<&str> = canonical
         .saved_views
         .iter()
@@ -1526,6 +1437,100 @@ pub fn project_to_sqlite(
                 v.created_at,
                 v.updated_at
             ])?;
+        }
+    }
+
+    // Nobody is touched, and unsaved edits only follow what Workers are read by.
+    if canonical.only.as_ref().is_some_and(BTreeSet::is_empty) {
+        return Ok(());
+    }
+
+    // 6. Workers: delete ONLY removed/merged-away workers, and upsert surviving workers with
+    //    targeted `ON CONFLICT(id) DO UPDATE` (NEVER `INSERT OR REPLACE`).
+    let stores = |id: &str| canonical.only.as_ref().is_none_or(|only| only.contains(id));
+    let surviving_worker_ids: HashSet<&str> =
+        canonical.workers.iter().map(|w| w.id.as_str()).collect();
+    {
+        let mut del =
+            conn.prepare_cached("DELETE FROM workers WHERE worksite_id = ?1 AND id = ?2")?;
+        for id in &worker_ids(conn, worksite_id)? {
+            if stores(id) && !surviving_worker_ids.contains(id.as_str()) {
+                del.execute(params![worksite_id, id])?;
+            }
+        }
+    }
+    {
+        let mut upsert_worker = conn.prepare_cached(
+            "INSERT INTO workers (id, worksite_id, name, email, phone, assessment, notes) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT(id) DO UPDATE SET \
+               name = excluded.name, \
+               email = excluded.email, \
+               phone = excluded.phone, \
+               assessment = excluded.assessment, \
+               notes = excluded.notes \
+             WHERE workers.worksite_id = excluded.worksite_id",
+        )?;
+        for w in canonical.workers.iter().filter(|w| stores(&w.id)) {
+            let notes_json = serde_json::to_string(&w.notes)?;
+            upsert_worker.execute(params![
+                w.id,
+                worksite_id,
+                w.name,
+                w.email,
+                w.phone,
+                w.assessment,
+                notes_json
+            ])?;
+        }
+    }
+
+    // 7. Worker attribute values, agitations, languages, and relationships.
+    let live = worker_ids(conn, worksite_id)?;
+    let stored: Vec<&String> = live.iter().filter(|id| stores(id)).collect();
+    let stored = serde_json::to_string(&stored)?;
+    for (table, id) in [
+        ("worker_attribute_values", "worker_id"),
+        ("worker_agitations", "worker_id"),
+        ("worker_languages", "worker_id"),
+        ("worker_relationships", "worker_a_id"),
+        ("worker_relationships", "worker_b_id"),
+    ] {
+        conn.prepare_cached(&format!(
+            "DELETE FROM {table} WHERE {id} IN (SELECT value FROM json_each(?1))"
+        ))?
+        .execute([&stored])?;
+    }
+
+    {
+        let mut ins_val = conn.prepare_cached(
+            "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) VALUES (?1, ?2, ?3)",
+        )?;
+        let mut ins_ag = conn.prepare_cached(
+            "INSERT INTO worker_agitations (worker_id, agitation_id) VALUES (?1, ?2)",
+        )?;
+        let mut ins_lang = conn.prepare_cached(
+            "INSERT INTO worker_languages (worker_id, language_id) VALUES (?1, ?2)",
+        )?;
+        for w in canonical.workers.iter().filter(|w| stores(&w.id)) {
+            for (attr_id, val) in &w.attributes {
+                ins_val.execute(params![w.id, attr_id, serde_json::to_string(val)?])?;
+            }
+            for ag_id in &w.agitations {
+                ins_ag.execute(params![w.id, ag_id])?;
+            }
+            for lang_id in &w.languages {
+                ins_lang.execute(params![w.id, lang_id])?;
+            }
+        }
+    }
+
+    {
+        let mut ins_rel = conn.prepare_cached(
+            "INSERT OR IGNORE INTO worker_relationships (worker_a_id, worker_b_id) VALUES (?1, ?2)",
+        )?;
+        for (a, b) in &canonical.relationships {
+            ins_rel.execute(params![a, b])?;
         }
     }
 

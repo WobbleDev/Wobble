@@ -1,4 +1,5 @@
 //! Remote envelope/snapshot application, peer acknowledgments, and F_ack compaction.
+
 use super::*;
 use crate::sync::crypto::is_newer;
 use std::time::{Duration, Instant};
@@ -169,20 +170,20 @@ fn rejects_envelope(error: &Error) -> bool {
 /// held, are dropped.
 pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool> {
     let mut retry = HeldRetry::default();
-    let mut doc = OpenDoc::default();
-    while retry.next(conn, worksite_id, &mut doc)? {}
-    doc.save(conn, worksite_id)?;
+    retry.batch(conn, worksite_id, Duration::MAX)?;
     Ok(retry.applied)
 }
 
 /// The Sync document, kept open while several deltas apply in one transaction, so that it is
-/// loaded once. `save` stores what was applied.
+/// loaded once and what they changed is stored once. `save` stores what was applied.
 #[derive(Default)]
 struct OpenDoc {
     /// None until needed, and again after an import that did not end in an applied delta.
     crdt: Option<WorksiteCrdt>,
     /// The deltas applied since the document was last written.
     unsaved: Vec<Vec<u8>>,
+    /// What they changed, not stored yet.
+    touched: Touched,
 }
 
 impl OpenDoc {
@@ -202,6 +203,7 @@ impl OpenDoc {
         if !self.unsaved.is_empty() {
             // It holds them all already, unless it was dropped.
             let crdt = self.take(conn, worksite_id)?;
+            project(conn, worksite_id, &crdt, std::mem::take(&mut self.touched))?;
             for delta in &self.unsaved {
                 add_change(conn, worksite_id, delta)?;
             }
@@ -214,6 +216,23 @@ impl OpenDoc {
         self.crdt = None;
         Ok(())
     }
+}
+
+/// Stores what the document holds of what changed.
+fn project(conn: &Connection, ws: &str, crdt: &WorksiteCrdt, touched: Touched) -> Result<()> {
+    let raw = match touched {
+        Touched::Everyone => crdt.extract_raw_state()?,
+        Touched::Around(ids) => crdt.extract_raw_state_around(&ids)?,
+        Touched::Fields(ids) => {
+            let workers = ids.iter().filter_map(|id| crdt.extract_raw_worker(id));
+            let workers: Vec<_> = workers.collect();
+            if project_workers_incremental(conn, ws, &workers, &crdt.answer_merges())? {
+                return Ok(());
+            }
+            crdt.extract_raw_state_around(&ids)?
+        }
+    };
+    project_to_sqlite(conn, ws, &canonicalize(&raw)?)
 }
 
 /// Whether anything is held for this Worksite, whatever it waits for.
@@ -232,6 +251,8 @@ pub struct HeldRetry {
     pass: std::collections::VecDeque<Vec<u8>>,
     progressed: bool,
     applied: bool,
+    /// Each is stored by itself, because a batch could not be.
+    singly: bool,
 }
 
 impl HeldRetry {
@@ -244,25 +265,33 @@ impl HeldRetry {
     /// whether any are left to try. The database is free between calls, and stopping there
     /// leaves the rest held.
     pub fn step(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
-        let applied = self.applied;
-        let more = self.batch(db, worksite_id, budget);
-        if more.is_err() {
-            self.applied = applied;
-        }
-        more
+        self.batch(db.conn(), worksite_id, budget)
     }
 
-    fn batch(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
+    /// Stores what a batch changed once. If that fails, it takes them one at a time, so that
+    /// only the one at fault, and what builds on it, stays held.
+    fn batch(&mut self, conn: &Connection, worksite_id: &str, budget: Duration) -> Result<bool> {
         let started = Instant::now();
-        let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-        let mut doc = OpenDoc::default();
-        let mut more = self.next(&tx, worksite_id, &mut doc)?;
-        while more && started.elapsed() < budget {
-            more = self.next(&tx, worksite_id, &mut doc)?;
+        let applied = self.applied;
+        loop {
+            let more = atomically(conn, |conn| {
+                let mut doc = OpenDoc::default();
+                let mut more = self.next(conn, worksite_id, &mut doc)?;
+                while more && started.elapsed() < budget {
+                    more = self.next(conn, worksite_id, &mut doc)?;
+                }
+                doc.save(conn, worksite_id)?;
+                Ok(more)
+            });
+            if more.is_ok() {
+                return more;
+            }
+            self.applied = applied;
+            if std::mem::replace(&mut self.singly, true) {
+                return more;
+            }
+            self.pass.clear();
         }
-        doc.save(&tx, worksite_id)?;
-        tx.commit()?;
-        Ok(more)
     }
 
     /// Retries one envelope, starting another pass if the last one got anywhere.
@@ -303,9 +332,16 @@ impl HeldRetry {
                     if snapshot {
                         apply_snapshot(conn, worksite_id, &bytes)
                     } else {
-                        apply_delta(conn, worksite_id, &bytes, doc)
+                        let outcome = apply_delta(conn, worksite_id, &bytes, doc)?;
+                        if self.singly {
+                            doc.save(conn, worksite_id)?;
+                        }
+                        Ok(outcome)
                     }
                 });
+                if self.singly {
+                    *doc = OpenDoc::default();
+                }
                 match retried {
                     Ok(ApplyDataOutcome::Deferred { .. }) => {}
                     Ok(outcome) => {
@@ -501,28 +537,14 @@ fn apply_delta(
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
 
-    let mut outcome = None;
-    if let Some(worker_ids) = imported.touched_workers {
-        let workers: Vec<_> = worker_ids
-            .iter()
-            .filter_map(|id| crdt.extract_raw_worker(id))
-            .collect();
-        if project_workers_incremental(conn, worksite_id, &workers, &crdt.answer_merges())? {
-            outcome = Some(ApplyDataOutcome::AppliedIncremental {
-                envelope_id: verified_id,
-                workers_updated: workers.len(),
-            });
-        }
-    }
-    let outcome = match outcome {
-        Some(outcome) => outcome,
-        None => {
-            let raw = crdt.extract_raw_state()?;
-            project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)?;
-            ApplyDataOutcome::AppliedFull {
-                envelope_id: verified_id,
-            }
-        }
+    let outcome = match &imported.touched {
+        Touched::Fields(ids) | Touched::Around(ids) => ApplyDataOutcome::AppliedIncremental {
+            envelope_id: verified_id,
+            workers_updated: ids.len(),
+        },
+        Touched::Everyone => ApplyDataOutcome::AppliedFull {
+            envelope_id: verified_id,
+        },
     };
 
     conn.execute(
@@ -538,6 +560,7 @@ fn apply_delta(
     // Direct sends what is unconfirmed again, sealed anew each time.
     if crdt.oplog_vv() != before {
         doc.unsaved.push(body.crdt_bytes);
+        doc.touched = std::mem::take(&mut doc.touched).and(imported.touched);
     }
     doc.crdt = Some(crdt);
     Ok(outcome)

@@ -92,8 +92,40 @@ pub struct DeltaChunk {
 pub struct ImportedDelta {
     /// Some operations still wait for others, so the document must not be persisted.
     pub pending: bool,
-    /// The Workers whose fields, notes or attribute values changed, when nothing else did.
-    pub touched_workers: Option<Vec<String>>,
+    pub touched: Touched,
+}
+
+/// What a change reaches, and so what has to be stored again after it.
+#[derive(Debug)]
+pub enum Touched {
+    /// Scalar fields, Notes or answers of these Workers, none of whom is deleted or merged away.
+    Fields(BTreeSet<String>),
+    /// These Workers in any other way, the Worksite's own fields, or its saved views.
+    Around(BTreeSet<String>),
+    /// What every Worker is read by, such as the Attributes.
+    Everyone,
+}
+
+impl Default for Touched {
+    fn default() -> Self {
+        Self::Fields(BTreeSet::new())
+    }
+}
+
+impl Touched {
+    pub fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Fields(mut a), Self::Fields(b)) => {
+                a.extend(b);
+                Self::Fields(a)
+            }
+            (Self::Everyone, _) | (_, Self::Everyone) => Self::Everyone,
+            (Self::Fields(mut a) | Self::Around(mut a), Self::Fields(b) | Self::Around(b)) => {
+                a.extend(b);
+                Self::Around(a)
+            }
+        }
+    }
 }
 
 fn map_err(e: impl std::fmt::Display) -> Error {
@@ -478,72 +510,80 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    /// Imports remote CRDT bytes and reports what they changed. `touched_workers` is `Some`
-    /// only when every change is inside Workers that already existed: their scalar fields,
-    /// notes or attribute values. Anything else needs full canonicalization.
+    /// Imports remote CRDT bytes and reports what they changed.
     pub fn import_delta(&self, bytes: &[u8]) -> Result<ImportedDelta> {
+        let imported = |pending, touched| Ok(ImportedDelta { pending, touched });
         if bytes.is_empty() {
-            return Ok(ImportedDelta {
-                pending: false,
-                touched_workers: Some(Vec::new()),
-            });
+            return imported(false, Touched::default());
         }
         let before = self.doc.oplog_frontiers();
         let status = self.doc.import(bytes).map_err(import_error)?;
         if status.pending.is_some() {
-            return Ok(ImportedDelta {
-                pending: true,
-                touched_workers: None,
-            });
+            return imported(true, Touched::default());
         }
         let after = self.doc.oplog_frontiers();
-        Ok(ImportedDelta {
-            pending: false,
-            touched_workers: self.workers_only_change(&before, &after)?,
-        })
+        imported(false, self.touched_between(&before, &after)?)
     }
 
-    fn workers_only_change(
-        &self,
-        before: &Frontiers,
-        after: &Frontiers,
-    ) -> Result<Option<Vec<String>>> {
-        let batch = self.doc.diff(before, after).map_err(map_err)?;
-        let mut touched: BTreeSet<String> = BTreeSet::new();
-        for (cid, _) in batch.iter() {
-            // A change to the Workers root itself adds or removes a Worker.
-            if !cid.is_mergeable() {
-                return Ok(None);
-            }
-            let Some(path) = self.doc.get_path_to_container(cid) else {
-                return Ok(None);
+    fn touched_between(&self, before: &Frontiers, after: &Frontiers) -> Result<Touched> {
+        // Backwards, so that the values are the old ones: whoever a Worker was merged into may
+        // still be stored with what came from them.
+        let batch = self.doc.diff(after, before).map_err(map_err)?;
+        let mut ids = BTreeSet::new();
+        let mut fields_only = true;
+        for (cid, diff) in batch.iter() {
+            let path = self.doc.get_path_to_container(cid).unwrap_or_default();
+            let root = match (cid, path.first()) {
+                (loro::ContainerID::Root { name, .. }, _) if !cid.is_mergeable() => name,
+                (_, Some((loro::ContainerID::Root { name, .. }, _))) => name,
+                _ => return Ok(Touched::Everyone),
             };
-            let Some((loro::ContainerID::Root { name, .. }, _)) = path.first() else {
-                return Ok(None);
+            let loro::event::Diff::Map(changed) = diff else {
+                return Ok(Touched::Everyone);
             };
-            if name.as_str() != ROOT_WORKERS {
-                return Ok(None);
+            let keys = || changed.updated.keys().map(|key| key.to_string());
+            let part = path.get(2).map(|(_, part)| part);
+            match (root.as_str(), path.get(1)) {
+                (ROOT_WORKERS, Some((_, loro::Index::Key(id)))) => {
+                    ids.insert(id.to_string());
+                    fields_only &= match part {
+                        None => true,
+                        Some(loro::Index::Key(part)) => {
+                            matches!(part.as_str(), "attributes" | "notes")
+                        }
+                        Some(_) => false,
+                    };
+                    if let (
+                        None,
+                        Some(Some(loro::ValueOrContainer::Value(LoroValue::String(was)))),
+                    ) = (part, changed.updated.get("merged_into"))
+                    {
+                        ids.extend((!was.is_empty()).then(|| was.to_string()));
+                    }
+                }
+                (ROOT_WORKERS, None) => {
+                    ids.extend(keys());
+                    fields_only = false;
+                }
+                (ROOT_RELATIONSHIPS, None) => {
+                    for (a, b) in keys().filter_map(|key| split_edge_key(&key)) {
+                        ids.extend([a, b]);
+                    }
+                    fields_only = false;
+                }
+                (ROOT_META, None) | (ROOT_SAVED_VIEWS, _) => fields_only = false,
+                _ => return Ok(Touched::Everyone),
             }
-            let Some((_, loro::Index::Key(worker_id))) = path.get(1) else {
-                return Ok(None);
-            };
-            match path.get(2) {
-                None => {}
-                Some((_, loro::Index::Key(part)))
-                    if matches!(part.as_str(), "attributes" | "notes") => {}
-                Some(_) => return Ok(None),
-            }
-            touched.insert(worker_id.to_string());
         }
-        for worker_id in &touched {
-            let Some(raw) = self.extract_raw_worker(worker_id) else {
-                return Ok(None);
-            };
-            if raw.deleted || raw.merged_into.is_some() {
-                return Ok(None);
-            }
-        }
-        Ok((!touched.is_empty()).then(|| touched.into_iter().collect()))
+        let stands = |id: &String| {
+            let worker = self.extract_raw_worker(id);
+            worker.is_some_and(|worker| !worker.deleted && worker.merged_into.is_none())
+        };
+        Ok(if fields_only && ids.iter().all(stands) {
+            Touched::Fields(ids)
+        } else {
+            Touched::Around(ids)
+        })
     }
 
     /// The raw `folded answer -> target` pointers.
@@ -1270,6 +1310,9 @@ impl WorksiteCrdt {
         ids: &BTreeSet<String>,
         relationships: &BTreeSet<(String, String)>,
     ) -> (BTreeSet<String>, BTreeSet<String>) {
+        if ids.is_empty() {
+            return Default::default();
+        }
         let merges = self.worker_merges();
         let mut only = ids.clone();
         let mut size = 0;
