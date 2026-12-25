@@ -90,6 +90,9 @@ fn turning_it_on_writes_one_copy_that_opens_and_is_not_repeated_within_the_inter
     let again = send(&db, &ids, "runAutoBackup", json!({ "force": false }));
     assert_eq!(again["value"]["ran"], json!(false));
     assert_eq!(copies(&path).len(), 1);
+
+    let off = send(&db, &ids, "changeAutoBackup", json!({ "enabled": false }));
+    assert_eq!(off["value"]["enabled"], json!(false));
 }
 
 #[test]

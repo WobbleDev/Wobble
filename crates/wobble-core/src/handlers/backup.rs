@@ -194,6 +194,24 @@ mod tests {
         );
     }
 
+    /// A copy that fails while it is written answers fixed copy too.
+    #[test]
+    fn a_backup_that_cannot_be_written_carries_no_path_or_os_text() {
+        let (db, ids) = seeded();
+        let name = format!("{}.sqlite", "long".repeat(100));
+
+        let reply = send(
+            &db,
+            &ids,
+            json!({ "path": std::env::temp_dir().join(name) }),
+        );
+
+        assert_eq!(
+            reply,
+            json!({ "message": BACKUP_FAILED_MESSAGE, "code": BACKUP_FAILED_CODE })
+        );
+    }
+
     #[test]
     fn back_up_refuses_the_live_database_file() {
         let path = crate::test_support::temp_db_path("wobble-backup-same-file.sqlite");
