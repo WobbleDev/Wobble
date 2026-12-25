@@ -156,6 +156,34 @@ test('later problems stay inspectable, with source rows, samples and a download 
 	expect(csv).not.toMatch(/Worker|555/);
 });
 
+test('a CSV that is not UTF-8 is refused, and the corrected file can be chosen at once', async ({
+	page
+}) => {
+	await page.goto('/workers');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Import contacts' }).click();
+	const importer = page.getByRole('dialog', { name: 'Import contacts from CSV' });
+	const choose = async (encoding: 'latin1' | 'utf8') => {
+		const chooser = page.waitForEvent('filechooser');
+		await importer.getByRole('button', { name: 'Choose file' }).click();
+		// Semicolons, as a spreadsheet app set to Spanish may write.
+		const buffer = Buffer.from('Name;Phone\r\nRené Example;5550100100\r\n', encoding);
+		await (await chooser).setFiles({ name: 'workers.csv', mimeType: 'text/csv', buffer });
+	};
+
+	await choose('latin1');
+	await expect(importer.getByRole('alert')).toContainText('Save it as CSV UTF-8');
+
+	await choose('utf8');
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await expect(importer.getByRole('alert')).toHaveCount(0);
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await importer.getByRole('button', { name: 'Import 1 contact' }).click();
+	await expect(importer.getByRole('status').filter({ hasText: 'Imported' })).toBeVisible();
+	const { body } = await callInPage<{ workers: { name: string }[] }>(page, 'loadDataset');
+	expect(body.workers.map(({ name }) => name)).toContain('René Example');
+});
+
 test('the template download is headers only', async ({ page }) => {
 	const importer = await openImporter(page);
 	const download = page.waitForEvent('download');

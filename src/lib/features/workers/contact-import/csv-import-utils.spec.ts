@@ -1,7 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { mapContactCsvRow, parseContactCsv, type ContactCsvColumns } from './csv-import-utils.ts';
+import {
+	decodeUtf8Csv,
+	mapContactCsvRow,
+	parseContactCsv,
+	type ContactCsvColumns
+} from './csv-import-utils.ts';
 
 const columns: ContactCsvColumns = { name: 0, email: 1, phone: 2 };
+
+describe('decodeUtf8Csv', () => {
+	const line = 'Name\tShift note\nRené Example\tSofía\n';
+	const latin1 = Uint8Array.from(line, (char) => char.charCodeAt(0));
+	const macRoman = latin1.map((byte) => ({ 0xe9: 0x8e, 0xed: 0x92 })[byte] ?? byte);
+	const utf16 = (text: string) =>
+		new Uint8Array(new Uint16Array(Array.from(text, (char) => char.charCodeAt(0))).buffer);
+
+	it.each([
+		['Windows-1252, from Excel on Windows', latin1],
+		['Mac Roman, from Excel on a Mac', macRoman],
+		['UTF-16, from Excel as Unicode Text', utf16('\uFEFF' + line)],
+		['UTF-16 without a byte order mark', utf16('Name\nAda Example\n')]
+	])('refuses %s', (_, bytes) => {
+		expect(() => decodeUtf8Csv(bytes.buffer)).toThrow(
+			expect.objectContaining({ code: 'not_utf8' }) as Error
+		);
+	});
+
+	it('reads UTF-8 with and without a byte order mark', () => {
+		expect(decodeUtf8Csv(new TextEncoder().encode(line).buffer)).toBe(line);
+		expect(decodeUtf8Csv(new TextEncoder().encode('\uFEFF' + line).buffer)).toBe(line);
+	});
+
+	it('reads a file whose letters were lost before it was saved as UTF-8', () => {
+		// Saving it again would not bring them back, and the rest of the file is good.
+		const text = 'Name\nRen\uFFFD Example\nAda Example\n';
+		expect(decodeUtf8Csv(new TextEncoder().encode(text).buffer)).toBe(text);
+	});
+});
 
 describe('parseContactCsv', () => {
 	it('reads the header row and the data rows', async () => {
