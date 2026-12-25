@@ -14,8 +14,7 @@ import {
 	type AssessmentOption,
 	type Language,
 	type Worker,
-	type WorkerAttributeValue,
-	choiceAttributes
+	type WorkerAttributeValue
 } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { workerNameForSearch } from '#lib/shared/workers/name-search.ts';
@@ -36,6 +35,7 @@ import { applyChange, storesList } from '#lib/shared/workers/select-mode.ts';
 import type { DataTableColumnMeta, DataTableFeatures } from '../features.ts';
 import DataTableColumnHeader from './column-header.svelte';
 import DataTableOptionCell from './option-cell.svelte';
+import DataTableTextCell from './text-cell.svelte';
 import DataTableSelectAllCell from '../selection/select-all-cell.svelte';
 import {
 	assessmentSortKey,
@@ -248,11 +248,10 @@ export function columnsKey(
  * module-level English metadata to get stale.
  */
 export function createColumns(
-	allAttributes: readonly WorkerAttributeDefinition[],
+	attributes: readonly WorkerAttributeDefinition[],
 	agitations: readonly Agitation[],
 	languages: readonly Language[]
 ) {
-	const attributes = choiceAttributes(allAttributes);
 	const languageLabels = languages.map((language) => language.name);
 	const languageOptions = languageLabels.map((label) => ({ value: label, label }));
 	const languageIdsByName = new Map(languages.map((language) => [language.name, language.id]));
@@ -426,6 +425,31 @@ export function createColumns(
 			const choices = answerChoices(attribute);
 			const labels = choices.map((choice) => choice.label);
 			const reading = noValueReading(attribute);
+			if (attribute.kind === 'text') {
+				const textOf = (worker: Worker) => String(worker.attributes[attribute.id] ?? '');
+				return columnHelper.accessor(textOf, {
+					id: attribute.id,
+					header: ({ column }) =>
+						renderComponent(DataTableColumnHeader, { column, title: attribute.name }),
+					cell: ({ row }) =>
+						renderComponent(DataTableTextCell, {
+							text: textOf(row.original),
+							emptyLabel: reading.label
+						}),
+					sortDescFirst: false,
+					sortFn: emptiesLastSortFn((worker) => textOf(worker) || null, compareNames),
+					meta: {
+						label: attribute.name,
+						widthClass: 'px-2',
+						grow: true,
+						// The text never sets the width: the cell cuts it.
+						...contentWidths(attribute.id, attribute.name, [], contentColumnRem([]), {
+							emptyLabel: reading.label
+						}),
+						describeValue: (value) => String(value) || reading.label
+					}
+				});
+			}
 			return columnHelper.accessor((worker) => heldAnswerIds(worker, attribute), {
 				id: attribute.id,
 				header: ({ column }) =>

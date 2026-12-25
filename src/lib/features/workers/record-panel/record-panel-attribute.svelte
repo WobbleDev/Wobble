@@ -5,7 +5,7 @@
 	 * One ordinary Attribute in the record panel: its label, the current reading, and
 	 * an editor that opens as a popover from the reading, so the rows around it never
 	 * move. Single-Select holds one answer or none; Multi-Select holds several
-	 * distinct answers or none. Answers save one
+	 * distinct answers or none; a text is one line. Answers save one
 	 * Attribute through `core.editWorker` and report through the status line,
 	 * with Undo. An open editor's choices are part of the Worker draft (ADR-0023), so
 	 * moving off the record keeps them and coming back reopens them.
@@ -17,12 +17,14 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Popover from '#lib/components/ui/popover/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
 	import { cn } from '#lib/utils.ts';
 	import { pickAnswer, storesList } from '#lib/shared/workers/select-mode.ts';
-	import type {
-		Worker,
-		WorkerAttributeDefinition,
-		WorkerAttributeValue
+	import {
+		TEXT_ATTRIBUTE_MAX_CHARS,
+		type Worker,
+		type WorkerAttributeDefinition,
+		type WorkerAttributeValue
 	} from '#lib/domain-vocabulary.ts';
 	import { answerChoices, describeAnswerValue, heldAnswerIds } from '../answers.ts';
 	import { runSingleEdit } from '../data-table/bulk-actions/bulk-actions.ts';
@@ -30,6 +32,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { copyAttributeValue, sameAttributeValue } from './panel-draft.ts';
 	import { getPanelDraft } from './panel-draft-state.svelte.ts';
+	import { getEditModel } from '../edit-model.svelte.ts';
 
 	type Props = {
 		worker: Worker;
@@ -56,7 +59,9 @@
 	}: Props = $props();
 
 	const panelDraft = getPanelDraft();
+	const editModel = getEditModel();
 	const choices = $derived(answerChoices(attribute));
+	const isText = $derived(attribute.kind === 'text');
 
 	let editing = $state(false);
 	let draft = $state<WorkerAttributeValue>('');
@@ -69,6 +74,10 @@
 
 	/** What the record holds, in the shape this row's editor uses. */
 	function savedValue(): WorkerAttributeValue {
+		if (isText) {
+			const text = worker.attributes[attribute.id];
+			return typeof text === 'string' ? text : '';
+		}
 		const held = heldAnswerIds(worker, attribute);
 		return Array.isArray(held) ? [...held] : held;
 	}
@@ -93,18 +102,27 @@
 		return () => panelDraft.setAttribute(attribute.id, undefined);
 	});
 
+	// An open text is saved before the selection moves or a Worker is created, as Name is.
+	$effect(() => {
+		if (!isText || !editing) return;
+		const save = () => commit(false);
+		return mode === 'pending' ? panelDraft.registerPending(save) : editModel.registerDraft(save);
+	});
+
 	function focusTrigger() {
 		void tick().then(() => trigger?.focus());
 	}
 
-	/** The first control an editor focuses: the chosen radio, else the first radio or checkbox. */
-	function focusEditor() {
+	/** The control an editor focuses: the chosen radio, else the first; a text is selected on opening. */
+	function focusEditor(opening = false) {
 		void tick().then(() => {
 			const control =
 				form?.querySelector<HTMLInputElement>('input:checked') ??
 				form?.querySelector<HTMLInputElement>('input') ??
 				null;
 			control?.focus();
+			// Selecting once typing has begun would make the next key replace it.
+			if (opening && isText && draft === savedValue()) control?.select();
 		});
 	}
 
@@ -115,9 +133,10 @@
 		editing = true;
 	}
 
-	/** The popover's own open and close (Escape, a click elsewhere) reach the same paths as the buttons. */
+	/** The popover's own open and close reach the same paths as the buttons: a text is saved. */
 	function setOpen(open: boolean) {
 		if (open) startEditing();
+		else if (editing && isText) void commit();
 		else if (editing) cancel();
 	}
 
@@ -137,6 +156,7 @@
 
 	/** What Save sends: known answer ids only, with no duplicates. */
 	function nextValue(): WorkerAttributeValue {
+		if (isText) return typeof draft === 'string' ? draft.trim() : '';
 		if (!storesList(attribute)) return typeof draft === 'string' ? draft : '';
 		const values = Array.isArray(draft) ? draft : [];
 		return [...new Set(values)].filter((id) =>
@@ -152,10 +172,24 @@
 	 * `refocus` is false when the view flushes the draft to move off the Worker; the
 	 * value button is about to be replaced by the next record's.
 	 */
-	async function commit(refocus = true): Promise<boolean> {
-		if (saving) return true;
+	function commit(refocus = true): Promise<boolean> {
+		inFlight ??= commitNow(refocus).finally(() => (inFlight = null));
+		return inFlight;
+	}
+	/** A second commit waits for the first one's real answer. */
+	let inFlight: Promise<boolean> | null = null;
 
+	async function commitNow(refocus: boolean): Promise<boolean> {
 		const next = nextValue();
+		// Checked here too: New Worker asks the core only when the Worker is created.
+		if (isText && [...(next as string)].length > TEXT_ATTRIBUTE_MAX_CHARS) {
+			errorMessage = m.workers_text_too_long({
+				field: attribute.name,
+				max: TEXT_ATTRIBUTE_MAX_CHARS
+			});
+			focusEditor();
+			return false;
+		}
 		if (mode === 'pending') {
 			onPendingChange?.(next);
 			editing = false;
@@ -222,17 +256,29 @@
 				)}
 				aria-label={m.workers_edit_attribute({ field: attribute.name })}
 			>
-				<span class="prose-value min-w-0 text-sm break-words">{reading}</span>
+				<span class="prose-value min-w-0 text-sm wrap-anywhere">{reading}</span>
 			</Popover.Trigger>
 			<Popover.Content
 				align="start"
 				collisionPadding={8}
+				trapFocus={!isText}
 				class="w-64 gap-2 p-2"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
-					if (!restoredOpen) focusEditor();
+					if (!restoredOpen) focusEditor(true);
 				}}
 				onCloseAutoFocus={(event) => event.preventDefault()}
+				onEscapeKeydown={(event) => {
+					event.preventDefault();
+					cancel();
+				}}
+				onInteractOutside={(event) => {
+					if (!isText) return;
+					// Clicking away saves what is typed, as Name does. A restored draft nobody has
+					// touched stays open, to keep or discard from the banner.
+					event.preventDefault();
+					if (!restoredOpen) void commit(false);
+				}}
 			>
 				<!-- Escape is caught on the way up from the form's own controls. -->
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -253,7 +299,17 @@
 				>
 					<fieldset class="grid min-w-0 gap-1.5">
 						<legend class="sr-only">{attribute.name}</legend>
-						{#if !storesList(attribute)}
+						{#if isText}
+							<Input
+								value={typeof draft === 'string' ? draft : ''}
+								oninput={(event) => {
+									restoredOpen = false;
+									draft = event.currentTarget.value;
+								}}
+								aria-label={attribute.name}
+								aria-invalid={errorMessage ? true : undefined}
+							/>
+						{:else if !storesList(attribute)}
 							<div
 								role="radiogroup"
 								aria-label={attribute.name}

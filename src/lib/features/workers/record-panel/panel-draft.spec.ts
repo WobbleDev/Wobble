@@ -155,6 +155,14 @@ describe('hasUnsavedInput', () => {
 			})
 		).toBe(true);
 	});
+
+	it('spaces around a text are not unsaved input, because it is saved without them', () => {
+		const ada = worker({ attributes: { note: 'By the dock' } });
+		const typed = (note: string) => ({ noteEdits: {}, attributes: { note } });
+
+		expect(hasUnsavedInput(ada, typed(' By the dock '))).toBe(false);
+		expect(hasUnsavedInput(ada, typed('By the docks'))).toBe(true);
+	});
 });
 
 describe('draftBaseChanged', () => {

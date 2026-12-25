@@ -5,8 +5,8 @@ import { expect, test } from './fixtures.ts';
 import { openConfiguration, openMapping, openOverview, openWorkers } from './pages.ts';
 
 /**
- * No screen shows a text Attribute yet, but one can arrive from another device. Every page works
- * as if it were not there, and a save keeps it.
+ * Configuration does not offer a text Attribute yet, but one can arrive from another device.
+ * Workers show it; the other pages work as if it were not there, and a save keeps it.
  */
 
 const nickname = { id: 'nick', name: 'Nickname', kind: 'text', options: [] };
@@ -40,7 +40,7 @@ async function expectHidden(page: Page) {
 	await expect(page.getByText(/Nickname|Addie/)).toHaveCount(0);
 }
 
-test('a text Attribute is not shown, and saves keep it', async ({ page, request }) => {
+test('a text Attribute shows on Workers only, and saves keep it', async ({ page, request }) => {
 	const ada = await seed(request);
 
 	await openOverview(page);
@@ -59,11 +59,12 @@ test('a text Attribute is not shown, and saves keep it', async ({ page, request 
 	await page.getByRole('checkbox', { name: 'Select Ada Example' }).check();
 	await page.getByRole('button', { name: 'Edit', exact: true }).click();
 	await expect(page.getByRole('menuitem', { name: 'Role' })).toBeVisible();
-	await expectHidden(page);
+	await expect(page.getByRole('menu').getByText('Nickname')).toHaveCount(0);
 	await page.keyboard.press('Escape');
-	await page.getByRole('gridcell', { name: 'Name for Ada Example' }).click();
+	await page.getByRole('gridcell', { name: /^Name for Ada Example/ }).click();
 	await expect(page.getByTestId('record-panel').getByText('Role')).toBeVisible();
-	await expectHidden(page);
+	await expect(page.getByRole('columnheader', { name: 'Nickname' })).toBeVisible();
+	await expect(page.getByTestId('record-panel').getByText('Addie')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Import contacts' }).click();
 	const importer = page.getByRole('dialog', { name: 'Import contacts from CSV' });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * The Workers table's bulk toolbar: the one surface that acts on a whole selection.
@@ -82,6 +83,9 @@
 		onFocusReturn
 	}: Props = $props();
 
+	// Bulk changes work on answers to choose from. The merge dialog takes the whole list.
+	const choices = $derived(choiceAttributes(attributes));
+
 	const activeWorksite = getActiveWorksite();
 	const edits = getWorkerEdits();
 
@@ -110,7 +114,7 @@
 
 	const staging = createBulkStaging({
 		selected: () => selected,
-		attributes: () => attributes
+		attributes: () => choices
 	});
 
 	$effect(() => {
@@ -167,9 +171,7 @@
 		return name.toLowerCase().includes(normalizeForMatch(attributeSearch));
 	}
 
-	const matchingAttributes = $derived(
-		attributes.filter((attribute) => matchesSearch(attribute.name))
-	);
+	const matchingAttributes = $derived(choices.filter((attribute) => matchesSearch(attribute.name)));
 
 	/** The two fixed fields the Edit menu offers beside the Attributes. */
 	const fieldEntries = [
@@ -500,7 +502,7 @@
 {/snippet}
 
 {#snippet attributeChooser(withFields: boolean)}
-	{#if attributes.length === 0 && !withFields}
+	{#if choices.length === 0 && !withFields}
 		<div class="grid gap-0.5 px-2 py-1.5">
 			<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
 			<p class="text-sm text-muted-foreground">{m.workers_bulk_add_attributes()}</p>

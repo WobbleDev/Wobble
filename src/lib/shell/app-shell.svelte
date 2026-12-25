@@ -336,7 +336,7 @@
 				/>
 				<CommitteeColumn
 					workers={data.workers}
-					attributes={data.attributes}
+					attributes={choiceAttributes(data.attributes)}
 					target={data.worksite?.committeeGoal ?? 5}
 				/>
 				<OverviewResetZoom />
