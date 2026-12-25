@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { waitForMapInteraction, waitForSceneReady } from './map.ts';
 import free from './fixtures/mapping-reset-zoom-free.json' with { type: 'json' };
+import { onCall } from './calls.ts';
 
 const { dataset } = free;
 
@@ -66,7 +67,9 @@ async function open(page: Page, motion: 'reduce' | 'no-preference') {
 	let served = structuredClone(dataset);
 	await page.emulateMedia({ reducedMotion: motion });
 	await page.setViewportSize({ width: 1280, height: 860 });
-	await page.route('**/api/dataset', (route) => route.fulfill({ json: served }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: served, edit: null } })
+	);
 	await page.clock.install();
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
@@ -109,7 +112,9 @@ async function select(page: Page) {
 
 test('the first reveal does not play when motion is reduced', async ({ page }) => {
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await page.route('**/api/dataset', (route) => route.fulfill({ json: dataset }));
+	await onCall(page, 'loadDataset', (route) =>
+		route.fulfill({ json: { value: dataset, edit: null } })
+	);
 	await page.clock.install();
 	await page.goto('/mapping', { waitUntil: 'commit' });
 	await page.clock.pauseAt(new Date(Date.now() + 60_000));
@@ -129,7 +134,9 @@ for (const touched of [false, true]) {
 		page
 	}) => {
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		await page.route('**/api/dataset', (route) => route.fulfill({ json: dataset }));
+		await onCall(page, 'loadDataset', (route) =>
+			route.fulfill({ json: { value: dataset, edit: null } })
+		);
 		await page.clock.install();
 		await page.goto('/mapping', { waitUntil: 'commit' });
 		await page.clock.pauseAt(new Date(Date.now() + 60_000));

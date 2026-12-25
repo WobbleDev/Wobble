@@ -6,10 +6,10 @@
 
 use crate::common::http::{request, NoIds};
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 const AREA: &str = "area";
 const CENTRAL: &str = "central";
@@ -52,21 +52,21 @@ impl Fixture {
     fn new(store_a_parent: &str) -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(attributes(store_a_parent)));
+        let configured = fixture.send("saveAttributes", "", Some(attributes(store_a_parent)));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -75,8 +75,8 @@ impl Fixture {
         dispatch(
             &self.db,
             &request(
-                "POST",
-                "/api/configuration/preview",
+                "previewConfiguration",
+                "",
                 Some(&self.worksite),
                 Some(json!({
                     "attributes": definitions,
@@ -89,12 +89,12 @@ impl Fixture {
     }
 
     fn create_worker(&self, name: &str, area: &str) {
-        let response = self.send("POST", "/api/workers", Some(worker_update(name, area)));
+        let response = self.send("createWorker", "", Some(worker_update(name, area)));
         assert_eq!(response.status, 201, "{:?}", response.body);
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -176,8 +176,8 @@ fn a_confirmed_move_changes_only_the_parent_links() {
     let base = preview.body["base"].as_str().expect("a preview base");
 
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes(STORE_B), base)),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);
@@ -215,8 +215,8 @@ fn a_move_without_holders_is_still_reported_and_saved() {
     assert_eq!(impact["holders"], json!([]));
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes(STORE_B), base)),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);
@@ -228,16 +228,12 @@ fn a_stale_move_preview_is_refused_before_any_write() {
     fixture.create_worker("Alex", STORE_A);
     let preview = fixture.preview(attributes(STORE_B));
     let base = preview.body["base"].as_str().expect("a preview base");
-    let created = fixture.send(
-        "POST",
-        "/api/workers",
-        Some(worker_update("Casey", STORE_B)),
-    );
+    let created = fixture.send("createWorker", "", Some(worker_update("Casey", STORE_B)));
     assert_eq!(created.status, 201, "{:?}", created.body);
 
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes(STORE_B), base)),
     );
     assert_eq!(refused.status, 409, "{:?}", refused.body);

@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
 use crate::configuration_resolution::attribute_moves::detect_attribute_moves;
@@ -13,6 +13,7 @@ use crate::serialization::is_worker_attribute_value;
 /// guard `is_worker_attribute_definition` has already pinned it to `category` or
 /// `tag` by the time one of these exists.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WorkerAttributeDefinition {
     pub id: String,
@@ -22,6 +23,7 @@ pub struct WorkerAttributeDefinition {
         ts(as = "crate::attribute_migration::WorkerAttributeKind")
     )]
     pub kind: String,
+    #[serde(deserialize_with = "known_answers")]
     pub options: Vec<StoredAnswer>,
 }
 
@@ -170,6 +172,17 @@ pub fn answers_from_json(options: &Value) -> Option<Vec<StoredAnswer>> {
         .iter()
         .map(|item| serde_json::from_value::<StoredAnswer>(item.clone()).ok())
         .collect()
+}
+
+/// The answers of a save. One with a field that [`StoredAnswer`] does not have is refused, not
+/// saved without it. Stored answers load through [`answers_from_json`], which ignores the field.
+fn known_answers<'de, D: Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<Vec<StoredAnswer>, D::Error> {
+    let options = Value::deserialize(input)?;
+    answers_from_json(&options)
+        .filter(|answers| answers_to_json(answers) == options)
+        .ok_or_else(|| serde::de::Error::custom("an answer has a missing or unknown field"))
 }
 
 /// The answers as the stored `options` JSON array.
@@ -358,7 +371,7 @@ pub fn proposed_abbreviations(
 ///   otherwise reject a name swap;
 /// - `??` is nullish: a stored JSON `null` falls back to the *previous* kind's empty
 ///   value, while the write condition still compares against the raw stored value;
-/// - the route's trim is repeated here (idempotent).
+/// - the action's trim is repeated here (idempotent).
 ///
 /// `lists_current` is whether this Worksite's generated Short forms already match the
 /// bundled lists' revision (ADR 0046, ticket 05): when it does not, this regenerates
@@ -406,7 +419,7 @@ pub fn compute_attribute_migration_plan_in(
 
     let worksite_values = worksite_value_names(definitions);
     for (position, attribute) in definitions.iter().enumerate() {
-        // The TS trims again here even though the route already trimmed (idempotent).
+        // The TS trims again here even though the action already trimmed (idempotent).
         let name = attribute.name.trim().to_owned();
         // A folded answer (one carrying `mergedInto`) leaves the list: the definition keeps
         // only the survivors, and every holder of a folded id is remapped to its survivor.

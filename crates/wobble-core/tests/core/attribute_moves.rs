@@ -8,10 +8,10 @@
 
 use crate::common::http::{request, NoIds};
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 const AREA: &str = "area";
 const SITE: &str = "site";
@@ -114,21 +114,21 @@ impl Fixture {
     fn new(attributes: Value) -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(attributes));
+        let configured = fixture.send("saveAttributes", "", Some(attributes));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -137,8 +137,8 @@ impl Fixture {
         dispatch(
             &self.db,
             &request(
-                "POST",
-                "/api/configuration/preview",
+                "previewConfiguration",
+                "",
                 Some(&self.worksite),
                 Some(json!({
                     "attributes": definitions,
@@ -151,11 +151,7 @@ impl Fixture {
     }
 
     fn create_worker(&self, name: &str, attributes: Value) -> String {
-        let response = self.send(
-            "POST",
-            "/api/workers",
-            Some(worker_update(name, attributes)),
-        );
+        let response = self.send("createWorker", "", Some(worker_update(name, attributes)));
         assert_eq!(response.status, 201, "{:?}", response.body);
         response.body["worker"]["id"]
             .as_str()
@@ -165,8 +161,8 @@ impl Fixture {
 
     fn save_draft(&self, worker_id: &str, update: Value, base: Option<Value>) {
         let response = self.send(
-            "PUT",
-            &format!("/api/worker-drafts/{worker_id}"),
+            "saveDraft",
+            worker_id,
             Some(json!({
                 "update": update,
                 "pendingNote": { "text": "keep me" },
@@ -177,13 +173,13 @@ impl Fixture {
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("GET", &format!("/api/worker-drafts/{worker_id}"), None);
+        let response = self.send("readDraft", worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -206,8 +202,8 @@ impl Fixture {
 
     fn save(&self, attributes: Value, base: &str, resolutions: Value) -> Response {
         self.send(
-            "PUT",
-            "/api/attributes",
+            "saveConfiguration",
+            "",
             Some(json!({
                 "attributes": attributes,
                 "base": base,
@@ -721,7 +717,7 @@ fn the_legacy_array_save_refuses_a_lossy_move_and_allows_a_lossless_one() {
         ]))
     ]);
 
-    let refused = fixture.send("PUT", "/api/attributes", Some(lossy));
+    let refused = fixture.send("saveAttributes", "", Some(lossy));
     assert_eq!(refused.status, 409, "{:?}", refused.body);
     assert_eq!(refused.body["code"], "configuration_resolution_required");
     assert_eq!(fixture.dataset(), before, "nothing was written");
@@ -743,7 +739,7 @@ fn the_legacy_array_save_refuses_a_lossy_move_and_allows_a_lossless_one() {
             { "id": STORE_B, "value": "Store B" }
         ]))
     ]);
-    let saved = fixture.send("PUT", "/api/attributes", Some(lossless));
+    let saved = fixture.send("saveAttributes", "", Some(lossless));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
     let dataset = fixture.dataset();
     assert_eq!(option_ids(&attribute(&dataset, SITE)), [SITE_X, STORE_B]);
@@ -754,7 +750,7 @@ fn the_legacy_array_save_refuses_a_lossy_move_and_allows_a_lossless_one() {
 }
 
 #[test]
-fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_resolution_save() {
+fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_both_saves() {
     let fixture = Fixture::new(json!([area("tag", area_options()), site(site_options())]));
     let repeated = json!([
         area("tag", area_options()),
@@ -762,13 +758,11 @@ fn a_duplicate_attribute_name_is_a_coded_refusal_on_preview_and_resolution_save(
     ]);
     let message = "An Attribute named \"area\" already exists. Attribute names must be different, ignoring case and spacing.";
 
-    // The legacy array Save keeps its recorded generic refusal (frozen replay fixture).
-    let array_save = fixture.send("PUT", "/api/attributes", Some(repeated.clone()));
-    assert_eq!(array_save.status, 400, "{:?}", array_save.body);
-    assert!(
-        array_save.body.get("code").is_none(),
-        "{:?}",
-        array_save.body
+    let ordinary_save = fixture.send("saveAttributes", "", Some(repeated.clone()));
+    assert_eq!(ordinary_save.status, 400, "{:?}", ordinary_save.body);
+    assert_eq!(
+        ordinary_save.body["code"],
+        "configuration_attribute_name_exists"
     );
 
     let resolution_save = fixture.save(repeated.clone(), "any-base", resolutions(Vec::new()));

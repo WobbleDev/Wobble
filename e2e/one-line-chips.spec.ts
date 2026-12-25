@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 const names = ['French', 'Mandarin', 'Spanish', 'Polish'];
 
@@ -8,27 +9,25 @@ test('multi-value cells show two chips and +N, with one row height', async ({ pa
 	test.setTimeout(120_000);
 	const ids: string[] = [];
 	for (const name of names) {
-		const created = await request.post('/api/languages', { data: { name } });
+		const created = await call(request, 'addLanguage', { name });
 		expect(created.ok()).toBeTruthy();
 		const { language }: { language: { id: string } } = await created.json();
 		ids.push(language.id);
 	}
-	const cleared = await request.put('/api/attributes', { data: wireDefinitions([]) });
+	const cleared = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(cleared.ok()).toBeTruthy();
 
 	for (let index = 0; index < 12; index++) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: `Chip Worker ${String(index).padStart(2, '0')}`,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: wireWorkerAttributes({}),
-				agitations: [],
-				languages: ids.slice(0, index % 5),
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: `Chip Worker ${String(index).padStart(2, '0')}`,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: wireWorkerAttributes({}),
+			agitations: [],
+			languages: ids.slice(0, index % 5),
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

@@ -153,6 +153,7 @@
 	"sync_compare": "Check teammate’s proof",
 	"sync_proof_help": "If you lost contact after a removal, exchange signed group proofs privately to check for conflicting removals.",
 	"sync_gap": "Waiting for missing updates",
+	"sync_update_needed": "Update Wobble on this device to get new changes.",
 	"sync_private": "Keep a separate local copy",
 	"sync_resume_confirm": "Send all pending updates to the devices you reviewed?",
 	"sync_title": "Sync",

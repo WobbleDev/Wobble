@@ -4,10 +4,8 @@
 	 * The Workers table's bulk toolbar: the one surface that acts on a whole selection.
 	 *
 	 * It is pinned under the table and only exists while the
-	 * selection is non-empty. Every action commits through the same
-	 * `#lib/client/worker-writes-api.ts` endpoints the Workers table cells call, one call per
-	 * selected Worker, and reports the batch once so a single Undo puts all of
-	 * it back.
+	 * selection is non-empty. Every action commits through `core.changeWorkers` and reports
+	 * the batch once so a single Undo puts all of it back.
 	 */
 	import { getWorkerEdits } from '../../worker-edits.ts';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
@@ -35,11 +33,7 @@
 	import { bulkCopy } from '../../copy.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-	import {
-		deleteWorker as deleteWorkerRequest,
-		updateWorkerAttribute,
-		updateWorkerLanguages
-	} from '#lib/client/worker-writes-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import MergeDialog from '../../merge/merge-dialog.svelte';
 	import DeleteConfirmDialog from './delete-confirm-dialog.svelte';
 	import MenuSearch from '../filters/menu-search.svelte';
@@ -96,9 +90,7 @@
 
 	const actions = createBulkActions(
 		{
-			updateLanguages: updateWorkerLanguages,
-			updateAttribute: updateWorkerAttribute,
-			deleteWorker: deleteWorkerRequest,
+			saveBatch: (changes) => core.changeWorkers({ changes }).then((r) => r.edit),
 			refresh: () => activeWorksite.refresh()
 		},
 		copy

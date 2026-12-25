@@ -2,6 +2,7 @@ import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { createWorker, readDataset } from './api.ts';
 import { wireDefinitions } from './answer-wire.ts';
+import { call, isCall } from './calls.ts';
 
 test('the Worksite menu counts agree with each Worksite, and an empty one offers the first Worker', async ({
 	page,
@@ -9,7 +10,7 @@ test('the Worksite menu counts agree with each Worksite, and an empty one offers
 	activeWorksite
 }) => {
 	// A worker names every defined Attribute, so the seed defines none.
-	const defined = await request.put('/api/attributes', { data: wireDefinitions([]) });
+	const defined = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(defined.ok()).toBeTruthy();
 	await createWorker(request, { name: 'Worker 01' });
 	await createWorker(request, { name: 'Worker 02' });
@@ -18,12 +19,10 @@ test('the Worksite menu counts agree with each Worksite, and an empty one offers
 
 	await page.goto('/overview');
 	await appReady(page);
-	const created = page.waitForResponse(
-		(response) => response.url().endsWith('/api/worksite') && response.request().method() === 'POST'
-	);
+	const created = page.waitForResponse((response) => isCall(response.request(), 'createWorksite'));
 	await page.getByRole('button', { name: `Active Worksite: ${activeWorksite.name}` }).click();
 	await page.getByRole('menuitem', { name: 'New Worksite' }).click();
-	const empty = (await (await created).json()).worksite;
+	const empty = (await (await created).json()).value;
 	await page
 		.getByRole('dialog', { name: 'Set up your worksite' })
 		.getByRole('button', { name: 'Skip setup' })

@@ -6,6 +6,7 @@
  * review, where each broken reference is dropped or the whole open is cancelled.
  */
 import { ApiError } from '#lib/client/api-error.ts';
+import { core } from '#lib/client/generated/core.ts';
 import type { SavedView, SavedViewKind, SavedViewSnapshot } from '#lib/domain-vocabulary.ts';
 import {
 	findViewProblems,
@@ -13,7 +14,7 @@ import {
 	type ViewVocabulary
 } from './saved-view-references.ts';
 
-/** The stored-views calls the controller makes: the client in the app, a literal in specs. */
+/** The stored-views calls the controller makes: `storedViews` in the app, a literal in specs. */
 export type SavedViewsApi = {
 	list: () => Promise<SavedView[]>;
 	create: (name: string, snapshot: SavedViewSnapshot) => Promise<SavedView>;
@@ -22,6 +23,14 @@ export type SavedViewsApi = {
 		change: { name?: string; snapshot?: SavedViewSnapshot }
 	) => Promise<SavedView>;
 	remove: (id: string) => Promise<void>;
+};
+
+/** The Active Worksite's views in the core. Their edit numbers go unused: views offer no Undo. */
+export const storedViews: SavedViewsApi = {
+	list: () => core.listViews(null),
+	create: async (name, snapshot) => (await core.createView({ name, snapshot })).value,
+	update: async (id, change) => (await core.changeView({ id, ...change })).value,
+	remove: async (id) => void (await core.deleteView({ id }))
 };
 
 /** What the host supplies: which kind it shows, and how to read and set its question. */

@@ -2,6 +2,6 @@
 
 /**
  * A Worksite as the handlers surface it. Serializes as the TS shape
- * (`{id, name, committeeGoal}`) so route bodies match byte-for-byte.
+ * (`{id, name, committeeGoal}`) as the page reads it.
  */
 export type Worksite = { id: string; name: string; committeeGoal: number };

@@ -103,15 +103,15 @@ pub fn save_worker_languages(
     worker_id: &str,
     ids: &[String],
 ) -> Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "DELETE FROM worker_languages \
          WHERE worker_id = ?1 \
            AND worker_id IN (SELECT id FROM workers WHERE worksite_id = ?2) \
            AND language_id IN (SELECT id FROM languages WHERE worksite_id = ?3)",
-        params![worker_id, worksite.id, worksite.id],
-    )?;
+    )?
+    .execute(params![worker_id, worksite.id, worksite.id])?;
 
-    let mut insert = conn.prepare(
+    let mut insert = conn.prepare_cached(
         "INSERT INTO worker_languages (worker_id, language_id) \
          SELECT ?1, ?2 \
          WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?3 AND worksite_id = ?4) \
@@ -132,7 +132,7 @@ pub fn save_worker_languages(
 }
 
 /// `createLanguage`: an already-listed name wins and keeps its stored spelling,
-/// otherwise a new row is minted. No trim here — the route trims.
+/// otherwise a new row is minted. No trim here — the action trims.
 pub fn create_language(
     conn: &Connection,
     worksite: &Worksite,

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures.ts';
+import { waitForCall } from './calls.ts';
 
 /**
  * The app has mounted: the start-up screen (src/app.html) has faded out and been
@@ -17,10 +18,10 @@ export async function appReady(page: Page): Promise<void> {
 /**
  * Opens Configuration and waits for the Abbreviation suggestion it asks for once its draft has
  * settled (a 250 ms debounce). Without the wait the call happens only when the test outlives
- * it, so a recording sometimes has no answer for it and replay sometimes asks for one.
+ * it, so what a test sends differs from run to run.
  */
 export async function gotoConfiguration(page: Page): Promise<void> {
-	const suggested = page.waitForResponse('**/api/configuration/abbreviations');
+	const suggested = waitForCall(page, 'suggestAbbreviations');
 	await page.goto('/configuration');
 	await appReady(page);
 	await suggested;

@@ -25,6 +25,7 @@ function answerKey(attributeId: string | undefined, text: string | undefined): s
 	return text && attributeId ? answerId(attributeId, text) : '';
 }
 import { flattenPath } from '../src/lib/features/mapping/layout/graph-shapes.ts';
+import { call } from './calls.ts';
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -264,17 +265,19 @@ async function baselineContext(
 	worksite: CompositionWorksite
 ): Promise<{ context: BrowserContext; populated: PopulatedWorksite }> {
 	const base = baselineUrl!;
-	const response = await fetch(`${base}/api/worksite`, { method: 'POST' });
-	const { worksite: created } = (await response.json()) as { worksite: { id: string } };
 	const { request: playwrightRequest } = await import('@playwright/test');
+	const unnamed = await playwrightRequest.newContext({ baseURL: base });
+	const created = await call(unnamed, 'createWorksite');
+	const { worksite: own } = (await created.json()) as { worksite: { id: string } };
+	await unnamed.dispose();
 	const api = await playwrightRequest.newContext({
 		baseURL: base,
-		extraHTTPHeaders: { 'x-wobble-worksite': created.id }
+		extraHTTPHeaders: { 'x-wobble-worksite': own.id }
 	});
 	const populated = await populateWorksite(api, worksite);
 	await api.dispose();
 	const context = await browser.newContext({ baseURL: base, reducedMotion: 'reduce' });
-	await activateWorksite(context, created.id);
+	await activateWorksite(context, own.id);
 	await followActiveWorksite(context);
 	return { context, populated };
 }

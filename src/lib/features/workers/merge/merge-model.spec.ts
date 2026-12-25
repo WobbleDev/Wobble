@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/client/api-error.ts';
-import type { MergePreview } from '#lib/client/worker-merge-api.ts';
+import type { MergePreview } from '#lib/client/generated/MergePreview.ts';
 import { worker } from '#lib/testing/builders.ts';
 import { createMergeModel, type MergeHost } from './merge-model.svelte.ts';
 
@@ -28,19 +28,13 @@ function host(overrides: Partial<MergeHost> = {}): MergeHost {
 	return {
 		preview: vi.fn().mockResolvedValue(clean),
 		merge: vi.fn().mockResolvedValue({
-			survivorId: 'a',
-			absorbedId: 'b',
-			undoToken: 'token-1',
-			remappedNotes: 0
+			value: { survivorId: 'a', absorbedId: 'b', remappedNotes: 0 },
+			edit: 7
 		}),
-		undo: vi.fn().mockResolvedValue({ survivorId: 'a', absorbedId: 'b' }),
 		refresh: vi.fn().mockResolvedValue(undefined),
 		copy: {
 			failed: 'failed',
-			stale: 'stale',
-			undoExpired: 'expired',
-			undoFailed: 'undo failed',
-			reloadFailed: 'reload failed'
+			stale: 'stale'
 		},
 		...overrides
 	};
@@ -69,9 +63,12 @@ describe('the merge model', () => {
 		expect(model.canMerge).toBe(true);
 
 		await model.commit();
-		expect(h.merge).toHaveBeenCalledWith('a', 'b', 'digest-1', {
-			scalars: { name: 'absorbed' },
-			attributes: { dept: 'survivor' }
+		expect(h.preview).toHaveBeenCalledWith({ survivorId: 'a', absorbedId: 'b' });
+		expect(h.merge).toHaveBeenCalledWith({
+			survivorId: 'a',
+			absorbedId: 'b',
+			readSet: 'digest-1',
+			decisions: { scalars: { name: 'absorbed' }, attributes: { dept: 'survivor' } }
 		});
 	});
 
@@ -92,7 +89,7 @@ describe('the merge model', () => {
 			.mockResolvedValueOnce({ ...conflicted, readSet: 'digest-2' });
 		const h = host({
 			preview,
-			merge: vi.fn().mockRejectedValue(new ApiError(409, 'changed', 'merge_stale'))
+			merge: vi.fn().mockRejectedValue(new ApiError('changed', 'merge_stale'))
 		});
 		const model = createMergeModel(h, [ana, anna]);
 		await model.chooseSurvivor('a');
@@ -106,30 +103,13 @@ describe('the merge model', () => {
 		expect(model.canMerge).toBe(false);
 	});
 
-	it('answers an Undo that restores once and reloads the table', async () => {
+	it('answers the edit that Undo takes back and reloads the table', async () => {
 		const h = host();
 		const model = createMergeModel(h, [ana, anna]);
 		await model.chooseSurvivor('a');
-		const result = await model.commit();
-		expect(result?.absorbedId).toBe('b');
 
-		const undone = await result!.undo();
-		expect(h.undo).toHaveBeenCalledWith('token-1');
-		expect(undone).toMatchObject({ restored: 1, total: 1, remaining: 0, error: null });
-		expect(h.refresh).toHaveBeenCalledTimes(2);
-	});
-
-	it('words an expired Undo and does not retry it', async () => {
-		const h = host({
-			undo: vi.fn().mockRejectedValue(new ApiError(409, 'gone', 'merge_undo_expired'))
-		});
-		const model = createMergeModel(h, [ana, anna]);
-		await model.chooseSurvivor('a');
-		const result = await model.commit();
-
-		expect(await result!.undo()).toMatchObject({ restored: 0, remaining: 0, error: 'expired' });
-		await result!.undo();
-		expect(h.undo).toHaveBeenCalledTimes(1);
+		expect(await model.commit()).toEqual({ survivorId: 'a', absorbedId: 'b', edit: 7 });
+		expect(h.refresh).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps a landed merge when the reload fails', async () => {

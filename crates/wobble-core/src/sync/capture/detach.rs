@@ -57,6 +57,7 @@ fn population(ids: &Ids, pop: &mut Population) {
     list(ids, &mut pop.missing);
 }
 pub fn keep_private_copy(db: &Db, ws: &str) -> Result<String> {
+    let _exempt = crate::edits::exempt(db.conn(), crate::edits::Exempt::SyncApply);
     let id = atomically(db.conn(), |c| {
         if crate::sync::lifecycle::worksite_sync_status(c, ws)?.1
             != LifecycleState::PeerConflictHalted
@@ -145,6 +146,5 @@ pub fn keep_private_copy(db: &Db, ws: &str) -> Result<String> {
         }
         move_worksite(c, ws)
     })?;
-    db.set_merge_snapshot(None);
     Ok(id)
 }

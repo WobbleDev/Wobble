@@ -1,6 +1,5 @@
-//! The request handlers, one module per resource. `router::dispatch` picks the handler;
-//! each handler parses the request, calls persistence or the service, and maps the result
-//! to a response.
+//! What each action does, one module per resource. [`crate::actions`] lists them; each reads its
+//! typed input, calls persistence or the service, and answers a typed value.
 
 pub(crate) mod attributes;
 pub(crate) mod auto_backup;

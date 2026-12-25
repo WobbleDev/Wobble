@@ -1,4 +1,4 @@
-import type { AutoBackupStatus } from '#lib/client/auto-backup-api.ts';
+import type { AutoBackupStatus } from '#lib/client/generated/AutoBackupStatus.ts';
 
 /** Display the next eligibility time, not a promise that the app will be running.
  * The core owns the schedule and all retries after failure. */

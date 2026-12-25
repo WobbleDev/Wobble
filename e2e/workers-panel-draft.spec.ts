@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { answerId, wireDefinitions } from './answer-wire.ts';
+import { call, onCall, waitForCall } from './calls.ts';
 
 /**
  * Ticket 23 — the record panel's unsaved typing survives a quit (ADR-0023).
@@ -16,7 +17,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 /** The id of the imported Worker with this name. */
 async function workerId(request: APIRequestContext, name: string): Promise<string> {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const worker = body.workers.find((candidate) => candidate.name === name);
@@ -39,7 +40,8 @@ const select = (page: Page, name: string) =>
 const panel = (page: Page, name: string) =>
 	page.getByRole('complementary', { name: `Worker details: ${name}` });
 const storedDraft = async (request: APIRequestContext, id: string) =>
-	((await (await request.get(`/api/worker-drafts/${id}`)).json()) as { draft: unknown }).draft;
+	((await (await call(request, 'readDraft', undefined, { id })).json()) as { draft: unknown })
+		.draft;
 
 /** The Workers, with their stored attributes, as the record row reads them. */
 async function storedWorkers(request: APIRequestContext): Promise<
@@ -49,7 +51,7 @@ async function storedWorkers(request: APIRequestContext): Promise<
 		attributes: Record<string, string | string[]>;
 	}[]
 > {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string; attributes: Record<string, string | string[]> }[];
 	};
 	return body.workers;
@@ -57,9 +59,7 @@ async function storedWorkers(request: APIRequestContext): Promise<
 
 /** The two Workers these tests work with, and their ids. */
 async function seed(request: APIRequestContext): Promise<{ draftKeeper: string; other: string }> {
-	await request.post('/api/workers', {
-		data: [{ name: 'Draft Keeper' }, { name: 'Other Worker' }]
-	});
+	await call(request, 'importWorkers', [{ name: 'Draft Keeper' }, { name: 'Other Worker' }]);
 
 	return {
 		draftKeeper: await workerId(request, 'Draft Keeper'),
@@ -116,8 +116,10 @@ test('typed Email survives a reload and reopens with the message', async ({ page
 async function seedAttributes(request: APIRequestContext) {
 	const departmentId = randomUUID();
 	const shiftsId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: departmentId,
 				name: 'Department',
@@ -126,30 +128,38 @@ async function seedAttributes(request: APIRequestContext) {
 			},
 			{ id: shiftsId, name: 'Shifts', kind: 'tag', options: ['Dinner', 'Brunch'] }
 		])
-	});
+	);
 	expect(configured.status(), await configured.text()).toBe(200);
 
-	const created = await request.post('/api/workers', {
-		data: [{ name: 'Draft Keeper' }, { name: 'Other Worker' }, { name: 'No Values' }]
-	});
+	const created = await call(request, 'importWorkers', [
+		{ name: 'Draft Keeper' },
+		{ name: 'Other Worker' },
+		{ name: 'No Values' }
+	]);
 	expect(created.ok(), await created.text()).toBeTruthy();
 	const draftKeeper = await workerId(request, 'Draft Keeper');
 	const other = await workerId(request, 'Other Worker');
 	const empty = await workerId(request, 'No Values');
 
-	const held = await request.patch(`/api/workers/${draftKeeper}`, {
-		data: {
+	const held = await call(
+		request,
+		'editWorker',
+		{
 			attributeId: departmentId,
 			value: answerId(departmentId, 'Front of House')
-		}
-	});
+		},
+		{ id: draftKeeper }
+	);
 	expect(held.ok(), await held.text()).toBeTruthy();
-	const several = await request.patch(`/api/workers/${draftKeeper}`, {
-		data: {
+	const several = await call(
+		request,
+		'editWorker',
+		{
 			attributeId: shiftsId,
 			value: [answerId(shiftsId, 'Dinner'), answerId(shiftsId, 'Brunch')]
-		}
-	});
+		},
+		{ id: draftKeeper }
+	);
 	expect(several.ok(), await several.text()).toBeTruthy();
 
 	return { draftKeeper, other, empty, departmentId, shiftsId };
@@ -163,10 +173,7 @@ test('an ordinary Email draft carries every Attribute, including several and non
 	const before = await storedWorkers(request);
 	await openWorkers(page);
 
-	const saved = page.waitForResponse(
-		(response) =>
-			response.url().includes('/api/worker-drafts/') && response.request().method() === 'PUT'
-	);
+	const saved = waitForCall(page, 'saveDraft');
 	await typeEmail(page, 'ordinary-draft@example.test');
 	expect((await saved).status()).toBe(200);
 
@@ -260,9 +267,12 @@ test('a draft that omits a configured Attribute is refused rather than clearing 
 		relationships: [],
 		notes: []
 	};
-	const refused = await request.put(`/api/worker-drafts/${draftKeeper}`, {
-		data: { update, pendingNote: { text: '' }, base: null }
-	});
+	const refused = await call(
+		request,
+		'saveDraft',
+		{ update, pendingNote: { text: '' }, base: null },
+		{ id: draftKeeper }
+	);
 	expect(refused.status()).toBe(400);
 	expect(await refused.text()).toContain('valid Worker draft');
 
@@ -341,7 +351,7 @@ test('Discard them forgets the draft and closes the editor', async ({ page, requ
 	await expect(keeper.getByRole('textbox', { name: 'Email' })).toHaveCount(0);
 	await expect.poll(() => storedDraft(request, draftKeeper)).toBeNull();
 
-	const stored = (await (await request.get('/api/dataset')).json()) as {
+	const stored = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; email: string }[];
 	};
 	expect(stored.workers.find((candidate) => candidate.id === draftKeeper)?.email).toBe('');
@@ -363,10 +373,15 @@ test('a slow discard closes its own editor and leaves the next Worker’s typing
 	const gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await page.route(`**/api/worker-drafts/${draftKeeper}`, async (route) => {
-		if (route.request().method() === 'DELETE') await gate;
-		await route.continue();
-	});
+	await onCall(
+		page,
+		'deleteDraft',
+		async (route) => {
+			await gate;
+			await route.continue();
+		},
+		draftKeeper
+	);
 	try {
 		await page.getByRole('button', { name: 'Discard them' }).click();
 		await expect(inlineField(page).getByRole('textbox', { name: 'Email' })).toHaveCount(0);
@@ -395,12 +410,16 @@ test('canceling a field while its save reply is pending leaves no draft on reloa
 	const gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await page.route(`**/api/worker-drafts/${draftKeeper}`, async (route) => {
-		if (route.request().method() !== 'PUT') return route.continue();
-		const response = await route.fetch();
-		await gate;
-		await route.fulfill({ response });
-	});
+	await onCall(
+		page,
+		'saveDraft',
+		async (route) => {
+			const response = await route.fetch();
+			await gate;
+			await route.fulfill({ response });
+		},
+		draftKeeper
+	);
 	try {
 		await typeEmail(page, 'canceled@example.test');
 		// The core has accepted the draft but the panel has yet to hear about it.
@@ -449,8 +468,8 @@ test('leaving the Workers page within the autosave window still stores the draft
 	// is gone, nothing is left unsaved and no draft is written, so it is held until the draft is seen.
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route('**/api/workers/*', async (route) => {
-		if (route.request().method() === 'PATCH') await held;
+	await onCall(page, 'editWorker', async (route) => {
+		await held;
 		await route.continue();
 	});
 	try {
@@ -464,10 +483,8 @@ test('leaving the Workers page within the autosave window still stores the draft
 
 test('a draft the core refuses is not reported as stored', async ({ page, request }) => {
 	const { draftKeeper } = await seed(request);
-	await page.route('**/api/worker-drafts/*', (route) =>
-		route.request().method() === 'PUT'
-			? route.fulfill({ status: 500, json: { message: 'locked' } })
-			: route.continue()
+	await onCall(page, 'saveDraft', (route) =>
+		route.fulfill({ status: 200, json: { code: 'unexpected', message: 'locked' } })
 	);
 	await openWorkers(page);
 
@@ -488,14 +505,19 @@ async function holdFirstDraftSave(page: Page, id: string) {
 	let handled = () => {};
 	const landed = new Promise<void>((resolve) => (handled = resolve));
 	let holding = false;
-	await page.route(`**/api/worker-drafts/${id}`, async (route) => {
-		if (holding || route.request().method() !== 'PUT') return route.fallback();
-		holding = true;
-		reached();
-		await held;
-		await route.fulfill({ response: await route.fetch() });
-		handled();
-	});
+	await onCall(
+		page,
+		'saveDraft',
+		async (route) => {
+			if (holding) return route.fallback();
+			holding = true;
+			reached();
+			await held;
+			await route.fulfill({ response: await route.fetch() });
+			handled();
+		},
+		id
+	);
 	return { sent, landed, release };
 }
 

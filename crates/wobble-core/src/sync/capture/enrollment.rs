@@ -265,7 +265,6 @@ pub fn bootstrap_joined_worksite_on_db(
         dropbox_shared_folder_id,
         arti_keys,
     )?;
-    db.set_merge_snapshot(None);
     Ok(())
 }
 
@@ -315,6 +314,7 @@ fn bootstrap_in_transaction(
     arti_keys: Option<&EnrolledArtiKeys>,
     replace: bool,
 ) -> Result<()> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::SyncApply);
     if !mode.is_enabled() {
         return Err(Error::coded(
             "sync_invalid_mode",
@@ -405,6 +405,7 @@ fn bootstrap_in_transaction(
 }
 
 pub(super) fn move_worksite(conn: &Connection, ws: &str) -> Result<String> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::SyncApply);
     let id = crate::id::random_id();
     conn.execute("INSERT INTO worksites(id,name,committee_goal) SELECT ?1,name,committee_goal FROM worksites WHERE id=?2",[id.as_str(),ws])?;
     for table in [
@@ -524,6 +525,5 @@ fn install_approval(
         )?;
         record_seen(conn, ws, &hash)
     })?;
-    db.set_merge_snapshot(None);
     Ok(())
 }

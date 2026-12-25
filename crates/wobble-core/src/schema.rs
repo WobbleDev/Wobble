@@ -2,7 +2,7 @@
 //! each version in `UPGRADABLE_SCHEMA_VERSIONS`, and default worksite seeding.
 
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::id::IdSource;
@@ -44,22 +44,16 @@ const DEFAULT_SPANISH_WORKER_ATTRIBUTES: &[(&str, &str, &[&str])] = &[
 
 /// The creation-time template locale a caller may request. It affects only the new
 /// Worksite's editable default labels; it is not stored on the Worksite.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum WorksiteTemplateLocale {
+    #[serde(rename = "en")]
     En,
+    #[serde(rename = "es-419")]
     Es419,
 }
 
 impl WorksiteTemplateLocale {
-    /// The one accepted wire value for each template.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "en" => Some(Self::En),
-            "es-419" => Some(Self::Es419),
-            _ => None,
-        }
-    }
-
     pub(crate) fn default_name(self) -> &'static str {
         match self {
             Self::En => DEFAULT_WORKSITE_NAME,
@@ -78,7 +72,7 @@ impl WorksiteTemplateLocale {
 }
 
 /// A Worksite as the handlers surface it. Serializes as the TS shape
-/// (`{id, name, committeeGoal}`) so route bodies match byte-for-byte.
+/// (`{id, name, committeeGoal}`) as the page reads it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]

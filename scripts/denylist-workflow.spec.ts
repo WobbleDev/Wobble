@@ -1,9 +1,9 @@
 // @vitest-environment node
-// What the denylist workflow hands the check, by running its script against a stand-in.
+// What the denylist workflow runs, and with what, by running its script against stand-in checks.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { temporary, useThrowawayRepositories, write } from './verify-test-repo.ts';
+import { git, repository, useThrowawayRepositories, write } from './verify-test-repo.ts';
 
 useThrowawayRepositories();
 
@@ -11,33 +11,88 @@ const workflow = readFileSync('.github/workflows/denylist.yml', 'utf8');
 // The last step's script: everything under `run: |`.
 const script = workflow.split(/\n {8}run: \|\n/)[1];
 
-/** Runs the step as Actions would, with a check that lists what it was given and then fails. */
-function run(env: Record<string, string>) {
-	const dir = temporary();
-	write(
-		dir,
-		'scripts/check-denylist-hashes.mjs',
-		'console.log(JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = 1;\n'
-	);
-	const done = spawnSync('bash', ['-e', '-c', script], {
-		cwd: dir,
-		env: { PATH: process.env.PATH, ...env },
-		encoding: 'utf8'
-	});
-	return { status: done.status, args: JSON.parse(done.stdout) as string[] };
+const check = 'scripts/check-denylist-hashes.mjs';
+/** A check that says whose copy it is and what it was given, and fails when told to. */
+const standIn = (name: string) =>
+	`console.log(JSON.stringify(['${name}', ...process.argv.slice(2)]));\n` +
+	`process.exitCode = process.env.FAIL === '${name}' ? 1 : 0;\n`;
+
+/** A branch off a `main` that holds the check. `onBranch` is what the branch commits. */
+function branch(onBranch: Record<string, string> = { 'a.txt': 'a\n' }) {
+	const dir = repository({ [check]: standIn('main') });
+	git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+	const commit = (files: Record<string, string>) => {
+		for (const [file, content] of Object.entries(files)) write(dir, file, content);
+		git(dir, 'add', '--all');
+		git(dir, 'commit', '--quiet', '-m', 'change');
+	};
+	commit(onBranch);
+	return { dir, commit };
 }
 
+/** Runs the step as Actions would, and returns its status and each copy of the check that ran. */
+function run(dir: string, env: Record<string, string> = {}) {
+	const done = spawnSync('bash', ['-e', '-c', script], {
+		cwd: dir,
+		env: { PATH: process.env.PATH, BASE_SHA: 'aaa', HEAD_SHA: 'bbb', PR: '7', ...env },
+		encoding: 'utf8'
+	});
+	const ran = done.stdout
+		.split('\n')
+		.filter((line) => line.startsWith('['))
+		.map((line) => JSON.parse(line) as string[]);
+	return { status: done.status, ran };
+}
+
+// A pull request is read from `main`, not from its base `aaa`, which may be another branch.
+const args = ['--range', 'refs/remotes/origin/main..bbb', '--pr', '7'];
+
 describe('the denylist workflow', () => {
-	it('passes a pull request its commits and number, and fails when the check does', () => {
-		const pr = run({ BASE_SHA: 'aaa', HEAD_SHA: 'bbb', PR: '7', NO_SECRETS: 'false' });
-		expect(pr).toEqual({ status: 1, args: ['--range', 'aaa..bbb', '--pr', '7'] });
+	it("runs main's copy with the commits and number, and fails when it does", () => {
+		const { dir } = branch();
+		expect(run(dir)).toEqual({ status: 0, ran: [['main', ...args]] });
+		expect(run(dir, { FAIL: 'main' })).toEqual({ status: 1, ran: [['main', ...args]] });
 	});
 
-	it('allows a missing secret only where the run gets none', () => {
-		const fork = run({ BASE_SHA: 'aaa', HEAD_SHA: 'bbb', PR: '7', NO_SECRETS: 'true' });
-		expect(fork.args).toContain('--allow-missing');
-		const push = run({ BASE_SHA: 'aaa', HEAD_SHA: 'bbb', PR: '', NO_SECRETS: 'false' });
-		expect(push.args).toEqual(['--range', 'aaa..bbb']);
+	it('does not let a changed copy decide, and does not run it after a failure', () => {
+		const { dir } = branch({ [check]: standIn('branch') });
+		expect(run(dir, { FAIL: 'main' })).toEqual({ status: 1, ran: [['main', ...args]] });
+	});
+
+	it('also runs a changed copy, which can fail the job', () => {
+		const { dir } = branch({ [check]: standIn('branch') });
+		const both = [
+			['main', ...args],
+			['branch', ...args]
+		];
+		expect(run(dir)).toEqual({ status: 0, ran: both });
+		expect(run(dir, { FAIL: 'branch' })).toEqual({ status: 1, ran: both });
+	});
+
+	it("runs only main's copy for a branch that is behind it", () => {
+		const { dir } = branch();
+		// `main` moves on to a newer check, which this branch does not have.
+		git(dir, 'switch', '--quiet', '--detach', 'refs/remotes/origin/main');
+		write(dir, check, standIn('newer main'));
+		git(dir, 'commit', '--quiet', '-am', 'newer');
+		git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+		git(dir, 'switch', '--quiet', '-');
+		expect(run(dir).ran).toEqual([['newer main', ...args]]);
+	});
+
+	it('is not fooled by a tag named like main', () => {
+		const { dir } = branch({ [check]: standIn('branch') });
+		git(dir, 'tag', 'origin/main');
+		expect(run(dir, { FAIL: 'main' }).status).toBe(1);
+		expect(run(dir).ran.map(([name]) => name)).toEqual(['main', 'branch']);
+	});
+
+	it('allows a missing secret only where the run gets none, and a push has no number', () => {
+		const { dir } = branch();
+		expect(run(dir, { NO_SECRETS: 'true' }).ran[0]).toContain('--allow-missing');
+		expect(run(dir, { NO_SECRETS: 'false', PR: '' }).ran).toEqual([
+			['main', '--range', 'aaa..bbb']
+		]);
 	});
 
 	it('hands over the secret, all history and the current pull request text', () => {

@@ -10,6 +10,7 @@ import {
 	expandAttribute,
 	openAttributeEditor
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 const previewDialog = (page: import('@playwright/test').Page) =>
 	page.getByTestId('configuration-preview-dialog');
@@ -28,28 +29,26 @@ async function fixture(request: import('@playwright/test').APIRequestContext) {
 		north: `t12-north-${suffix}`,
 		neutral: `t12-neutral-${suffix}`
 	};
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: ids.location,
-				name: 'Location',
-				kind: 'category',
-				options: [{ id: ids.neutral, value: 'Worksite' }]
-			},
-			{
-				id: ids.job,
-				name: 'Job',
-				kind: 'category',
-				options: [
-					{ id: ids.central, value: 'Central' },
-					{ id: ids.storeA, value: 'Store A', parentId: ids.central },
-					{ id: ids.dock, value: 'Loading dock', parentId: ids.storeA },
-					{ id: ids.storeB, value: 'Store B', parentId: ids.central },
-					{ id: ids.north, value: 'North' }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: ids.location,
+			name: 'Location',
+			kind: 'category',
+			options: [{ id: ids.neutral, value: 'Worksite' }]
+		},
+		{
+			id: ids.job,
+			name: 'Job',
+			kind: 'category',
+			options: [
+				{ id: ids.central, value: 'Central' },
+				{ id: ids.storeA, value: 'Store A', parentId: ids.central },
+				{ id: ids.dock, value: 'Loading dock', parentId: ids.storeA },
+				{ id: ids.storeB, value: 'Store B', parentId: ids.central },
+				{ id: ids.north, value: 'North' }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	return ids;
 }
@@ -59,18 +58,16 @@ async function worker(
 	name: string,
 	attributes: Record<string, unknown>
 ) {
-	const response = await request.post('/api/workers', {
-		data: {
-			name,
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes,
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const response = await call(request, 'createWorker', {
+		name,
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes,
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(response.status(), await response.text()).toBe(201);
 	return (await response.json()).worker.id as string;
@@ -207,9 +204,12 @@ test('a stale parent-removal plan leaves the current hierarchy and answers intac
 	await saveAll(page).click();
 	const preview = previewDialog(page);
 	await choose(preview.getByLabel(`Resolution for ${name} Worker value`), ids.north);
-	const changed = await request.patch(`/api/workers/${alex}`, {
-		data: { attributeId: ids.job, value: ids.storeA }
-	});
+	const changed = await call(
+		request,
+		'editWorker',
+		{ attributeId: ids.job, value: ids.storeA },
+		{ id: alex }
+	);
 	expect(changed.status(), await changed.text()).toBe(200);
 	const beforeConfirmation = await worksiteDataset(request);
 
@@ -233,20 +233,18 @@ async function workerRoleFixture(request: import('@playwright/test').APIRequestC
 		storeA: `t12-role-store-a-${suffix}`,
 		north: `t12-role-north-${suffix}`
 	};
-	const response = await request.put('/api/attributes', {
-		data: [
-			{
-				id: ids.role,
-				name: 'Role',
-				kind: 'category',
-				options: [
-					{ id: ids.central, value: 'Central' },
-					{ id: ids.storeA, value: 'Store A', parentId: ids.central },
-					{ id: ids.north, value: 'North' }
-				]
-			}
-		]
-	});
+	const response = await call(request, 'saveAttributes', [
+		{
+			id: ids.role,
+			name: 'Role',
+			kind: 'category',
+			options: [
+				{ id: ids.central, value: 'Central' },
+				{ id: ids.storeA, value: 'Store A', parentId: ids.central },
+				{ id: ids.north, value: 'North' }
+			]
+		}
+	]);
 	expect(response.ok(), await response.text()).toBeTruthy();
 	return ids;
 }
@@ -257,18 +255,16 @@ async function workerWithRole(
 	roleId: string,
 	attributeId: string
 ) {
-	const response = await request.post('/api/workers', {
-		data: {
-			name,
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: { [attributeId]: roleId },
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		}
+	const response = await call(request, 'createWorker', {
+		name,
+		email: '',
+		phone: '',
+		assessment: 'Unassessed',
+		attributes: { [attributeId]: roleId },
+		agitations: [],
+		languages: [],
+		relationships: [],
+		notes: []
 	});
 	expect(response.status(), await response.text()).toBe(201);
 	return (await response.json()).worker.id as string;
@@ -292,13 +288,16 @@ async function saveWorkerDraft(
 		relationships: [],
 		notes: []
 	};
-	const response = await request.put(`/api/worker-drafts/${workerId}`, {
-		data: {
+	const response = await call(
+		request,
+		'saveDraft',
+		{
 			update: { ...update, attributes: { [attributeId]: updateRole } },
 			pendingNote: { text: 'keep this note' },
 			base: { ...update, attributes: { [attributeId]: baseRole } }
-		}
-	});
+		},
+		{ id: workerId }
+	);
 	expect(response.status(), await response.text()).toBe(200);
 }
 
@@ -313,7 +312,8 @@ test('@ticket-12 a Worker-scoped parent removal resolves the saved value and bot
 	const alex = await workerWithRole(request, alexName, ids.central, ids.role);
 	const dana = await workerWithRole(request, danaName, ids.central, ids.role);
 	await saveWorkerDraft(request, dana, danaName, ids.role, ids.central, ids.central);
-	const draftBefore = (await (await request.get(`/api/worker-drafts/${dana}`)).json()).draft;
+	const draftBefore = (await (await call(request, 'readDraft', undefined, { id: dana })).json())
+		.draft;
 	const before = await worksiteDataset(request);
 
 	await page.goto('/configuration');
@@ -344,7 +344,7 @@ test('@ticket-12 a Worker-scoped parent removal resolves the saved value and bot
 		preview.getByLabel(`Resolution for ${danaName} Draft starting values`)
 	).toBeVisible();
 	expect(await worksiteDataset(request)).toEqual(before);
-	expect((await (await request.get(`/api/worker-drafts/${dana}`)).json()).draft).toEqual(
+	expect((await (await call(request, 'readDraft', undefined, { id: dana })).json()).draft).toEqual(
 		draftBefore
 	);
 
@@ -364,7 +364,8 @@ test('@ticket-12 a Worker-scoped parent removal resolves the saved value and bot
 	expect(
 		after.workers.find((candidate: { id: string }) => candidate.id === dana)!.attributes[ids.role]
 	).toBe(ids.north);
-	const draftAfter = (await (await request.get(`/api/worker-drafts/${dana}`)).json()).draft;
+	const draftAfter = (await (await call(request, 'readDraft', undefined, { id: dana })).json())
+		.draft;
 	expect(draftAfter.update.attributes[ids.role]).toBe(ids.north);
 	expect(draftAfter.base.attributes[ids.role]).toBe('');
 	expect(draftAfter.pendingNote.text).toBe('keep this note');
@@ -423,45 +424,39 @@ async function gap13SeedFixture(request: APIRequestContext): Promise<Gap13Fixtur
 		spanish: `pg13-spanish-${suffix}`
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: fixture.department,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: fixture.packing, value: 'Packing' },
-					{ id: fixture.delivery, value: 'Delivery' },
-					{ id: fixture.noDepartment, value: 'No Department' }
-				]
-			},
-			{
-				id: fixture.roles,
-				name: 'Roles',
-				kind: 'tag',
-				options: [
-					{ id: fixture.trainer, value: 'Trainer' },
-					{ id: fixture.steward, value: 'Steward' }
-				]
-			},
-			{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: fixture.department,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: fixture.packing, value: 'Packing' },
+				{ id: fixture.delivery, value: 'Delivery' },
+				{ id: fixture.noDepartment, value: 'No Department' }
+			]
+		},
+		{
+			id: fixture.roles,
+			name: 'Roles',
+			kind: 'tag',
+			options: [
+				{ id: fixture.trainer, value: 'Trainer' },
+				{ id: fixture.steward, value: 'Steward' }
+			]
+		},
+		{ id: fixture.shifts, name: 'Shifts', kind: 'tag', options: [] }
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
-	const agitations = await request.put('/api/agitations', {
-		data: [
-			{ id: fixture.equipment, text: 'Equipment' },
-			{ id: fixture.schedule, text: 'Schedule' }
-		]
-	});
+	const agitations = await call(request, 'saveAgitations', [
+		{ id: fixture.equipment, text: 'Equipment' },
+		{ id: fixture.schedule, text: 'Schedule' }
+	]);
 	expect(agitations.ok(), await agitations.text()).toBeTruthy();
-	const languages = await request.put('/api/languages', {
-		data: [
-			{ id: fixture.english, name: 'English' },
-			{ id: fixture.spanish, name: 'Spanish' }
-		]
-	});
+	const languages = await call(request, 'saveLanguages', [
+		{ id: fixture.english, name: 'English' },
+		{ id: fixture.spanish, name: 'Spanish' }
+	]);
 	expect(languages.ok(), await languages.text()).toBeTruthy();
 
 	const workers = [
@@ -499,22 +494,20 @@ async function gap13SeedFixture(request: APIRequestContext): Promise<Gap13Fixtur
 		}
 	];
 	for (const worker of workers) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: {
-					[fixture.department]: worker.department,
-					[fixture.roles]: worker.roles,
-					[fixture.shifts]: []
-				},
-				agitations: worker.agitations,
-				languages: worker.languages,
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: {
+				[fixture.department]: worker.department,
+				[fixture.roles]: worker.roles,
+				[fixture.shifts]: []
+			},
+			agitations: worker.agitations,
+			languages: worker.languages,
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}

@@ -435,9 +435,7 @@ describe('Product gap 12 preview presentation', () => {
 	});
 
 	it('Product gap 12 explains a failed preview in UI words, never the diagnostic', () => {
-		expect(
-			previewFailureMessage(new ApiError(400, 'diagnostic', 'invalid_configuration_preview'))
-		).toBe(
+		expect(previewFailureMessage(new ApiError('diagnostic', 'invalid_configuration_preview'))).toBe(
 			'Wobble could not check these changes. Your draft is still here — review it and try again.'
 		);
 	});
@@ -526,14 +524,14 @@ describe('Product gap 12 preview presentation', () => {
 
 describe('Product gap 12 — preview failure copy', () => {
 	it('maps the preview code to UI copy instead of showing the core diagnostic', () => {
-		expect(previewFailureMessage(new ApiError(409, 'nope', 'configuration_merge_invalid'))).toBe(
+		expect(previewFailureMessage(new ApiError('nope', 'configuration_merge_invalid'))).toBe(
 			'Only a leaf value can merge into a kept leaf of the same Attribute.'
 		);
 		expect(
-			previewFailureMessage(new ApiError(409, 'nope', 'configuration_sibling_label_conflict'))
+			previewFailureMessage(new ApiError('nope', 'configuration_sibling_label_conflict'))
 		).toContain('already uses this name');
 		expect(
-			previewFailureMessage(new ApiError(409, 'nope', 'configuration_answer_has_children'))
+			previewFailureMessage(new ApiError('nope', 'configuration_answer_has_children'))
 		).toContain('children');
 	});
 
@@ -544,24 +542,20 @@ describe('Product gap 12 — preview failure copy', () => {
 	});
 
 	it('names a refused relocation in UI words on preview and Save', () => {
-		const error = new ApiError(409, 'nope', 'configuration_hierarchy_invalid');
+		const error = new ApiError('nope', 'configuration_hierarchy_invalid');
 		expect(previewFailureMessage(error)).toContain('hierarchy');
 		expect(configurationSaveFailureMessage(error)).toContain('hierarchy');
 	});
 
 	it('maps the Save refusals, including the lost-resolution codes', () => {
 		expect(
-			configurationSaveFailureMessage(
-				new ApiError(409, 'nope', 'configuration_resolution_required')
-			)
+			configurationSaveFailureMessage(new ApiError('nope', 'configuration_resolution_required'))
 		).toContain('resolution');
 		expect(
-			configurationSaveFailureMessage(new ApiError(409, 'nope', 'stale_configuration_preview'))
+			configurationSaveFailureMessage(new ApiError('nope', 'stale_configuration_preview'))
 		).toContain('changed');
 		expect(
-			configurationSaveFailureMessage(
-				new ApiError(400, 'nope', 'configuration_replacement_invalid')
-			)
+			configurationSaveFailureMessage(new ApiError('nope', 'configuration_replacement_invalid'))
 		).toContain('replacement');
 		expect(configurationSaveFailureMessage(new Error('offline'))).toBe(
 			'Could not save these Configuration changes. Your draft is still here.'

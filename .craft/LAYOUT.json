@@ -17,7 +17,7 @@
 			"folders": "kebab-case"
 		},
 		"e2e": {
-			"purpose": "Playwright suites, seeds, fixtures and recorded API responses",
+			"purpose": "Playwright suites, seeds and fixtures",
 			"files": "kebab-case",
 			"folders": "kebab-case"
 		},

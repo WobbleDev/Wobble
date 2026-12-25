@@ -75,9 +75,9 @@ function runtime(config, page) {
 	// The app's calls to the core go through `fetch`, with the command's arguments as the body.
 	window.fetch = async (input, init) => {
 		const url = String(input instanceof Request ? input.url : input);
-		if (!url.startsWith('ipc://localhost/api_request')) return nativeFetch(input, init);
-		const { method, path } = JSON.parse(init.body);
-		const entry = { method, path, sent: performance.now(), replied: 0 };
+		if (!url.startsWith('ipc://localhost/call')) return nativeFetch(input, init);
+		const name = JSON.parse(init.body).request.action;
+		const entry = { name, sent: performance.now(), replied: 0 };
 		requests.push(entry);
 		const response = await nativeFetch(input, init);
 		entry.replied = performance.now();
@@ -153,21 +153,12 @@ function runtime(config, page) {
 		element.dispatchEvent(new MouseEvent('mouseup', at));
 		element.dispatchEvent(new MouseEvent('click', at));
 	}
-	/** One request through the app's own command, which must succeed. */
-	async function api(method, path, body, worksite) {
-		const headers = [['content-type', 'application/json']];
-		if (worksite) headers.push(['x-wobble-worksite', worksite]);
-		const reply = await invoke('api_request', {
-			method,
-			path,
-			query: '',
-			headers,
-			body: body === undefined ? null : JSON.stringify(body)
-		});
-		if (reply.status >= 300) {
-			throw new Error(`${method} ${path} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
-		}
-		return reply.body;
+	/** One action through the app's own command, which must succeed. */
+	async function api(name, input, worksite) {
+		const request = { action: name, input: input ?? null, worksite: worksite ?? null };
+		const reply = await invoke('call', { request });
+		if (!('value' in reply)) throw new Error(`${name} answered ${JSON.stringify(reply)}`);
+		return reply.value;
 	}
 
 	const check = { api, click, firstFrame, frame, requests, requireVisible, sleep, waitFor };

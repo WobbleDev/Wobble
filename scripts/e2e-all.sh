@@ -47,20 +47,10 @@ mkdir -p "$run_dir/db"
 
 npm run build
 export WOBBLE_E2E_REUSE_BUILD=1
-needs_shim=0
-for suite in $suites; do
-	if [ "$suite" != ui ]; then
-		needs_shim=1
-		break
-	fi
-done
-shim=
-if [ "$needs_shim" -eq 1 ]; then
-	cargo build -p wobble-dev-shim
-	target_dir=$(cargo metadata --format-version 1 --no-deps | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).target_directory)')
-	shim="$target_dir/debug/wobble-dev-shim"
-	export WOBBLE_E2E_SHIM="$shim"
-fi
+cargo build -p wobble-dev-shim
+target_dir=$(cargo metadata --format-version 1 --no-deps | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).target_directory)')
+shim="$target_dir/debug/wobble-dev-shim"
+export WOBBLE_E2E_SHIM="$shim"
 
 shim_pid=
 stop_shim() {

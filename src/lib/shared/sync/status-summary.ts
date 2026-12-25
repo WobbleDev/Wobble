@@ -42,6 +42,7 @@ function delivered(status: SyncStatus) {
 		total > 0 &&
 		count === total &&
 		!status.needsSetup &&
+		!status.needsUpdate &&
 		!status.missingHistory &&
 		!status.pending &&
 		!status.retrying
@@ -57,7 +58,8 @@ export function syncDotTone(status: SyncStatus | undefined): SyncDotTone {
 		case 'revoked':
 			return 'error';
 		case 'active':
-			if (status.retrying || status.pending || pendingRequestCount(status) > 0) return 'warning';
+			if (status.retrying || status.pending || status.needsUpdate) return 'warning';
+			if (pendingRequestCount(status) > 0) return 'warning';
 			return delivered(status) ? 'success' : 'neutral';
 	}
 }
@@ -76,6 +78,8 @@ export function navSyncLabel(status: SyncStatus | undefined): string {
 		case 'active': {
 			const requests = pendingRequestCount(status);
 			if (requests > 0) return m.sync_join_requests({ count: requests });
+			// Before retrying: a device too full of changes it cannot read retries until updated.
+			if (status.needsUpdate) return m.sync_action_needed();
 			if (status.retrying) return m.sync_retrying();
 			if (status.needsSetup) return m.sync_action_needed();
 			if (status.missingHistory) return m.sync_gap();
@@ -94,6 +98,7 @@ export function navSyncLabel(status: SyncStatus | undefined): string {
 }
 
 export function activeSyncReadout(status: SyncStatus, now = Date.now()): string {
+	if (status.needsUpdate) return navSyncLabel(status);
 	if (status.retrying) return m.sync_retrying();
 	if (status.pending || status.needsSetup || status.missingHistory) return navSyncLabel(status);
 	if (status.mode === 'direct_arti') {

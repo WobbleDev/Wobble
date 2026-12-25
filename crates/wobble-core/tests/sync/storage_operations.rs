@@ -12,17 +12,15 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::Db;
 use wobble_core::id::{CounterId, IdSource};
 use wobble_core::key::{open_keyed_readonly, Secret};
 use wobble_core::open_database::OpenDatabase;
-use wobble_core::router::dispatch;
 use wobble_core::sync::capture::enable_worksite_sync;
 use wobble_core::sync::SyncMode;
 
-use crate::lifecycle::{
-    app_post, contains, count, export_backup, request, secret, TempDir, CLEARED_COLUMNS,
-};
+use crate::lifecycle::{contains, count, export_backup, request, secret, TempDir, CLEARED_COLUMNS};
 
 /// What one operation does to one table.
 #[derive(Debug, Clone, Copy)]
@@ -240,13 +238,13 @@ struct Filled {
 fn send(
     db: &Db,
     ids: &impl IdSource,
-    method: &str,
-    path: &str,
+    action: &str,
+    id: &str,
     worksite: Option<&str>,
     body: Option<Value>,
 ) -> Value {
-    let response = dispatch(db, &request(method, path, worksite, body), ids);
-    assert!(response.status < 300, "{method} {path}: {}", response.body);
+    let response = dispatch(db, &request(action, id, worksite, body), ids);
+    assert!(response.status < 300, "{action} {id}: {}", response.body);
     response.body
 }
 
@@ -254,51 +252,38 @@ fn id_of(value: &Value) -> String {
     value["id"].as_str().expect("an id").to_owned()
 }
 
-/// A Worksite with rows in every shared table and in `worker_drafts`, made through the routes.
+/// A Worksite with rows in every shared table and in `worker_drafts`, made through actions.
 fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
-    let ws = id_of(&send(db, ids, "POST", "/api/worksite", None, None)["worksite"]);
-    let ws_header = Some(ws.as_str());
+    let ws = id_of(&send(db, ids, "createWorksite", "", None, None)["worksite"]);
+    let named = Some(ws.as_str());
 
-    let mut attributes =
-        send(db, ids, "GET", "/api/dataset", ws_header, None)["attributes"].clone();
+    let mut attributes = send(db, ids, "loadDataset", "", named, None)["attributes"].clone();
     let answer = format!("answer-{tag}");
     attributes[0]["options"] = json!([{ "id": answer, "value": "Kitchen" }]);
     send(
         db,
         ids,
-        "PUT",
-        "/api/attributes",
-        ws_header,
+        "saveAttributes",
+        "",
+        named,
         Some(attributes.clone()),
     );
 
     let [first, second] = ["One", "Two"].map(|n| {
         let body = json!({ "name": format!("Synthetic {tag} {n}") });
-        id_of(&send(db, ids, "POST", "/api/workers", ws_header, Some(body))["worker"])
+        id_of(&send(db, ids, "createWorker", "", named, Some(body))["worker"])
     });
     let agitation = json!({ "text": "Scheduling" });
-    let agitation = id_of(
-        &send(
-            db,
-            ids,
-            "POST",
-            "/api/agitations",
-            ws_header,
-            Some(agitation),
-        )["agitation"],
-    );
+    let agitation = id_of(&send(db, ids, "addAgitation", "", named, Some(agitation))["agitation"]);
     let language = json!({ "name": "Spanish" });
-    let language =
-        id_of(&send(db, ids, "POST", "/api/languages", ws_header, Some(language))["language"]);
-
-    let worker = format!("/api/workers/{first}");
+    let language = id_of(&send(db, ids, "addLanguage", "", named, Some(language))["language"]);
     for patch in [
         json!({ "field": "relationships", "action": "add", "value": { "id": second } }),
         json!({ "field": "agitations", "action": "assign", "value": { "id": agitation } }),
         json!({ "field": "languages", "value": [language] }),
         json!({ "attributeId": attributes[0]["id"], "value": answer }),
     ] {
-        send(db, ids, "PATCH", &worker, ws_header, Some(patch));
+        send(db, ids, "editWorker", &first, named, Some(patch));
     }
 
     let view = json!({ "name": format!("View {tag}"), "snapshot": {
@@ -314,7 +299,7 @@ fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
             "order": []
         }
     }});
-    send(db, ids, "POST", "/api/views", ws_header, Some(view));
+    send(db, ids, "createView", "", named, Some(view));
 
     let blank: serde_json::Map<String, Value> = attributes
         .as_array()
@@ -338,14 +323,7 @@ fn add_worksite(db: &Db, ids: &impl IdSource, tag: &str) -> String {
         "pendingNote": { "text": "half a synthetic note" },
         "base": null
     });
-    send(
-        db,
-        ids,
-        "PUT",
-        "/api/worker-drafts/new",
-        ws_header,
-        Some(draft),
-    );
+    send(db, ids, "saveDraft", "new", named, Some(draft));
     ws
 }
 
@@ -527,13 +505,19 @@ fn fill(db: &Db) -> Filled {
     let ids = CounterId::new();
     let worksite_a = add_worksite(db, &ids, "a");
     let worksite_b = add_worksite(db, &ids, "b");
-    send(
+    let reply = wobble_core::actions::call(
         db,
+        wobble_core::actions::Call {
+            action: "saveSettings".to_owned(),
+            input: json!({ "theme": "dark" }),
+            worksite: None,
+            locale: None,
+        },
         &ids,
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "dark" })),
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
     );
 
     let conn = db.conn();
@@ -621,18 +605,24 @@ fn restoring_a_full_copy_takes_its_records_and_leaves_its_sync_secrets_behind() 
     send(
         db,
         &ids,
-        "DELETE",
-        "/api/worksite",
+        "deleteWorksite",
+        "",
         Some(&filled.worksite_b),
         None,
     );
-    send(
+    let reply = wobble_core::actions::call(
         db,
+        wobble_core::actions::Call {
+            action: "saveSettings".to_owned(),
+            input: json!({ "theme": "light" }),
+            worksite: None,
+            locale: None,
+        },
         &ids,
-        "PUT",
-        "/api/settings",
-        None,
-        Some(json!({ "theme": "light" })),
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
     );
     db.conn()
         .execute("UPDATE schema_migrations SET applied_at = 'live'", [])
@@ -700,8 +690,8 @@ fn deleting_a_worksite_takes_only_its_rows() {
     send(
         db,
         &CounterId::new(),
-        "DELETE",
-        "/api/worksite",
+        "deleteWorksite",
+        "",
         Some(&filled.worksite_a),
         None,
     );
@@ -720,8 +710,11 @@ fn erase_empties_every_table_but_settings_and_migrations() {
         snapshot(open_db.db().unwrap().conn())
     };
 
-    let erased = app_post(&live, "/api/erase", json!({ "confirm": "erase" }));
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
+    let erased = super::lifecycle::app_erase(&live, super::lifecycle::PASS);
+    assert!(
+        matches!(erased, wobble_core::actions::Reply::Done { .. }),
+        "{erased:?}"
+    );
 
     let open_db = OpenDatabase::open(&live, secret()).unwrap();
     assert_tables(open_db.db().unwrap().conn(), Operation::Erase, &before);
@@ -777,13 +770,19 @@ fn an_exported_copy_holds_no_planted_secret_as_raw_bytes() {
     let (_, db, filled) = filled_unencrypted(&dir);
     let exported = dir.0.join("export.sqlite");
 
-    send(
+    let reply = wobble_core::actions::call(
         &db,
+        wobble_core::actions::Call {
+            action: "backUp".to_owned(),
+            input: json!({ "path": exported.to_str().unwrap() }),
+            worksite: None,
+            locale: None,
+        },
         &CounterId::new(),
-        "POST",
-        "/api/backup",
-        None,
-        Some(json!({ "path": exported.to_str().unwrap() })),
+    );
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
     );
 
     assert!(
@@ -798,13 +797,19 @@ fn erase_leaves_no_planted_secret_as_raw_bytes_in_the_live_files() {
     let dir = TempDir::new("ops-erase-bytes");
     let (live, db, filled) = filled_unencrypted(&dir);
 
-    send(
+    let erased = wobble_core::actions::call(
         &db,
+        wobble_core::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "erase" }),
+            worksite: None,
+            locale: None,
+        },
         &CounterId::new(),
-        "POST",
-        "/api/erase",
-        None,
-        Some(json!({ "confirm": "erase" })),
+    );
+    assert!(
+        matches!(erased, wobble_core::actions::Reply::Done { .. }),
+        "{erased:?}"
     );
 
     assert_eq!(secrets_in(&live, &filled.secrets), Vec::<String>::new());

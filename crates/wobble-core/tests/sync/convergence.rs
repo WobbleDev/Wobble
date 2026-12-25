@@ -2,8 +2,8 @@
 //!
 //! Covers:
 //! 1. Concurrent offline edits (attribute delete/move, Single<->Multi flip, colliding
-//!    agitation/language names, concurrent `worker_merge` cycles + `undo_merge`, active
-//!    `worker_drafts` preservation) merging cleanly and passing `GET /api/dataset` without 500.
+//!    agitation/language names, concurrent `worker_merge` cycles and their Undo, active
+//!    `worker_drafts` preservation) merging cleanly and passing `loadDataset` without 500.
 //! 2. Streaming zstd zip-bomb rejection, selective sealed-box stripping rejection, benign
 //!    concurrent rotation merge (`n + 2` ordered by `signer_device_id`), mutual/cross-branch
 //!    revocation halt (`peer_conflict_halted`), MAC-bound `JoinRequest` + signed `JoinApproval`,
@@ -19,12 +19,12 @@ use std::time::Instant;
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Request;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Request;
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::key::Secret;
 use wobble_core::open_database::OpenDatabase;
-use wobble_core::router::dispatch;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
     apply_peer_ack, apply_remote_data_envelope_on_db, apply_remote_key_rotation,
@@ -62,18 +62,12 @@ impl Drop for TempDir {
     }
 }
 
-fn req(method: &str, path: &str, worksite_id: &str, body: Option<Value>) -> Request {
-    let mut headers = vec![("x-wobble-worksite".to_owned(), worksite_id.to_owned())];
-    if body.is_some() {
-        headers.push(("content-type".to_owned(), "application/json".to_owned()));
-    }
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|b| b.to_string()),
-    }
+fn req(action: &str, id: &str, worksite_id: &str, body: Option<Value>) -> Request {
+    wobble_core::actions::fixtures::request(action, id, Some(worksite_id), body)
+}
+
+fn req_without_worksite(action: &str) -> Request {
+    wobble_core::actions::fixtures::request(action, "", None, None)
 }
 
 fn first_worksite_id(db: &Db) -> String {
@@ -127,8 +121,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let init_attrs = dispatch(
         &db_a,
         &req(
-            "PUT",
-            "/api/attributes",
+            "saveAttributes",
+            "",
             &worksite_id,
             Some(json!([
                 {
@@ -168,8 +162,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let ag_pay = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/agitations",
+            "addAgitation",
+            "",
             &worksite_id,
             Some(json!({ "text": "Pay" })),
         ),
@@ -182,8 +176,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let lang_en = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/languages",
+            "addLanguage",
+            "",
             &worksite_id,
             Some(json!({ "name": "English" })),
         ),
@@ -198,8 +192,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         let resp = dispatch(
             &db_a,
             &req(
-                "POST",
-                "/api/workers",
+                "createWorker",
+                "",
                 &worksite_id,
                 Some(json!({
                     "name": name,
@@ -229,8 +223,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         dispatch(
             &db_a,
             &req(
-                "PATCH",
-                &format!("/api/workers/{w3}"),
+                "editWorker",
+                &w3,
                 &worksite_id,
                 Some(json!({ "field": "relationships", "action": "add", "value": { "id": w4 } })),
             ),
@@ -243,8 +237,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         dispatch(
             &db_a,
             &req(
-                "PATCH",
-                &format!("/api/workers/{w1}"),
+                "editWorker",
+                &w1,
                 &worksite_id,
                 Some(json!({ "field": "relationships", "action": "add", "value": { "id": w2 } })),
             ),
@@ -258,8 +252,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let view_resp = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/views",
+            "createView",
+            "",
             &worksite_id,
             Some(json!({
                 "name": "Zone Watch",
@@ -342,8 +336,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let draft_resp = dispatch(
         &db_b,
         &req(
-            "PUT",
-            &format!("/api/worker-drafts/{w1}"),
+            "saveDraft",
+            &w1,
             &worksite_id,
             Some(json!({
                 "update": {
@@ -374,8 +368,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         dispatch(
             &db_b,
             &req(
-                "PUT",
-                &format!("/api/worker-drafts/{NEW_WORKER_DRAFT_ID}"),
+                "saveDraft",
+                NEW_WORKER_DRAFT_ID,
                 &worksite_id,
                 Some(json!({
                     "update": {
@@ -404,8 +398,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let ag_b = dispatch(
         &db_b,
         &req(
-            "POST",
-            "/api/agitations",
+            "addAgitation",
+            "",
             &worksite_id,
             Some(json!({ "text": "Scheduling" })),
         ),
@@ -418,8 +412,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let lang_b = dispatch(
         &db_b,
         &req(
-            "POST",
-            "/api/languages",
+            "addLanguage",
+            "",
             &worksite_id,
             Some(json!({ "name": "Spanish" })),
         ),
@@ -434,8 +428,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         dispatch(
             &db_b,
             &req(
-                "PATCH",
-                &format!("/api/workers/{w1}"),
+                "editWorker",
+                &w1,
                 &worksite_id,
                 Some(json!({ "field": "notes", "action": "add", "value": { "text": "Talked on break" } })),
             ),
@@ -449,8 +443,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let prev_b = dispatch(
         &db_b,
         &req(
-            "POST",
-            "/api/worker-merge/preview",
+            "previewMerge",
+            "",
             &worksite_id,
             Some(json!({ "survivorId": w4, "absorbedId": w3 })),
         ),
@@ -460,8 +454,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let commit_b = dispatch(
         &db_b,
         &req(
-            "POST",
-            "/api/worker-merge",
+            "mergeWorkers",
+            "",
             &worksite_id,
             Some(json!({
                 "survivorId": w4,
@@ -483,8 +477,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         dispatch(
             &db_a,
             &req(
-                "PUT",
-                "/api/worksite",
+                "changeWorksite",
+                "",
                 &worksite_id,
                 Some(json!({ "name": "Warehouse Local 42", "committeeGoal": 15 })),
             ),
@@ -496,8 +490,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let ag_a = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/agitations",
+            "addAgitation",
+            "",
             &worksite_id,
             Some(json!({ "text": "scheduling" })),
         ),
@@ -510,8 +504,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let lang_a = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/languages",
+            "addLanguage",
+            "",
             &worksite_id,
             Some(json!({ "name": "SPANISH" })),
         ),
@@ -529,8 +523,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let prev_a1 = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/worker-merge/preview",
+            "previewMerge",
+            "",
             &worksite_id,
             Some(json!({ "survivorId": w1, "absorbedId": w2 })),
         ),
@@ -540,8 +534,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let commit_a1 = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/worker-merge",
+            "mergeWorkers",
+            "",
             &worksite_id,
             Some(json!({
                 "survivorId": w1,
@@ -560,8 +554,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let prev_a2 = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/worker-merge/preview",
+            "previewMerge",
+            "",
             &worksite_id,
             Some(json!({ "survivorId": w3, "absorbedId": w4 })),
         ),
@@ -571,8 +565,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let commit_a2 = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/worker-merge",
+            "mergeWorkers",
+            "",
             &worksite_id,
             Some(json!({
                 "survivorId": w3,
@@ -611,16 +605,12 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
             ]
         }
     ]);
-    let current_a_ds = dispatch(
-        &db_a,
-        &req("GET", "/api/dataset", &worksite_id, None),
-        &ids_a,
-    );
+    let current_a_ds = dispatch(&db_a, &req("loadDataset", "", &worksite_id, None), &ids_a);
     let preview_cfg = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/configuration/preview",
+            "previewConfiguration",
+            "",
             &worksite_id,
             Some(json!({
                 "attributes": next_attrs_payload,
@@ -651,8 +641,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let save_cfg = dispatch(
         &db_a,
         &req(
-            "PUT",
-            "/api/attributes",
+            "saveConfiguration",
+            "",
             &worksite_id,
             Some(json!({
                 "attributes": next_attrs_payload,
@@ -689,17 +679,9 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         ApplyDataOutcome::Duplicate
     );
 
-    // === VERIFY ZERO HTTP 500s ON GET /api/dataset ON BOTH PEERS ===
-    let dataset_a = dispatch(
-        &db_a,
-        &req("GET", "/api/dataset", &worksite_id, None),
-        &ids_a,
-    );
-    let dataset_b = dispatch(
-        &db_b,
-        &req("GET", "/api/dataset", &worksite_id, None),
-        &ids_b,
-    );
+    // === loadDataset ANSWERS ON BOTH PEERS ===
+    let dataset_a = dispatch(&db_a, &req("loadDataset", "", &worksite_id, None), &ids_a);
+    let dataset_b = dispatch(&db_b, &req("loadDataset", "", &worksite_id, None), &ids_b);
     assert_eq!(
         dataset_a.status, 200,
         "Peer A dataset 500: {:?}",
@@ -766,12 +748,12 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         "draft must not self-reference after w2 merged into w1"
     );
 
-    // Saving the reconciled local draft via PUT /api/workers/{w1} succeeds cleanly with HTTP 200!
+    // Saving the reconciled local draft via saveWorker succeeds cleanly!
     let save_draft_resp = dispatch(
         &db_b,
         &req(
-            "PUT",
-            &format!("/api/workers/{w1}"),
+            "saveWorker",
+            &w1,
             &worksite_id,
             Some(serde_json::to_value(&surviving_draft.update).unwrap()),
         ),
@@ -783,26 +765,24 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         save_draft_resp.body
     );
 
-    // Verify reversible `worker_merge::undo_merge` resurrects an absorbed worker across peers!
-    let undo_a = dispatch(
-        &db_a,
-        &req(
-            "POST",
-            "/api/worker-merge/undo",
-            &worksite_id,
-            Some(json!({ "token": commit_a2.body["undoToken"] })),
-        ),
-        &ids_a,
-    );
-    // Note: commit_a2's undo token was invalidated on Peer A when apply_remote_data_envelope_on_db ran
-    // (preserving session safety). Demonstrate a fresh merge + undo sync cleanly:
-    assert_eq!(undo_a.status, 409);
+    // Verify that the Undo of a merge resurrects an absorbed worker across peers!
+    let undo_merge_of = |merged: &wobble_core::actions::fixtures::Response| {
+        let edit = merged.edit.expect("an edit number");
+        dispatch(
+            &db_a,
+            &req("undo", "", &worksite_id, Some(json!({ "edit": edit }))),
+            &ids_a,
+        )
+    };
+    // Peer B's side of the cycle and the Attribute save have since changed w3, so the Undo of
+    // that merge is refused. Demonstrate a fresh merge + undo sync cleanly:
+    assert_eq!(undo_merge_of(&commit_a2).body["kept"], 1);
 
     let extra_w = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             &worksite_id,
             Some(json!({ "name": "Temp Merge Target" })),
         ),
@@ -815,8 +795,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let prev_undo = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/worker-merge/preview",
+            "previewMerge",
+            "",
             &worksite_id,
             Some(json!({ "survivorId": w1, "absorbedId": extra_w })),
         ),
@@ -841,8 +821,8 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
     let merged_for_undo = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/worker-merge",
+            "mergeWorkers",
+            "",
             &worksite_id,
             Some(json!({
                 "survivorId": w1,
@@ -854,26 +834,13 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
         &ids_a,
     );
     assert_eq!(merged_for_undo.status, 200, "{:?}", merged_for_undo.body);
-    let undo_ok = dispatch(
-        &db_a,
-        &req(
-            "POST",
-            "/api/worker-merge/undo",
-            &worksite_id,
-            Some(json!({ "token": merged_for_undo.body["undoToken"] })),
-        ),
-        &ids_a,
-    );
-    assert_eq!(undo_ok.status, 200, "{:?}", undo_ok.body);
+    let undo_ok = undo_merge_of(&merged_for_undo);
+    assert_eq!(undo_ok.body["restored"], 1, "{:?}", undo_ok.body);
 
     for env in drain_outbox(&db_a, &worksite_id) {
         apply_remote_data_envelope_on_db(&db_b, &worksite_id, &env).unwrap();
     }
-    let dataset_b_after_undo = dispatch(
-        &db_b,
-        &req("GET", "/api/dataset", &worksite_id, None),
-        &ids_b,
-    );
+    let dataset_b_after_undo = dispatch(&db_b, &req("loadDataset", "", &worksite_id, None), &ids_b);
     assert_eq!(dataset_b_after_undo.status, 200);
     assert!(
         dataset_b_after_undo.body["workers"]
@@ -881,7 +848,7 @@ fn concurrent_offline_edits_merge_cleanly_and_pass_dataset_without_500() {
             .unwrap()
             .iter()
             .any(|w| w["id"] == extra_w.as_str()),
-        "undo_merge must resurrect absorbed worker on remote peer"
+        "the Undo must resurrect the absorbed worker on the remote peer"
     );
 }
 
@@ -1163,13 +1130,7 @@ fn export_backup_scrubs_freelist_while_rotation_preserves_and_restore_disconnect
     let ids = CounterId::new();
     let ws = dispatch(
         open_db.db().unwrap(),
-        &Request {
-            method: "POST".to_owned(),
-            path: "/api/worksite".to_owned(),
-            query: String::new(),
-            headers: Vec::new(),
-            body: None,
-        },
+        &req_without_worksite("createWorksite"),
         &ids,
     )
     .body["worksite"]["id"]
@@ -1228,34 +1189,38 @@ fn export_backup_scrubs_freelist_while_rotation_preserves_and_restore_disconnect
         )
         .unwrap();
 
-    // 1. Export backup through the real encrypted App POST /api/backup route.
+    // 1. Export backup through the real encrypted App `backUp` action.
     drop(open_db);
     let backup_path = dir.0.join("exported-backup.sqlite");
     {
         let app = wobble_core::handle::App::locked(live_path.to_str().unwrap());
-        let unlock = app.handle(
-            &Request {
-                method: "POST".to_owned(),
-                path: "/api/boot-unlock".to_owned(),
-                query: String::new(),
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: Some(json!({ "passphrase": pass_old_str }).to_string()),
+        let unlock = app.call(
+            wobble_core::actions::Call {
+                action: "unlock".to_owned(),
+                input: json!({ "passphrase": pass_old_str }),
+                worksite: None,
+                locale: None,
             },
             &ids,
         );
-        assert_eq!(unlock.status, 200, "{:?}", unlock.body);
+        assert!(
+            matches!(unlock, wobble_core::actions::Reply::Done { .. }),
+            "{unlock:?}"
+        );
 
-        let backup_resp = app.handle(
-            &Request {
-                method: "POST".to_owned(),
-                path: "/api/backup".to_owned(),
-                query: String::new(),
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: Some(json!({ "path": backup_path.to_str().unwrap() }).to_string()),
+        let backup_reply = app.call(
+            wobble_core::actions::Call {
+                action: "backUp".to_owned(),
+                input: json!({ "path": backup_path.to_str().unwrap() }),
+                worksite: None,
+                locale: None,
             },
             &ids,
         );
-        assert_eq!(backup_resp.status, 200, "{:?}", backup_resp.body);
+        assert!(
+            matches!(backup_reply, wobble_core::actions::Reply::Done { .. }),
+            "{backup_reply:?}"
+        );
     }
 
     // The export is vacuumed and holds none of the private rows. The raw byte scan of freed
@@ -1354,8 +1319,8 @@ fn benchmark_2000_workers_projection_and_snapshot() {
         dispatch(
             &db_a,
             &req(
-                "PUT",
-                "/api/attributes",
+                "saveAttributes",
+                "",
                 &ws,
                 Some(json!([
                     {
@@ -1398,8 +1363,8 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     let ag1 = dispatch(
         &db_a,
         &req(
-            "POST",
-            "/api/agitations",
+            "addAgitation",
+            "",
             &ws,
             Some(json!({ "text": "Scheduling" })),
         ),
@@ -1411,12 +1376,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
         .to_owned();
     let ag2 = dispatch(
         &db_a,
-        &req(
-            "POST",
-            "/api/agitations",
-            &ws,
-            Some(json!({ "text": "Safety" })),
-        ),
+        &req("addAgitation", "", &ws, Some(json!({ "text": "Safety" }))),
         &ids,
     )
     .body["agitation"]["id"]
@@ -1425,12 +1385,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
         .to_owned();
     let lang1 = dispatch(
         &db_a,
-        &req(
-            "POST",
-            "/api/languages",
-            &ws,
-            Some(json!({ "name": "English" })),
-        ),
+        &req("addLanguage", "", &ws, Some(json!({ "name": "English" }))),
         &ids,
     )
     .body["language"]["id"]
@@ -1439,12 +1394,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
         .to_owned();
     let lang2 = dispatch(
         &db_a,
-        &req(
-            "POST",
-            "/api/languages",
-            &ws,
-            Some(json!({ "name": "Spanish" })),
-        ),
+        &req("addLanguage", "", &ws, Some(json!({ "name": "Spanish" }))),
         &ids,
     )
     .body["language"]["id"]
@@ -1574,8 +1524,8 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     let patch_resp = dispatch(
         &db_a,
         &req(
-            "PATCH",
-            "/api/workers/w-0500",
+            "editWorker",
+            "w-0500",
             &ws,
             Some(json!({ "field": "assessment", "value": "Leader" })),
         ),
@@ -1628,7 +1578,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     let full_elapsed = t_full_start.elapsed();
 
     assert_eq!(canonical.workers.len(), 2000);
-    let dataset_b = dispatch(&db_b, &req("GET", "/api/dataset", &ws, None), &ids);
+    let dataset_b = dispatch(&db_b, &req("loadDataset", "", &ws, None), &ids);
     assert_eq!(dataset_b.status, 200);
     assert_eq!(dataset_b.body["workers"].as_array().unwrap().len(), 2000);
 

@@ -69,7 +69,7 @@ jobs:
             echo "e2e_full=false" >> "$GITHUB_OUTPUT"
           fi
       # Which of the three browser jobs have something to run (scripts/verify-routing.ts), so
-      # none of the scarce macOS runners is taken for nothing. `[]` means no browser tests.
+      # no browser job is started for nothing. `[]` means no browser tests.
       - if: steps.f.outputs.code == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -178,10 +178,9 @@ jobs:
           case "${{ needs.changes.result }}${{ needs.identity.result }}${{ needs.lint.result }}${{ needs.types-and-unit.result }}${{ needs.guards.result }}${{ needs.rust.result }}" in
             *failure*|*cancelled*) exit 1 ;;
           esac
-  # The browser tests, split over up to three macOS jobs so that none takes much over ten
-  # minutes. The `browser` job below reports them as one check; the full run is nightly
-  # (nightly-e2e.yml). GitHub runs five macOS jobs at once, so when two PRs run together the
-  # sixth job waits for a runner.
+  # The browser tests, split over up to three Linux jobs so that none takes much over ten
+  # minutes. The `browser` job below reports them as one check. They run in Chromium, as on a
+  # Mac; the full run, on macOS and in WebKit too, is nightly (nightly-e2e.yml).
   e2e:
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.e2e_parts != '[]'
@@ -196,7 +195,7 @@ jobs:
       group: e2e-${{ github.actor == 'dependabot[bot]' && 'dependabot' || github.ref }}-${{ matrix.part }}
       cancel-in-progress: false
     timeout-minutes: 45
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -207,7 +206,21 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: . -> target
-      - run: npx playwright install chromium
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      # No `--with-deps`: the runner image has the libraries Chromium needs, and the flag only
+      # added fonts from an Ubuntu mirror that once took 16 minutes. A stalled download is cut
+      # off and tried again.
+      - name: Install Chromium
+        timeout-minutes: 16
+        run: |
+          for attempt in 1 2 3; do
+            timeout 300 npx playwright install chromium && exit 0
+            echo "Attempt $attempt did not finish"
+          done
+          exit 1
       - name: Run e2e
         env:
           # The full merge set, or only the areas the changed paths belong to.

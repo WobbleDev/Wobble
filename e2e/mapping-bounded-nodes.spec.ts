@@ -7,6 +7,7 @@ import { selectOnMap } from './person.ts';
 import { answerId, wireDefinitions } from './answer-wire.ts';
 import { workerUpdateFrom } from './api.ts';
 import { mapPanStep, mapShiftPanStep } from '../src/lib/features/mapping/map-keyboard.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 10 — the bounded map: a 499-relationship hub draws at the capped 10
@@ -20,7 +21,11 @@ test.use({ reducedMotion: 'reduce' });
 /** A hub with `total - 1` recorded Relationships, built in three calls. */
 async function seedHub(request: APIRequestContext, total = 500) {
 	const names = Array.from({ length: total }, (_, index) => `Map Worker ${index + 1}`);
-	const created = await request.post('/api/workers', { data: names.map((name) => ({ name })) });
+	const created = await call(
+		request,
+		'importWorkers',
+		names.map((name) => ({ name }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
 	type DatasetWorker = {
@@ -35,7 +40,7 @@ async function seedHub(request: APIRequestContext, total = 500) {
 		relationships: string[];
 		notes: unknown[];
 	};
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: DatasetWorker[];
 	};
 	const hub = dataset.workers.find((worker) => worker.name === 'Map Worker 1');
@@ -45,9 +50,12 @@ async function seedHub(request: APIRequestContext, total = 500) {
 		.map((worker) => worker.id);
 	expect(spokeIds).toHaveLength(total - 1);
 
-	const related = await request.put(`/api/workers/${hub.id}`, {
-		data: { ...workerUpdateFrom(hub), relationships: spokeIds }
-	});
+	const related = await call(
+		request,
+		'saveWorker',
+		{ ...workerUpdateFrom(hub), relationships: spokeIds },
+		{ id: hub.id }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 
@@ -258,8 +266,10 @@ const contains = (outer: Box, inner: Box) =>
 async function seedCategories(request: APIRequestContext) {
 	const ids = [randomUUID(), randomUUID()];
 	const options = ['Alpha value', 'Beta value', 'Gamma value', 'Delta value'];
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions(
 			ids.map((id, index) => ({
 				id,
 				name: `Category ${index + 1}`,
@@ -267,13 +277,11 @@ async function seedCategories(request: APIRequestContext) {
 				options
 			}))
 		)
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
-	const created = await request.post('/api/workers', {
-		data: [{ name: 'Layout Worker' }]
-	});
+	const created = await call(request, 'importWorkers', [{ name: 'Layout Worker' }]);
 	expect(created.ok(), await created.text()).toBeTruthy();
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string }[];
 	};
 	const worker = dataset.workers.find((entry) => entry.name === 'Layout Worker');
@@ -390,10 +398,10 @@ test('the Assessment color key and the dot-size key share the bottom row without
 
 /** Two related Workers, so one of them can be open in the card while the canvas pans. */
 async function seedRelatedPair(request: APIRequestContext) {
-	const created = await request.post('/api/workers', { data: [{ name: 'Ada' }, { name: 'Bo' }] });
+	const created = await call(request, 'importWorkers', [{ name: 'Ada' }, { name: 'Bo' }]);
 	expect(created.ok(), await created.text()).toBeTruthy();
 
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: {
 			id: string;
 			name: string;
@@ -411,9 +419,12 @@ async function seedRelatedPair(request: APIRequestContext) {
 	const bo = dataset.workers.find((worker) => worker.name === 'Bo');
 	if (!ada || !bo) throw new Error('the seeded pair is missing from the dataset');
 
-	const related = await request.put(`/api/workers/${ada.id}`, {
-		data: { ...workerUpdateFrom(ada), relationships: [bo.id] }
-	});
+	const related = await call(
+		request,
+		'saveWorker',
+		{ ...workerUpdateFrom(ada), relationships: [bo.id] },
+		{ id: ada.id }
+	);
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 

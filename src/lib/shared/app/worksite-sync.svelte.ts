@@ -141,6 +141,8 @@ export function createWorksiteSync(host: {
 		},
 		get notice() {
 			switch (status?.lifecycleState) {
+				case 'active':
+					return status.needsUpdate ? m.sync_update_needed() : '';
 				case 'needs_relink':
 					return m.sync_relink();
 				case 'disconnected_after_restore':

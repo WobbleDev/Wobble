@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { settled, waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * The Overview and Mapping presentation in the shipped Spanish catalog. The specs
@@ -17,8 +18,10 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 }) => {
 	const departmentId = randomUUID();
 	const roleId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: departmentId,
 				name: 'Department',
@@ -27,7 +30,7 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 			},
 			{ id: roleId, name: 'Role', kind: 'category', options: ['Server', 'Cook'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const ids: string[] = [];
@@ -37,28 +40,28 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 		{ name: 'Carla', assessment: 'Disengaged', department: 'Back of House', role: 'Server' },
 		{ name: 'Diego', assessment: 'Unassessed', department: 'Back of House', role: 'Cook' }
 	] as const) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: worker.name,
-				email: '',
-				phone: '',
-				assessment: worker.assessment,
-				attributes: wireWorkerAttributes({
-					[departmentId]: worker.department,
-					[roleId]: worker.role
-				}),
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: worker.name,
+			email: '',
+			phone: '',
+			assessment: worker.assessment,
+			attributes: wireWorkerAttributes({
+				[departmentId]: worker.department,
+				[roleId]: worker.role
+			}),
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status()).toBe(201);
 		ids.push((await created.json()).worker.id);
 	}
 	// One Relationship, so the reading has a tie to state.
-	const related = await request.put(`/api/workers/${ids[0]}`, {
-		data: {
+	const related = await call(
+		request,
+		'saveWorker',
+		{
 			name: 'Ana',
 			email: '',
 			phone: '',
@@ -68,8 +71,9 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 			languages: [],
 			relationships: [ids[1]],
 			notes: []
-		}
-	});
+		},
+		{ id: ids[0] }
+	);
 	expect(related.ok()).toBeTruthy();
 
 	await page.setViewportSize({ width: 1440, height: 1080 });

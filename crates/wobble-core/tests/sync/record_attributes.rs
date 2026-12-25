@@ -3,8 +3,8 @@
 
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::id::RandomId;
-use wobble_core::router::dispatch;
 
 use crate::peers::{exchange, pair_after, request, Peer};
 
@@ -32,7 +32,7 @@ struct Fixture {
 }
 
 fn attributes(peer: &Peer) -> Vec<Value> {
-    let dataset = peer.call("GET", "/api/dataset", None);
+    let dataset = peer.call("loadDataset", "", None);
     dataset["attributes"].as_array().unwrap().clone()
 }
 
@@ -53,19 +53,19 @@ fn options<'a>(all: &'a mut [Value], id: &str) -> &'a mut Vec<Value> {
 }
 
 fn save(peer: &Peer, definitions: Value) {
-    peer.call("PUT", "/api/attributes", Some(definitions));
+    peer.call("saveAttributes", "", Some(definitions));
 }
 
 /// The save a lossy change takes: the preview's base and what becomes of each holder.
 fn reviewed_save(peer: &Peer, definitions: Value, resolutions: Value) -> Value {
     let preview = peer.call(
-        "POST",
-        "/api/configuration/preview",
+        "previewConfiguration",
+        "",
         Some(json!({ "attributes": definitions, "agitations": [], "languages": [] })),
     );
     peer.call(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(json!({
             "attributes": definitions, "base": preview["base"], "resolutions": resolutions
         })),
@@ -74,8 +74,8 @@ fn reviewed_save(peer: &Peer, definitions: Value, resolutions: Value) -> Value {
 
 fn choose(peer: &Peer, worker: &str, attribute: &str, value: Value) {
     peer.call(
-        "PATCH",
-        &format!("/api/workers/{worker}"),
+        "editWorker",
+        worker,
         Some(json!({ "attributeId": attribute, "value": value })),
     );
 }
@@ -111,7 +111,7 @@ fn fixture() -> Fixture {
 
 /// The Attributes and what each Worker holds, in an order that does not depend on the device.
 fn shown(peer: &Peer) -> Value {
-    let dataset = peer.call("GET", "/api/dataset", None);
+    let dataset = peer.call("loadDataset", "", None);
     let mut workers: Vec<Value> = dataset["workers"]
         .as_array()
         .unwrap()
@@ -377,9 +377,8 @@ fn a_rename_made_offline_survives_a_merge_of_the_answer_above_it() {
 fn an_attribute_save_sends_the_language_it_was_written_in() {
     let f = fixture();
     let added = changed(&f.a, |all| options(all, JOB).push(answer("stock")));
-    let mut put = request("PUT", "/api/attributes", &f.a.ws, Some(added));
-    put.headers
-        .push(("x-wobble-locale".to_owned(), "es-419".to_owned()));
+    let mut put = request("saveAttributes", "", &f.a.ws, Some(added));
+    put.locale = Some("es-419".to_owned());
     assert_eq!(dispatch(&f.a.db, &put, &RandomId).status, 200);
     f.b.receive_all(&f.a.drain());
 
@@ -406,7 +405,7 @@ fn an_attribute_save_that_fails_leaves_everything_and_sends_nothing() {
             let job = at(all, JOB);
             all[job]["kind"] = json!("tag");
         });
-        let put = request("PUT", "/api/attributes", &f.a.ws, Some(retyped));
+        let put = request("saveAttributes", "", &f.a.ws, Some(retyped));
 
         assert_eq!(dispatch(&f.a.db, &put, &RandomId).status, 500, "{refused}");
         assert_eq!(shown(&f.a), before, "{refused}");

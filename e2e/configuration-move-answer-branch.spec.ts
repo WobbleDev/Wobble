@@ -11,6 +11,7 @@ import {
 	expandAttribute,
 	openAttributeEditor
 } from './configuration-outline.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 11: moving an answer branch to another parent. The synthetic fixture is seeded
@@ -60,9 +61,7 @@ function locationDefinition(id: Ids) {
 }
 
 async function configure(request: APIRequestContext, id: Ids): Promise<void> {
-	const response = await request.put('/api/attributes', {
-		data: [locationDefinition(id)]
-	});
+	const response = await call(request, 'saveAttributes', [locationDefinition(id)]);
 	expect(response.ok(), await response.text()).toBeTruthy();
 }
 
@@ -118,7 +117,7 @@ function locationOptions(view: Dataset, id: Ids) {
 }
 
 async function workerDraft(request: APIRequestContext, workerId: string): Promise<unknown> {
-	const response = await request.get('/api/worker-drafts/' + workerId);
+	const response = await call(request, 'readDraft', undefined, { id: workerId });
 	expect(response.ok(), await response.text()).toBeTruthy();
 	return (await response.json()).draft as unknown;
 }
@@ -451,9 +450,12 @@ test('@ticket-11 a stale move preview is refused and leaves the hierarchy unchan
 	await expect(preview).toBeVisible();
 
 	// A Worker edit lands between the preview and the confirmation.
-	const changed = await request.patch('/api/workers/' + fixture.alex, {
-		data: { attributeId: id.location, value: id.central }
-	});
+	const changed = await call(
+		request,
+		'editWorker',
+		{ attributeId: id.location, value: id.central },
+		{ id: fixture.alex }
+	);
 	expect(changed.status(), await changed.text()).toBe(200);
 	const before = await dataset(request);
 
@@ -672,7 +674,7 @@ test.describe('touch placement in long Attribute outlines', () => {
 			},
 			{ id: destinationLeafId, value: 'Receiving area', parentId: destinationId }
 		);
-		const configured = await request.put('/api/attributes', { data: [definition] });
+		const configured = await call(request, 'saveAttributes', [definition]);
 		expect(configured.ok(), await configured.text()).toBeTruthy();
 		const workerId = await createWorkerWithIds(request, {
 			name: 'Touch branch holder',
@@ -1007,17 +1009,15 @@ test('pending values use the same placement flow for Worker Attributes and Disca
 	const id = ids();
 	const teamId = 't11-team-' + randomUUID().slice(0, 8);
 	const organizingId = 't11-organizing-' + randomUUID().slice(0, 8);
-	const configureResponse = await request.put('/api/attributes', {
-		data: [
-			locationDefinition(id),
-			{
-				id: teamId,
-				name: 'Team',
-				kind: 'category',
-				options: [{ id: organizingId, value: 'Organizing' }]
-			}
-		]
-	});
+	const configureResponse = await call(request, 'saveAttributes', [
+		locationDefinition(id),
+		{
+			id: teamId,
+			name: 'Team',
+			kind: 'category',
+			options: [{ id: organizingId, value: 'Organizing' }]
+		}
+	]);
 	expect(configureResponse.ok(), await configureResponse.text()).toBeTruthy();
 	await openConfiguration(page);
 	await openAttributeEditor(page, 'Location');

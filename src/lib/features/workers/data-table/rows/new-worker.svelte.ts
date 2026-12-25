@@ -4,6 +4,7 @@
  * flow — when the placeholder may open, what a refused or unrefreshed create does, and what is
  * reported after it.
  */
+import type { EditNumber } from '#lib/client/call.ts';
 import type { Worker, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
 
 /** What the placeholder reads from the grid and asks it to do. */
@@ -11,7 +12,10 @@ export type NewWorkerHost = {
 	/** Saves whatever the open panel is editing; a refusal keeps the placeholder closed. */
 	flushDrafts: () => Promise<boolean>;
 	/** Creates the Worker the placeholder named. */
-	create: (name: string, attributes: WorkerAttributeValues) => Promise<Worker>;
+	create: (
+		name: string,
+		attributes: WorkerAttributeValues
+	) => Promise<{ worker: Worker; edit: EditNumber }>;
 	/** Reloads the grid's data; a failure keeps the created Worker reachable. */
 	refresh: () => Promise<void>;
 	/** Remembers the created Worker so the record can open on it before the rows carry it. */
@@ -21,8 +25,8 @@ export type NewWorkerHost = {
 	 * placeholder closes, so the card never shows neither.
 	 */
 	openCreated: (worker: Worker) => Promise<void>;
-	/** Reports the add, with the Undo the grid builds from the created Worker. */
-	reportAdded: (name: string, refreshed: boolean, created: Worker) => void;
+	/** Reports the add, with the Undo the grid builds from the edit's number. */
+	reportAdded: (name: string, refreshed: boolean, edit: EditNumber) => void;
 	/** Brings the placeholder row into view. */
 	reveal: () => void;
 	/** Hands focus back to the control that opened the placeholder. */
@@ -53,8 +57,9 @@ export function createNewWorker(host: NewWorkerHost) {
 	async function create(name: string, attributes: WorkerAttributeValues): Promise<boolean> {
 		if (!open) return true;
 		let created: Worker;
+		let edit: EditNumber;
 		try {
-			created = await host.create(name, attributes);
+			({ worker: created, edit } = await host.create(name, attributes));
 		} catch {
 			return false;
 		}
@@ -68,7 +73,7 @@ export function createNewWorker(host: NewWorkerHost) {
 		}
 		await host.openCreated(created);
 		open = false;
-		host.reportAdded(created.name, refreshed, created);
+		host.reportAdded(created.name, refreshed, edit);
 		return true;
 	}
 

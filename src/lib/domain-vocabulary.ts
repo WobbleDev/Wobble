@@ -118,26 +118,9 @@ export type { CardinalitySurface } from '#lib/client/generated/CardinalitySurfac
 
 export type { ConfigurationPreview } from '#lib/client/generated/ConfigurationPreview.ts';
 
-export type { ConfigurationPreviewAbbreviation } from '#lib/client/generated/ConfigurationPreviewAbbreviation.ts';
-
 export type { ConfigurationResolutions } from '#lib/client/generated/ConfigurationResolutions.ts';
 
 /** The empty answer for one kind: a blank Category, or a Tag with nothing chosen. */
 export function emptyValue(kind: WorkerAttributeKind): WorkerAttributeValue {
 	return kind === 'category' ? '' : [];
 }
-
-import type { SyncMode } from './client/generated/SyncMode.ts';
-import type { LifecycleState } from './client/generated/LifecycleState.ts';
-export const syncModes = [
-	'off',
-	'always_available_dropbox',
-	'direct_arti'
-] as const satisfies readonly SyncMode[];
-export const syncLifecycle = [
-	'active',
-	'disconnected_after_restore',
-	'needs_relink',
-	'peer_conflict_halted',
-	'revoked'
-] as const satisfies readonly LifecycleState[];

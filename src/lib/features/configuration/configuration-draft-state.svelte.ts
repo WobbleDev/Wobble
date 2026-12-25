@@ -2,6 +2,7 @@
  * The live Configuration draft for the current visit. It owns the unsaved edits, so
  * the navigation rail can warn before you switch Worksite.
  */
+import { core } from '#lib/client/generated/core.ts';
 import { onDestroy, tick, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { m } from '#lib/paraglide/messages.js';
@@ -12,15 +13,7 @@ import type {
 	WorkerAttributeDefinition,
 	Worksite
 } from '#lib/domain-vocabulary.ts';
-import {
-	attributeWrites,
-	saveAgitations,
-	saveAttributes,
-	saveConfigurationAttributes,
-	saveLanguages,
-	saveWorksiteCommitteeGoal,
-	saveWorksiteName
-} from '#lib/client/configuration-api.ts';
+import { attributeWrites } from '#lib/client/configuration-api.ts';
 import { configurationSaveFailureMessage } from './preview-failures.ts';
 import {
 	hasPreviewableConfigurationChanges,
@@ -343,7 +336,7 @@ export class ConfigurationDraftState {
 			if (plan.worksiteName.dirty) {
 				const nextName = plan.worksiteName.snapshot;
 				saves.push(
-					saveWorksiteName(nextName).then(() => {
+					core.changeWorksite({ name: nextName }).then(() => {
 						savedAny = true;
 						this.savedWorksiteName = nextName;
 					})
@@ -352,7 +345,7 @@ export class ConfigurationDraftState {
 			if (plan.committeeGoal.dirty) {
 				const nextTarget = plan.committeeGoal.snapshot;
 				saves.push(
-					saveWorksiteCommitteeGoal(nextTarget).then(() => {
+					core.changeWorksite({ committeeGoal: nextTarget }).then(() => {
 						savedAny = true;
 						this.savedCommitteeGoal = nextTarget;
 						this.draftCommitteeGoal = String(nextTarget);
@@ -363,12 +356,12 @@ export class ConfigurationDraftState {
 				const nextConfiguration = plan.attributes.snapshot;
 				const pending = this.previewFlow.pendingSave;
 				const save = pending
-					? saveConfigurationAttributes({
+					? core.saveConfiguration({
 							attributes: attributeWrites(nextConfiguration),
 							base: pending.base,
 							resolutions: pending.resolutions
 						})
-					: saveAttributes(nextConfiguration);
+					: core.saveAttributes({ attributes: attributeWrites(nextConfiguration) });
 				saves.push(
 					save.then(() => {
 						savedAny = true;
@@ -397,7 +390,7 @@ export class ConfigurationDraftState {
 			if (plan.agitations.dirty) {
 				const nextAgitations = plan.agitations.snapshot;
 				saves.push(
-					saveAgitations(nextAgitations).then(() => {
+					core.saveAgitations({ agitations: nextAgitations }).then(() => {
 						savedAny = true;
 						this.savedAgitations = visibleValues(nextAgitations).map(({ id, text }) => ({
 							id,
@@ -410,7 +403,7 @@ export class ConfigurationDraftState {
 			if (plan.languages.dirty) {
 				const nextLanguages = plan.languages.snapshot;
 				saves.push(
-					saveLanguages(nextLanguages).then(() => {
+					core.saveLanguages({ languages: nextLanguages }).then(() => {
 						savedAny = true;
 						this.savedLanguages = visibleValues(nextLanguages).map(({ id, name }) => ({
 							id,

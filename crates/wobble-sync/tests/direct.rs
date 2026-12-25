@@ -176,17 +176,11 @@ async fn revoking_offline_peer_prunes_direct_outbox_and_clears_pending() {
         assert_eq!(a.pending(&ws), 0);
         let status = a
             .with_db(|db| {
-                let req = wobble_core::handle::Request {
-                    method: "GET".into(),
-                    path: "/api/sync/status".into(),
-                    headers: vec![("x-wobble-worksite".into(), ws.clone())],
-                    query: String::new(),
-                    body: None,
-                };
-                wobble_core::sync::api::dispatch(db, &req, false, false)
+                serde_json::to_value(wobble_core::sync::api::status_value(db, Some(&ws))?)
+                    .map_err(Into::into)
             })
             .unwrap();
-        assert_eq!(status.body["pending"], false);
+        assert_eq!(status["pending"], false);
     })
     .await
     .unwrap()

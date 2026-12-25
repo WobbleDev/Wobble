@@ -8,9 +8,9 @@ import type {
 	WorkerAttributeDefinition,
 	WorkerAttributeValue
 } from '#lib/domain-vocabulary.ts';
+import { core } from '#lib/client/generated/core.ts';
 import {
 	deleteWorkerDraft,
-	getWorkerDraft,
 	pendingDraftWrite,
 	saveWorkerDraft,
 	type WorkerDraftInput,
@@ -93,7 +93,7 @@ export class PanelDraftState {
 			draft = pending;
 		} else {
 			try {
-				draft = await getWorkerDraft(id);
+				draft = await core.readDraft({ id });
 			} catch {
 				// A draft that cannot be read must not stop the record from showing.
 			}

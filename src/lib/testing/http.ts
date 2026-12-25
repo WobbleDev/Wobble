@@ -49,14 +49,23 @@ export function scriptFetch(
 	const fetchStub = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
 		const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 		const url = new URL(href, 'http://localhost');
-		const method = (init.method ?? 'GET').toUpperCase();
-		const body = readBody(init.body);
-		calls.push({ method, path: url.pathname, body });
+		let method = (init.method ?? 'GET').toUpperCase();
+		let path = url.pathname;
+		let body = readBody(init.body);
+		// An action is keyed `"CALL name"`, its body is the input and its reply the value.
+		const action = path === '/call';
+		if (action) {
+			const call = body as { action: string; input: unknown };
+			[method, path, body] = ['CALL', call.action, call.input];
+		}
+		calls.push({ method, path, body });
 
-		const route = routes[`${method} ${url.pathname}`];
-		if (!route) throw new Error(`No scripted response for ${method} ${url.pathname}`);
+		const route = routes[`${method} ${path}`];
+		if (!route) throw new Error(`No scripted response for ${method} ${path}`);
 		const reply = await route({ body, url });
-		return jsonResponse(reply.body ?? null, reply.status);
+		const answered = action && (reply.status ?? 200) < 300;
+		const sent = answered ? { value: reply.body ?? null, edit: null } : (reply.body ?? null);
+		return jsonResponse(sent, reply.status);
 	});
 
 	vi.stubGlobal('fetch', fetchStub);

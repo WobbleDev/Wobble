@@ -1,8 +1,8 @@
 //! Worker service: orchestrates worker writes (create, update, patch, delete, notes, and contact import) over the persistence modules.
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::agitation_persistence::{
     assign_agitation, find_unknown_agitation_ids, save_worker_agitations, unassign_agitation,
@@ -15,22 +15,17 @@ use crate::attribute_persistence::{
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 use crate::language_persistence::{find_unknown_language_ids, save_worker_languages};
-use crate::operations::workers::edit::{edit_worker, WorkerEdit, WorkerEditResult};
 use crate::phone::clean_import_phone;
 use crate::relationship_persistence::{
     add_relationship_pair, has_invalid_relationship, relationship_exists, remove_relationship_pair,
     replace_relationships,
 };
 use crate::schema::Worksite;
-use crate::serialization::{is_worker_attribute_values, is_worker_import_contacts};
+use crate::serialization::is_worker_attribute_values;
 use crate::worker_draft_persistence::rekey_new_worker_drafts;
 use crate::worker_persistence::insert_worker_record_with_attributes;
-use crate::worker_request::{
-    decode_worker_patch, decode_worker_update, WorkerAgitationAction, WorkerNoteAction,
-    WorkerPatch, WorkerPatchDecode, WorkerRelationshipAction, WorkerUpdateDecode,
-};
 
-/// The editable fields of one worker, as the create and update routes decode them.
+/// The editable fields of one worker, as the create and save actions read them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WorkerUpdate {
@@ -174,8 +169,8 @@ fn unknown_languages(
     Ok(Some(unknown_languages_message(&unknown)))
 }
 
-/// `createWorker`: one deferred transaction that mints the id, rejects relationships
-/// and unknown assignments before writing anything, then inserts and reads back.
+/// `createWorker`: mints the id, rejects relationships and unknown assignments before writing
+/// anything, then inserts and reads back, inside the transaction of [`crate::edits::save`].
 pub fn create_worker(
     conn: &Connection,
     worksite: Option<&Worksite>,
@@ -187,41 +182,29 @@ pub fn create_worker(
         return Ok(WorkerCreateResult::NoActiveWorksite);
     };
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
     // The id is minted before the checks, exactly as `randomUUID()` is in the TS.
     let worker_id = id_source.next_id();
 
-    if has_invalid_relationship(&tx, worksite, &worker_id, &values.relationships)? {
+    if has_invalid_relationship(conn, worksite, &worker_id, &values.relationships)? {
         return Ok(WorkerCreateResult::InvalidRelationships);
     }
-    if let Some(message) = unknown_agitations(&tx, worksite, &values.agitations)? {
+    if let Some(message) = unknown_agitations(conn, worksite, &values.agitations)? {
         return Ok(WorkerCreateResult::InvalidAgitations { message });
     }
-    if let Some(message) = unknown_languages(&tx, worksite, &values.languages)? {
+    if let Some(message) = unknown_languages(conn, worksite, &values.languages)? {
         return Ok(WorkerCreateResult::InvalidLanguages { message });
     }
 
-    insert_worker_record_with_attributes(&tx, worksite, &worker_id, values, attributes)?;
-    replace_relationships(&tx, worksite, &worker_id, &values.relationships)?;
+    insert_worker_record_with_attributes(conn, worksite, &worker_id, values, attributes)?;
+    replace_relationships(conn, worksite, &worker_id, &values.relationships)?;
     // A draft started in the New Worker form belongs to this Worker now.
-    rekey_new_worker_drafts(&tx, &worksite.id, &worker_id)?;
+    rekey_new_worker_drafts(conn, &worksite.id, &worker_id)?;
 
-    let Some(worker) = read_worker(&tx, &Some(worksite.clone()), &worker_id)? else {
+    let Some(worker) = read_worker(conn, &Some(worksite.clone()), &worker_id)? else {
         return Err(Error::Message(format!(
             "Created worker \"{worker_id}\" could not be loaded."
         )));
     };
-    let crdt_update = crate::sync::capture::worker_to_update(&worker);
-    crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-        crdt.upsert_worker(&worker.id, &crdt_update)?;
-        for peer in &worker.relationships {
-            crdt.set_relationship(&worker.id, peer, true)?;
-        }
-        Ok(())
-    })?;
-
-    tx.commit()?;
 
     Ok(WorkerCreateResult::Created {
         worker: Box::new(worker),
@@ -293,17 +276,10 @@ pub fn delete_worker(
         return Ok(false);
     };
 
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    let removed = tx.execute(
+    let removed = conn.execute(
         "DELETE FROM workers WHERE id = ?1 AND worksite_id = ?2",
         params![worker_id, worksite.id],
     )?;
-    if removed > 0 {
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            crdt.delete_worker(worker_id)
-        })?;
-    }
-    tx.commit()?;
 
     Ok(removed > 0)
 }
@@ -701,36 +677,11 @@ pub enum ImportOutcome {
     NoWorksite,
 }
 
-/// `importWorkers`: one deferred transaction that inserts a named contact per row, each
-/// with empty attributes, relationships and notes.
-pub fn import_workers(
-    conn: &Connection,
-    worksite: &Worksite,
-    contacts: &[WorkerImportContact],
-    id_source: &impl IdSource,
-) -> Result<Vec<String>> {
-    let rows: Vec<ImportRow> = contacts
-        .iter()
-        .enumerate()
-        .map(|(index, contact)| ImportRow {
-            row: u32::try_from(index + 1).unwrap_or(u32::MAX),
-            contact: contact.clone(),
-            attributes: serde_json::Map::new(),
-        })
-        .collect();
-    match import_reviewed_rows(conn, worksite, &rows, None, id_source)? {
-        ImportOutcome::Created(created) => Ok(created.into_iter().map(|(_, id)| id).collect()),
-        ImportOutcome::StaleVocabulary | ImportOutcome::NoWorksite => Err(Error::Message(
-            "The Worksite changed during the import.".to_owned(),
-        )),
-    }
-}
-
-/// The accepted rows of a reviewed CSV, created in one deferred transaction. Revalidation
-/// points, all inside that transaction: the Worksite row is still there; the Attribute
-/// definitions are read live (the new Workers take their empty values from them) and, when
-/// the review named the definitions it saw, they must be the same set; every name is
-/// non-blank. Any refusal rolls everything back, so a stale review never creates.
+/// The accepted rows of a reviewed CSV, inside the transaction of [`crate::edits::save`].
+/// Revalidation points, all inside that transaction: the Worksite row is still there; the
+/// Attribute definitions are read live (the new Workers take their empty values from them)
+/// and, when the review named the definitions it saw, they must be the same set; every name
+/// is non-blank. Any refusal rolls everything back, so a stale review never creates.
 pub fn import_reviewed_rows(
     conn: &Connection,
     worksite: &Worksite,
@@ -738,9 +689,7 @@ pub fn import_reviewed_rows(
     reviewed_attribute_ids: Option<&[String]>,
     id_source: &impl IdSource,
 ) -> Result<ImportOutcome> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-
-    let live: Option<String> = tx
+    let live: Option<String> = conn
         .query_row(
             "SELECT id FROM worksites WHERE id = ?1",
             rusqlite::params![worksite.id],
@@ -751,7 +700,7 @@ pub fn import_reviewed_rows(
         return Ok(ImportOutcome::NoWorksite);
     }
 
-    let attributes = get_worker_attributes(&tx, &Some(worksite.clone()))?;
+    let attributes = get_worker_attributes(conn, &Some(worksite.clone()))?;
     if let Some(reviewed) = reviewed_attribute_ids {
         let mut seen: Vec<&str> = reviewed.iter().map(String::as_str).collect();
         let mut current: Vec<&str> = attributes.iter().map(|a| a.id.as_str()).collect();
@@ -785,7 +734,6 @@ pub fn import_reviewed_rows(
     }
 
     let mut created = Vec::new();
-    let mut created_updates: Vec<(String, WorkerUpdate)> = Vec::new();
     for (ImportRow { row, contact, .. }, values) in rows.iter().zip(values_by_row) {
         let name = contact.name.trim();
         if name.is_empty() {
@@ -815,429 +763,21 @@ pub fn import_reviewed_rows(
             relationships: Vec::new(),
             notes: Value::Array(Vec::new()),
         };
-        insert_worker_record_with_attributes(&tx, worksite, &id, &update, &attributes)?;
-        created_updates.push((id.clone(), update));
+        insert_worker_record_with_attributes(conn, worksite, &id, &update, &attributes)?;
         created.push((*row, id));
     }
-
-    if !created_updates.is_empty() {
-        crate::sync::capture::capture_worksite_mutation(&tx, &worksite.id, |crdt| {
-            for (id, update) in &created_updates {
-                crdt.upsert_worker(id, update)?;
-            }
-            Ok(())
-        })?;
-    }
-
-    tx.commit()?;
 
     Ok(ImportOutcome::Created(created))
 }
 
-/// The message a Worker body with no usable name answers.
-const CONTACT_NAME_REQUIRED_MESSAGE: &str = "Contact name is required.";
-/// The message an import batch that is not a list of named contacts answers.
-const INVALID_IMPORT_MESSAGE: &str =
-    "Import must include at least one contact, and every contact must have a name.";
-
-/// What a request-shaped service call did: it refused the body before any write, or it
-/// ran and produced `T`. A refusal is the `invalid_worker` 400 of the Worker routes.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PayloadOutcome<T> {
-    Invalid { message: String },
-    Done(T),
-}
-
 /// The typed definitions as the decoders take them: as `Value`s.
-fn attribute_definition_values(attributes: &[WorkerAttributeDefinition]) -> Result<Vec<Value>> {
+pub(crate) fn attribute_definition_values(
+    attributes: &[WorkerAttributeDefinition],
+) -> Result<Vec<Value>> {
     Ok(attributes
         .iter()
         .map(serde_json::to_value)
         .collect::<serde_json::Result<Vec<Value>>>()?)
-}
-
-/// New Worker, which names a Worker and nothing else: creates an Unassessed Worker whose
-/// every Attribute answer is empty. The caller has already refused a blank name.
-pub fn create_named_worker(
-    conn: &Connection,
-    worksite: &Worksite,
-    name: &str,
-    id_source: &impl IdSource,
-) -> Result<WorkerCreateResult> {
-    let worksite = Some(worksite.clone());
-    let attributes = get_worker_attributes(conn, &worksite)?;
-
-    let mut attributes_value = serde_json::Map::new();
-    for attribute in &attributes {
-        let empty = if attribute.kind == "tag" {
-            json!([])
-        } else {
-            json!("")
-        };
-        attributes_value.insert(attribute.id.clone(), empty);
-    }
-
-    let update = WorkerUpdate {
-        name: name.to_owned(),
-        email: String::new(),
-        phone: String::new(),
-        assessment: "Unassessed".to_owned(),
-        attributes: Value::Object(attributes_value),
-        agitations: vec![],
-        languages: vec![],
-        relationships: vec![],
-        notes: json!([]),
-    };
-
-    create_worker(conn, worksite.as_ref(), &update, &attributes, id_source)
-}
-
-/// Creates one Worker from a full request body: decodes it against the Worksite's
-/// Attribute definitions, refuses a blank name, then creates.
-pub fn create_worker_from_payload(
-    conn: &Connection,
-    worksite: &Worksite,
-    payload: &Value,
-    id_source: &impl IdSource,
-) -> Result<PayloadOutcome<WorkerCreateResult>> {
-    let worksite = Some(worksite.clone());
-    let attributes = get_worker_attributes(conn, &worksite)?;
-    let definition_values = attribute_definition_values(&attributes)?;
-
-    let update = match decode_worker_update(payload, &definition_values) {
-        WorkerUpdateDecode::Ok { update } => update,
-        WorkerUpdateDecode::Invalid { message } => {
-            return Ok(PayloadOutcome::Invalid { message });
-        }
-    };
-    let update: WorkerUpdate = serde_json::from_value(update)?;
-
-    // The decode trims the name, so a blank one is what is left of a whitespace name.
-    if update.name.is_empty() {
-        return Ok(PayloadOutcome::Invalid {
-            message: CONTACT_NAME_REQUIRED_MESSAGE.to_owned(),
-        });
-    }
-
-    Ok(PayloadOutcome::Done(create_worker(
-        conn,
-        worksite.as_ref(),
-        &update,
-        &attributes,
-        id_source,
-    )?))
-}
-
-/// Imports a contact batch from a request body: a list of named contacts, or
-/// `{contacts, attributeIds}` when the review names the Attribute definitions it saw. A
-/// contact may carry its source `row` number; without one it is its position. Answers the
-/// created ids against those row numbers, in order.
-pub fn import_workers_from_payload(
-    conn: &Connection,
-    worksite: &Worksite,
-    payload: &Value,
-    id_source: &impl IdSource,
-) -> Result<PayloadOutcome<ImportOutcome>> {
-    let (contacts_value, reviewed) = match payload {
-        Value::Object(body) => {
-            let reviewed = match body.get("attributeIds") {
-                None => None,
-                Some(Value::Array(ids)) if ids.iter().all(Value::is_string) => Some(
-                    ids.iter()
-                        .filter_map(|id| id.as_str().map(str::to_owned))
-                        .collect::<Vec<String>>(),
-                ),
-                Some(_) => {
-                    return Ok(PayloadOutcome::Invalid {
-                        message: INVALID_IMPORT_MESSAGE.to_owned(),
-                    });
-                }
-            };
-            (body.get("contacts").unwrap_or(&Value::Null), reviewed)
-        }
-        other => (other, None),
-    };
-
-    if !is_worker_import_contacts(contacts_value) {
-        return Ok(PayloadOutcome::Invalid {
-            message: INVALID_IMPORT_MESSAGE.to_owned(),
-        });
-    }
-
-    // The guard proved every contact's shape; the fallbacks only keep this total.
-    let mut seen_rows = std::collections::HashSet::new();
-    let mut rows: Vec<ImportRow> = Vec::new();
-    for (index, contact) in contacts_value
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-    {
-        let row = match contact.get("row") {
-            None | Some(Value::Null) => u32::try_from(index + 1).unwrap_or(u32::MAX),
-            Some(value) => match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
-                Some(n) if n >= 1 => n,
-                _ => {
-                    return Ok(PayloadOutcome::Invalid {
-                        message: INVALID_IMPORT_MESSAGE.to_owned(),
-                    });
-                }
-            },
-        };
-        if !seen_rows.insert(row) {
-            return Ok(PayloadOutcome::Invalid {
-                message: INVALID_IMPORT_MESSAGE.to_owned(),
-            });
-        }
-        let attributes = match contact.get("attributes") {
-            None | Some(Value::Null) => serde_json::Map::new(),
-            Some(Value::Object(fields)) => fields.clone(),
-            Some(_) => {
-                return Ok(PayloadOutcome::Invalid {
-                    message: INVALID_IMPORT_MESSAGE.to_owned(),
-                });
-            }
-        };
-        rows.push(ImportRow {
-            row,
-            attributes,
-            contact: WorkerImportContact {
-                name: contact
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                email: contact
-                    .get("email")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                phone: contact
-                    .get("phone")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            },
-        });
-    }
-
-    Ok(PayloadOutcome::Done(import_reviewed_rows(
-        conn,
-        worksite,
-        &rows,
-        reviewed.as_deref(),
-        id_source,
-    )?))
-}
-
-/// Replaces one Worker from a full request body: decodes it against the Worksite's
-/// Attribute definitions, then updates.
-pub fn update_worker_from_payload(
-    conn: &Connection,
-    worksite: Option<&Worksite>,
-    worker_id: &str,
-    payload: &Value,
-) -> Result<PayloadOutcome<WorkerUpdateResult>> {
-    let attributes = get_worker_attributes(conn, &worksite.cloned())?;
-    let definition_values = attribute_definition_values(&attributes)?;
-
-    let update = match decode_worker_update(payload, &definition_values) {
-        WorkerUpdateDecode::Ok { update } => update,
-        WorkerUpdateDecode::Invalid { message } => {
-            return Ok(PayloadOutcome::Invalid { message });
-        }
-    };
-    let update: WorkerUpdate = serde_json::from_value(update)?;
-
-    Ok(PayloadOutcome::Done(update_worker(
-        conn,
-        worksite,
-        worker_id,
-        &update,
-        &attributes,
-    )?))
-}
-
-/// What a Worker patch did, whichever field it changed.
-#[derive(Debug, Clone, PartialEq)]
-pub enum WorkerPatchOutcome {
-    Updated {
-        worker: Box<Worker>,
-    },
-    AssessmentSaved {
-        worker: Box<Worker>,
-        previous: String,
-    },
-    /// The stored Assessment is not the one the request expected. Nothing was written.
-    AssessmentChanged,
-    NotFound,
-    /// An Agitation or Language id the Worksite does not have.
-    InvalidVocabulary {
-        message: String,
-    },
-    /// Relationship patches: the other id is this Worker, or not a Worker of this Worksite.
-    InvalidOtherWorker,
-    AlreadyRelated,
-    NotRelated,
-}
-
-impl From<Option<Worker>> for WorkerPatchOutcome {
-    fn from(worker: Option<Worker>) -> Self {
-        match worker {
-            Some(worker) => Self::Updated {
-                worker: Box::new(worker),
-            },
-            None => Self::NotFound,
-        }
-    }
-}
-
-impl From<WorkerEditResult> for WorkerPatchOutcome {
-    fn from(result: WorkerEditResult) -> Self {
-        match result {
-            WorkerEditResult::Saved { before, after } => Self::AssessmentSaved {
-                worker: after,
-                previous: before.assessment,
-            },
-            WorkerEditResult::NotFound => Self::NotFound,
-            WorkerEditResult::Changed => Self::AssessmentChanged,
-        }
-    }
-}
-
-/// A text edit answers with the Worker alone.
-fn text_outcome(result: WorkerEditResult) -> WorkerPatchOutcome {
-    match result {
-        WorkerEditResult::Saved { after, .. } => WorkerPatchOutcome::Updated { worker: after },
-        other => other.into(),
-    }
-}
-
-impl From<WorkerAgitationResult> for WorkerPatchOutcome {
-    fn from(result: WorkerAgitationResult) -> Self {
-        match result {
-            WorkerAgitationResult::Updated { worker } => Self::Updated { worker },
-            WorkerAgitationResult::NotFound => Self::NotFound,
-            WorkerAgitationResult::InvalidAgitations { message } => {
-                Self::InvalidVocabulary { message }
-            }
-        }
-    }
-}
-
-impl From<WorkerLanguageResult> for WorkerPatchOutcome {
-    fn from(result: WorkerLanguageResult) -> Self {
-        match result {
-            WorkerLanguageResult::Updated { worker } => Self::Updated { worker },
-            WorkerLanguageResult::NotFound => Self::NotFound,
-            WorkerLanguageResult::InvalidLanguages { message } => {
-                Self::InvalidVocabulary { message }
-            }
-        }
-    }
-}
-
-impl From<WorkerRelationshipResult> for WorkerPatchOutcome {
-    fn from(result: WorkerRelationshipResult) -> Self {
-        match result {
-            WorkerRelationshipResult::Updated { worker } => Self::Updated { worker },
-            WorkerRelationshipResult::NotFound => Self::NotFound,
-            WorkerRelationshipResult::InvalidOtherWorker => Self::InvalidOtherWorker,
-            WorkerRelationshipResult::AlreadyRelated => Self::AlreadyRelated,
-            WorkerRelationshipResult::NotRelated => Self::NotRelated,
-        }
-    }
-}
-
-/// `dispatchWorkerPatch`: decodes a patch body against the Worksite's Attribute
-/// definitions and applies the one change it names.
-pub fn patch_worker_from_payload(
-    conn: &Connection,
-    worksite: Option<&Worksite>,
-    worker_id: &str,
-    payload: &Value,
-    id_source: &impl IdSource,
-) -> Result<PayloadOutcome<WorkerPatchOutcome>> {
-    let attributes = get_worker_attributes(conn, &worksite.cloned())?;
-    let definition_values = attribute_definition_values(&attributes)?;
-
-    let patch = match decode_worker_patch(payload, &definition_values) {
-        WorkerPatchDecode::Ok { patch } => patch,
-        WorkerPatchDecode::Invalid { message } => {
-            return Ok(PayloadOutcome::Invalid { message });
-        }
-    };
-
-    let outcome: WorkerPatchOutcome = match patch {
-        WorkerPatch::Assessment { value, expected } => match worksite {
-            Some(worksite) => {
-                let edit = WorkerEdit::Assessment { value, expected };
-                edit_worker(conn, worksite, worker_id, &edit)?.into()
-            }
-            None => WorkerPatchOutcome::NotFound,
-        },
-        WorkerPatch::Agitations { value } => {
-            update_worker_agitations(conn, worksite, worker_id, &value)?.into()
-        }
-        WorkerPatch::Agitation { action, value } => match action {
-            WorkerAgitationAction::Assign => {
-                assign_worker_agitation(conn, worksite, worker_id, &value)?
-            }
-            WorkerAgitationAction::Unassign => {
-                unassign_worker_agitation(conn, worksite, worker_id, &value)?
-            }
-        }
-        .into(),
-        WorkerPatch::Languages { value } => {
-            update_worker_languages(conn, worksite, worker_id, &value)?.into()
-        }
-        WorkerPatch::Text { field, value } => match worksite {
-            Some(worksite) => {
-                let edit = WorkerEdit::Text { field, value };
-                text_outcome(edit_worker(conn, worksite, worker_id, &edit)?)
-            }
-            None => WorkerPatchOutcome::NotFound,
-        },
-        WorkerPatch::Note { action, value } => {
-            // The decode proved each action's payload carries its own keys.
-            match action {
-                WorkerNoteAction::Add => add_worker_note(
-                    conn,
-                    worksite,
-                    worker_id,
-                    value
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                    id_source,
-                )?,
-                WorkerNoteAction::Edit => edit_worker_note(conn, worksite, worker_id, &value)?,
-                WorkerNoteAction::Delete => delete_worker_note(
-                    conn,
-                    worksite,
-                    worker_id,
-                    value.get("id").and_then(Value::as_str).unwrap_or_default(),
-                )?,
-            }
-            .into()
-        }
-        WorkerPatch::Relationship { action, value } => match action {
-            WorkerRelationshipAction::Add => {
-                add_worker_relationship(conn, worksite, worker_id, &value)?
-            }
-            WorkerRelationshipAction::Remove => {
-                remove_worker_relationship(conn, worksite, worker_id, &value)?
-            }
-        }
-        .into(),
-        // The patch decode already proved the attribute exists and the value fits it, so
-        // this call's two `Err`s are unreachable here and would answer 500 if they ever were.
-        WorkerPatch::Attribute {
-            attribute_id,
-            value,
-        } => update_worker_attribute(conn, worksite, worker_id, &attribute_id, &value)?.into(),
-    };
-
-    Ok(PayloadOutcome::Done(outcome))
 }
 
 #[cfg(test)]

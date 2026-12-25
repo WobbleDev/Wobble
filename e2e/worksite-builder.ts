@@ -1,6 +1,7 @@
 import type { APIRequestContext } from '@playwright/test';
 import { expect, testId } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
+import { call } from './calls.ts';
 
 /**
  * Builds a Worksite through the Attribute value wire mapping: Attributes are defined with
@@ -34,7 +35,7 @@ export type WorksiteWorkerSeed = {
  * holds many, while a preview's reset on a fresh backend must give back the same ids.
  */
 export async function worksiteScopedId(request: APIRequestContext, name: string): Promise<string> {
-	const reply = await request.get('/api/worksite');
+	const reply = await call(request, 'loadDataset');
 	const { worksite } = (await reply.json()) as { worksite: { id: string } };
 	return `${name}-${worksite.id}`;
 }
@@ -45,11 +46,11 @@ export async function addAttributes(
 	definitions: AttributeSeed[]
 ): Promise<string[]> {
 	const ids = definitions.map((definition) => definition.id ?? testId());
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions(
-			definitions.map((definition, index) => ({ ...definition, id: ids[index] }))
-		)
-	});
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions(definitions.map((definition, index) => ({ ...definition, id: ids[index] })))
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 	return ids;
 }
@@ -61,18 +62,16 @@ export async function addWorkers(
 ): Promise<string[]> {
 	const ids: string[] = [];
 	for (const seed of seeds) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: seed.name,
-				email: seed.email ?? '',
-				phone: seed.phone ?? '',
-				assessment: seed.assessment ?? 'Unassessed',
-				attributes: wireWorkerAttributes(seed.attributes ?? {}),
-				agitations: seed.agitations ?? [],
-				languages: seed.languages ?? [],
-				relationships: seed.relationships ?? [],
-				notes: seed.notes ?? []
-			}
+		const created = await call(request, 'createWorker', {
+			name: seed.name,
+			email: seed.email ?? '',
+			phone: seed.phone ?? '',
+			assessment: seed.assessment ?? 'Unassessed',
+			attributes: wireWorkerAttributes(seed.attributes ?? {}),
+			agitations: seed.agitations ?? [],
+			languages: seed.languages ?? [],
+			relationships: seed.relationships ?? [],
+			notes: seed.notes ?? []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		ids.push(((await created.json()) as { worker: { id: string } }).worker.id);
@@ -87,7 +86,7 @@ export async function addAgitations(
 ): Promise<string[]> {
 	const ids: string[] = [];
 	for (const text of names) {
-		const created = await request.post('/api/agitations', { data: { text } });
+		const created = await call(request, 'addAgitation', { text });
 		expect(created.ok(), await created.text()).toBeTruthy();
 		ids.push(((await created.json()) as { agitation: { id: string } }).agitation.id);
 	}
@@ -98,7 +97,7 @@ export async function addAgitations(
 export async function addLanguages(request: APIRequestContext, names: string[]): Promise<string[]> {
 	const ids: string[] = [];
 	for (const name of names) {
-		const created = await request.post('/api/languages', { data: { name } });
+		const created = await call(request, 'addLanguage', { name });
 		expect(created.ok(), await created.text()).toBeTruthy();
 		ids.push(((await created.json()) as { language: { id: string } }).language.id);
 	}

@@ -1,250 +1,225 @@
-//! The Configuration preview route: the read-only impact of a proposed Save all.
+//! The Configuration preview actions: what a proposed Save all would change, and the light
+//! Abbreviation suggestions behind the Configuration editor. Both are a `change`, though they
+//! write nothing, so that a Worksite that is gone is refused; a `read` would fall back to the
+//! first one.
 
-use serde::Serialize;
-use serde_json::Value;
+use serde::Deserialize;
 
+use crate::actions::{Answer, Ctx, Failure};
+use crate::attribute_migration::WorkerAttributeDefinition;
 use crate::configuration_preview::{
-    preview_configuration, suggest_abbreviations, ConfigurationPreviewProposal,
-    ProposedSharedValue, SuggestedAbbreviation,
+    preview_configuration, suggest_abbreviations, ConfigurationPreview,
+    ConfigurationPreviewProposal, ProposedSharedValue, SuggestedAbbreviation,
 };
-use crate::db::Db;
-use crate::error::Result;
-use crate::handle::{Request, Response};
-use crate::request_worksite::{
-    no_active_worksite_response, request_locale, resolve_request_worksite,
-};
-use crate::router::{coded_message_response, json_response, read_payload};
-use crate::schema::Worksite;
-use crate::serialization::{
-    diagnose_attribute_hierarchy, is_agitation_list, is_language_list,
-    is_worker_attribute_configuration,
-};
+use crate::handlers::attributes::checked_definitions;
+use crate::handlers::vocabulary::{AgitationWrite, LanguageWrite};
+use crate::serialization::{is_agitation_list, is_language_list};
 
-/// Every refused body answers this one structured validation error. The code is the
-/// stable handle the client maps to its own copy (ADR-0024); the message is diagnostic.
-const INVALID_PREVIEW_CODE: &str = "invalid_configuration_preview";
-const INVALID_PREVIEW_MESSAGE: &str =
-    "Request must contain valid proposed attributes, agitations, and languages.";
-
-/// `POST /api/configuration/preview`. Scoped by the normal Active Worksite header, it
-/// validates all three proposed sets, reconciles the Attributes through the same planner
-/// and the shared sets through the same assignment rules the save uses, and writes
-/// nothing. A missing set is a validation error rather than an instruction to delete that
-/// set.
-pub(crate) fn post_configuration_preview(db: &Db, request: &Request) -> Result<Response> {
-    let (active, proposal) = match read_proposal(db, request)? {
-        Ok(read) => read,
-        Err(response) => return Ok(response),
-    };
-
-    let preview =
-        match preview_configuration(request_locale(request), db.conn(), &active, &proposal) {
-            Ok(preview) => preview,
-            Err(error) => match coded_configuration_refusal(&error) {
-                Some(response) => return Ok(response),
-                None => return Err(error),
-            },
-        };
-
-    Ok(json_response(200, serde_json::to_value(preview)?))
-}
-
-/// The `POST /api/configuration/abbreviations` success body: the Abbreviation each surviving
-/// proposed value would be stored with.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+/// The three proposed sets, as the saves would send them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-struct AbbreviationsReply {
-    abbreviations: Vec<SuggestedAbbreviation>,
+pub(crate) struct ConfigurationProposal {
+    attributes: Vec<WorkerAttributeDefinition>,
+    agitations: Vec<AgitationWrite>,
+    languages: Vec<LanguageWrite>,
 }
 
-/// `POST /api/configuration/abbreviations`: the same proposed Save as the preview, answered
-/// with only the Abbreviation each surviving value would be stored with (ADR 0046). It is the
-/// light read behind the Abbreviation fields, so editing never computes impacts. Writes nothing.
-pub(crate) fn post_configuration_abbreviations(db: &Db, request: &Request) -> Result<Response> {
-    let (active, proposal) = match read_proposal(db, request)? {
-        Ok(read) => read,
-        Err(response) => return Ok(response),
-    };
-
-    let abbreviations =
-        suggest_abbreviations(request_locale(request), db.conn(), &active, &proposal)?;
-    Ok(json_response(
-        200,
-        serde_json::to_value(AbbreviationsReply { abbreviations })?,
-    ))
+/// Validates all three proposed sets, reconciles the Attributes through the same planner
+/// and the shared sets through the same assignment rules the save uses, and writes nothing.
+pub(crate) fn preview_configuration_action(
+    ctx: &Ctx,
+    input: ConfigurationProposal,
+) -> Answer<ConfigurationPreview> {
+    let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    let proposal = checked_proposal(input)?;
+    Ok(preview_configuration(
+        &ctx.locale,
+        conn,
+        worksite,
+        &proposal,
+    )?)
 }
 
-/// The Active Worksite and the proposed sets of a preview-shaped request, or the response
-/// that refuses it. The Worksite resolves before the body is read.
-fn read_proposal(
-    db: &Db,
-    request: &Request,
-) -> Result<std::result::Result<(Worksite, ConfigurationPreviewProposal), Response>> {
-    let Some(active) = resolve_request_worksite(db.conn(), request)? else {
-        return Ok(Err(no_active_worksite_response()));
-    };
+/// The same proposed Save as the preview, answered with only the Abbreviation each surviving
+/// value would be stored with (ADR 0046), so editing never computes impacts.
+pub(crate) fn suggest_abbreviations_action(
+    ctx: &Ctx,
+    input: ConfigurationProposal,
+) -> Answer<Vec<SuggestedAbbreviation>> {
+    let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    let proposal = checked_proposal(input)?;
+    Ok(suggest_abbreviations(
+        &ctx.locale,
+        conn,
+        worksite,
+        &proposal,
+    )?)
+}
 
-    // The existing request boundary reads the body; a malformed one is its usual 400.
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(Err(response)),
-    };
+fn invalid_preview() -> Failure {
+    Failure::new(
+        "invalid_configuration_preview",
+        "Request must contain valid proposed attributes, agitations, and languages.",
+    )
+}
 
-    let Some(object) = payload.as_object() else {
-        return Ok(Err(invalid_preview()));
-    };
-    let (Some(attributes), Some(agitations), Some(languages)) = (
-        object.get("attributes"),
-        object.get("agitations"),
-        object.get("languages"),
-    ) else {
-        return Ok(Err(invalid_preview()));
-    };
-    if !is_worker_attribute_configuration(attributes) {
-        return Ok(Err(match diagnose_attribute_hierarchy(attributes) {
-            Some(diagnosis) => coded_message_response(400, diagnosis.code, &diagnosis.message),
-            None => invalid_preview(),
-        }));
+fn checked_proposal(input: ConfigurationProposal) -> Answer<ConfigurationPreviewProposal> {
+    let attributes = checked_definitions(input.attributes, invalid_preview)?;
+    let agitations = serde_json::to_value(&input.agitations).map_err(crate::Error::from)?;
+    let languages = serde_json::to_value(&input.languages).map_err(crate::Error::from)?;
+    if !is_agitation_list(&agitations) || !is_language_list(&languages) {
+        return Err(invalid_preview());
     }
-    if !is_agitation_list(agitations) || !is_language_list(languages) {
-        return Ok(Err(invalid_preview()));
-    }
-
-    let proposal = ConfigurationPreviewProposal {
-        attributes: crate::handlers::attributes::decode_attribute_definitions(attributes),
-        agitations: proposed_shared_values(agitations, "text"),
-        languages: proposed_shared_values(languages, "name"),
+    let shared = |id, label: String, merged_into| ProposedSharedValue {
+        id,
+        label: label.trim().to_owned(),
+        merged_into,
     };
-    Ok(Ok((active, proposal)))
-}
-
-/// A Configuration change the request boundary can explain to the organizer answers a
-/// coded 400 instead of a generic failure. This is the one mapping both the preview and
-/// the Save use; an uncoded error is a real failure and stays one.
-pub(crate) fn coded_configuration_refusal(error: &crate::Error) -> Option<Response> {
-    let code = error.code()?;
-    let status = match code {
-        "configuration_answer_has_children" | "configuration_merge_invalid" => 400,
-        // A definition change the envelope cannot prove needs explicit resolutions; the
-        // legacy array Save answers the same stable code as the resolution-aware Save.
-        "configuration_resolution_required" => 409,
-        _ => return None,
-    };
-    Some(crate::router::coded_message_response(
-        status,
-        code,
-        &error.to_string(),
-    ))
-}
-
-fn invalid_preview() -> Response {
-    coded_message_response(400, INVALID_PREVIEW_CODE, INVALID_PREVIEW_MESSAGE)
-}
-
-/// The proposed shared values with their merge markers. The shape guard already proved
-/// every field; the fallbacks only keep this total.
-fn proposed_shared_values(payload: &Value, label_key: &str) -> Vec<ProposedSharedValue> {
-    payload
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .map(|entry| ProposedSharedValue {
-            id: entry
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            label: entry
-                .get(label_key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .trim()
-                .to_owned(),
-            merged_into: entry
-                .get("mergedInto")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        })
-        .collect()
+    Ok(ConfigurationPreviewProposal {
+        attributes,
+        agitations: input
+            .agitations
+            .into_iter()
+            .map(|write| shared(write.id, write.text, write.merged_into))
+            .collect(),
+        languages: input
+            .languages
+            .into_iter()
+            .map(|write| shared(write.id, write.name, write.merged_into))
+            .collect(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::actions::{call, Call, Reply};
     use crate::attribute_persistence::get_worker_attributes;
-    use crate::router::dispatch;
-    use crate::test_support::{first_worksite, request, seeded};
-    use crate::worksite_persistence::delete_worksite;
-    use serde_json::json;
+    use crate::test_support::{first_worksite, seeded};
+    use crate::worksite_persistence::{create_worksite, delete_worksite, resolve_active_worksite};
+    use serde_json::{json, Value};
+
+    fn run(
+        db: &crate::db::Db,
+        ids: &dyn crate::id::IdSource,
+        action: &str,
+        worksite: Option<&str>,
+        locale: Option<&str>,
+        input: Value,
+    ) -> Reply {
+        call(
+            db,
+            Call {
+                action: action.to_owned(),
+                input,
+                worksite: worksite.map(str::to_owned),
+                locale: locale.map(str::to_owned),
+            },
+            ids,
+        )
+    }
 
     #[test]
-    fn a_preview_resolves_the_active_worksite_before_it_reads_the_body() {
+    fn a_preview_refuses_when_there_is_no_active_worksite() {
         let (db, ids) = seeded();
         delete_worksite(db.conn(), &first_worksite(&db)).unwrap();
 
-        let malformed = Request {
-            method: "POST".to_owned(),
-            path: "/api/configuration/preview".to_owned(),
-            query: String::new(),
-            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-            body: Some("{not json".to_owned()),
-        };
-
-        let response = dispatch(&db, &malformed, &ids);
-        assert_eq!(response.status, 409);
-        assert_eq!(
-            response.body,
-            json!({ "message": "There is no Active Worksite." })
-        );
-    }
-
-    #[test]
-    fn a_malformed_body_keeps_the_shared_json_400() {
-        let (db, ids) = seeded();
-        let malformed = Request {
-            method: "POST".to_owned(),
-            path: "/api/configuration/preview".to_owned(),
-            query: String::new(),
-            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-            body: Some("{not json".to_owned()),
-        };
-
-        let response = dispatch(&db, &malformed, &ids);
-        assert_eq!(response.status, 400);
-        assert_eq!(
-            response.body,
-            json!({ "message": "Request body must contain valid JSON." })
-        );
-    }
-
-    #[test]
-    fn the_preview_route_writes_nothing_for_an_unchanged_proposal() {
-        let (db, ids) = seeded();
-        let attributes = get_worker_attributes(
-            db.conn(),
-            &crate::worksite_persistence::resolve_active_worksite(db.conn(), None).unwrap(),
-        )
-        .unwrap();
-
-        let response = dispatch(
+        let reply = run(
             &db,
-            &request(
-                "POST",
-                "/api/configuration/preview",
-                Some(json!({
-                    "attributes": serde_json::to_value(&attributes).unwrap(),
+            &ids,
+            "previewConfiguration",
+            None,
+            None,
+            json!({
+                "attributes": [],
+                "agitations": [],
+                "languages": []
+            }),
+        );
+        match reply {
+            Reply::Failed(failure) => {
+                assert_eq!(failure.code, "no_active_worksite");
+                assert_eq!(failure.message, "There is no Active Worksite.");
+            }
+            Reply::Done { value, .. } => panic!("expected failure, got {value}"),
+        }
+    }
+
+    #[test]
+    fn preview_and_suggestions_refuse_a_gone_worksite_instead_of_falling_back() {
+        let (db, ids) = seeded();
+        let second = create_worksite(db.conn(), &ids).unwrap();
+        delete_worksite(db.conn(), &second.id).unwrap();
+
+        for action in ["previewConfiguration", "suggestAbbreviations"] {
+            let reply = run(
+                &db,
+                &ids,
+                action,
+                Some(&second.id),
+                None,
+                json!({
+                    "attributes": [],
                     "agitations": [],
                     "languages": []
-                })),
-            ),
+                }),
+            );
+            match reply {
+                Reply::Failed(failure) => {
+                    assert_eq!(failure.code, "no_active_worksite", "{action}");
+                    assert_eq!(failure.message, "There is no Active Worksite.", "{action}");
+                }
+                Reply::Done { value, .. } => panic!("{action} expected failure, got {value}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_malformed_proposal_is_refused_with_invalid_input() {
+        let (db, ids) = seeded();
+        let reply = run(
+            &db,
             &ids,
+            "previewConfiguration",
+            None,
+            None,
+            json!({ "attributes": [] }),
+        );
+        match reply {
+            Reply::Failed(failure) => assert_eq!(failure.code, "invalid_input"),
+            Reply::Done { value, .. } => panic!("expected failure, got {value}"),
+        }
+    }
+
+    #[test]
+    fn the_preview_action_writes_nothing_for_an_unchanged_proposal() {
+        let (db, ids) = seeded();
+        let worksite = resolve_active_worksite(db.conn(), None).unwrap();
+        let attributes = get_worker_attributes(db.conn(), &worksite).unwrap();
+        let before = db.conn().total_changes();
+
+        let reply = run(
+            &db,
+            &ids,
+            "previewConfiguration",
+            worksite.as_ref().map(|w| w.id.as_str()),
+            None,
+            json!({
+                "attributes": serde_json::to_value(&attributes).unwrap(),
+                "agitations": [],
+                "languages": []
+            }),
         );
 
-        assert_eq!(response.status, 200, "{:?}", response.body);
-        assert_eq!(response.body["changes"], json!([]));
-        assert_eq!(response.body["totals"]["affectedWorkers"], json!(0));
+        match reply {
+            Reply::Done { value, edit } => {
+                assert_eq!(edit, None);
+                assert_eq!(value["changes"], json!([]));
+                assert_eq!(value["totals"]["affectedWorkers"], json!(0));
+            }
+            Reply::Failed(failure) => panic!("unexpected failure: {failure:?}"),
+        }
+        assert_eq!(db.conn().total_changes(), before);
     }
 
     #[test]
@@ -257,24 +232,55 @@ mod tests {
         }
 
         let (db, _ids) = seeded();
-        let worksite =
-            crate::worksite_persistence::resolve_active_worksite(db.conn(), None).unwrap();
+        let worksite = resolve_active_worksite(db.conn(), None).unwrap();
         let attributes = get_worker_attributes(db.conn(), &worksite).unwrap();
 
-        let response = dispatch(
+        let reply = run(
             &db,
-            &request(
-                "POST",
-                "/api/configuration/preview",
-                Some(json!({
-                    "attributes": serde_json::to_value(&attributes).unwrap(),
-                    "agitations": [],
-                    "languages": []
-                })),
-            ),
             &PanicIds,
+            "previewConfiguration",
+            worksite.as_ref().map(|w| w.id.as_str()),
+            None,
+            json!({
+                "attributes": serde_json::to_value(&attributes).unwrap(),
+                "agitations": [],
+                "languages": []
+            }),
         );
 
-        assert_eq!(response.status, 200, "{:?}", response.body);
+        assert!(matches!(reply, Reply::Done { edit: None, .. }));
+    }
+
+    #[test]
+    fn a_suggestion_a_preview_and_a_save_abbreviate_in_the_language_of_the_call() {
+        for (locale, form) in [("en", "Departame…"), ("es", "Depto.")] {
+            let (db, ids) = seeded();
+            let mut input = json!({
+                "attributes": [{
+                    "id": "dept",
+                    "name": "Department",
+                    "kind": "category",
+                    "options": [{ "id": "a", "value": "Departamento" }]
+                }],
+                "agitations": [],
+                "languages": []
+            });
+            let answer = |action, input| match run(&db, &ids, action, None, Some(locale), input) {
+                Reply::Done { value, .. } => value,
+                Reply::Failed(failure) => panic!("{action}: {failure:?}"),
+            };
+
+            let suggested = answer("suggestAbbreviations", input.clone());
+            assert_eq!(suggested[0]["abbreviation"], form);
+            let preview = answer("previewConfiguration", input.clone());
+            assert_eq!(preview["abbreviations"][0]["abbreviation"], form);
+            let save = json!({
+                "attributes": input["attributes"].take(),
+                "base": preview["base"],
+                "resolutions": {}
+            });
+            let saved = answer("saveConfiguration", save);
+            assert_eq!(saved[0]["options"][0]["abbreviation"], form);
+        }
     }
 }

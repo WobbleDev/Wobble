@@ -3,10 +3,12 @@
 use rusqlite::Connection;
 
 use crate::common::temp_db_path;
+use serde_json::Value;
 use wobble_core::abbreviation_lists::REVISION;
 use wobble_core::abbreviation_revision::revision_key;
+use wobble_core::actions::{Call, Reply};
 use wobble_core::db::{self, Db};
-use wobble_core::handle::{App, Request};
+use wobble_core::handle::App;
 use wobble_core::id::{counter_id, CounterId};
 use wobble_core::schema;
 
@@ -234,7 +236,7 @@ fn non_v12_is_refused_with_the_node_message() {
 }
 
 #[test]
-fn non_v12_handle_returns_500_for_every_request() {
+fn an_unsupported_database_refuses_every_action() {
     let path = temp_db_path("non-v12.sqlite");
     let _ = std::fs::remove_file(&path);
     {
@@ -247,28 +249,19 @@ fn non_v12_handle_returns_500_for_every_request() {
     }
 
     let app = App::open_legacy_fixture(&path);
-    for (method, path) in [
-        ("GET", "/api/settings"),
-        ("GET", "/api/worksite"),
-        ("GET", "/api/dataset"),
-        ("POST", "/api/workers"),
-    ] {
-        let response = app.handle(
-            &Request {
-                method: method.to_owned(),
-                path: path.to_owned(),
-                query: String::new(),
-                headers: vec![],
-                body: None,
-            },
-            &CounterId::new(),
-        );
-        assert_eq!(response.status, 500, "{method} {path}");
-        let message = response.body["message"].as_str().unwrap_or("");
-        assert!(message.contains('3'), "{method} {path}: {message}");
+    for action in ["readRuntime", "countWorkers", "loadDataset", "createView"] {
+        let call = Call {
+            action: action.to_owned(),
+            input: Value::Null,
+            worksite: None,
+            locale: None,
+        };
+        let Reply::Failed(failure) = app.call(call, &CounterId::new()) else {
+            panic!("{action} answered");
+        };
         assert!(
-            message.contains("unsupported"),
-            "{method} {path}: {message}"
+            failure.message.contains('3') && failure.message.contains("unsupported"),
+            "{action}: {failure:?}"
         );
     }
 

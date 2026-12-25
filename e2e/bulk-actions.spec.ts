@@ -1,9 +1,10 @@
 import { expect, test } from './fixtures.ts';
-import { workerUpdateFrom } from './api.ts';
+import { observeWrites, workerUpdateFrom } from './api.ts';
 import { openWorkers } from './pages.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { openWorkersTable } from './workers-table-page.ts';
+import { call } from './calls.ts';
 
 /** The Workers table's checkbox for one Worker, by the name its label carries. */
 function checkbox(page: Page, name: string) {
@@ -17,7 +18,11 @@ function cell(page: Page, column: string, workerName: string) {
 
 /** Adds contacts through the same bulk import endpoint the app uses. */
 async function seedContacts(request: APIRequestContext, names: string[]): Promise<void> {
-	const created = await request.post('/api/workers', { data: names.map((name) => ({ name })) });
+	const created = await call(
+		request,
+		'importWorkers',
+		names.map((name) => ({ name }))
+	);
 	expect(created.ok(), await created.text()).toBeTruthy();
 }
 
@@ -253,7 +258,10 @@ test('a Multi-Select value is added, removed and cleared across the selection, w
 	await expect(cell(page, 'shifts', 'Ada Lovelace')).toHaveAccessibleName(/Brunch/);
 });
 
-test('bulk Delete removes the selection and offers no Undo', async ({ page, request }) => {
+test('bulk Delete removes the selection, and one Undo brings it back', async ({
+	page,
+	request
+}) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
 
 	const bar = page.getByTestId('bulk-bar');
@@ -265,24 +273,26 @@ test('bulk Delete removes the selection and offers no Undo', async ({ page, requ
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toHaveAccessibleName('Delete 2 workers?');
 	await expect(dialog).toContainText('their saved Relationships');
-	await expect(dialog).toContainText('This cannot be undone');
 	await dialog.getByRole('button', { name: 'Delete' }).click();
 
 	await expect(page.getByText('2 workers deleted')).toBeVisible();
 	await expect(page.getByRole('row').filter({ hasText: 'Ada Lovelace' })).toHaveCount(0);
 	await expect(page.getByRole('row').filter({ hasText: 'Grace Hopper' })).toHaveCount(0);
 
-	// The records are gone from the core, and nothing offers to put them back.
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	// The records are gone from the core.
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { name: string }[];
 	};
 	const names = dataset.workers.map((worker) => worker.name);
 	expect(names).not.toContain('Ada Lovelace');
 	expect(names).not.toContain('Grace Hopper');
 
-	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 	// The selection went with the records it held.
 	await expect(bar).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('row').filter({ hasText: 'Ada Lovelace' })).toHaveCount(1);
+	await expect(page.getByRole('row').filter({ hasText: 'Grace Hopper' })).toHaveCount(1);
 });
 
 test('bulk Delete removes the Relationships that pointed at the deleted Workers', async ({
@@ -305,7 +315,7 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	};
 
 	const workers = async () => {
-		const body = (await (await request.get('/api/dataset')).json()) as {
+		const body = (await (await call(request, 'loadDataset')).json()) as {
 			workers: DatasetWorker[];
 		};
 		return body.workers;
@@ -319,9 +329,7 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	// Ada and Grace point at each other and at a Worker who survives the deletion.
 	const relate = async (worker: DatasetWorker, relationships: string[]) => {
 		const fields = workerUpdateFrom(worker);
-		const put = await request.put(`/api/workers/${worker.id}`, {
-			data: { ...fields, relationships }
-		});
+		const put = await call(request, 'saveWorker', { ...fields, relationships }, { id: worker.id });
 		expect(put.ok(), await put.text()).toBeTruthy();
 	};
 	await relate(ada, [grace.id, katherine.id]);
@@ -347,62 +355,37 @@ test('bulk Delete removes the Relationships that pointed at the deleted Workers'
 	);
 });
 
-test('a batch that fails part-way reloads, counts what saved and undoes only that', async ({
-	page,
-	request
-}) => {
+test('a refused bulk change saves nothing for anyone and says so', async ({ page, request }) => {
 	await openWorkersTable(page, request, { viewport: { width: 1440, height: 900 } });
-
-	// The second PATCH is refused; everything else reaches the core.
-	let patches = 0;
-	await page.route('**/api/workers/*', async (route) => {
-		if (route.request().method() !== 'PATCH') return route.continue();
-		patches += 1;
-		if (patches === 2) {
-			return route.fulfill({
-				status: 500,
-				contentType: 'application/json',
-				body: JSON.stringify({ message: 'Injected failure' })
-			});
-		}
-		return route.continue();
-	});
+	const workers = async () => {
+		const dataset = (await (await call(request, 'loadDataset')).json()) as {
+			workers: { id: string; name: string; assessment: string }[];
+		};
+		return dataset.workers;
+	};
+	const sent = observeWrites(page);
 
 	const bar = page.getByTestId('bulk-bar');
 	await checkbox(page, 'Ada Lovelace').check();
 	await checkbox(page, 'Grace Hopper').check();
+	// Grace is deleted behind the page, so the core refuses their entry, after Ada's.
+	const grace = (await workers()).find((worker) => worker.name === 'Grace Hopper')!;
+	expect((await call(request, 'deleteWorker', undefined, { id: grace.id })).ok()).toBeTruthy();
 
 	await bar.getByRole('button', { name: 'Edit', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Set Assessment' }).click();
 	await page.getByRole('menuitem', { name: 'Leader' }).click();
 
-	// The count is explicit and the endpoint's own failure stays visible.
-	await expect(page.getByText('Saved Assessment for 1 of 2 workers')).toBeVisible();
-	await expect(page.getByRole('alert')).toContainText('Some changes could not be saved.');
-
-	// The Workers table shows what the core holds, not what the batch hoped for.
-	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Leader');
-	await expect(cell(page, 'assessment', 'Grace Hopper')).toHaveText('Supporter');
-
-	const storedAssessment = async (name: string) => {
-		const dataset = (await (await request.get('/api/dataset')).json()) as {
-			workers: { name: string; assessment: string }[];
-		};
-		return dataset.workers.find((worker) => worker.name === name)?.assessment;
-	};
-
-	expect(await storedAssessment('Ada Lovelace')).toBe('Leader');
-	expect(await storedAssessment('Grace Hopper')).toBe('Supporter');
-
-	await page.getByRole('button', { name: 'Undo' }).click();
-
-	// Undo takes back the one update that saved, and only that one: the report
-	// becomes a restoration announcement and offers no further recovery.
-	await expect(page.getByText('Undone')).toBeVisible();
+	await expect(page.getByTestId('status-line')).toContainText(
+		'Could not set the assessment for 2 workers.'
+	);
+	await expect(page.getByRole('alert')).toContainText('Nothing was saved.');
 	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
 	await expect(cell(page, 'assessment', 'Ada Lovelace')).toHaveText('Supporter');
-	expect(await storedAssessment('Ada Lovelace')).toBe('Supporter');
-	expect(await storedAssessment('Grace Hopper')).toBe('Supporter');
+	expect((await workers()).find((worker) => worker.name === 'Ada Lovelace')?.assessment).toBe(
+		'Supporter'
+	);
+	expect(sent).toEqual(['changeWorkers']);
 });
 
 test('the record panel reads Notes, Relationships and Agitations in the rail and in the narrow sheet', async ({
@@ -450,23 +433,26 @@ test('the bar folds its actions into one menu below the Shell tier', async ({ pa
 
 /** Three contacts; Ada and Grace speak French, Katherine does not. */
 async function seedFrench(request: APIRequestContext) {
-	const created = await request.post('/api/languages', { data: { name: 'French' } });
+	const created = await call(request, 'addLanguage', { name: 'French' });
 	expect(created.ok(), await created.text()).toBeTruthy();
 	const frenchId = (await created.json()).language.id as string;
 	await seedContacts(request, ['Ada Lovelace', 'Grace Hopper', 'Katherine Johnson']);
 	const workers = await storedWorkers(request);
 	for (const name of ['Ada Lovelace', 'Grace Hopper']) {
 		const id = workers.find((worker) => worker.name === name)!.id;
-		const patched = await request.patch(`/api/workers/${id}`, {
-			data: { field: 'languages', value: [frenchId] }
-		});
+		const patched = await call(
+			request,
+			'editWorker',
+			{ field: 'languages', value: [frenchId] },
+			{ id }
+		);
 		expect(patched.ok(), await patched.text()).toBeTruthy();
 	}
 	return frenchId;
 }
 
 async function storedWorkers(request: APIRequestContext) {
-	const body = (await (await request.get('/api/dataset')).json()) as {
+	const body = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string; name: string; languages: string[] }[];
 	};
 	return body.workers;
@@ -690,7 +676,7 @@ test('Edit languages offers a search field only once the list is long', async ({
 	await page.keyboard.press('Escape');
 
 	for (const name of ['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Eee', 'Fff', 'Ggg', 'Hhh', 'Iii']) {
-		const created = await request.post('/api/languages', { data: { name: `Lang ${name}` } });
+		const created = await call(request, 'addLanguage', { name: `Lang ${name}` });
 		expect(created.ok(), await created.text()).toBeTruthy();
 	}
 	await page.reload();

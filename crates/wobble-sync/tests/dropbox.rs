@@ -13,7 +13,7 @@ use wobble_core::{
     db::{open_seeded, Db},
     id::RandomId,
     persistence::worksite::*,
-    sync::{capture::*, crypto::DeviceIdentity},
+    sync::{capture::*, crypto::*},
 };
 use wobble_sync::{
     oauth::{validate_browser_url, PendingOAuth},
@@ -144,6 +144,15 @@ fn unwrap_account(peer: &Peer, check: impl FnOnce(&DropboxAccount)) {
     .unwrap();
 }
 
+fn callback_port(redirect: &str) -> u16 {
+    let url = url::Url::parse(redirect).unwrap();
+    assert_eq!(
+        (url.host_str(), url.path()),
+        (Some("127.0.0.1"), "/callback")
+    );
+    url.port().unwrap()
+}
+
 #[tokio::test]
 async fn pkce_port_fallback_state_single_callback_and_refresh() {
     timeout(Duration::from_secs(10), async {
@@ -151,7 +160,9 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         let peer = Peer::new("a");
         let api = peer.api(&s);
         peer.with_db(|db| clear_dropbox_account(db.conn())).unwrap();
-        let _occupied = TcpListener::bind(("127.0.0.1", 53682)).await.unwrap();
+        // The other tests' servers and connections get any free port, on Linux this one too. Then
+        // it is occupied already.
+        let occupied = TcpListener::bind(("127.0.0.1", 53682)).await.ok();
         let oauth = PendingOAuth::bind("fixture").await.unwrap();
         let link = oauth.browser_url().unwrap();
         assert!(
@@ -162,21 +173,22 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
         assert_eq!(args["code_challenge_method"], "S256");
         assert_eq!(args["token_access_type"], "offline");
-        assert_eq!(args["redirect_uri"], "http://127.0.0.1:53683/callback");
+        let port = callback_port(&args["redirect_uri"]);
+        assert!(occupied.is_none() || port != 53682);
         s.state().challenge = args["code_challenge"].to_string();
         let receiver = api.clone();
         let task = tokio::spawn(async move { receiver.authorize(oauth).await });
-        assert!(get(53683, "/callback?code=valid&state=bad")
+        assert!(get(port, "/callback?code=valid&state=bad")
             .await
             .contains("400"));
         assert!(get(
-            53683,
+            port,
             &format!("/callback?code=valid&state={}", args["state"])
         )
         .await
         .contains("200"));
         task.await.unwrap().unwrap();
-        assert!(TcpStream::connect(("127.0.0.1", 53683)).await.is_err());
+        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
         unwrap_account(&peer, |account| {
             assert_eq!(account.account_id, "dbid:a");
             assert_eq!(account.email.as_deref(), Some("organizer@example.test"));
@@ -187,12 +199,13 @@ async fn pkce_port_fallback_state_single_callback_and_refresh() {
         let link = oauth.browser_url().unwrap();
         let url = url::Url::parse(&link).unwrap();
         let args: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+        let port = callback_port(&args["redirect_uri"]);
         s.state().challenge = args["code_challenge"].to_string();
         s.state().fail_account = true;
         let receiver = api.clone();
         let task = tokio::spawn(async move { receiver.authorize(oauth).await });
         assert!(get(
-            53683,
+            port,
             &format!("/callback?code=valid&state={}", args["state"])
         )
         .await
@@ -1087,4 +1100,240 @@ async fn audit_failed_enable() {
     ca.shutdown().await.unwrap();
     assert!(a.site().dropbox_shared_folder_id.is_none());
     a.api(&s).enable(&ws).await.unwrap();
+}
+
+impl Peer {
+    /// Publishes this device's waiting changes the way a newer Wobble would write them.
+    async fn deliver_as_newer(&self, s: &Server) {
+        let site = self.site();
+        for row in self.pending() {
+            let newer = self
+                .with_db(|db| {
+                    let ws = &site.worksite_id;
+                    let (epoch, id, key, registry) = load_current_epoch_material(db.conn(), ws)?;
+                    let (header, body, _) =
+                        DataEnvelope::open(&row.bytes, ws, epoch, &id, &key, &registry)?;
+                    mark_outbox_delivered(db.conn(), ws, &row.envelope_id)?;
+                    Ok(DataEnvelope::seal_as_version(
+                        SYNC_SCHEMA_VERSION + 1,
+                        header.kind,
+                        epoch,
+                        id,
+                        &key,
+                        &load_device_identity(db.conn())?.unwrap(),
+                        ws,
+                        body.parents,
+                        body.crdt_bytes,
+                    )?
+                    .1)
+                })
+                .unwrap();
+            self.api(s).publish(&site, &newer).await.unwrap();
+        }
+    }
+    /// [`Peer::site`] for use while the database is already locked.
+    fn site_id(&self, db: &Db) -> wobble_core::Result<String> {
+        Ok(list_synced_worksites(db.conn())?.remove(0).worksite_id)
+    }
+    /// What `syncStatus` tells the app.
+    fn status(&self) -> serde_json::Value {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| {
+            let reply = wobble_core::actions::call(
+                db,
+                wobble_core::actions::Call {
+                    action: "syncStatus".into(),
+                    input: serde_json::Value::Null,
+                    worksite: Some(ws),
+                    locale: None,
+                },
+                &RandomId,
+            );
+            match reply {
+                wobble_core::actions::Reply::Done { value, .. } => Ok(value),
+                other => panic!("syncStatus failed: {other:?}"),
+            }
+        })
+        .unwrap()
+    }
+    /// As many held envelopes as there is room for, from an epoch so far ahead that nothing
+    /// here ever tries to read them.
+    fn fill_the_hold(&self) {
+        let ws = self.site().worksite_id;
+        self.with_db(|db| {
+            db.conn().execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1024)
+                 INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                 SELECT ?1, randomblob(32), 999, x'00' FROM n",
+                [&ws],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    fn held(&self) -> i64 {
+        self.with_db(|db| {
+            Ok(db
+                .conn()
+                .query_row("SELECT count(*) FROM sync_pending_envelopes", [], |r| {
+                    r.get(0)
+                })?)
+        })
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        a.edit("Newer");
+        a.deliver_as_newer(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        // A saved cursor is past every file in the folder, the newer change included, so
+        // what was in it has to be stored here by now.
+        until(|| b.site().dropbox_cursor.is_some()).await;
+        assert_eq!(b.held(), 1, "the newer change was skipped for good");
+        assert_ne!(b.name(), "Newer");
+        assert_eq!(b.status()["needsUpdate"], true);
+        assert_eq!(b.status()["missingHistory"], false);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        a.edit("Held");
+        // As an older build would have left it: stored here, and never sent to the folder.
+        let row = a.pending().remove(0);
+        let epoch = b.site().epoch;
+        b.with_db(|db| {
+            db.conn().execute(
+                "INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                 VALUES(?1,?2,?3,?4)",
+                (&b.site_id(db)?, row.envelope_id, epoch as i64, &row.bytes),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        assert_eq!(b.name(), "Held");
+        assert_eq!(b.held(), 0);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_full_hold_leaves_the_page_unread_and_still_sends_this_devices_changes() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
+        // Set up while B's worker is stopped, so its next pass finds all of it.
+        let paused = cb.quiesce().await;
+        b.fill_the_hold();
+        a.edit("Newer");
+        a.deliver_as_newer(&s).await;
+        b.set_goal(23);
+        let cursor = b.site().dropbox_cursor;
+        paused.resume().unwrap();
+        until(|| {
+            b.with_db(|db| list_pending_outbox(db.conn(), &b.site_id(db)?, 1))
+                .unwrap()
+                .is_empty()
+        })
+        .await;
+        assert_eq!(b.site().dropbox_cursor, cursor);
+        assert_eq!(b.held(), 1024);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_full_hold_sends_even_when_the_same_page_calls_for_a_snapshot() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        let ws = a.ws();
+        a.api(&s).enable(&ws).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.site().dropbox_cursor.is_some() && b.site().epoch == a.site().epoch).await;
+        {
+            let _paused = cb.quiesce().await;
+            b.fill_the_hold();
+            b.set_goal(23);
+            // A change from a key branch B does not hold, which B answers by asking for a
+            // snapshot, and then a snapshot from a newer Wobble, which it has no room for.
+            let (fork, newer) = a
+                .with_db(|db| {
+                    let (epoch, id, key, registry) = load_current_epoch_material(db.conn(), &ws)?;
+                    let me = load_device_identity(db.conn())?.unwrap();
+                    let mut other = id;
+                    other[0] ^= 1;
+                    let fork = DataEnvelope::seal(
+                        DataEnvelopeKind::Delta,
+                        epoch,
+                        other,
+                        &key,
+                        &me,
+                        &ws,
+                        vec![],
+                        vec![],
+                    )?
+                    .1;
+                    let snapshot = seal_snapshot(db.conn(), &ws)?;
+                    let (header, body, _) =
+                        DataEnvelope::open(&snapshot, &ws, epoch, &id, &key, &registry)?;
+                    let newer = DataEnvelope::seal_as_version(
+                        SYNC_SCHEMA_VERSION + 1,
+                        header.kind,
+                        epoch,
+                        id,
+                        &key,
+                        &me,
+                        &ws,
+                        body.parents,
+                        body.crdt_bytes,
+                    )?
+                    .1;
+                    Ok((fork, newer))
+                })
+                .unwrap();
+            let mut state = s.state();
+            let folder = state.folders.get_mut("1").unwrap();
+            folder.inject(fork);
+            folder.inject(newer);
+        }
+        until(|| b.pending().is_empty()).await;
+        assert_eq!(b.held(), 1024);
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
 }

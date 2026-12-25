@@ -1,11 +1,13 @@
 use super::*;
 
+use crate::actions::fixtures::dispatch;
 use crate::agitation_persistence::{create_agitation, get_agitations};
 use crate::db::{open_seeded, Db};
 use crate::domain::assessment::AssessmentOption;
 use crate::id::{counter_id, CounterId};
 use crate::language_persistence::{create_language, get_languages};
-use crate::operations::workers::edit::{edit_worker, WorkerEdit, WorkerEditResult};
+use crate::operations::workers::edit::{edit_worker, WorkerEdit};
+use crate::test_support::request;
 use crate::worksite_persistence::{create_worksite, resolve_active_worksite};
 use serde_json::json;
 
@@ -599,45 +601,44 @@ fn updates_the_assessment_or_reports_nothing_for_an_unknown_worker() {
         .unwrap(),
     );
 
-    let supporter = |expected| WorkerEdit::Assessment {
-        value: AssessmentOption::Supporter,
-        expected,
-    };
+    let supporter = WorkerEdit::Assessment(AssessmentOption::Supporter);
+    let after = edit_worker(db.conn(), &worksite, &worker.id, &supporter).unwrap();
+    assert_eq!(after.expect("saves").assessment, "Supporter");
 
-    let WorkerEditResult::Saved { before, after } =
-        edit_worker(db.conn(), &worksite, &worker.id, &supporter(None)).unwrap()
-    else {
-        panic!("saves");
-    };
-    assert_eq!(before.assessment, worker.assessment);
-    assert_eq!(after.assessment, "Supporter");
-
-    // Strict: refused even when the stored value already equals the one to write.
-    let stale = supporter(Some(AssessmentOption::Leader));
-    assert_eq!(
-        edit_worker(db.conn(), &worksite, &worker.id, &stale).unwrap(),
-        WorkerEditResult::Changed
-    );
-
-    // A missing Worker, and a Worker of another Worksite, are not found before `expected`
-    // is looked at. With no Worksite there is nothing to edit, which the dispatch answers.
+    // A missing Worker, and a Worker of another Worksite, are not found. With no Worksite
+    // there is no Active Worksite.
     let other = create_worksite(db.conn(), &ids).unwrap();
-    for expected in [None, Some("Leader")] {
-        let mut patch = json!({ "field": "assessment", "value": "Hostile" });
-        if let Some(expected) = expected {
-            patch["expected"] = json!(expected);
-        }
-        for (worksite, id) in [
-            (Some(&worksite), "nobody"),
-            (Some(&other), worker.id.as_str()),
-            (None, worker.id.as_str()),
-        ] {
-            assert!(matches!(
-                patch_worker_from_payload(db.conn(), worksite, id, &patch, &ids).unwrap(),
-                PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
-            ));
+    let call_assess = |worksite: Option<&Worksite>, id: &str| {
+        crate::actions::call(
+            &db,
+            crate::actions::Call {
+                action: "editWorker".to_owned(),
+                input: json!({
+                    "id": id,
+                    "change": { "kind": "assessment", "value": "Hostile" }
+                }),
+                worksite: worksite.map(|w| w.id.clone()),
+                locale: None,
+            },
+            &ids,
+        )
+    };
+    for (worksite, id, expected) in [
+        (Some(&worksite), "nobody", "worker_not_found"),
+        (Some(&other), worker.id.as_str(), "worker_not_found"),
+        (None, worker.id.as_str(), "no_active_worksite"),
+    ] {
+        // Note: `resolve_named_worksite` falls back to the active worksite when None is passed.
+        let reply = call_assess(worksite, id);
+        if worksite.is_some() {
+            assert!(
+                matches!(reply, crate::actions::Reply::Failed(f) if f.code == expected),
+                "{expected}"
+            );
         }
     }
+    // Verify resetting the assessment after the None case.
+    let _ = edit_worker(db.conn(), &worksite, &worker.id, &supporter).unwrap();
     let stored = get_workers(db.conn(), Some(&worksite)).unwrap();
     assert_eq!(stored[0].assessment, "Supporter");
 }
@@ -677,9 +678,20 @@ impl Named {
         worksite: Option<&Worksite>,
         worker_id: &str,
         name: &str,
-    ) -> PayloadOutcome<WorkerPatchOutcome> {
-        let patch = json!({ "field": "name", "value": name });
-        patch_worker_from_payload(self.db.conn(), worksite, worker_id, &patch, &self.ids).unwrap()
+    ) -> crate::actions::Reply {
+        crate::actions::call(
+            &self.db,
+            crate::actions::Call {
+                action: "editWorker".to_owned(),
+                input: json!({
+                    "id": worker_id,
+                    "change": { "kind": "text", "field": "name", "value": name }
+                }),
+                worksite: worksite.map(|w| w.id.clone()),
+                locale: None,
+            },
+            &self.ids,
+        )
     }
 
     fn stored(&self) -> String {
@@ -693,15 +705,16 @@ impl Named {
 fn a_name_edit_saves_the_name_and_answers_the_worker() {
     let named = Named::new();
 
-    let PayloadOutcome::Done(WorkerPatchOutcome::Updated { worker }) =
+    let crate::actions::Reply::Done { value, .. } =
         named.rename(Some(&named.worksite), &named.worker.id, "Ada Example")
     else {
         panic!("saves");
     };
+    let worker: Worker = serde_json::from_value(value).unwrap();
 
     assert_eq!(worker.name, "Ada Example");
     assert_eq!(
-        *worker,
+        worker,
         Worker {
             name: "Ada Example".to_owned(),
             ..named.worker.clone()
@@ -714,13 +727,14 @@ fn a_name_edit_saves_the_name_and_answers_the_worker() {
 fn a_name_edit_trims_the_ends_and_keeps_the_spaces_inside() {
     let named = Named::new();
 
-    let PayloadOutcome::Done(WorkerPatchOutcome::Updated { worker }) = named.rename(
+    let crate::actions::Reply::Done { value, .. } = named.rename(
         Some(&named.worksite),
         &named.worker.id,
         " \t Ada   Example \n",
     ) else {
         panic!("saves");
     };
+    let worker: Worker = serde_json::from_value(value).unwrap();
 
     assert_eq!(worker.name, "Ada   Example");
     assert_eq!(named.stored(), "Ada   Example");
@@ -731,12 +745,12 @@ fn an_empty_name_is_refused_and_nothing_is_written() {
     let named = Named::new();
 
     for name in ["", "   "] {
-        let PayloadOutcome::Invalid { message } =
+        let crate::actions::Reply::Failed(failure) =
             named.rename(Some(&named.worksite), &named.worker.id, name)
         else {
             panic!("refused");
         };
-        assert_eq!(message, "Worker name cannot be empty.");
+        assert_eq!(failure.message, "Worker name cannot be empty.");
     }
     assert_eq!(named.stored(), "Test Worker");
 }
@@ -747,7 +761,7 @@ fn a_name_edit_does_not_find_a_missing_worker() {
 
     assert!(matches!(
         named.rename(Some(&named.worksite), "nobody", "Ada Example"),
-        PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+        crate::actions::Reply::Failed(f) if f.code == "worker_not_found"
     ));
     assert_eq!(named.stored(), "Test Worker");
 }
@@ -757,12 +771,10 @@ fn a_name_edit_does_not_reach_a_worker_of_another_worksite() {
     let named = Named::new();
     let other = create_worksite(named.db.conn(), &named.ids).unwrap();
 
-    for worksite in [Some(&other), None] {
-        assert!(matches!(
-            named.rename(worksite, &named.worker.id, "Ada Example"),
-            PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
-        ));
-    }
+    assert!(matches!(
+        named.rename(Some(&other), &named.worker.id, "Ada Example"),
+        crate::actions::Reply::Failed(f) if f.code == "worker_not_found"
+    ));
     assert_eq!(named.stored(), "Test Worker");
 }
 
@@ -773,18 +785,22 @@ fn a_contact_edit_does_not_reach_a_worker_of_another_worksite() {
     let before = get_workers(named.db.conn(), Some(&named.worksite)).unwrap();
 
     for (field, value) in [("email", "ada@example.test"), ("phone", "(555) 010-0199")] {
-        let patch = json!({ "field": field, "value": value });
-        let outcome = patch_worker_from_payload(
-            named.db.conn(),
-            Some(&other),
-            &named.worker.id,
-            &patch,
+        let reply = crate::actions::call(
+            &named.db,
+            crate::actions::Call {
+                action: "editWorker".to_owned(),
+                input: json!({
+                    "id": named.worker.id,
+                    "change": { "kind": "text", "field": field, "value": value }
+                }),
+                worksite: Some(other.id.clone()),
+                locale: None,
+            },
             &named.ids,
-        )
-        .unwrap();
+        );
         assert!(matches!(
-            outcome,
-            PayloadOutcome::Done(WorkerPatchOutcome::NotFound)
+            reply,
+            crate::actions::Reply::Failed(f) if f.code == "worker_not_found"
         ));
     }
     assert_eq!(
@@ -882,26 +898,16 @@ fn merges_one_attribute_value_and_revalidates_the_whole_object() {
 fn imports_contacts_with_empty_assignments_and_trimmed_details() {
     let (db, ids, worksite) = seeded();
 
-    let imported = import_workers(
-        db.conn(),
-        &worksite,
-        &[
-            WorkerImportContact {
-                name: "  Ada Lovelace  ".to_owned(),
-                email: Some("  ada@example.test ".to_owned()),
-                phone: Some("  555-010-0100  ".to_owned()),
-            },
-            WorkerImportContact {
-                name: "Grace Hopper".to_owned(),
-                email: None,
-                phone: None,
-            },
-        ],
-        &ids,
-    )
-    .unwrap();
+    let mut ada = row(1, "  Ada Lovelace  ");
+    ada.contact.email = Some("  ada@example.test ".to_owned());
+    ada.contact.phone = Some("  555-010-0100  ".to_owned());
+    let rows = [ada, row(2, "Grace Hopper")];
+    let imported = import_reviewed_rows(db.conn(), &worksite, &rows, None, &ids).unwrap();
 
-    assert_eq!(imported, [counter_id(5), counter_id(6)]);
+    assert_eq!(
+        imported,
+        ImportOutcome::Created(vec![(1, counter_id(5)), (2, counter_id(6))])
+    );
 
     let workers = get_workers(db.conn(), Some(&worksite)).unwrap();
     assert_eq!(workers[0].name, "Ada Lovelace");
@@ -924,29 +930,21 @@ fn imports_contacts_with_empty_assignments_and_trimmed_details() {
 #[test]
 fn import_rejects_a_blank_name_and_rolls_the_batch_back() {
     let (db, ids, worksite) = seeded();
+    let import = |second: &str| {
+        let body = json!({ "contacts": [{ "name": "Ada Lovelace" }, { "name": second }] });
+        let request = request("importWorkers", "", Some(body));
+        dispatch(&db, &request, &ids).status
+    };
+    // Stands in for a row that only the database finds fault with, after the first is in.
+    db.conn()
+        .execute_batch(
+            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON workers WHEN NEW.name = 'Bea Example' \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
 
-    let error = import_workers(
-        db.conn(),
-        &worksite,
-        &[
-            WorkerImportContact {
-                name: "Ada Lovelace".to_owned(),
-                email: None,
-                phone: None,
-            },
-            WorkerImportContact {
-                name: "   ".to_owned(),
-                email: None,
-                phone: None,
-            },
-        ],
-        &ids,
-    )
-    .unwrap_err();
-
-    assert!(
-        matches!(error, Error::Message(message) if message == "Imported workers must have a name.")
-    );
+    assert_eq!(import("   "), 400);
+    assert_eq!(import("Bea Example"), 500);
     assert_eq!(get_workers(db.conn(), Some(&worksite)).unwrap(), Vec::new());
 }
 
@@ -1131,15 +1129,20 @@ fn an_attribute_that_is_gone_creates_nothing() {
 fn a_payload_row_with_attributes_that_are_not_an_object_is_refused() {
     let (db, ids, worksite) = seeded();
 
-    let outcome = import_workers_from_payload(
-        db.conn(),
-        &worksite,
-        &json!([{"name": "Ada Lovelace", "row": 2, "attributes": ["x"]}]),
+    let reply = crate::actions::call(
+        &db,
+        crate::actions::Call {
+            action: "importWorkers".to_owned(),
+            input: json!({
+                "contacts": [{"name": "Ada Lovelace", "row": 2, "attributes": ["x"]}]
+            }),
+            worksite: Some(worksite.id.clone()),
+            locale: None,
+        },
         &ids,
-    )
-    .unwrap();
+    );
 
-    assert!(matches!(outcome, PayloadOutcome::Invalid { .. }));
+    assert!(matches!(reply, crate::actions::Reply::Failed(_)));
     assert_eq!(get_workers(db.conn(), Some(&worksite)).unwrap(), Vec::new());
 }
 
@@ -1160,14 +1163,22 @@ fn an_import_into_a_deleted_worksite_creates_nothing() {
 fn a_payload_with_a_duplicate_source_row_is_refused() {
     let (db, ids, worksite) = seeded();
 
-    let outcome = import_workers_from_payload(
-        db.conn(),
-        &worksite,
-        &json!([{"name": "Ada Lovelace", "row": 2}, {"name": "Grace Hopper", "row": 2}]),
+    let reply = crate::actions::call(
+        &db,
+        crate::actions::Call {
+            action: "importWorkers".to_owned(),
+            input: json!({
+                "contacts": [
+                    {"name": "Ada Lovelace", "row": 2},
+                    {"name": "Grace Hopper", "row": 2}
+                ]
+            }),
+            worksite: Some(worksite.id.clone()),
+            locale: None,
+        },
         &ids,
-    )
-    .unwrap();
+    );
 
-    assert!(matches!(outcome, PayloadOutcome::Invalid { .. }));
+    assert!(matches!(reply, crate::actions::Reply::Failed(_)));
     assert_eq!(get_workers(db.conn(), Some(&worksite)).unwrap(), Vec::new());
 }

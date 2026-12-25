@@ -4,6 +4,7 @@
 //! no unsafe; no async; no macros beyond derive.
 
 pub mod abbreviation;
+pub mod actions;
 pub mod app_settings;
 pub mod assembly;
 pub mod configuration_preview;
@@ -22,10 +23,8 @@ pub mod open_database;
 pub(crate) mod operations;
 pub mod persistence;
 pub mod phone;
-pub mod read_json_request;
 pub mod replacement;
 pub mod request_worksite;
-pub mod router;
 pub mod safety_copies;
 pub mod schema;
 pub mod select_mode;

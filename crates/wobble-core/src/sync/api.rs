@@ -12,15 +12,15 @@ use super::{
     LifecycleState as Life, SyncMode as Mode,
 };
 use crate::{
+    actions::{Answer, Ctx, Failure, Reply},
     db::Db,
-    handle::{Request, Response},
-    request_worksite::resolve_request_worksite,
-    router::{coded_message_response, json_response},
+    request_worksite::resolve_named_worksite,
     worksite_persistence::{create_worksite, list_worksites},
     Error, Result,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
@@ -119,12 +119,12 @@ pub struct SyncInvitation {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SyncPeer {
-    device_id: String,
+    pub device_id: String,
     device_name: String,
     this_computer: bool,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     last_seen_at: Option<i64>,
-    reachable: bool,
+    pub reachable: bool,
 }
 
 #[derive(Serialize)]
@@ -163,8 +163,8 @@ pub struct SyncInvitePreview {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SyncStatus {
-    worksite_id: String,
-    mode: Mode,
+    pub worksite_id: String,
+    pub mode: Mode,
     lifecycle_state: Life,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     epoch: u64,
@@ -172,12 +172,12 @@ pub struct SyncStatus {
     last_synced_at: Option<i64>,
     device_id: Option<String>,
     device_name: Option<String>,
-    peers: Vec<SyncPeer>,
+    pub peers: Vec<SyncPeer>,
     revoked_peers: Vec<SyncRevokedPeer>,
     invites: Vec<SyncInvitation>,
     conflict_branches: Vec<SyncConflictBranch>,
     pending: bool,
-    retrying: bool,
+    pub retrying: bool,
     confirmed: Vec<String>,
     queued: u32,
     missing_history: bool,
@@ -185,6 +185,8 @@ pub struct SyncStatus {
     uploaded_at: Option<f64>,
     review: Option<String>,
     needs_setup: bool,
+    /// A newer Wobble sent changes this one is holding until it is updated.
+    needs_update: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -206,12 +208,9 @@ impl SyncReply {
             ..Self::default()
         })
     }
-    pub fn response(self) -> Response {
-        json_response(200, serde_json::json!(self))
-    }
 }
-pub fn failure(code: &str) -> Response {
-    coded_message_response(409, code, "Sync request could not complete.")
+pub fn sync_failure(code: &'static str) -> Failure {
+    Failure::new(code, "Sync request could not complete.")
 }
 fn invalid() -> Error {
     Error::coded("sync_invalid", "Invalid sync action.")
@@ -225,18 +224,6 @@ pub fn parse_id<const N: usize>(s: &str) -> Result<[u8; N]> {
         *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|_| invalid())?;
     }
     Ok(id)
-}
-fn site(db: &Db, r: &Request) -> Result<String> {
-    let ws = resolve_request_worksite(db.conn(), r)?
-        .map(|w| w.id)
-        .unwrap_or_default();
-    if r.headers
-        .iter()
-        .any(|(name, value)| name.eq_ignore_ascii_case("x-wobble-worksite") && value != &ws)
-    {
-        return Err(invalid());
-    }
-    Ok(ws)
 }
 
 fn display_identity_name(identity: &crate::sync::crypto::DeviceIdentity) -> String {
@@ -345,18 +332,20 @@ fn status(db: &Db, ws: String) -> Result<SyncStatus> {
         uploaded_at: None,
         review: None,
         needs_setup: false,
+        needs_update: false,
     };
     if !mode.is_enabled() || matches!(life, Life::Revoked | Life::DisconnectedAfterRestore) {
         return Ok(s);
     }
     let (_, head, _, registry) = load_current_epoch_material(c, &ws)?;
     s.confirmed = confirmed_devices(c, &ws)?;
-    (s.queued,s.missing_history,s.confirmed_at,s.uploaded_at,s.needs_setup)=c.query_row(
+    let held = held_state(c, &ws)?;
+    (s.needs_update, s.missing_history) = (held.needs_update, held.missing_history);
+    (s.queued,s.confirmed_at,s.uploaded_at,s.needs_setup)=c.query_row(
     "SELECT (SELECT count(*) FROM sync_outbox WHERE worksite_id=?1),
-    EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id=?1),
     d.confirmed_at,d.uploaded_at,w.sync_mode='always_available_dropbox' AND w.dropbox_shared_folder_id IS NULL
     FROM sync_worksite_state w LEFT JOIN sync_delivery d USING(worksite_id) WHERE w.worksite_id=?1",
-    [&ws],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+    [&ws],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let identity = load_device_identity(c)?;
     s.device_id = identity.as_ref().map(|d| d.device_id.clone());
     s.device_name = identity.as_ref().map(display_identity_name);
@@ -442,7 +431,7 @@ fn review_id(db: &Db, ws: &str) -> Result<String> {
         .to_hex()
         .to_string())
 }
-fn account(c: &rusqlite::Connection, configured: bool) -> Result<SyncAccount> {
+pub fn account(c: &rusqlite::Connection, configured: bool) -> Result<SyncAccount> {
     let account = load_dropbox_account(c)?;
     let identity = load_device_identity(c)?;
     let mut worksites = Vec::new();
@@ -486,16 +475,15 @@ pub struct Action {
     pub mode: Mode,
     pub command: SyncCommand,
 }
-pub fn parse(db: &Db, r: &Request) -> Result<Action> {
+pub fn parse(db: &Db, worksite: Option<&str>, command: SyncCommand) -> Result<Action> {
     use SyncCommand::*;
-    let ws = site(db, r)?;
+    let ws = resolve_named_worksite(db.conn(), worksite, false)?
+        .map(|w| w.id)
+        .unwrap_or_default();
+    if worksite.is_some_and(|named| !named.is_empty() && named != ws) {
+        return Err(invalid());
+    }
     let (mode, life) = worksite_sync_status(db.conn(), &ws)?;
-    let body = r
-        .body
-        .as_deref()
-        .filter(|b| b.len() < 2 * super::crypto::MAX_ROTATION_BYTES)
-        .ok_or_else(invalid)?;
-    let command: SyncCommand = serde_json::from_str(body).map_err(|_| invalid())?;
     if let Join {
         ticket, consent, ..
     } = &command
@@ -720,18 +708,59 @@ pub fn relinked(db: &Db) -> Result<()> {
     db.conn().execute("UPDATE sync_worksite_state SET lifecycle_state='active' WHERE sync_mode='always_available_dropbox' AND lifecycle_state='needs_relink'",[])?;
     Ok(())
 }
-pub fn dispatch(db: &Db, r: &Request, fixture: bool, configured: bool) -> Result<Response> {
-    match (r.method.as_str(), r.path.as_str()) {
-        ("GET", "/api/sync/account") => Ok(json_response(
-            200,
-            serde_json::to_value(account(db.conn(), configured)?)?,
-        )),
-        ("GET", "/api/sync/status") => Ok(json_response(
-            200,
-            serde_json::to_value(status(db, site(db, r)?)?)?,
-        )),
-        ("POST", "/api/sync") => Ok(local(db, parse(db, r)?, fixture)?.response()),
+
+pub fn status_value(db: &Db, worksite: Option<&str>) -> Result<SyncStatus> {
+    let ws = resolve_named_worksite(db.conn(), worksite, true)?
+        .map(|w| w.id)
+        .unwrap_or_default();
+    status(db, ws)
+}
+
+fn to_failure(error: Error) -> Failure {
+    sync_failure(error.code().unwrap_or("sync_invalid"))
+}
+
+pub(crate) fn read_account(ctx: &Ctx, _: ()) -> Answer<SyncAccount> {
+    account(ctx.db.conn(), false).map_err(to_failure)
+}
+
+pub(crate) fn read_status(ctx: &Ctx, _: ()) -> Answer<SyncStatus> {
+    let ws = ctx
+        .worksite
+        .as_ref()
+        .map(|w| w.id.clone())
+        .unwrap_or_default();
+    status(ctx.db, ws).map_err(to_failure)
+}
+
+pub(crate) fn run_command(ctx: &Ctx, command: SyncCommand) -> Answer<SyncReply> {
+    if ctx.worksite.is_none()
+        && resolve_named_worksite(ctx.db.conn(), None, false)
+            .map_err(to_failure)?
+            .is_some()
+    {
+        return Err(sync_failure("sync_invalid"));
+    }
+    let ws = ctx.worksite.as_ref().map(|w| w.id.as_str());
+    let action = parse(ctx.db, ws, command).map_err(to_failure)?;
+    local(ctx.db, action, false).map_err(to_failure)
+}
+
+/// Dispatches one of the three Sync actions against the offline browser fixture.
+pub fn call_fixture(db: &Db, action: &str, input: &Value, worksite: Option<&str>) -> Reply {
+    let result: Result<Value> = (|| match action {
+        "syncAccount" => Ok(serde_json::to_value(account(db.conn(), true)?)?),
+        "syncStatus" => Ok(serde_json::to_value(status_value(db, worksite)?)?),
+        "sync" => {
+            let command = SyncCommand::deserialize(input).map_err(|_| invalid())?;
+            let action = parse(db, worksite, command)?;
+            Ok(serde_json::to_value(local(db, action, true)?)?)
+        }
         _ => Err(invalid()),
+    })();
+    match result {
+        Ok(value) => Reply::Done { value, edit: None },
+        Err(error) => Reply::Failed(to_failure(error)),
     }
 }
 

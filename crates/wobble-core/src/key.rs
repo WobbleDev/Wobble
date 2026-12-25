@@ -88,7 +88,6 @@ pub const DOWNGRADE_CODE: &str = "unsupported_encrypted_file";
 pub const DOWNGRADE_MESSAGE: &str =
     "This file cannot be opened by the unencrypted storage reader. It was left unchanged.";
 pub const LOCKED_MESSAGE: &str = "The database is locked. Unlock it to continue.";
-pub const BOOT_STATUS_PATH: &str = "/api/boot-status";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeFailure {
@@ -937,20 +936,6 @@ pub enum BootState {
     },
 }
 
-pub fn is_boot_route(method: &str, path: &str) -> bool {
-    matches!(
-        (method, path),
-        ("GET", "/api/boot-status")
-            | ("POST", "/api/boot-unlock")
-            | ("POST", "/api/boot-create")
-            | ("POST", "/api/boot-change-passphrase")
-    )
-}
-
-pub fn locked_rejection() -> (u16, &'static str, &'static str) {
-    (423, BOOT_LOCKED_CODE, LOCKED_MESSAGE)
-}
-
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -981,35 +966,6 @@ pub enum BootStatus {
         reason: String,
         recovery_path: Option<String>,
     },
-}
-
-pub fn boot_status_value(state: &BootState) -> serde_json::Value {
-    match state {
-        BootState::Locked {
-            first_run,
-            legacy_plaintext,
-            marker_pending,
-            ..
-        } => serde_json::to_value(BootStatus::Locked {
-            first_run: *first_run,
-            legacy_plaintext: *legacy_plaintext,
-            marker_pending: *marker_pending,
-        })
-        .expect("BootStatus serializes"),
-        BootState::Open => serde_json::to_value(BootStatus::Open {
-            encrypted: false,
-            conversion: None,
-        })
-        .expect("BootStatus serializes"),
-        BootState::Failed {
-            reason,
-            recovery_path,
-        } => serde_json::to_value(BootStatus::Failed {
-            reason: reason.clone(),
-            recovery_path: recovery_path.clone(),
-        })
-        .expect("BootStatus serializes"),
-    }
 }
 
 pub fn describe_boot_state(path: &str) -> BootState {

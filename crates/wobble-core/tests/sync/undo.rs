@@ -3,35 +3,31 @@
 
 use serde_json::{json, Value};
 
-use wobble_core::handle::Response;
+use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::id::RandomId;
-use wobble_core::router::dispatch;
 
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, note, patch, record, send, Fixture};
 
 /// Saves one change on `peer` and answers the edit's number, if the save gave one.
 fn edit(peer: &Peer, method: &str, worker: &str, body: Value) -> Option<u64> {
-    save(peer, method, &format!("/api/workers/{worker}"), body)
+    save(peer, method, worker, body)
 }
 
-fn save(peer: &Peer, method: &str, path: &str, body: Value) -> Option<u64> {
+fn save(peer: &Peer, method: &str, id: &str, body: Value) -> Option<u64> {
     let response = dispatch(
         &peer.db,
-        &request(method, path, &peer.ws, Some(body.clone())),
+        &request(method, id, &peer.ws, Some(body.clone())),
         &RandomId,
     );
     assert_eq!(response.status, 200, "{body}: {}", response.body);
-    response
-        .headers
-        .iter()
-        .find(|(name, _)| name == "x-wobble-edit")
-        .map(|(_, id)| id.parse().unwrap())
+    response.edit
 }
 
 fn undo(peer: &Peer, edit: u64) -> Response {
     let body = json!({ "edit": edit });
-    let request = request("POST", "/api/undo", &peer.ws, Some(body));
+    let request = request("undo", "", &peer.ws, Some(body));
     dispatch(&peer.db, &request, &RandomId)
 }
 
@@ -73,7 +69,7 @@ fn every_kind_of_change_is_undone_on_both_devices() {
     let f = fixture();
     let [pay, breaks] = &f.agitations;
     let [tagalog, french] = &f.languages;
-    let undoes = |what: &str, body: Value| undoes_on_both(&f, what, "PATCH", body);
+    let undoes = |what: &str, body: Value| undoes_on_both(&f, what, "editWorker", body);
     // Makes a change that stays, so the next Undo has something to put back.
     let keep = |body: Value| {
         patch(&f.a, &f.worker, body);
@@ -131,7 +127,7 @@ fn every_kind_of_change_is_undone_on_both_devices() {
     replaced["agitations"] = json!([breaks]);
     replaced["relationships"] = json!([]);
     replaced["notes"] = json!([]);
-    undoes_on_both(&f, "a replaced record", "PUT", replaced);
+    undoes_on_both(&f, "a replaced record", "saveWorker", replaced);
 }
 
 /// A Phone stored before today's format, which no patch could write back.
@@ -140,11 +136,16 @@ fn an_old_format_phone_is_put_back_on_both_devices() {
     let f = fixture();
     let mut old = record(&f.a, &f.worker);
     old["phone"] = json!("555-0100");
-    assert_eq!(send(&f.a, "PUT", &f.worker, old), 200);
+    assert_eq!(send(&f.a, "saveWorker", &f.worker, old), 200);
     exchange(&f.a, &f.b);
     assert_eq!(record(&f.b, &f.worker)["phone"], "555-0100");
 
-    undoes_on_both(&f, "phone", "PATCH", field("phone", json!("555-010-0101")));
+    undoes_on_both(
+        &f,
+        "phone",
+        "editWorker",
+        field("phone", json!("555-010-0101")),
+    );
 }
 
 /// A newer value of what the edit changed, saved here or arrived from the other device.
@@ -168,7 +169,7 @@ fn undo_leaves_a_newer_value_and_sends_nothing() {
     for (first, later) in cases {
         for remote in [false, true] {
             let f = fixture();
-            let id = edit(&f.a, "PATCH", &f.worker, first.clone()).unwrap();
+            let id = edit(&f.a, "editWorker", &f.worker, first.clone()).unwrap();
             exchange(&f.a, &f.b);
             let newer = if remote { &f.b } else { &f.a };
             patch(newer, &f.worker, later.clone());
@@ -197,7 +198,7 @@ fn a_newer_change_to_something_else_does_not_stop_undo() {
         for remote in [false, true] {
             let f = fixture();
             let mut expected = record(&f.a, &f.worker);
-            let id = edit(&f.a, "PATCH", &f.worker, first.clone()).unwrap();
+            let id = edit(&f.a, "editWorker", &f.worker, first.clone()).unwrap();
             exchange(&f.a, &f.b);
             let newer = if remote { &f.b } else { &f.a };
             patch(newer, &f.worker, other_change.clone());
@@ -220,7 +221,7 @@ fn a_newer_change_to_something_else_does_not_stop_undo() {
 fn a_save_that_changes_nothing_has_no_number() {
     let f = fixture();
     let same = field("name", json!("Ada Example"));
-    assert_eq!(edit(&f.a, "PATCH", &f.worker, same), None);
+    assert_eq!(edit(&f.a, "editWorker", &f.worker, same), None);
 }
 
 #[test]
@@ -236,12 +237,12 @@ fn undo_is_refused_when_what_it_would_put_back_is_gone() {
             { "id": "skills", "name": "Skills", "kind": "tag", "options": skills },
         ])
     };
-    f.a.call("PUT", "/api/attributes", Some(attributes(&two)));
+    f.a.call("saveAttributes", "", Some(attributes(&two)));
     patch(&f.a, &f.worker, answer("d-foh"));
-    let answered = edit(&f.a, "PATCH", &f.worker, answer("d-boh")).unwrap();
+    let answered = edit(&f.a, "editWorker", &f.worker, answer("d-boh")).unwrap();
     f.a.call(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(attributes(
             &json!([{ "id": "d-boh", "value": "Back of House" }]),
         )),
@@ -250,15 +251,15 @@ fn undo_is_refused_when_what_it_would_put_back_is_gone() {
     let assign = action("agitations", "assign", json!({ "id": pay }));
     patch(&f.a, &f.worker, assign);
     let unassign = action("agitations", "unassign", json!({ "id": pay }));
-    let unassigned = edit(&f.a, "PATCH", &f.worker, unassign).unwrap();
-    let kept = f.a.call("GET", "/api/agitations", None)["agitations"]
+    let unassigned = edit(&f.a, "editWorker", &f.worker, unassign).unwrap();
+    let kept = f.a.call("listAgitations", "", None)["agitations"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|agitation| agitation["id"] != **pay)
         .cloned()
         .collect::<Vec<_>>();
-    f.a.call("PUT", "/api/agitations", Some(json!(kept)));
+    f.a.call("saveAgitations", "", Some(json!(kept)));
     f.a.drain();
     let stored = record(&f.a, &f.worker);
 
@@ -280,7 +281,7 @@ fn an_edit_is_undone_once_and_only_the_newest_fifty_are_remembered() {
     let f = fixture();
     let rename = |n: u32| {
         let body = field("name", json!(format!("Ada {n}")));
-        edit(&f.a, "PATCH", &f.worker, body).unwrap()
+        edit(&f.a, "editWorker", &f.worker, body).unwrap()
     };
     let first = rename(0);
     let second = rename(1);
@@ -303,13 +304,13 @@ fn deleting_a_worksite_forgets_the_edits() {
     let f = fixture();
     let id = edit(
         &f.a,
-        "PATCH",
+        "editWorker",
         &f.worker,
         field("name", json!("Ada Renamed")),
     )
     .unwrap();
-    f.a.call("POST", "/api/worksite", Some(json!({})));
-    f.a.call("DELETE", "/api/worksite", None);
+    f.a.call("createWorksite", "", None);
+    f.a.call("deleteWorksite", "", None);
     expired(&f.a, id);
 }
 
@@ -318,10 +319,10 @@ fn deleting_a_worksite_forgets_the_edits() {
 fn a_committee_goal_is_undone_on_both_devices() {
     let f = fixture();
     let goal =
-        |peer: &Peer| peer.call("GET", "/api/worksite", None)["worksite"]["committeeGoal"].clone();
+        |peer: &Peer| peer.call("activeWorksite", "", None)["worksite"]["committeeGoal"].clone();
     let set = |peer: &Peer, to: u32| {
         let body = json!({ "committeeGoal": to });
-        save(peer, "PUT", "/api/worksite", body).expect("a number")
+        save(peer, "changeWorksite", "", body).expect("a number")
     };
     // Unset to a number, then one number to another.
     for to in [12, 20] {
@@ -354,23 +355,27 @@ fn a_merge_has_no_number() {
         ("agitations", "text", pay, breaks),
         ("languages", "name", tagalog, french),
     ] {
-        let path = format!("/api/{part}");
+        let (change, list_of) = if part == "agitations" {
+            ("saveAgitations", "listAgitations")
+        } else {
+            ("saveLanguages", "listLanguages")
+        };
         patch(&f.a, &f.worker, field(part, json!([folded])));
         exchange(&f.a, &f.b);
         let entry = |id: &str, name: &str| json!({ "id": id, words: name });
 
         let renamed = json!([entry(kept, "Kept"), entry(folded, "Folded")]);
-        assert!(save(&f.a, "PUT", &path, renamed).is_some(), "{part}");
+        assert!(save(&f.a, change, "", renamed).is_some(), "{part}");
 
         let mut merged = entry(folded, "Folded");
         merged["mergedInto"] = json!(kept);
         let merge = json!([entry(kept, "Kept"), merged]);
-        assert_eq!(save(&f.a, "PUT", &path, merge), None, "{part}");
+        assert_eq!(save(&f.a, change, "", merge), None, "{part}");
 
         exchange(&f.a, &f.b);
         assert_eq!(record(&f.a, &f.worker)[part], json!([kept]));
         assert_eq!(record(&f.b, &f.worker)[part], json!([kept]));
-        let list = |peer: &Peer| peer.call("GET", &path, None);
+        let list = |peer: &Peer| peer.call(list_of, "", None);
         assert_eq!(list(&f.b), list(&f.a), "{part}");
     }
 }
@@ -382,13 +387,13 @@ fn an_attribute_save_is_not_undoable_and_an_earlier_change_stays_safe_to_undo() 
     for (what, retype) in [("a rename", false), ("a change of kind", true)] {
         let f = fixture();
         let shows = |peer: &Peer| {
-            let dataset = peer.call("GET", "/api/dataset", None);
+            let dataset = peer.call("loadDataset", "", None);
             json!([record(peer, &f.worker), dataset["attributes"]])
         };
         let body = json!({ "attributeId": "dept", "value": "d-foh" });
-        let chosen = edit(&f.a, "PATCH", &f.worker, body).expect("a number");
+        let chosen = edit(&f.a, "editWorker", &f.worker, body).expect("a number");
 
-        let mut attributes = f.a.call("GET", "/api/dataset", None)["attributes"].clone();
+        let mut attributes = f.a.call("loadDataset", "", None)["attributes"].clone();
         let dept = attributes
             .as_array_mut()
             .unwrap()
@@ -400,7 +405,7 @@ fn an_attribute_save_is_not_undoable_and_an_earlier_change_stays_safe_to_undo() 
         } else {
             dept["name"] = json!("Area worked");
         }
-        let number = save(&f.a, "PUT", "/api/attributes", attributes);
+        let number = save(&f.a, "saveAttributes", "", attributes);
         assert_eq!(number, None, "{what}");
         exchange(&f.a, &f.b);
         let before = shows(&f.a);

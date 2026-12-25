@@ -37,12 +37,12 @@ export async function page(check, config) {
 	window.addEventListener('error', (event) => errors.push(String(event.message)));
 	window.addEventListener('unhandledrejection', (event) => errors.push(String(event.reason)));
 
-	const boot = await api('GET', '/api/boot-status');
+	const boot = await api('bootStatus');
 	const passphrase = config.passphrase;
 
 	async function seed() {
-		await api('POST', '/api/boot-create', { passphrase, confirm: passphrase });
-		const { worksite } = await api('POST', '/api/worksite', {});
+		await api('createData', { passphrase, confirm: passphrase });
+		const worksite = await api('createWorksite');
 		// One Attribute, so the table and its filters are not the empty Worksite's.
 		const department = {
 			id: 'department',
@@ -53,12 +53,11 @@ export async function page(check, config) {
 				value
 			}))
 		};
-		await api('PUT', '/api/attributes', [department], worksite.id);
+		await api('saveAttributes', { attributes: [department] }, worksite.id);
 		for (let index = 0; index < 12; index += 1) {
 			const number = String(index + 1).padStart(2, '0');
 			await api(
-				'POST',
-				'/api/workers',
+				'createWorker',
 				{
 					name: `Synthetic Worker ${number}`,
 					email: `worker${number}@example.test`,
@@ -78,9 +77,9 @@ export async function page(check, config) {
 
 	if (boot.state === 'locked') {
 		if (config.step === 'seed') return seed();
-		await api('POST', '/api/boot-unlock', { passphrase });
+		await api('unlock', { passphrase });
 		// Saved before the table loads, so its first card already follows it.
-		await api('PUT', '/api/settings', { reduceMotion: config.motion });
+		await api('saveSettings', { reduceMotion: config.motion });
 		location.assign('/workers');
 		return undefined;
 	}

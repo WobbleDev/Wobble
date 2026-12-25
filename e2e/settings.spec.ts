@@ -5,6 +5,7 @@ import { expect, test, TEST_PASSPHRASE } from './fixtures.ts';
 import { createWorker, readStoredActiveWorksiteId } from './api.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -17,17 +18,6 @@ test.afterEach(() => {
 });
 
 const option = (page: Page, name: string) => page.getByRole('radio', { name });
-
-const waitForSettingsSave = (page: Page) =>
-	page.waitForResponse(
-		(response) => response.url().endsWith('/api/settings') && response.request().method() === 'PUT'
-	);
-
-const waitForSettingsReset = (page: Page) =>
-	page.waitForResponse(
-		(response) =>
-			response.url().endsWith('/api/settings') && response.request().method() === 'DELETE'
-	);
 
 /** One Settings row, as the page marks it for the capability checks. */
 const settingsRow = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
@@ -103,7 +93,7 @@ const readFirstPaint = (page: Page) =>
 
 /** Start each accessibility test from the registry defaults, whatever earlier tests left. */
 const resetSettings = async (page: Page) => {
-	expect((await page.request.delete('/api/settings')).ok()).toBeTruthy();
+	expect((await call(page.request, 'resetSettings')).ok()).toBeTruthy();
 };
 
 /**
@@ -111,8 +101,7 @@ const resetSettings = async (page: Page) => {
  * Single-Select takes the empty string and a Multi-Select an empty list.
  */
 const blankAttributes = (request: APIRequestContext) =>
-	request
-		.get('/api/dataset')
+	call(request, 'loadDataset')
 		.then((response) => response.json())
 		.then((dataset: { attributes: { id: string; kind: string }[] }) =>
 			Object.fromEntries(
@@ -136,13 +125,13 @@ test('people can choose a shared appearance that ignores old browser values', as
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
 
-	const darkSave = waitForSettingsSave(page);
+	const darkSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
 	expect((await darkSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveClass(/dark/);
 	await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeVisible();
 
-	const lightSave = waitForSettingsSave(page);
+	const lightSave = waitForCall(page, 'saveSettings');
 	await page.getByRole('button', { name: 'Switch to light theme' }).click();
 	expect((await lightSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -151,7 +140,7 @@ test('people can choose a shared appearance that ignores old browser values', as
 	await appReady(page);
 	await expect(option(page, 'Light')).toHaveAttribute('aria-checked', 'true');
 
-	const systemSave = waitForSettingsSave(page);
+	const systemSave = waitForCall(page, 'saveSettings');
 	await option(page, 'System').click();
 	expect((await systemSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -168,7 +157,7 @@ test('density scales the whole app and persists after reload', async ({ page }) 
 	await expect(option(page, 'Standard')).toHaveAttribute('aria-checked', 'true');
 	await expect(page.locator('html')).toHaveCSS('font-size', '16px');
 
-	const compactSave = waitForSettingsSave(page);
+	const compactSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Compact').click();
 	expect((await compactSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveCSS('font-size', '15px');
@@ -181,7 +170,7 @@ test('density scales the whole app and persists after reload', async ({ page }) 
 	await expect(option(page, 'Compact')).toHaveAttribute('aria-checked', 'true');
 	await expect(page.locator('html')).toHaveCSS('font-size', '15px');
 
-	const comfortableSave = waitForSettingsSave(page);
+	const comfortableSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Comfortable').click();
 	expect((await comfortableSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveCSS('font-size', '17px');
@@ -328,23 +317,20 @@ test('a failed preference save reports an error and restores the saved choice', 
 }) => {
 	await page.goto('/settings');
 	await appReady(page);
-	const invalidTheme = await page.request.put('/api/settings', { data: { theme: 'sepia' } });
-	expect(invalidTheme.status()).toBe(400);
-	const combinedUpdate = await page.request.put('/api/settings', {
-		data: { theme: 'dark', density: 'compact' }
+	const invalidTheme = await call(page.request, 'saveSettings', { theme: 'sepia' });
+	expect(invalidTheme.ok()).toBe(false);
+	const combinedUpdate = await call(page.request, 'saveSettings', {
+		theme: 'dark',
+		density: 'compact'
 	});
-	expect(combinedUpdate.status()).toBe(400);
-	await page.route('**/api/settings', async (route) => {
-		if (route.request().method() === 'PUT') {
-			await route.fulfill({ status: 503, body: 'Settings unavailable' });
-			return;
-		}
-		await route.continue();
+	expect(combinedUpdate.ok()).toBe(false);
+	await onCall(page, 'saveSettings', async (route) => {
+		await route.fulfill({ json: { code: 'unexpected', message: 'Settings unavailable' } });
 	});
 
-	const failedSave = waitForSettingsSave(page);
+	const failedSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
-	expect((await failedSave).status()).toBe(503);
+	expect(((await (await failedSave).json()) as { code?: string }).code).toBe('unexpected');
 	await expect(page.getByRole('alert')).toContainText('Could not save settings');
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
 });
@@ -370,7 +356,7 @@ test('open browsers receive shared preference changes and retry after polling fa
 		await appReady(secondPage);
 		await expect(option(secondPage, 'Comfortable')).toHaveAttribute('aria-checked', 'true');
 
-		const darkSave = waitForSettingsSave(page);
+		const darkSave = waitForCall(page, 'saveSettings');
 		await option(page, 'Dark').click();
 		expect((await darkSave).ok()).toBeTruthy();
 		await expect(option(secondPage, 'Dark')).toHaveAttribute('aria-checked', 'true', {
@@ -378,30 +364,26 @@ test('open browsers receive shared preference changes and retry after polling fa
 		});
 		await expect(secondPage.locator('html')).toHaveClass(/dark/);
 
-		const compactSave = waitForSettingsSave(page);
+		const compactSave = waitForCall(page, 'saveSettings');
 		await option(page, 'Compact').click();
 		expect((await compactSave).ok()).toBeTruthy();
 		await dispatchVisibilityChange(secondPage);
 		await expect(option(secondPage, 'Compact')).toHaveAttribute('aria-checked', 'true');
 		await expect(secondPage.locator('html')).toHaveCSS('font-size', '15px');
 
-		await secondContext.route('**/api/settings', async (route) => {
-			if (route.request().method() === 'GET') {
-				await route.fulfill({ status: 503, body: 'Settings unavailable' });
-				return;
-			}
-			await route.continue();
+		await onCall(secondContext, 'readSettings', async (route) => {
+			await route.fulfill({ json: { code: 'unexpected', message: 'Settings unavailable' } });
 		});
 		await dispatchVisibilityChange(secondPage);
 		const staleStatus = secondPage.getByRole('status').filter({ hasText: 'out of date' });
 		await expect(staleStatus).toBeVisible();
-		await secondContext.unroute('**/api/settings');
+		await offCall(secondContext, 'readSettings');
 		await dispatchVisibilityChange(secondPage);
 		await expect(staleStatus).toHaveCount(0);
 
 		const saves = await Promise.all([
-			page.request.put('/api/settings', { data: { theme: 'light' } }),
-			secondContext.request.put('/api/settings', { data: { theme: 'dark' } })
+			call(page.request, 'saveSettings', { theme: 'light' }),
+			call(secondContext.request, 'saveSettings', { theme: 'dark' })
 		]);
 		expect(saves.every((response) => response.ok())).toBe(true);
 		const savedThemes = await Promise.all(
@@ -412,7 +394,7 @@ test('open browsers receive shared preference changes and retry after polling fa
 		);
 		expect(savedThemes.sort()).toEqual(['dark', 'light']);
 
-		const current = await page.request.get('/api/settings');
+		const current = await call(page.request, 'readSettings');
 		const currentSettings = (await current.json()) as { settings: { theme: string } };
 		const selectedTheme = currentSettings.settings.theme === 'dark' ? 'Dark' : 'Light';
 		await dispatchVisibilityChange(page);
@@ -437,7 +419,7 @@ test('Reduce motion freezes on reduce, animates on full, and paints before the a
 	await expect.poll(() => transitionSeconds(page)).toBeLessThan(0.001);
 	expect(await rootTransitionSeconds(page)).toBeLessThan(0.001);
 
-	const fullSave = waitForSettingsSave(page);
+	const fullSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Reduce motion', 'Never reduce');
 	expect((await fullSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
@@ -453,7 +435,7 @@ test('Reduce motion freezes on reduce, animates on full, and paints before the a
 
 	// Always reduce freezes even when the computer does not ask to.
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	const reduceSave = waitForSettingsSave(page);
+	const reduceSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Reduce motion', 'Always reduce');
 	expect((await reduceSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
@@ -466,7 +448,7 @@ test('Reduce motion freezes on reduce, animates on full, and paints before the a
 	await expect.poll(() => transitionSeconds(page)).toBeLessThan(0.001);
 
 	// Back to the shared default, where the OS preference applies again.
-	const systemSave = waitForSettingsSave(page);
+	const systemSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Reduce motion', 'Follow this computer');
 	expect((await systemSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-motion', 'system');
@@ -489,7 +471,7 @@ test('Increase contrast strengthens rules and ink in both themes and paints befo
 	await expect(page.locator('html')).not.toHaveAttribute('data-contrast');
 	await expect(textSizePicker).toHaveCSS('border-top-color', 'rgb(128, 128, 128)');
 
-	const onSave = waitForSettingsSave(page);
+	const onSave = waitForCall(page, 'saveSettings');
 	await toggleSwitch(page, 'Increase contrast');
 	expect((await onSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-contrast', 'on');
@@ -503,7 +485,7 @@ test('Increase contrast strengthens rules and ink in both themes and paints befo
 	await appReady(page);
 
 	// The override follows the theme instead of pinning the light values.
-	const darkSave = waitForSettingsSave(page);
+	const darkSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
 	expect((await darkSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveClass(/dark/);
@@ -512,13 +494,13 @@ test('Increase contrast strengthens rules and ink in both themes and paints befo
 	await expect.poll(() => rootVariable(page, '--ink-3')).toBe('#ccc');
 	await expect(page.locator('html')).toHaveAttribute('data-contrast', 'on');
 
-	const offSave = waitForSettingsSave(page);
+	const offSave = waitForCall(page, 'saveSettings');
 	await toggleSwitch(page, 'Increase contrast');
 	expect((await offSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveAttribute('data-contrast');
 	await expect.poll(() => rootVariable(page, '--rule-strong')).toBe('#717171');
 
-	const systemSave = waitForSettingsSave(page);
+	const systemSave = waitForCall(page, 'saveSettings');
 	await option(page, 'System').click();
 	expect((await systemSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -533,7 +515,7 @@ test('Text size multiplies Density on the root font size and paints before the a
 	await appReady(page);
 	await expect(page.locator('html')).toHaveCSS('font-size', '16px');
 
-	const stepSave = waitForSettingsSave(page);
+	const stepSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Text size', '125%');
 	expect((await stepSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-text-size', '125');
@@ -547,17 +529,17 @@ test('Text size multiplies Density on the root font size and paints before the a
 	await expect(page.locator('html')).toHaveCSS('font-size', '20px');
 
 	// Density still multiplies rather than replaces it: Comfortable is 17px × 1.25.
-	const comfortableSave = waitForSettingsSave(page);
+	const comfortableSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Comfortable').click();
 	expect((await comfortableSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveCSS('font-size', '21.25px');
 
-	const standardSave = waitForSettingsSave(page);
+	const standardSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Standard').click();
 	expect((await standardSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveCSS('font-size', '20px');
 
-	const resetTextSave = waitForSettingsSave(page);
+	const resetTextSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Text size', '100% (default)');
 	expect((await resetTextSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-text-size', '100');
@@ -574,7 +556,7 @@ test('Color-blind Assessment colors swap the tokens in both themes and paint bef
 	await expect(page.locator('html')).not.toHaveAttribute('data-assessment-palette');
 	await expect.poll(() => rootVariable(page, '--assess-leader')).toBe('#00a461');
 
-	const onSave = waitForSettingsSave(page);
+	const onSave = waitForCall(page, 'saveSettings');
 	await toggleSwitch(page, 'Color-blind Assessment colors');
 	expect((await onSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveAttribute('data-assessment-palette', 'colorblind');
@@ -586,20 +568,20 @@ test('Color-blind Assessment colors swap the tokens in both themes and paint bef
 	expect(await readFirstPaint(page)).toMatchObject({ palette: 'colorblind' });
 	await appReady(page);
 
-	const darkSave = waitForSettingsSave(page);
+	const darkSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
 	expect((await darkSave).ok()).toBeTruthy();
 	await expect.poll(() => rootVariable(page, '--assess-leader')).toBe('#9ec5f4');
 	await expect.poll(() => rootVariable(page, '--assess-disengaged')).toBe('#b0a294');
 	await expect.poll(() => rootVariable(page, '--assess-unassessed')).toBe('#9aa3b0');
 
-	const offSave = waitForSettingsSave(page);
+	const offSave = waitForCall(page, 'saveSettings');
 	await toggleSwitch(page, 'Color-blind Assessment colors');
 	expect((await offSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveAttribute('data-assessment-palette');
 	await expect.poll(() => rootVariable(page, '--assess-leader')).toBe('#3be59d');
 
-	const systemSave = waitForSettingsSave(page);
+	const systemSave = waitForCall(page, 'saveSettings');
 	await option(page, 'System').click();
 	expect((await systemSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -625,22 +607,22 @@ test('Date format and Time format shape the sample and a Note, and persist after
 	const sample = region.locator('[aria-live="polite"]');
 
 	// Day-month-year, then ISO. The clock is still the computer's own format here.
-	const dmySave = waitForSettingsSave(page);
+	const dmySave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Date format', '19 Oct 2026');
 	expect((await dmySave).ok()).toBeTruthy();
 	await expect(sample).toContainText(/\d{1,2} [A-Z][a-z]{2} \d{4}, /);
 
-	const isoSave = waitForSettingsSave(page);
+	const isoSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Date format', '2026-10-19');
 	expect((await isoSave).ok()).toBeTruthy();
 	await expect(sample).toContainText(/\d{4}-\d{2}-\d{2}, /);
 
-	const twentyFourSave = waitForSettingsSave(page);
+	const twentyFourSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Time format', '24-hour (14:30)');
 	expect((await twentyFourSave).ok()).toBeTruthy();
 	await expect(sample).toContainText(/\d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.$/);
 
-	const twelveSave = waitForSettingsSave(page);
+	const twelveSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Time format', '12-hour (2:30 PM)');
 	expect((await twelveSave).ok()).toBeTruthy();
 	await expect(sample).toContainText(/\d{4}-\d{2}-\d{2}, \d{1,2}:\d{2} (AM|PM)\.$/);
@@ -656,7 +638,7 @@ test('Date format and Time format shape the sample and a Note, and persist after
 
 	// The Note seeded at 18:40 local reads in ISO date and 24-hour time, in the text
 	// and in the controls that name it.
-	const backTo24 = waitForSettingsSave(page);
+	const backTo24 = waitForCall(page, 'saveSettings');
 	await pick(page, 'Time format', '24-hour (14:30)');
 	expect((await backTo24).ok()).toBeTruthy();
 
@@ -702,23 +684,23 @@ test('resetting settings restores the defaults, rewrites the cache and keeps the
 
 	// Start from a known baseline: earlier tests leave a theme and density behind, and a
 	// choice that is already selected would not save.
-	expect((await request.delete('/api/settings')).ok()).toBeTruthy();
+	expect((await call(request, 'resetSettings')).ok()).toBeTruthy();
 	await page.goto('/settings');
 	await appReady(page);
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
 	await expect(option(page, 'Standard')).toHaveAttribute('aria-checked', 'true');
 
-	const darkSave = waitForSettingsSave(page);
+	const darkSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
 	expect((await darkSave).ok()).toBeTruthy();
-	const comfortableSave = waitForSettingsSave(page);
+	const comfortableSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Comfortable').click();
 	expect((await comfortableSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveClass(/dark/);
 	await expect(page.locator('html')).toHaveCSS('font-size', '17px');
 
 	// Language is a saved setting too, so Reset must return it to following the computer.
-	const languageSave = waitForSettingsSave(page);
+	const languageSave = waitForCall(page, 'saveSettings');
 	await pick(page, 'Language', 'Español (Latinoamérica)');
 	expect((await languageSave).ok()).toBeTruthy();
 
@@ -726,7 +708,7 @@ test('resetting settings restores the defaults, rewrites the cache and keeps the
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toBeVisible();
 
-	const resetDone = waitForSettingsReset(page);
+	const resetDone = waitForCall(page, 'resetSettings');
 	await dialog.getByRole('button', { name: 'Reset settings', exact: true }).click();
 	expect((await resetDone).ok()).toBeTruthy();
 
@@ -735,7 +717,7 @@ test('resetting settings restores the defaults, rewrites the cache and keeps the
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
 	await expect(page.locator('html')).toHaveCSS('font-size', '16px');
 
-	const resetRegistry = (await (await request.get('/api/settings')).json()) as {
+	const resetRegistry = (await (await call(request, 'readSettings')).json()) as {
 		settings: { language: string };
 	};
 	expect(resetRegistry.settings.language).toBe('system');
@@ -751,7 +733,7 @@ test('resetting settings restores the defaults, rewrites the cache and keeps the
 
 	// Only settings rows are deleted: the Active Worksite and its Workers stay.
 	expect(await readStoredActiveWorksiteId(page)).toBe(activeWorksite.id);
-	const dataset = await request.get('/api/dataset');
+	const dataset = await call(request, 'loadDataset');
 	const body = (await dataset.json()) as { workers: { name: string }[] };
 	expect(body.workers.map((worker) => worker.name)).toContain('Reset Survivor');
 
@@ -780,7 +762,7 @@ test('the Data row shows the real database path and hides Show in folder in the 
 	await expect(dataWell.locator('code')).toHaveText(configured);
 
 	// The core answers with an absolute canonical path to the database it opened.
-	const dataFile = (await (await request.get('/api/data-file')).json()) as { path: string };
+	const dataFile = (await (await call(request, 'readDataFile')).json()) as { path: string };
 	expect(dataFile.path).toBe(configured);
 
 	// Show in folder is a desktop-shell action; the shim never renders it. The old fake
@@ -798,13 +780,9 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 	await page.goto('/settings');
 	await appReady(page);
 	// Erase keeps installation Settings; the running session stays English either way.
-	expect(
-		(await page.request.put('/api/settings', { data: { language: 'es-419' } })).ok()
-	).toBeTruthy();
+	expect((await call(page.request, 'saveSettings', { language: 'es-419' })).ok()).toBeTruthy();
 
-	const erasing = page.waitForResponse(
-		(response) => response.url().endsWith('/api/erase') && response.request().method() === 'POST'
-	);
+	const erasing = page.waitForResponse((response) => isCall(response.request(), 'erase'));
 	await page.getByRole('button', { name: 'Erase all data…' }).click();
 	const dialog = page.getByRole('alertdialog');
 	await expect(dialog).toBeVisible();
@@ -823,7 +801,9 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 
 	const response = await erasing;
 	expect(response.status()).toBe(200);
-	const { safetyCopyPath } = (await response.json()) as { safetyCopyPath: string };
+	const {
+		value: { safetyCopyPath }
+	} = (await response.json()) as { value: { safetyCopyPath: string } };
 	expect(safetyCopyPath.startsWith(`${database}.pre-erase-`)).toBe(true);
 	expect(safetyCopyPath.endsWith('.sqlite')).toBe(true);
 	expect(existsSync(safetyCopyPath)).toBe(true);
@@ -851,28 +831,51 @@ test('Erase wipes every Worksite, clears the Active Worksite and names the safet
 	await appReady(page);
 
 	// Nothing worksite-scoped remains; the settings registry and schema are kept.
-	const worksite = (await (await request.get('/api/worksite')).json()) as {
+	const worksite = (await (await call(request, 'loadDataset')).json()) as {
 		worksite: unknown;
 	};
 	expect(worksite.worksite).toBeNull();
-	const dataset = (await (await request.get('/api/dataset')).json()) as {
+	const dataset = (await (await call(request, 'loadDataset')).json()) as {
 		worksites: unknown[];
 		workers: unknown[];
 	};
 	expect(dataset.worksites).toEqual([]);
 	expect(dataset.workers).toEqual([]);
-	const keptSettings = (await (await request.get('/api/settings')).json()) as {
+	const keptSettings = (await (await call(request, 'readSettings')).json()) as {
 		settings: { language: string };
 	};
 	expect(keptSettings.settings.language).toBe('es-419');
 
 	// Leave the registry as the language tests below expect to find it.
-	expect((await page.request.delete('/api/settings')).ok()).toBeTruthy();
+	expect((await call(page.request, 'resetSettings')).ok()).toBeTruthy();
+});
+
+test('Erase also names the older safety copies that still hold Sync keys', async ({ page }) => {
+	await onCall(page, 'erase', (route) =>
+		route.fulfill({
+			json: {
+				value: {
+					safetyCopyPath: '/synthetic/pre-erase.sqlite',
+					unstrippedSafetyCopies: ['/synthetic/older.sqlite']
+				},
+				edit: null
+			}
+		})
+	);
+	await page.goto('/settings');
+	await appReady(page);
+	await page.getByRole('button', { name: 'Erase all data…' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await dialog.getByLabel(/Type erase to confirm/i).fill('erase');
+	await dialog.getByRole('button', { name: 'Erase everything' }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await expect(dialog).toContainText('/synthetic/pre-erase.sqlite');
+	await expect(dialog).toContainText('/synthetic/older.sqlite');
 });
 
 test.describe('Language persistence and the applied session', () => {
 	test.afterEach(async ({ page }) => {
-		await page.request.delete('/api/settings');
+		await call(page.request, 'resetSettings');
 	});
 
 	test('saves a choice, explains the restart, and applies it on the next open', async ({
@@ -882,7 +885,7 @@ test.describe('Language persistence and the applied session', () => {
 		await appReady(page);
 		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
-		const save = waitForSettingsSave(page);
+		const save = waitForCall(page, 'saveSettings');
 		await pick(page, 'Language', 'Español (Latinoamérica)');
 		expect((await save).ok()).toBeTruthy();
 
@@ -903,12 +906,12 @@ test.describe('Language persistence and the applied session', () => {
 	});
 
 	test('a saved language stays deferred through a worksite data refresh', async ({ page }) => {
-		expect((await page.request.post('/api/worksite')).ok()).toBeTruthy();
+		expect((await call(page.request, 'createWorksite')).ok()).toBeTruthy();
 		await page.goto('/settings');
 		await appReady(page);
 		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
-		const save = waitForSettingsSave(page);
+		const save = waitForCall(page, 'saveSettings');
 		await pick(page, 'Language', 'Español (Latinoamérica)');
 		expect((await save).ok()).toBeTruthy();
 		await page.getByRole('link', { name: 'Configuration', exact: true }).click();
@@ -937,13 +940,13 @@ test.describe('Language persistence and the applied session', () => {
 		await appReady(page);
 		const hint = () => page.evaluate(() => localStorage.getItem('wobble.language'));
 
-		const save = waitForSettingsSave(page);
+		const save = waitForCall(page, 'saveSettings');
 		await pick(page, 'Language', 'Español (Latinoamérica)');
 		expect((await save).ok()).toBeTruthy();
 		const saved = JSON.stringify({ preference: 'es-419', appliedLocale: 'en' });
 		await expect.poll(hint).toBe(saved);
 		// A settings poll would write the hint again and hide a click that wrote the old one.
-		await page.route('**/api/settings', (route) => route.abort());
+		await onCall(page, ['readSettings', 'saveSettings', 'resetSettings'], (route) => route.abort());
 
 		await page
 			.getByRole('navigation', { name: 'Worksite' })
@@ -961,12 +964,12 @@ test.describe('Language persistence and the applied session', () => {
 		await page.goto('/settings');
 		await appReady(page);
 
-		const toSpanish = waitForSettingsSave(page);
+		const toSpanish = waitForCall(page, 'saveSettings');
 		await pick(page, 'Language', 'Español (Latinoamérica)');
 		expect((await toSpanish).ok()).toBeTruthy();
 		await expect(page.getByRole('status').filter({ hasText: 'Quit and reopen' })).toBeVisible();
 
-		const backToEnglish = waitForSettingsSave(page);
+		const backToEnglish = waitForCall(page, 'saveSettings');
 		await pick(page, 'Language', 'English');
 		expect((await backToEnglish).ok()).toBeTruthy();
 		await expect(page.getByRole('status').filter({ hasText: 'Quit and reopen' })).toHaveCount(0);
@@ -979,24 +982,13 @@ test.describe('Language persistence and the applied session', () => {
 		await page.goto('/settings');
 		await appReady(page);
 
-		const save = page.waitForResponse(
-			(response) =>
-				response.url().endsWith('/api/settings') && response.request().method() === 'PUT'
-		);
-		await page.route('**/api/settings', async (route) => {
-			if (route.request().method() === 'PUT') {
-				await route.fulfill({
-					status: 500,
-					contentType: 'application/json',
-					body: JSON.stringify({ message: 'storage unavailable' })
-				});
-				return;
-			}
-			await route.continue();
+		const save = page.waitForResponse((response) => isCall(response.request(), 'saveSettings'));
+		await onCall(page, 'saveSettings', async (route) => {
+			await route.fulfill({ json: { code: 'unexpected', message: 'storage unavailable' } });
 		});
 		await pick(page, 'Language', 'Español (Latinoamérica)');
-		expect((await save).ok()).toBeFalsy();
-		await page.unroute('**/api/settings');
+		expect(((await (await save).json()) as { code?: string }).code).toBe('unexpected');
+		await offCall(page, 'saveSettings');
 
 		await expect(page.getByRole('alert')).toContainText(
 			'Could not save settings. The last saved value has been restored.'
@@ -1010,7 +1002,7 @@ test.describe('Language persistence and the applied session', () => {
 
 test.describe('explicit choices override the computer language', () => {
 	test.afterEach(async ({ page }) => {
-		await page.request.delete('/api/settings');
+		await call(page.request, 'resetSettings');
 	});
 
 	test.describe('on a Spanish computer', () => {
@@ -1021,7 +1013,7 @@ test.describe('explicit choices override the computer language', () => {
 			await appReady(page);
 			await expect(page.locator('html')).toHaveAttribute('lang', 'es-419');
 
-			const save = waitForSettingsSave(page);
+			const save = waitForCall(page, 'saveSettings');
 			await pick(page, 'Idioma', 'English');
 			expect((await save).ok()).toBeTruthy();
 
@@ -1030,7 +1022,7 @@ test.describe('explicit choices override the computer language', () => {
 			await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 			await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 
-			await page.request.delete('/api/settings');
+			await call(page.request, 'resetSettings');
 			await page.reload();
 			await appReady(page);
 			await expect(page.locator('html')).toHaveAttribute('lang', 'es-419');
@@ -1044,7 +1036,7 @@ test.describe('explicit choices override the computer language', () => {
 			await page.goto('/settings');
 			await appReady(page);
 
-			const save = waitForSettingsSave(page);
+			const save = waitForCall(page, 'saveSettings');
 			await pick(page, 'Language', 'Español (Latinoamérica)');
 			expect((await save).ok()).toBeTruthy();
 
@@ -1052,7 +1044,7 @@ test.describe('explicit choices override the computer language', () => {
 			await appReady(page);
 			await expect(page.locator('html')).toHaveAttribute('lang', 'es-419');
 
-			await page.request.delete('/api/settings');
+			await call(page.request, 'resetSettings');
 			await page.reload();
 			await appReady(page);
 			await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -1064,13 +1056,13 @@ test.describe('Spanish Settings', () => {
 	test.use({ locale: 'es-MX' });
 
 	test.afterEach(async ({ page }) => {
-		await page.request.delete('/api/settings');
+		await call(page.request, 'resetSettings');
 	});
 
 	test('shows Spanish sections, options and a live date sample, and saves a choice', async ({
 		page
 	}) => {
-		expect((await page.request.delete('/api/settings')).ok()).toBeTruthy();
+		expect((await call(page.request, 'resetSettings')).ok()).toBeTruthy();
 		await page.goto('/settings');
 		await appReady(page);
 
@@ -1089,7 +1081,7 @@ test.describe('Spanish Settings', () => {
 		);
 
 		// A live choice still reaches the registry and the root appearance attribute.
-		const themeSave = waitForSettingsSave(page);
+		const themeSave = waitForCall(page, 'saveSettings');
 		await page.getByRole('radio', { name: 'Oscuro' }).click();
 		expect((await themeSave).ok()).toBeTruthy();
 		await expect(page.locator('html')).toHaveClass(/dark/);
@@ -1097,7 +1089,7 @@ test.describe('Spanish Settings', () => {
 		// The sample is one complete Spanish sentence around the formatted timestamp.
 		const region = page.getByRole('region', { name: 'Idioma y región' });
 		await expect(region).toContainText('Una nota escrita ahora se leería así:');
-		const dateSave = waitForSettingsSave(page);
+		const dateSave = waitForCall(page, 'saveSettings');
 		await pick(page, 'Formato de fecha', '2026-10-19');
 		expect((await dateSave).ok()).toBeTruthy();
 		await expect(region).toContainText(/\d{4}-\d{2}-\d{2}/);
@@ -1153,7 +1145,7 @@ test('@product-gap-15 shows and copies the running installation details', async 
 	request,
 	context
 }) => {
-	const answered = await request.get('/api/runtime');
+	const answered = await call(request, 'readRuntime');
 	expect(answered.ok(), await answered.text()).toBeTruthy();
 	const runtime = (await answered.json()) as {
 		appVersion: string;
@@ -1244,10 +1236,13 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 }) => {
 	// Requests that carry a synthetic name, email and path, and fail.
 	const failures = [
-		await request.put('/api/workers/zed.testname@example.test', {
-			data: { name: 'Zed Testname', email: 'zed.testname@example.test' }
-		}),
-		await request.post('/api/restore', { data: { path: '/tmp/zed-testname-folder/none.sqlite' } })
+		await call(
+			request,
+			'saveWorker',
+			{ name: 'Zed Testname', email: 'zed.testname@example.test' },
+			{ id: 'zed.testname@example.test' }
+		),
+		await call(request, 'restore', { path: '/tmp/zed-testname-folder/none.sqlite' })
 	];
 	for (const response of failures) expect(response.status()).toBeGreaterThanOrEqual(400);
 
@@ -1263,8 +1258,8 @@ test('Diagnostics copies recent log lines that hold events and codes, never name
 	const copied = await page.evaluate(() => navigator.clipboard.readText());
 
 	expect(copied).toContain(' INFO app_started ');
-	expect(copied).toMatch(/ WARN request method=PUT route=\/api\/workers\/:id status=\d+/);
-	expect(copied).toMatch(/ route=\/api\/restore status=4\d\d/);
+	expect(copied).toMatch(/ WARN action name=saveWorker code=/);
+	expect(copied).toMatch(/ WARN action name=restore code=[a-z_]+/);
 	for (const secret of ['Zed', 'zed', 'testname', 'example.test', '/tmp/']) {
 		expect(copied).not.toContain(secret);
 	}
@@ -1309,12 +1304,12 @@ test('@product-gap-14 disables unfinished operations and leaves live settings wo
 	await expect(page.getByRole('button', { name: 'Language' })).toBeEnabled();
 
 	// The live controls still save: Theme goes through the real PUT, then back to default.
-	const darkSave = waitForSettingsSave(page);
+	const darkSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
 	expect((await darkSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveClass(/dark/);
 
-	const systemSave = waitForSettingsSave(page);
+	const systemSave = waitForCall(page, 'saveSettings');
 	await option(page, 'System').click();
 	expect((await systemSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
@@ -1334,11 +1329,11 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 	const exported = join(tmpdir(), `wobble-e2e-encrypted-${process.pid}-${Date.now()}.sqlite`);
 	tempSources.push(exported);
 	const nextPassphrase = 'New isolated Settings fixture credential';
-	const before = await (await request.get('/api/dataset')).json();
-	const backup = await request.post('/api/backup', { data: { path: exported } });
-	expect(backup.status()).toBe(200);
+	const before = await (await call(request, 'loadDataset')).json();
+	const backup = await call(request, 'backUp', { path: exported });
+	expect(backup.ok(), await backup.text()).toBeTruthy();
 	expect(readFileSync(exported).subarray(0, 16).toString()).not.toBe('SQLite format 3\0');
-	expect(await (await request.get('/api/dataset')).json()).toEqual(before);
+	expect(await (await call(request, 'loadDataset')).json()).toEqual(before);
 	let release: () => void = () => {};
 	const released = new Promise<void>((done) => {
 		release = done;
@@ -1348,7 +1343,7 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 		replied = done;
 	});
 	let credentialRestored = false;
-	await page.route('**/api/boot-change-passphrase', async (route) => {
+	await onCall(page, 'changePassphrase', async (route) => {
 		const upstream = await route.fetch();
 		replied(upstream.status());
 		await released;
@@ -1415,25 +1410,30 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(recovery);
 		await done.click();
 		await expect(dialog).toHaveCount(0);
-		const wrong = await request.post('/api/restore', {
-			data: { path: recovery, sourcePassphrase: nextPassphrase }
+		const wrong = await call(request, 'restore', {
+			path: recovery,
+			sourcePassphrase: nextPassphrase
 		});
 		expect(wrong.status()).toBe(401);
-		expect(await (await request.get('/api/dataset')).json()).toEqual(before);
-		const fromRecovery = await request.post('/api/restore', {
-			data: { path: recovery, sourcePassphrase: TEST_PASSPHRASE }
+		expect(await (await call(request, 'loadDataset')).json()).toEqual(before);
+		const fromRecovery = await call(request, 'restore', {
+			path: recovery,
+			sourcePassphrase: TEST_PASSPHRASE
 		});
 		expect(fromRecovery.status()).toBe(200);
 		const exportedHash = readFileSync(exported);
-		const fromExport = await request.post('/api/restore', {
-			data: { path: exported, sourcePassphrase: TEST_PASSPHRASE }
+		const fromExport = await call(request, 'restore', {
+			path: exported,
+			sourcePassphrase: TEST_PASSPHRASE
 		});
 		expect(fromExport.status()).toBe(200);
 		expect(readFileSync(exported)).toEqual(exportedHash);
-		expect(await (await request.get('/api/dataset')).json()).toEqual(before);
+		expect(await (await call(request, 'loadDataset')).json()).toEqual(before);
 		// Restores must keep the installation credential, regardless of the source key.
-		const reset = await request.post('/api/boot-change-passphrase', {
-			data: { current: nextPassphrase, next: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }
+		const reset = await call(request, 'changePassphrase', {
+			current: nextPassphrase,
+			next: TEST_PASSPHRASE,
+			confirm: TEST_PASSPHRASE
 		});
 		expect(reset.status()).toBe(200);
 		credentialRestored = true;
@@ -1443,8 +1443,10 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 		// which ends the test and hides the failure that brought it here.
 		await page.unrouteAll({ behavior: 'wait' });
 		if (!credentialRestored) {
-			const reset = await request.post('/api/boot-change-passphrase', {
-				data: { current: nextPassphrase, next: TEST_PASSPHRASE, confirm: TEST_PASSPHRASE }
+			const reset = await call(request, 'changePassphrase', {
+				current: nextPassphrase,
+				next: TEST_PASSPHRASE,
+				confirm: TEST_PASSPHRASE
 			});
 			// Cleanup after a failure before rotation may find the original credential.
 			expect([200, 401]).toContain(reset.status());
@@ -1455,21 +1457,23 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 test('pre-erase recovery is encrypted and restores the complete prior dataset', async ({
 	request
 }) => {
-	const before = await (await request.get('/api/dataset')).json();
-	const erased = await request.post('/api/erase', { data: { confirm: 'erase' } });
+	const before = await (await call(request, 'loadDataset')).json();
+	const erased = await call(request, 'erase', { confirm: 'erase' });
 	expect(erased.status()).toBe(200);
 	const { safetyCopyPath } = await erased.json();
 	expect(readFileSync(safetyCopyPath).subarray(0, 16).toString()).not.toBe('SQLite format 3\0');
-	const wrong = await request.post('/api/restore', {
-		data: { path: safetyCopyPath, sourcePassphrase: 'wrong isolated credential' }
+	const wrong = await call(request, 'restore', {
+		path: safetyCopyPath,
+		sourcePassphrase: 'wrong isolated credential'
 	});
 	expect(wrong.status()).toBe(401);
-	expect((await (await request.get('/api/dataset')).json()).worksites).toEqual([]);
-	const restored = await request.post('/api/restore', {
-		data: { path: safetyCopyPath, sourcePassphrase: TEST_PASSPHRASE }
+	expect((await (await call(request, 'loadDataset')).json()).worksites).toEqual([]);
+	const restored = await call(request, 'restore', {
+		path: safetyCopyPath,
+		sourcePassphrase: TEST_PASSPHRASE
 	});
 	expect(restored.status()).toBe(200);
-	expect(await (await request.get('/api/dataset')).json()).toEqual(before);
+	expect(await (await call(request, 'loadDataset')).json()).toEqual(before);
 });
 
 test('About lists the open-source licences and filters them', async ({ page }) => {

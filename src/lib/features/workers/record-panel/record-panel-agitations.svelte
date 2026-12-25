@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Agitations as chips, in the same style as Relationships. A chip's inline ×
 	 * unassigns the Agitation from this Worker only: the worksite's Agitation and

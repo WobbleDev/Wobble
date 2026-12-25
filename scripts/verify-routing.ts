@@ -9,7 +9,7 @@ export interface RoutingConfig {
 	areas: AreaMap;
 	/** e2e/suites.json: isolated suite name to spec globs. */
 	suites: AreaMap;
-	/** e2e/ui-specs.ts: the globs of the specs the `ui` suite replays. */
+	/** e2e/ui-specs.ts: the globs of the specs the `ui` suite runs. */
 	uiSpecs: string[];
 }
 
@@ -31,7 +31,7 @@ export interface Selection {
 	areas: string[];
 	/** Isolated Playwright suites with something to run (sorted). */
 	isolatedSuites: string[];
-	/** The `ui` suite (replayed responses) has something to run in full. */
+	/** The `ui` suite (in-memory databases) has something to run in full. */
 	ui: boolean;
 	/** The `@smoke` run has something left to run. */
 	smoke: boolean;
@@ -157,10 +157,12 @@ const featureAreas: Record<string, string[]> = {
 /** The specs a stylesheet change can break on layout, run in full beside the smoke tests. */
 const styleSpecs = ['**/no-scroll-*.spec.ts', '**/design-polish.spec.ts'];
 
-/** Paths that change what the `ui` suite runs, its data or how the mock serves it. */
+/** Paths that change what the `ui` suite runs or its data. */
 const isUiInput = (path: string) =>
-	/^e2e\/(ui-specs\.ts|fixtures\.ts|mock-api\.ts|mock-routes\.ts|scenarios\/.+\.ts)$/.test(path) ||
-	/^src\/lib\/(client|contract)\//.test(path);
+	/^e2e\/(ui-specs\.ts|fixtures\.ts|scenarios\/.+\.ts)$/.test(path) ||
+	/^src\/lib\/(client|contract)\//.test(path) ||
+	// The shim holds each `ui` test's database.
+	path.startsWith('crates/wobble-dev-shim/');
 
 /** Shared frontend code no single area owns. */
 const isSharedPath = (path: string) =>

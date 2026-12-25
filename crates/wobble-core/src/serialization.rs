@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::attribute_migration::StoredAnswer;
 use crate::domain::assessment::AssessmentOption;
-use crate::domain::worker_text::{is_worker_name, WorkerTextField};
+use crate::domain::worker_text::WorkerTextField;
 use crate::utils::has_unique_values;
 
 /// `committeeGoalMinimum`.
@@ -342,7 +342,7 @@ fn abbreviation_pair_problem(form: Option<&Value>, origin: Option<&Value>) -> Op
 
 /// One diagnosable hierarchy problem: a stable code for the client and a diagnostic
 /// message naming the answers involved. Shape problems that are not about hierarchy stay
-/// `None`, so the routes keep their generic validation refusal for those.
+/// `None`, so actions keep their generic validation refusal for those.
 pub struct AttributeHierarchyDiagnosis {
     pub code: &'static str,
     pub message: String,
@@ -759,52 +759,6 @@ pub fn is_language_ids(value: &Value) -> bool {
     ids.iter()
         .all(|id| id.as_str().is_some_and(|text| !text.is_empty()))
         && has_unique_values(ids)
-}
-
-/// `isCommitteeGoal`: a whole number of workers per Leader, 1 to 100.
-/// JS `Number.isInteger` accepts integer-valued floats, so `5.0` and `1e2`
-/// pass here too; NaN and infinity are rejected by `is_finite`.
-pub fn is_committee_goal(value: &Value) -> bool {
-    match value.as_i64() {
-        Some(target) => (COMMITTEE_GOAL_MINIMUM..=COMMITTEE_GOAL_MAXIMUM).contains(&target),
-        None => value.as_f64().is_some_and(|target| {
-            target.is_finite()
-                && target.fract() == 0.0
-                && target >= COMMITTEE_GOAL_MINIMUM as f64
-                && target <= COMMITTEE_GOAL_MAXIMUM as f64
-        }),
-    }
-}
-
-/// `isWorkerImportContacts`: a non-empty batch of named contacts, with a string
-/// email and phone when present. Extra keys are allowed — TS checks no key set.
-pub fn is_worker_import_contacts(value: &Value) -> bool {
-    let Some(contacts) = value.as_array() else {
-        return false;
-    };
-
-    !contacts.is_empty()
-        && contacts.iter().all(|contact| {
-            let Some(record) = contact.as_object() else {
-                return false;
-            };
-
-            if !record
-                .get("name")
-                .and_then(Value::as_str)
-                .is_some_and(is_worker_name)
-            {
-                return false;
-            }
-
-            WorkerTextField::ALL
-                .iter()
-                .filter(|field| **field != WorkerTextField::Name)
-                .all(|field| match record.get(field.key()) {
-                    Some(detail) => detail.is_string(),
-                    None => true,
-                })
-        })
 }
 
 /// `isWorkerEmail`: an address-shaped string, so an obvious non-address never reaches

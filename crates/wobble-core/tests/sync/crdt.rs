@@ -5,9 +5,9 @@
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::Reply;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::id::{CounterId, RandomId};
-use wobble_core::router::dispatch;
+use wobble_core::id::CounterId;
 use wobble_core::sync::canonicalize::{canonicalize, project_to_sqlite};
 use wobble_core::sync::capture::{
     apply_peer_ack, apply_remote_key_rotation, bootstrap_joined_worksite,
@@ -20,7 +20,7 @@ use wobble_core::sync::crypto::{
 };
 use wobble_core::sync::SyncMode;
 
-use crate::peers::{exchange, first_worksite, pair, pair_after, request, Peer};
+use crate::peers::{exchange, first_worksite, pair, pair_after, Peer};
 
 fn rename_state(ws_name: &str, workers: &[(&str, &str)]) -> WorksiteCrdt {
     let crdt = WorksiteCrdt::new().unwrap();
@@ -397,7 +397,7 @@ fn c1_offline_edits_to_different_fields_both_survive() {
 fn c1_an_offline_edit_does_not_resurrect_a_deleted_worker() {
     let mut id = String::new();
     let (a, b) = pair_after(|a| id = a.add_worker("Ada"));
-    a.call("DELETE", &format!("/api/workers/{id}"), None);
+    a.call("deleteWorker", &id, None);
     b.patch(&id, "name", json!("Ada King"));
     exchange(&a, &b);
     assert_eq!(a.worker(&id, "name"), None);
@@ -408,8 +408,8 @@ fn c1_an_offline_edit_does_not_resurrect_a_deleted_worker() {
 /// holds "Pay". Returns that agitation's id and the pair.
 fn pair_with_a_suffixed_agitation() -> (Peer, Peer, String) {
     let (a, b) = pair();
-    a.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
-    b.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
+    a.call("addAgitation", "", Some(json!({ "text": "Pay" })));
+    b.call("addAgitation", "", Some(json!({ "text": "Pay" })));
     exchange(&a, &b);
     let suffixed =
         a.db.conn()
@@ -423,7 +423,7 @@ fn pair_with_a_suffixed_agitation() -> (Peer, Peer, String) {
 }
 
 fn agitations(peer: &Peer) -> Vec<Value> {
-    peer.call("GET", "/api/agitations", None)["agitations"]
+    peer.call("listAgitations", "", None)["agitations"]
         .as_array()
         .unwrap()
         .clone()
@@ -438,7 +438,7 @@ fn c1_saving_a_list_does_not_overwrite_a_rename_made_elsewhere() {
     }
     let mut mine = agitations(&a);
     mine.push(json!({ "id": "added-by-a", "text": "Hours" }));
-    a.call("PUT", "/api/agitations", Some(json!(mine)));
+    a.call("saveAgitations", "", Some(json!(mine)));
 
     let renamed: Vec<Value> = agitations(&b)
         .into_iter()
@@ -449,7 +449,7 @@ fn c1_saving_a_list_does_not_overwrite_a_rename_made_elsewhere() {
             entry
         })
         .collect();
-    b.call("PUT", "/api/agitations", Some(json!(renamed)));
+    b.call("saveAgitations", "", Some(json!(renamed)));
     exchange(&a, &b);
     for peer in [&a, &b] {
         assert_eq!(
@@ -464,8 +464,8 @@ fn c1_saving_a_list_does_not_overwrite_a_rename_made_elsewhere() {
 
 fn department(a: &Peer) {
     a.call(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([{
             "id": "dept", "name": "Department", "kind": "category",
             "options": [ { "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" } ]
@@ -481,13 +481,13 @@ fn c2_the_fast_path_remaps_an_answer_folded_here() {
         id = a.add_worker("Ada");
     });
     b.call(
-        "PATCH",
-        &format!("/api/workers/{id}"),
+        "editWorker",
+        &id,
         Some(json!({ "attributeId": "dept", "value": "d2" })),
     );
     a.call(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([{
             "id": "dept", "name": "Department", "kind": "category",
             "options": [
@@ -794,24 +794,24 @@ fn receipt_must_cover_the_latest_edit() {
 fn concurrent_new_holder_follows_vocabulary_merge() {
     let (a, b) = pair_after(|p| {
         for label in ["First", "Second"] {
-            p.call("POST", "/api/agitations", Some(json!({"text":label})));
-            p.call("POST", "/api/languages", Some(json!({"name":label})));
+            p.call("addAgitation", "", Some(json!({"text":label})));
+            p.call("addLanguage", "", Some(json!({"name":label})));
         }
     });
     let mut ag = agitations(&a);
-    let mut lang = a.call("GET", "/api/languages", None)["languages"]
+    let mut lang = a.call("listLanguages", "", None)["languages"]
         .as_array()
         .unwrap()
         .clone();
     for items in [&mut ag, &mut lang] {
         items[0]["mergedInto"] = items[1]["id"].clone();
     }
-    a.call("PUT", "/api/agitations", Some(json!(&ag)));
-    a.call("PUT", "/api/languages", Some(json!(&lang)));
+    a.call("saveAgitations", "", Some(json!(&ag)));
+    a.call("saveLanguages", "", Some(json!(&lang)));
     let id = b.add_worker("Offline");
     b.call(
-        "PATCH",
-        &format!("/api/workers/{id}"),
+        "editWorker",
+        &id,
         Some(json!({
             "field":"agitations","action":"assign","value":{"id":ag[0]["id"]}
         })),
@@ -855,25 +855,17 @@ fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
         [],
     )
     .unwrap();
-    let before = a.call("GET", "/api/sync/status", None);
+    let before = a.done("syncStatus", Value::Null);
     a.add_worker("Private");
-    let response = dispatch(
-        &a.db,
-        &request(
-            "POST",
-            "/api/sync",
-            &a.ws,
-            Some(
-                json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
-            ),
-        ),
-        &RandomId,
+    let refused = a.act(
+        "sync",
+        json!({"action":"adopt","branch":before["branches"][0],"review":before["review"]}),
     );
-    assert_eq!(response.status, 409);
+    assert!(matches!(refused, Reply::Failed(_)), "{refused:?}");
     assert!(wobble_core::sync::capture::list_synced_worksites(conn)
         .unwrap()
         .is_empty());
-    let copy = a.call("POST", "/api/sync", Some(json!({"action":"localOnly"})));
+    let copy = a.done("sync", json!({"action":"localOnly"}));
     let new_ws = copy["worksiteId"].as_str().unwrap();
     assert_ne!(new_ws, a.ws);
     for (name, path) in [
@@ -886,53 +878,49 @@ fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
     assert!(a.drain().is_empty());
 }
 
-/// Undo names the value it expects, so a co-organizer's later edit is never written over.
+/// A restored copy keeps its rows under a new Worksite, so this request changes every recorded
+/// table on purpose.
 #[test]
-fn undoing_an_assessment_leaves_a_later_edit_from_another_device() {
-    let (a, b) = pair();
-    let worker = a.add_worker("Undone Worker");
-    exchange(&a, &b);
-    let path = format!("/api/workers/{worker}");
-    let undo = |peer: &Peer, value: &str, expected: &str| {
-        let body = json!({ "field": "assessment", "value": value, "expected": expected });
-        dispatch(
-            &peer.db,
-            &request("PATCH", &path, &peer.ws, Some(body)),
-            &RandomId,
+fn turning_sync_on_for_a_restored_copy_moves_its_records_to_a_new_worksite() {
+    let (a, _) = pair();
+    a.add_worker("Ada Example");
+    a.db.conn()
+        .execute(
+            "UPDATE sync_worksite_state SET lifecycle_state='disconnected_after_restore'",
+            [],
         )
+        .unwrap();
+
+    let enable = json!({"action":"enable","mode":"direct_arti"});
+    let copy = a.done("sync", enable);
+
+    let moved = copy["worksiteId"].as_str().unwrap();
+    assert_ne!(moved, a.ws);
+    let names = "SELECT group_concat(name) FROM workers WHERE worksite_id=?1";
+    assert_eq!(a.text(names, moved).as_deref(), Some("Ada Example"));
+}
+
+/// A window can still name a Worksite that is gone. Its Sync command must not reach another one.
+#[test]
+fn a_sync_command_for_a_missing_worksite_changes_no_other_worksite() {
+    let (a, _) = pair();
+    let disable = json!({"action":"disable"});
+
+    let gone = Peer {
+        ws: "gone".to_owned(),
+        ..a
     };
-
-    // Nothing else changed: Undo works, and so it does after an edit to another field.
-    a.patch(&worker, "assessment", json!("Leader"));
-    exchange(&a, &b);
-    b.patch(&worker, "email", json!("undone@example.test"));
-    exchange(&a, &b);
-    let undone = undo(&a, "Unassessed", "Leader");
-    assert_eq!(undone.status, 200);
-    assert_eq!(undone.body["previousAssessment"], "Leader");
-    exchange(&a, &b);
-    assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");
-
-    // The co-organizer changes it after A does: A's Undo is refused, on both devices.
-    a.patch(&worker, "assessment", json!("Leader"));
-    exchange(&a, &b);
-    b.patch(&worker, "assessment", json!("Activist"));
-    exchange(&a, &b);
-    let before = a.crdt().export_full_snapshot().unwrap();
-    let refused = undo(&a, "Unassessed", "Leader");
-    assert_eq!(refused.status, 409);
-    assert_eq!(refused.body["code"], "assessment_changed");
-    assert!(a.drain().is_empty(), "nothing was queued");
-    assert_eq!(a.crdt().export_full_snapshot().unwrap(), before);
-    for peer in [&a, &b] {
-        assert_eq!(peer.worker(&worker, "assessment").unwrap(), "Activist");
-    }
-
-    // A page that has not caught up yet still learns which value its edit replaced.
-    let saved = a.call(
-        "PATCH",
-        &path,
-        Some(json!({ "field": "assessment", "value": "Leader" })),
+    let reply = gone.act("sync", disable.clone());
+    assert!(
+        matches!(&reply, Reply::Failed(failure) if failure.code == "sync_invalid"),
+        "{reply:?}"
     );
-    assert_eq!(saved["previousAssessment"], "Activist");
+    let command = serde_json::from_value(disable).unwrap();
+    let parsed = wobble_core::sync::api::parse(&gone.db, Some("gone"), command);
+    assert_eq!(
+        parsed.err().and_then(|error| error.code()),
+        Some("sync_invalid")
+    );
+    let synced = wobble_core::sync::capture::list_synced_worksites(gone.db.conn()).unwrap();
+    assert_eq!(synced.len(), 1);
 }

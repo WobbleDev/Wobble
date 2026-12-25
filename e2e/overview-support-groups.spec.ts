@@ -3,6 +3,7 @@ import { test, expect } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
+import { call } from './calls.ts';
 
 const gap04Overall = (page: import('@playwright/test').Page) =>
 	page.getByRole('region', { name: 'Overall support' });
@@ -15,8 +16,10 @@ test('@product-gap-04 Support lists every Worker once, with the system no-value 
 	request
 }) => {
 	const departmentId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{
 				id: departmentId,
 				name: 'Department',
@@ -24,7 +27,7 @@ test('@product-gap-04 Support lists every Worker once, with the system no-value 
 				options: ['Packing', 'Delivery', 'No Department']
 			}
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	for (const worker of [
@@ -76,11 +79,13 @@ test('@product-gap-04 the system group disappears when every Worker holds an ans
 	request
 }) => {
 	const departmentId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: departmentId, name: 'Department', kind: 'category', options: ['Packing', 'Delivery'] }
 		])
-	});
+	);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	for (const worker of [

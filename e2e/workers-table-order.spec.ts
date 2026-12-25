@@ -9,6 +9,7 @@ import { answerId, wireDefinitions } from './answer-wire.ts';
 import { attributeDefs, scenario } from './scenarios/workers-filtered.ts';
 import { scenario as mappingGrouped } from './scenarios/mapping-grouped.ts';
 import { openScenario, runCheck } from '../scripts/preview-scenario.ts';
+import { addressOf, call, callInPage } from './calls.ts';
 
 test('the Workers table reads Name, Assessment, Languages, Attributes', async ({
 	page,
@@ -106,7 +107,7 @@ test('Assessment sorts in scale order with Unassessed last both ways, and the op
 	] as const;
 	// The database keeps the worksite's attributes between tests, and a Worker must
 	// carry a value for each: blank for a Category, empty for Tags.
-	const { attributes } = (await (await request.get('/api/dataset')).json()) as {
+	const { attributes } = (await (await call(request, 'loadDataset')).json()) as {
 		attributes: { id: string; kind: string }[];
 	};
 	// Every configured Attribute is an ordinary Worker field, so every Worker carries
@@ -115,18 +116,16 @@ test('Assessment sorts in scale order with Unassessed last both ways, and the op
 		attributes.map((attribute) => [attribute.id, attribute.kind === 'tag' ? [] : ''])
 	);
 	for (const [name, assessment] of assessments) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name,
-				email: '',
-				phone: '',
-				assessment,
-				attributes: blank,
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name,
+			email: '',
+			phone: '',
+			assessment,
+			attributes: blank,
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 	}
@@ -291,12 +290,14 @@ test('the Columns list never offers the record-panel fields', async ({ page, req
 
 test('an Attribute added in Configuration becomes a column', async ({ page, request }) => {
 	await scenario.build(request);
-	const updated = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const updated = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			...attributeDefs,
 			{ id: randomUUID(), name: 'Zone', kind: 'category', options: ['North', 'South'] }
 		])
-	});
+	);
 	expect(updated.ok(), await updated.text()).toBeTruthy();
 
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -548,9 +549,9 @@ const listen = (server: Server, port: number) =>
 		});
 	});
 
-/** The scenarios the browser mock answers. This suite has no Rust core to run the others on. */
-const mockScenarios = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
-/** Every scenario; configuration-preview-scenarios.spec.ts runs the two on a real core. */
+/** The scenarios this spec checks; configuration-preview-scenarios.spec.ts checks the others. */
+const checkedScenarios = ['mapping-grouped', 'overview-crowded', 'workers-filtered'];
+/** Every scenario. */
 const scenarioNames = [
 	'configuration-hierarchy',
 	'mapping-grouped',
@@ -565,41 +566,42 @@ const preview = (...args: string[]) =>
 		timeout: 120_000
 	});
 
+test('an action the core does not have fails the test that made it', async ({ page }) => {
+	test.fail();
+	await page.goto('/workers');
+	await callInPage(page, 'noSuchAction');
+});
+
 test.describe('npm run preview:scenario', () => {
 	// Each test starts its own Vite server, so they take turns.
 	test.describe.configure({ mode: 'serial', timeout: 150_000 });
 
-	test('a request the mock does not know returns 599 and never reaches port 4173', async () => {
+	test('the preview asks its own core and never port 4173', async () => {
 		const reached: string[] = [];
-		const shim = createServer((request, response) => {
+		const other = createServer((request, response) => {
 			reached.push(request.url ?? '');
 			response.end();
 		});
-		// 4173 is where vite.config.ts proxies `/api`. If a running dev shim holds it, the
-		// stand-in takes another port, which the preview's proxy then targets.
-		const port = await listen(shim, 4173).catch(() => listen(shim, 0));
-		const shimPort = process.env.WOBBLE_SHIM_PORT;
-		process.env.WOBBLE_SHIM_PORT = String(port);
+		// 4173 is where vite.config.ts proxies `/call`. If a running dev shim holds it, the
+		// stand-in takes another port.
+		const port = await listen(other, 4173).catch(() => listen(other, 0));
 		const opened = await openScenario(scenario, { headless: true });
 		try {
 			await opened.open();
-			const status = await opened.page.evaluate(
-				async () => (await fetch('/api/not-a-route')).status
-			);
-			expect(status).toBe(599);
-			expect([...opened.misses]).toEqual(['GET /api/not-a-route']);
-			// Outside the window nothing intercepts, as in another browser on the printed link.
-			const outside = await fetch(`${opened.url}/api/workers/any`, { method: 'DELETE' });
-			expect(outside.status).toBe(404);
+			const { status } = await callInPage(opened.page, 'noSuchAction');
+			expect(status).toBe(501);
+			// Outside the window nothing names the database, as in another browser on the printed link.
+			const remove = addressOf('deleteWorker');
+			const outside = await fetch(opened.url + remove.path, { method: remove.method });
+			expect(outside.status).toBe(400);
 			expect(reached).toEqual([]);
 			// The stand-in does record what reaches it.
-			await fetch(`http://127.0.0.1:${port}/api/control`);
-			expect(reached).toEqual(['/api/control']);
+			const { path } = addressOf('noSuchAction');
+			await fetch(`http://127.0.0.1:${port}${path}`);
+			expect(reached).toEqual([path]);
 		} finally {
 			await opened.close();
-			shim.close();
-			if (shimPort === undefined) delete process.env.WOBBLE_SHIM_PORT;
-			else process.env.WOBBLE_SHIM_PORT = shimPort;
+			other.close();
 		}
 	});
 
@@ -607,17 +609,16 @@ test.describe('npm run preview:scenario', () => {
 		const opened = await openScenario(scenario, { headless: true });
 		try {
 			await opened.open();
-			const start = opened.dataset();
-			const deleted = await opened.page.evaluate(async () => {
-				const { workers } = await (await fetch('/api/dataset')).json();
-				return (await fetch(`/api/workers/${workers[0].id}`, { method: 'DELETE' })).status;
+			const start = await opened.dataset();
+			const { body } = await callInPage<{ workers: { id: string }[] }>(opened.page, 'loadDataset');
+			const deleted = await callInPage(opened.page, 'deleteWorker', undefined, {
+				id: body.workers[0]!.id
 			});
-			expect(deleted).toBe(200);
-			expect(opened.dataset()).not.toEqual(start);
+			expect(deleted.status).toBe(200);
+			expect(await opened.dataset()).not.toEqual(start);
 
 			await opened.reset();
-			expect(opened.dataset()).toEqual(start);
-			expect([...opened.misses]).toEqual([]);
+			expect(await opened.dataset()).toEqual(start);
 		} finally {
 			await opened.close();
 		}
@@ -637,7 +638,7 @@ test.describe('npm run preview:scenario', () => {
 		expect(run.stderr).toContain(`Available scenarios: ${scenarioNames.join(', ')}`);
 	});
 
-	for (const name of mockScenarios) {
+	for (const name of checkedScenarios) {
 		test(`${name} passes --check with every screen option`, () => {
 			const run = preview(
 				name,
@@ -674,7 +675,6 @@ test.describe('npm run preview:scenario', () => {
 			await applied();
 			await opened.reset();
 			await applied();
-			expect([...opened.misses]).toEqual([]);
 		} finally {
 			await opened.close();
 		}

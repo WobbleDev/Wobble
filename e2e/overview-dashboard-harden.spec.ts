@@ -7,6 +7,7 @@ import { wireDefinitions } from './answer-wire.ts';
 import { createWorker } from './api.ts';
 import { holdRootAppearance } from './appearance.ts';
 import { scenario as crowded } from './scenarios/overview-crowded.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 05: the dashboard holds up with real-world data and settings. Empty and
@@ -24,9 +25,7 @@ const byCard = (page: Page) => page.getByRole('region', { name: /^By/ });
 const agitationsCard = (page: Page) => page.getByRole('region', { name: 'Agitations' });
 
 async function seedEmpty(request: APIRequestContext) {
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([])
-	});
+	const configured = await call(request, 'saveAttributes', wireDefinitions([]));
 	expect(configured.ok()).toBeTruthy();
 }
 
@@ -54,17 +53,19 @@ const LONG_AGITATION = 'The weekend rota is never posted before the Friday after
 
 async function seedLong(request: APIRequestContext) {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: [LONG_GROUP, 'Back'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
-	const long = await request.post('/api/agitations', { data: { text: LONG_AGITATION } });
+	const long = await call(request, 'addAgitation', { text: LONG_AGITATION });
 	expect(long.ok()).toBeTruthy();
 	const longId = (await long.json()).agitation.id as string;
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
 
@@ -216,16 +217,18 @@ function contrastRatio(a: string, b: string): number {
 
 async function seedContrast(request: APIRequestContext) {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['North', 'South'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
 
 	const ids: Record<string, string> = {};
 	for (const text of ['Rota', 'Pay', 'Hours']) {
-		const created = await request.post('/api/agitations', { data: { text } });
+		const created = await call(request, 'addAgitation', { text });
 		expect(created.ok()).toBeTruthy();
 		ids[text] = (await created.json()).agitation.id as string;
 	}
@@ -251,16 +254,18 @@ async function seedContrast(request: APIRequestContext) {
 
 async function seedHero(request: APIRequestContext) {
 	const deptId = randomUUID();
-	const configured = await request.put('/api/attributes', {
-		data: wireDefinitions([
+	const configured = await call(
+		request,
+		'saveAttributes',
+		wireDefinitions([
 			{ id: deptId, name: 'Department', kind: 'category', options: ['North', 'South'] }
 		])
-	});
+	);
 	expect(configured.ok()).toBeTruthy();
-	const target = await request.put('/api/worksite', { data: { committeeGoal: 1 } });
+	const target = await call(request, 'changeWorksite', { committeeGoal: 1 });
 	expect(target.ok()).toBeTruthy();
 
-	const pay = await request.post('/api/agitations', { data: { text: 'Pay' } });
+	const pay = await call(request, 'addAgitation', { text: 'Pay' });
 	expect(pay.ok()).toBeTruthy();
 	const payId = (await pay.json()).agitation.id as string;
 	for (let i = 0; i < 10; i += 1) {

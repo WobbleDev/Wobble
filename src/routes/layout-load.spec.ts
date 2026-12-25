@@ -8,8 +8,9 @@ vi.mock('#lib/i18n/language-cache.ts', () => ({ cacheLanguage }));
 vi.mock('#lib/shell/active-worksite.ts', () => ({
 	activeWorksite: { load: accepted, reset: vi.fn() }
 }));
-vi.mock('#lib/client/boot-api.ts', () => ({ getBootStatus: async () => ({ state: 'open' }) }));
-vi.mock('#lib/client/transport.ts', () => ({ initApiTransport: () => {} }));
+vi.mock('#lib/client/generated/core.ts', () => ({
+	core: { bootStatus: async () => ({ state: 'open' }) }
+}));
 vi.mock('#lib/client/tauri-window.ts', () => ({ showWindowAfterFirstPaint: async () => {} }));
 vi.mock('#lib/i18n/locale.ts', () => ({
 	applyAppLocale: (locale: string) => locale,

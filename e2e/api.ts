@@ -1,56 +1,76 @@
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import type { DatasetReply } from '../src/lib/client/generated/DatasetReply.ts';
 import { wireWorkerAttributes } from './answer-wire.ts';
+import { call, isRead, nameOf, onCall, type CallName } from './calls.ts';
 
-/** The request header that names the Active Worksite (mirrors `#lib/client/request-json.ts`). */
+/** The request header that names a Worksite for a call that names none, on the dev shim. */
 export const activeWorksiteHeaderName = 'x-wobble-worksite';
+
+/** The request header that picks the dev shim's in-memory database (`ui` suite). */
+export const shimDatabaseHeaderName = 'x-wobble-shim-database';
 
 /** The webview-storage key the client remembers the Active Worksite under. */
 export const activeWorksiteStorageKey = 'wobble.active-worksite-id';
 
-type WorksiteResponse = { worksite: { id: string } | null };
+const activeWorksiteSeedKey = 'wobble.active-worksite-seed';
+let activeWorksiteSeedGeneration = 0;
 
-/** Makes every request the context sends name this Worksite, and seeds the app's own memory. */
-export async function activateWorksite(context: BrowserContext, id: string): Promise<void> {
-	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: id });
-	await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [
-		activeWorksiteStorageKey,
-		id
-	] as [string, string]);
+type WorksiteReply = { value?: { id: string } | null };
+
+/**
+ * Makes every request the context sends name this Worksite, and seeds the app's own memory
+ * once per call (so later in-app Worksite switches survive reloads and navigations).
+ * `headers` are the ones the context already sends: setting headers replaces them all.
+ */
+export async function activateWorksite(
+	context: BrowserContext,
+	id: string | null,
+	headers: Record<string, string> = {}
+): Promise<void> {
+	const generation = ++activeWorksiteSeedGeneration;
+	await context.setExtraHTTPHeaders(
+		id === null ? headers : { ...headers, [activeWorksiteHeaderName]: id }
+	);
+	await context.addInitScript(
+		([key, value, marker, gen]) => {
+			if (Number(localStorage.getItem(marker) ?? '0') >= gen) return;
+			if (value === null) localStorage.removeItem(key);
+			else localStorage.setItem(key, value);
+			localStorage.setItem(marker, String(gen));
+		},
+		[activeWorksiteStorageKey, id, activeWorksiteSeedKey, generation] as [
+			string,
+			string | null,
+			string,
+			number
+		]
+	);
 }
 
 /**
- * Keeps the context header in step with the Worksite the app itself switches to.
- *
- * Every request names its Worksite in a header the core reads, but the app can only
- * change its own requests, so the test browser follows the app's activate/create/
- * delete calls to resolve the same Worksite on the next request.
+ * Keeps the context header and seeded storage in step with the Worksite the app itself
+ * switches to.
  */
-export async function followActiveWorksite(context: BrowserContext): Promise<void> {
-	await context.route('**/api/worksite/active', async (route) => {
+export async function followActiveWorksite(
+	context: BrowserContext,
+	headers: Record<string, string> = {}
+): Promise<void> {
+	await onCall(context, 'chooseWorksite', async (route) => {
 		try {
-			const body = route.request().postDataJSON() as { id?: unknown };
-			if (typeof body?.id === 'string') {
-				await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: body.id });
+			const body = route.request().postDataJSON() as { input?: { id?: unknown } };
+			if (typeof body?.input?.id === 'string') {
+				await activateWorksite(context, body.input.id, headers);
 			}
 		} catch {
-			// A non-JSON selection body is the handler's 400 to give; leave the header alone.
+			// A non-JSON selection body is the handler's refusal to give; leave the header alone.
 		}
 		await route.continue();
 	});
 
-	await context.route('**/api/worksite', async (route) => {
-		const method = route.request().method();
-		if (method !== 'POST' && method !== 'DELETE') {
-			await route.continue();
-			return;
-		}
-
+	await onCall(context, ['createWorksite', 'deleteWorksite'], async (route) => {
 		const response = await route.fetch();
-		const body = (await response.json()) as WorksiteResponse;
-		await context.setExtraHTTPHeaders(
-			body.worksite ? { [activeWorksiteHeaderName]: body.worksite.id } : {}
-		);
+		const body = (await response.json()) as WorksiteReply;
+		await activateWorksite(context, body.value?.id ?? null, headers);
 		await route.fulfill({ response });
 	});
 }
@@ -94,18 +114,16 @@ export async function createWorker(
 	request: APIRequestContext,
 	worker: WorkerSeed = {}
 ): Promise<string> {
-	const created = await request.post('/api/workers', {
-		data: {
-			name: worker.name ?? 'A Worker',
-			email: worker.email ?? '',
-			phone: '',
-			assessment: worker.assessment ?? 'Unassessed',
-			attributes: wireWorkerAttributes(worker.attributes ?? {}),
-			agitations: worker.agitations ?? [],
-			languages: [],
-			relationships: worker.relationships ?? [],
-			notes: worker.notes ?? []
-		}
+	const created = await call(request, 'createWorker', {
+		name: worker.name ?? 'A Worker',
+		email: worker.email ?? '',
+		phone: '',
+		assessment: worker.assessment ?? 'Unassessed',
+		attributes: wireWorkerAttributes(worker.attributes ?? {}),
+		agitations: worker.agitations ?? [],
+		languages: [],
+		relationships: worker.relationships ?? [],
+		notes: worker.notes ?? []
 	});
 	expect(created.status(), await created.text()).toBe(201);
 	return ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -130,50 +148,42 @@ export async function createWorkerWithIds(
 		notes?: { id: string; text: string; timestamp: string }[];
 	}
 ): Promise<string> {
-	const response = await request.post('/api/workers', {
-		data: {
-			name: worker.name,
-			email: worker.email ?? '',
-			phone: worker.phone ?? '',
-			assessment: worker.assessment ?? 'Unassessed',
-			attributes: worker.attributes ?? {},
-			agitations: worker.agitations ?? [],
-			languages: worker.languages ?? [],
-			relationships: worker.relationships ?? [],
-			notes: worker.notes ?? []
-		}
+	const response = await call(request, 'createWorker', {
+		name: worker.name,
+		email: worker.email ?? '',
+		phone: worker.phone ?? '',
+		assessment: worker.assessment ?? 'Unassessed',
+		attributes: worker.attributes ?? {},
+		agitations: worker.agitations ?? [],
+		languages: worker.languages ?? [],
+		relationships: worker.relationships ?? [],
+		notes: worker.notes ?? []
 	});
 	expect(response.status(), await response.text()).toBe(201);
 	return ((await response.json()) as { worker: { id: string } }).worker.id;
 }
 
 /**
- * Records the writes the page sends, as `METHOD path` strings, ignoring reads and the
- * read-only Configuration preview.
+ * Records the writes the page sends, by action name, ignoring reads and the read-only
+ * Configuration preview.
  */
 export function observeWrites(page: Page): string[] {
 	const writes: string[] = [];
 	page.on('request', (request) => {
-		const method = request.method();
-		const path = new URL(request.url()).pathname;
-		if (
-			method === 'GET' ||
-			path === '/api/configuration/preview' ||
-			path === '/api/configuration/abbreviations'
-		)
-			return;
-		writes.push(`${method} ${path}`);
+		if (request.method() === 'GET') return;
+		const name = nameOf(request);
+		if (!isRead(name as CallName)) writes.push(name);
 	});
 	return writes;
 }
 
-/** Saves a Worker draft, failing on anything but the 200 the draft route returns. */
+/** Saves a Worker draft, and fails unless it was stored. */
 export async function saveDraft(
 	request: APIRequestContext,
 	id: string,
 	draft: Record<string, unknown>
 ): Promise<void> {
-	const response = await request.put('/api/worker-drafts/' + id, { data: draft });
+	const response = await call(request, 'saveDraft', draft, { id });
 	expect(response.status(), await response.text()).toBe(200);
 }
 
@@ -184,7 +194,7 @@ export async function saveDraft(
 export async function worksiteDataset<T = Omit<DatasetReply, 'worksites'>>(
 	request: APIRequestContext
 ): Promise<T> {
-	const response = await request.get('/api/dataset');
+	const response = await call(request, 'loadDataset');
 	expect(response.ok(), await response.text()).toBeTruthy();
 	const dataset = (await response.json()) as Partial<DatasetReply>;
 	delete dataset.worksites;

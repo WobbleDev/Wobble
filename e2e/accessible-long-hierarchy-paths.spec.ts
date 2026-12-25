@@ -7,6 +7,7 @@ import { nextFrames } from './frames.ts';
 import { waitForMapReady } from './map.ts';
 import { closeAttributeEditor, openAttributeEditor } from './configuration-outline.ts';
 import { holdRootAppearance } from './appearance.ts';
+import { call } from './calls.ts';
 
 /**
  * Ticket 27: long workplace paths, translated labels, larger text and keyboard-only
@@ -90,47 +91,45 @@ async function seed(
 		teamLead: id('team-lead')
 	};
 
-	const configured = await request.put('/api/attributes', {
-		data: [
-			{
-				id: locationId,
-				name: 'Location',
-				kind: 'tag',
-				options: [
-					{ id: answers.north, value: NORTH },
-					{ id: answers.northCentral, value: CENTRAL, parentId: answers.north },
-					{ id: answers.northStoreA, value: STORE_A, parentId: answers.northCentral },
-					{ id: answers.northLeaf, value: LEAF, parentId: answers.northStoreA },
-					{ id: answers.northCentralLeaf, value: LEAF, parentId: answers.northCentral },
-					{ id: answers.south, value: SOUTH },
-					{ id: answers.southCentral, value: CENTRAL, parentId: answers.south },
-					{ id: answers.southLeaf, value: LEAF, parentId: answers.southCentral }
-				]
-			},
-			{
-				id: jobId,
-				name: 'Job',
-				kind: 'tag',
-				options: [
-					{ id: answers.cashier, value: 'Cashier' },
-					{ id: answers.stocker, value: 'Stocker' }
-				]
-			},
-			{
-				id: departmentId,
-				name: 'Department',
-				kind: 'category',
-				options: [
-					{ id: answers.ops, value: OPS },
-					{ id: answers.frontA, value: FRONT, parentId: answers.ops },
-					{ id: answers.teamLead, value: 'Team Lead', parentId: answers.frontA },
-					{ id: answers.backA, value: BACK, parentId: answers.ops },
-					{ id: answers.regional, value: REGIONAL },
-					{ id: answers.frontB, value: FRONT, parentId: answers.regional }
-				]
-			}
-		]
-	});
+	const configured = await call(request, 'saveAttributes', [
+		{
+			id: locationId,
+			name: 'Location',
+			kind: 'tag',
+			options: [
+				{ id: answers.north, value: NORTH },
+				{ id: answers.northCentral, value: CENTRAL, parentId: answers.north },
+				{ id: answers.northStoreA, value: STORE_A, parentId: answers.northCentral },
+				{ id: answers.northLeaf, value: LEAF, parentId: answers.northStoreA },
+				{ id: answers.northCentralLeaf, value: LEAF, parentId: answers.northCentral },
+				{ id: answers.south, value: SOUTH },
+				{ id: answers.southCentral, value: CENTRAL, parentId: answers.south },
+				{ id: answers.southLeaf, value: LEAF, parentId: answers.southCentral }
+			]
+		},
+		{
+			id: jobId,
+			name: 'Job',
+			kind: 'tag',
+			options: [
+				{ id: answers.cashier, value: 'Cashier' },
+				{ id: answers.stocker, value: 'Stocker' }
+			]
+		},
+		{
+			id: departmentId,
+			name: 'Department',
+			kind: 'category',
+			options: [
+				{ id: answers.ops, value: OPS },
+				{ id: answers.frontA, value: FRONT, parentId: answers.ops },
+				{ id: answers.teamLead, value: 'Team Lead', parentId: answers.frontA },
+				{ id: answers.backA, value: BACK, parentId: answers.ops },
+				{ id: answers.regional, value: REGIONAL },
+				{ id: answers.frontB, value: FRONT, parentId: answers.regional }
+			]
+		}
+	]);
 	expect(configured.ok(), await configured.text()).toBeTruthy();
 
 	type Person = {
@@ -188,22 +187,20 @@ async function seed(
 
 	const workers: Record<string, string> = {};
 	for (const person of people) {
-		const created = await request.post('/api/workers', {
-			data: {
-				name: person.name,
-				email: '',
-				phone: '',
-				assessment: 'Unassessed',
-				attributes: {
-					[departmentId]: person.department,
-					[locationId]: person.locations,
-					[jobId]: person.jobs
-				},
-				agitations: [],
-				languages: [],
-				relationships: [],
-				notes: []
-			}
+		const created = await call(request, 'createWorker', {
+			name: person.name,
+			email: '',
+			phone: '',
+			assessment: 'Unassessed',
+			attributes: {
+				[departmentId]: person.department,
+				[locationId]: person.locations,
+				[jobId]: person.jobs
+			},
+			agitations: [],
+			languages: [],
+			relationships: [],
+			notes: []
 		});
 		expect(created.status(), await created.text()).toBe(201);
 		workers[person.key] = ((await created.json()) as { worker: { id: string } }).worker.id;
@@ -430,7 +427,7 @@ test('Configuration resolution dialogs name the affected path and resolve it by 
 	await confirm.press('Enter');
 	await expect(dialog).toHaveCount(0);
 
-	const after = await (await request.get('/api/dataset')).json();
+	const after = await (await call(request, 'loadDataset')).json();
 	const casey = after.workers.find(
 		(worker: { name: string }) => worker.name === 'Rachel Carson'
 	) as { attributes: Record<string, string | string[]> };

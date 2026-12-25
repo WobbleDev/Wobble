@@ -1,9 +1,8 @@
-import type { EraseReceipt } from './generated/EraseReceipt.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { ApiError } from './api-error.ts';
-import { decodeDataFile, decodeSafetyCopyPath, isRecord, type DataFileInfo } from './api-decode.ts';
 import { storeActiveWorksiteId } from './active-worksite-storage.ts';
-import { jsonInit, requestJson, requestVoid } from './request-json.ts';
+import { isRecord } from './call.ts';
+import { core } from './generated/core.ts';
 
 /** What Settings shows for a data-control failure: the UI copy and the core's detail. */
 export type DataErrorCopy = { message: string; detail: string };
@@ -70,19 +69,6 @@ export function dataErrorCopy(error: unknown, fallback: string): DataErrorCopy {
 }
 
 /**
- * Reads this installation's live database file: its path, main-file size, and latest
- * main-or-WAL write. The core owns the answer; the browser never guesses it.
- */
-export function getDataFile(): Promise<DataFileInfo> {
-	return requestJson(
-		'/api/data-file',
-		{},
-		(status) => m.settings_data_error_http_path({ status }),
-		decodeDataFile
-	);
-}
-
-/**
  * Asks the operating system, through the desktop shell's open dialog, which backup to
  * restore. Resolves to the chosen path, or `null` when the person cancels. The plugin is
  * imported here, not at module load, so the web bundle never loads it.
@@ -99,50 +85,23 @@ export async function pickRestorePath(): Promise<string | null> {
 	return typeof chosen === 'string' ? chosen : null;
 }
 
-/**
- * Asks the core to swap the chosen backup in (C05). The reply names the safety copy the
- * core wrote beside the database before it swapped, so the dialog can show where it is.
- */
+/** What opens the chosen backup: its passphrase, or nothing for one made before encryption. */
 export type RestoreCredential =
 	{ kind: 'encrypted'; sourcePassphrase: string } | { kind: 'legacy' };
 
+/** Swaps the chosen backup in, and answers the path of the safety copy made first. */
 export async function restoreBackup(path: string, credential: RestoreCredential): Promise<string> {
-	const safetyCopy = await requestJson(
-		'/api/restore',
-		jsonInit('POST', {
-			path,
-			...(credential.kind === 'legacy'
-				? { legacy: true }
-				: { sourcePassphrase: credential.sourcePassphrase })
-		}),
-		(status) => m.settings_data_error_http_restore({ status }),
-		decodeSafetyCopyPath
-	);
+	const { safetyCopyPath } = await core.restore({
+		path,
+		...(credential.kind === 'legacy'
+			? { legacy: true }
+			: { sourcePassphrase: credential.sourcePassphrase })
+	});
 	// The restored file holds its own Worksites, so the id this browser remembered may
 	// name one that is gone; a write naming it would be refused. Forget it, as erase does,
 	// and the server falls back to the first restored Worksite.
 	storeActiveWorksiteId(null);
-	return safetyCopy;
-}
-
-/**
- * Asks the core to erase every Worksite (C05). It writes the safety copy first and keeps
- * the schema and the settings; the reply names the copy.
- */
-export function eraseAllData(receipt?: (copies: string[]) => void): Promise<string> {
-	return requestJson(
-		'/api/erase',
-		jsonInit('POST', { confirm: 'erase' }),
-		(status) => m.settings_data_error_http_erase({ status }),
-		(value) => {
-			const path = decodeSafetyCopyPath(value);
-			const copies = (value as EraseReceipt).unstrippedSafetyCopies ?? [];
-			if (!Array.isArray(copies) || !copies.every((p) => typeof p === 'string'))
-				throw new Error('Invalid safety copy receipt.');
-			receipt?.(copies);
-			return path;
-		}
-	);
+	return safetyCopyPath;
 }
 
 /**
@@ -154,6 +113,15 @@ export function eraseAllData(receipt?: (copies: string[]) => void): Promise<stri
 export async function revealDataFile(path: string): Promise<void> {
 	const { invoke } = await import('@tauri-apps/api/core');
 	await invoke('reveal_data_file', { path });
+}
+
+/**
+ * Shows the log folder in the platform's file manager. The shell knows where it is, so no
+ * path crosses from the page.
+ */
+export async function revealLogFolder(): Promise<void> {
+	const { invoke } = await import('@tauri-apps/api/core');
+	await invoke('reveal_log_folder');
 }
 
 /**
@@ -169,18 +137,4 @@ export async function pickBackupPath(): Promise<string | null> {
 		title: m.native_backup_save_title(),
 		filters: [{ name: m.native_database_filter(), extensions: ['sqlite', 'db'] }]
 	});
-}
-
-/**
- * Asks the app to write a copy of its database to `path` (F01's Export backup).
- *
- * The copy is made by SQLite's backup API against the open connection, so the original
- * stays open and untouched; a path the process cannot write throws the server's message.
- */
-export function exportBackup(path: string): Promise<void> {
-	return requestVoid(
-		'/api/backup',
-		jsonInit('POST', { path }),
-		(status) => `Backup failed with status ${status}.`
-	);
 }

@@ -1,7 +1,12 @@
+import type { AppSettings } from '#lib/client/generated/AppSettings.ts';
+import type { SaveSettings } from '#lib/client/generated/SaveSettings.ts';
+
+/** Every registered setting, and one change to it, as the core lists them. */
+export type { AppSettings, SaveSettings as AppSettingsUpdate };
+
 /**
- * The installation-wide settings registry: every key, its choices or boolean type, the
- * guards that check an untrusted value before anything trusts it, and the defaults.
- * Keep this shape in step with the Rust registry in crates/wobble-core/src/app_settings.rs.
+ * The installation-wide settings registry: the choices of every key, the guards that check an
+ * untrusted value before anything trusts it, and the defaults.
  */
 export const themePreferences = ['system', 'light', 'dark'] as const;
 export const densityPreferences = ['compact', 'standard', 'comfortable'] as const;
@@ -18,33 +23,6 @@ export type TextSizePreference = (typeof textSizePreferences)[number];
 export type DateFormatPreference = (typeof dateFormatPreferences)[number];
 export type TimeFormatPreference = (typeof timeFormatPreferences)[number];
 export type LanguagePreference = (typeof languagePreferences)[number];
-
-/** Every registered setting, typed by its value. */
-export type AppSettings = {
-	theme: ThemePreference;
-	density: DensityPreference;
-	reduceMotion: ReduceMotionPreference;
-	increaseContrast: boolean;
-	colorBlindAssessments: boolean;
-	textSize: TextSizePreference;
-	rememberWindow: boolean;
-	dateFormat: DateFormatPreference;
-	timeFormat: TimeFormatPreference;
-	language: LanguagePreference;
-};
-
-/** One setting per update; the Rust core accepts exactly one key per PUT. */
-export type AppSettingsUpdate =
-	| { theme: ThemePreference }
-	| { density: DensityPreference }
-	| { reduceMotion: ReduceMotionPreference }
-	| { increaseContrast: boolean }
-	| { colorBlindAssessments: boolean }
-	| { textSize: TextSizePreference }
-	| { rememberWindow: boolean }
-	| { dateFormat: DateFormatPreference }
-	| { timeFormat: TimeFormatPreference }
-	| { language: LanguagePreference };
 
 /** What the app shows before it has read anything, and what reset returns. */
 export const defaultAppSettings: AppSettings = {
@@ -67,7 +45,7 @@ export type AppSettingsContext = AppSettings & {
 	saving: boolean;
 	saveError: string;
 	syncError: boolean;
-	update(update: AppSettingsUpdate): Promise<void>;
+	update(update: SaveSettings): Promise<void>;
 	reset(): Promise<void>;
 };
 

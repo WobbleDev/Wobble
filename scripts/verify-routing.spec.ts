@@ -180,13 +180,12 @@ describe('routeChanges', () => {
 	});
 
 	it.each([
-		['src/lib/client/transport.ts'],
+		['src/lib/client/call.ts'],
 		['src/lib/contract/scenario-decode.spec.ts'],
 		['e2e/fixtures.ts'],
 		['e2e/ui-specs.ts'],
-		['e2e/mock-api.ts'],
-		['e2e/mock-routes.ts'],
 		['e2e/scenarios/workers-filtered.ts'],
+		['crates/wobble-dev-shim/src/main.rs'],
 		['e2e/overview-default.spec.ts']
 	])('selects the ui suite for %s', (path) => {
 		expect(route(path).ui).toBe(true);
@@ -249,7 +248,7 @@ describe('planChecks', () => {
 	});
 
 	it('runs only the ui suite when only its inputs changed', () => {
-		const plan = planChecks(route('src/lib/client/transport.ts'), '1234');
+		const plan = planChecks(route('src/lib/client/call.ts'), '1234');
 		expect(plan[plan.length - 1]).toMatchObject({ name: 'e2e:ui', args: ['ui'] });
 	});
 
@@ -338,9 +337,8 @@ describe('routeChanges, row by row', () => {
 	});
 
 	it.each([
-		['src/lib/client/transport.ts'],
+		['src/lib/client/call.ts'],
 		['src/lib/contract/scenario.json'],
-		['e2e/mock-api.ts'],
 		['e2e/fixtures.ts'],
 		['e2e/ui-specs.ts']
 	])('runs all of ui for %s', (path) => {
@@ -350,7 +348,7 @@ describe('routeChanges, row by row', () => {
 	});
 
 	it('runs every ui spec for a client change with a Settings change', () => {
-		const selection = select('src/lib/client/transport.ts', 'src/routes/settings/+page.svelte');
+		const selection = select('src/lib/client/call.ts', 'src/routes/settings/+page.svelte');
 		expect(selection.files.ui).toEqual(all('ui'));
 		expect(selection.files.isolated).toEqual(all('isolated'));
 		expect(selection.files.regular).toEqual(inArea('regular', 'settings-ui'));
@@ -452,11 +450,11 @@ describe('routeChanges, row by row', () => {
 	});
 
 	it('leaves out of smoke the files already run in full', () => {
-		const selection = select('src/lib/shared/text/text.ts', 'src/lib/client/transport.ts');
+		const selection = select('src/lib/shared/text/text.ts', 'src/lib/client/call.ts');
 		expect(selection.smokeFiles).toEqual({ regular: smoke.regular });
 		const covered = select(
 			'src/lib/shared/text/text.ts',
-			'src/lib/client/transport.ts',
+			'src/lib/client/call.ts',
 			'e2e/startup-loading.spec.ts',
 			'e2e/operation-feedback.spec.ts'
 		);
@@ -493,7 +491,7 @@ describe('routeChanges, row by row', () => {
 		const rows = [
 			'src/lib/features/overview/x.ts',
 			'src/routes/settings/+page.svelte',
-			'src/lib/client/transport.ts',
+			'src/lib/client/call.ts',
 			'e2e/fixtures.ts',
 			'src/lib/shared/text/text.ts',
 			'src/routes/styles/glass.css',

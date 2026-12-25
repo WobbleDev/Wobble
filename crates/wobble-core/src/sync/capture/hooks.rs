@@ -1,4 +1,6 @@
 //! Outbound explicit CRDT mutation capture hooks.
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// Emits an explicit semantic CRDT mutation inside the caller's SQLite transaction when sync
@@ -142,6 +144,41 @@ where
 
 /// CRDT bytes per delta, leaving room under the envelope cap for parents and the signature.
 const MAX_DELTA_CRDT_BYTES: usize = 1536 * 1024;
+
+/// Stores what the Sync document holds for a Worksite, in the caller's transaction.
+pub(crate) fn project_document(conn: &Connection, worksite_id: &str) -> Result<()> {
+    let raw = load_crdt(conn, worksite_id)?.extract_raw_state()?;
+    project_to_sqlite(conn, worksite_id, &canonicalize(&raw))
+}
+
+/// The Workers that others were merged into, as the Sync document of a Worksite holds them. None
+/// if it never synced.
+pub(crate) fn merged_into(conn: &Connection, worksite_id: &str) -> Result<BTreeSet<String>> {
+    let Some(document) = document(conn, worksite_id)? else {
+        return Ok(BTreeSet::new());
+    };
+    let workers = document.extract_raw_state()?.workers;
+    let merged = workers.into_iter().filter(|worker| !worker.deleted);
+    Ok(merged.filter_map(|worker| worker.merged_into).collect())
+}
+
+/// Whom the Sync document of a Worksite holds this Worker as merged into.
+pub(crate) fn merge_target(
+    conn: &Connection,
+    worksite_id: &str,
+    worker_id: &str,
+) -> Result<Option<String>> {
+    let worker = document(conn, worksite_id)?.and_then(|held| held.extract_raw_worker(worker_id));
+    Ok(worker.and_then(|worker| worker.merged_into))
+}
+
+/// The Sync document of a Worksite; none if it never synced.
+fn document(conn: &Connection, worksite_id: &str) -> Result<Option<WorksiteCrdt>> {
+    let synced = conn
+        .prepare_cached("SELECT 1 FROM sync_worksite_state WHERE worksite_id = ?1")?
+        .exists([worksite_id])?;
+    synced.then(|| load_crdt(conn, worksite_id)).transpose()
+}
 
 /// Converts a read-model [`crate::assembly::Worker`] into a [`crate::service::WorkerUpdate`]
 /// for emitting explicit CRDT worker mutations.

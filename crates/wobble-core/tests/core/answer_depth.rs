@@ -3,9 +3,9 @@
 
 use crate::common::http::request;
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::open_seeded;
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 fn five_levels() -> Value {
     json!([
@@ -30,18 +30,18 @@ fn a_five_level_answer_tree_saves_reads_back_and_is_held_by_a_worker() {
     for kind in ["category", "tag"] {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let site = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
-            ["worksite"]["id"]
+        let site = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body["worksite"]
+            ["id"]
             .as_str()
             .expect("worksite id")
             .to_owned();
-        let send = |method: &str, path: &str, body: Option<Value>| {
-            dispatch(&db, &request(method, path, Some(&site), body), &ids)
+        let send = |action: &str, id: &str, body: Option<Value>| {
+            dispatch(&db, &request(action, id, Some(&site), body), &ids)
         };
 
         let saved = send(
-            "PUT",
-            "/api/attributes",
+            "saveAttributes",
+            "",
             Some(json!([{ "id": "deep", "name": "Deep", "kind": kind, "options": five_levels() }])),
         );
         assert_eq!(saved.status, 200, "{kind}: {:?}", saved.body);
@@ -51,14 +51,10 @@ fn a_five_level_answer_tree_saves_reads_back_and_is_held_by_a_worker() {
         } else {
             json!("l5")
         };
-        let created = send(
-            "POST",
-            "/api/workers",
-            Some(worker(json!({ "deep": held }))),
-        );
+        let created = send("createWorker", "", Some(worker(json!({ "deep": held }))));
         assert_eq!(created.status, 201, "{kind}: {:?}", created.body);
 
-        let dataset = send("GET", "/api/dataset", None).body;
+        let dataset = send("loadDataset", "", None).body;
         let attribute = dataset["attributes"]
             .as_array()
             .expect("attributes")
@@ -80,7 +76,7 @@ fn a_five_level_answer_tree_saves_reads_back_and_is_held_by_a_worker() {
 fn a_five_level_tree_still_refuses_a_cycle_and_a_duplicate_sibling() {
     let ids = CounterId::new();
     let db = open_seeded(":memory:", &ids).expect("a seeded database");
-    let site = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body["worksite"]
+    let site = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body["worksite"]
         ["id"]
         .as_str()
         .expect("worksite id")
@@ -89,8 +85,8 @@ fn a_five_level_tree_still_refuses_a_cycle_and_a_duplicate_sibling() {
         dispatch(
             &db,
             &request(
-                "PUT",
-                "/api/attributes",
+                "saveAttributes",
+                "",
                 Some(&site),
                 Some(json!([{ "id": "deep", "name": "Deep", "kind": "tag", "options": options }])),
             ),

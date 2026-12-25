@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::attribute_migration::{
@@ -181,15 +181,12 @@ pub struct MoveImpacts {
 
 /// One holder's explicit resolution in the Save body.
 /// One holder's explicit resolution for a removed answer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(
     feature = "ts",
     derive(ts_rs::TS),
-    ts(
-        export,
-        rename = "RemovedAnswerHolderResolution",
-        rename_all = "camelCase"
-    )
+    ts(export, rename = "RemovedAnswerHolderResolution")
 )]
 pub struct HolderResolution {
     pub worker_id: String,
@@ -264,12 +261,9 @@ pub struct CardinalityImpact {
 }
 
 /// One surface's explicit choice: the single answer it keeps, or no answer at all.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct CardinalityHolderResolution {
     pub worker_id: String,
     #[cfg_attr(feature = "ts", ts(as = "CardinalitySurface"))]
@@ -278,24 +272,18 @@ pub struct CardinalityHolderResolution {
 }
 
 /// The resolutions for one cardinality change.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct CardinalityResolution {
     pub attribute_id: String,
     pub holders: Vec<CardinalityHolderResolution>,
 }
 
 /// The resolutions for one removed answer.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct RemovedAnswerResolution {
     pub attribute_id: String,
     pub answer_id: String,
@@ -304,24 +292,18 @@ pub struct RemovedAnswerResolution {
 
 /// The explicit acknowledgement of one removed Attribute. Worker values and drafts have no
 /// replacement to choose, so naming the Attribute is their explicit resolution.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct RemovedAttributeResolution {
     pub attribute_id: String,
 }
 
 /// The acknowledgement of one cross-Attribute move or promotion that strips a saved Worker
 /// value: the source Attribute and the branch root (or promoted answer).
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct AttributeMoveResolution {
     pub source_attribute_id: String,
     pub answer_id: String,
@@ -332,12 +314,9 @@ pub use self::mode_impacts::ModeChangeResolution;
 
 /// The Save body's resolutions. Every list may be empty when the change removes no held
 /// answer or Attribute.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(export, rename_all = "camelCase")
-)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ConfigurationResolutions {
     pub removed_answers: Vec<RemovedAnswerResolution>,
     pub removed_attributes: Vec<RemovedAttributeResolution>,
@@ -350,28 +329,10 @@ pub struct ConfigurationResolutions {
     pub mode_changes: Vec<ModeChangeResolution>,
 }
 
-/// Why a resolution-aware Save refused to write. Every refusal leaves the database intact.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolutionRefusal {
-    pub code: &'static str,
-    pub status: u16,
-    pub message: String,
-}
-
-/// What a resolution-aware Save did.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ResolutionSaveOutcome {
-    Saved {
-        attributes: Vec<WorkerAttributeDefinition>,
-    },
-    Refused(ResolutionRefusal),
-}
-
 mod answer_impacts;
 mod apply;
 pub(crate) mod attribute_moves;
 mod cardinality;
-mod decode;
 mod holders;
 mod mode_impacts;
 mod move_impacts;
@@ -388,7 +349,6 @@ pub use self::attribute_moves::{
     compute_attribute_move_impacts, AttributeMoveHolder, AttributeMoveImpact,
 };
 pub use self::cardinality::compute_cardinality_impacts;
-pub use self::decode::decode_configuration_resolutions;
 pub use self::mode_impacts::{compute_mode_impacts, ModeHolderImpact, ModeImpact};
 pub use self::move_impacts::compute_move_impacts;
 pub use self::preview_base::configuration_preview_base;
@@ -408,7 +368,7 @@ use self::refusals::*;
 /// Saves definitions and explicit answer resolutions. It rechecks the preview base first,
 /// refuses an incomplete or invalid plan without writing, and otherwise applies the
 /// definition migration, the Worker value changes and the draft updates. The caller holds the
-/// transaction that makes this atomic: the route runs it in `edits::save`.
+/// transaction that makes this atomic: the action is a `save`.
 pub fn save_attributes_with_resolutions(
     locale: &str,
     conn: &Connection,
@@ -417,11 +377,11 @@ pub fn save_attributes_with_resolutions(
     resolutions: &ConfigurationResolutions,
     base: &str,
     id_source: &impl IdSource,
-) -> Result<ResolutionSaveOutcome> {
+) -> Result<Vec<WorkerAttributeDefinition>> {
     reject_foreign_attribute_ids(conn, worksite, definitions)?;
 
     if configuration_preview_base(conn, worksite)? != base {
-        return Ok(ResolutionSaveOutcome::Refused(stale()));
+        return Err(stale());
     }
 
     let existing = get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
@@ -440,26 +400,17 @@ pub fn save_attributes_with_resolutions(
     let removed_attributes =
         compute_removed_attribute_impacts(conn, worksite, &existing, definitions)?;
     let cardinality = compute_cardinality_impacts(conn, worksite, &existing, definitions)?;
-    let mut prepared = match prepare_resolutions(
+    let mut prepared = prepare_resolutions(
         definitions,
         &impacts,
         &removed_attributes,
         &cardinality,
         resolutions,
-    ) {
-        Ok(prepared) => prepared,
-        Err(refusal) => return Ok(ResolutionSaveOutcome::Refused(refusal)),
-    };
+    )?;
     let attribute_moves = compute_attribute_move_impacts(conn, worksite, &existing, definitions)?;
-    if let Err(refusal) =
-        acknowledge_attribute_moves(&attribute_moves, &resolutions.attribute_moves)
-    {
-        return Ok(ResolutionSaveOutcome::Refused(refusal));
-    }
+    acknowledge_attribute_moves(&attribute_moves, &resolutions.attribute_moves)?;
     let mode_impacts = compute_mode_impacts(conn, worksite, &existing, definitions)?;
-    if let Err(refusal) = acknowledge_mode_changes(&mode_impacts, &resolutions.mode_changes) {
-        return Ok(ResolutionSaveOutcome::Refused(refusal));
-    }
+    acknowledge_mode_changes(&mode_impacts, &resolutions.mode_changes)?;
     // The mode writes go first, so an explicit answer resolution on the same draft surface
     // still wins over them.
     let mut draft_writes = mode_draft_writes(&existing, definitions, &worker_drafts)?;
@@ -495,7 +446,5 @@ pub fn save_attributes_with_resolutions(
         crate::abbreviation_revision::mark_lists_current(conn, &worksite.id)?;
     }
 
-    Ok(ResolutionSaveOutcome::Saved {
-        attributes: get_worker_attributes(conn, &Some(worksite.clone()))?,
-    })
+    get_worker_attributes(conn, &Some(worksite.clone()))
 }

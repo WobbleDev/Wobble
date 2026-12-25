@@ -8,10 +8,10 @@
 use crate::common::http::{request, NoIds};
 use crate::common::stored_rows;
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
-use wobble_core::router::dispatch;
 
 const JOB: &str = "job";
 const LOCATION: &str = "location";
@@ -104,21 +104,21 @@ impl Fixture {
     fn new() -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(attributes()));
+        let configured = fixture.send("saveAttributes", "", Some(attributes()));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -127,8 +127,8 @@ impl Fixture {
         dispatch(
             &self.db,
             &request(
-                "POST",
-                "/api/configuration/preview",
+                "previewConfiguration",
+                "",
                 Some(&self.worksite),
                 Some(proposal(definitions)),
             ),
@@ -138,8 +138,8 @@ impl Fixture {
 
     fn create_worker(&self, name: &str, job: &str, location: Value) -> String {
         let response = self.send(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(worker_update(name, "", job, location)),
         );
         assert_eq!(response.status, 201, "{:?}", response.body);
@@ -150,22 +150,18 @@ impl Fixture {
     }
 
     fn save_draft(&self, worker_id: &str, body: Value) {
-        let response = self.send(
-            "PUT",
-            &format!("/api/worker-drafts/{worker_id}"),
-            Some(body),
-        );
+        let response = self.send("saveDraft", worker_id, Some(body));
         assert_eq!(response.status, 200, "{:?}", response.body);
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("GET", &format!("/api/worker-drafts/{worker_id}"), None);
+        let response = self.send("readDraft", worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -315,8 +311,8 @@ fn a_replacement_applies_to_the_saved_value_and_keeps_every_other_draft_field() 
         { "workerId": blair, "replacement": null }
     ]);
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);
@@ -350,8 +346,8 @@ fn a_no_answer_resolution_clears_the_saved_value_and_the_draft_surfaces() {
         { "workerId": blair, "replacement": null }
     ]);
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);
@@ -374,8 +370,8 @@ fn every_affected_holder_needs_its_own_resolution_before_anything_changes() {
 
     let holders = json!([{ "workerId": alex, "replacement": SALES }]);
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
     assert_eq!(refused.status, 409, "{:?}", refused.body);
@@ -403,8 +399,8 @@ fn a_replacement_must_be_a_kept_answer_of_the_same_attribute() {
         { "workerId": blair, "replacement": SALES }
     ]);
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
     assert_eq!(refused.status, 400, "{:?}", refused.body);
@@ -422,8 +418,8 @@ fn a_stale_preview_base_is_refused_before_any_write() {
     let base = preview.body["base"].as_str().expect("a preview base");
     // A Worker value changes after the preview was taken.
     let updated = fixture.send(
-        "PUT",
-        &format!("/api/workers/{alex}"),
+        "saveWorker",
+        &alex,
         Some(worker_update("Alex", "", SALES, json!([STORE_A]))),
     );
     assert_eq!(updated.status, 200, "{:?}", updated.body);
@@ -435,8 +431,8 @@ fn a_stale_preview_base_is_refused_before_any_write() {
         { "workerId": blair, "replacement": SALES }
     ]);
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(attributes_without_cashier(), base, resolutions(holders))),
     );
     assert_eq!(refused.status, 409, "{:?}", refused.body);
@@ -446,7 +442,7 @@ fn a_stale_preview_base_is_refused_before_any_write() {
 #[test]
 fn the_legacy_array_save_still_prunes_every_holder() {
     let Seeded { fixture, .. } = seeded();
-    let saved = fixture.send("PUT", "/api/attributes", Some(attributes_without_cashier()));
+    let saved = fixture.send("saveAttributes", "", Some(attributes_without_cashier()));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
     let dataset = fixture.dataset();
     assert_eq!(fixture.worker(&dataset, "Alex")["attributes"][JOB], "");

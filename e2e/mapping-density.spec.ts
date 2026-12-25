@@ -5,6 +5,7 @@ import { waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { clippedNames, readNames } from './mapping-name-framing.ts';
 import { densityCases } from './workers-table-grid.ts';
 import captured from './fixtures/mapping-density-clipping.json' with { type: 'json' };
+import { onCall } from './calls.ts';
 
 /** Check the actual text and painted dots, excluding transparent hit areas. */
 async function labelCollisions(page: Page) {
@@ -63,8 +64,10 @@ for (const appearance of densityCases) {
 				test.setTimeout(30_000);
 				const settings = () => ({ ...captured.dataset.settings, density: appearance.value });
 				await replayMappingSettings(page, settings);
-				await page.route('**/api/dataset', (route) =>
-					route.fulfill({ json: { ...captured.dataset, settings: settings() } })
+				await onCall(page, 'loadDataset', (route) =>
+					route.fulfill({
+						json: { value: { ...captured.dataset, settings: settings() }, edit: null }
+					})
 				);
 				await page.setViewportSize(size);
 				await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

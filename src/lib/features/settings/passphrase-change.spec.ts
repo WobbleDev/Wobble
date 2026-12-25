@@ -34,7 +34,7 @@ describe('passphrase change', () => {
 	});
 	it('keeps a wrong-current refusal distinct from an operation recovery receipt', async () => {
 		const change = vi.fn(async () => {
-			throw new ApiError(401, 'Do not display the submitted credential', 'boot_wrong_key');
+			throw new ApiError('Do not display the submitted credential', 'boot_wrong_key');
 		});
 		const flow = createPassphraseChange({ change });
 		flow.current = 'wrong';
@@ -48,7 +48,7 @@ describe('passphrase change', () => {
 	});
 	it('shows only a structured retained path after an interrupted operation', async () => {
 		const change = vi.fn(async () => {
-			throw new ApiError(500, 'Failed', 'database_recovery_required', {
+			throw new ApiError('Failed', 'database_recovery_required', {
 				recoveryPath: '/owned/verified-recovery.sqlite'
 			});
 		});

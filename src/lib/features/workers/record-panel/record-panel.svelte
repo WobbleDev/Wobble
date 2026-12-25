@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	/**
 	 * The permanent record panel: a glass rail beside the Workers table. It owns
@@ -92,7 +92,7 @@
 		/** Takes one Note off the Worker by id. */
 		onDeleteNote: (workerId: string, noteId: string) => Promise<EditNumber>;
 		/** Deletes the Worker and their Relationships. */
-		onDeleteWorker: (workerId: string) => Promise<void>;
+		onDeleteWorker: (workerId: string) => Promise<EditNumber>;
 		onEditNote: (workerId: string, edit: WorkerNoteEdit) => Promise<EditNumber>;
 		/** Adds one Relationship pair. */
 		onAddRelationship: (workerId: string, otherWorkerId: string) => Promise<EditNumber>;

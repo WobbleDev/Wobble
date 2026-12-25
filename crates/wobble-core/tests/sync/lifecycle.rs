@@ -3,15 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::common::http::run;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, open_seeded_keyed, open_seeded_legacy_fixture, Db};
-use wobble_core::handle::{App, Request};
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::key::{copy_db_keyed, open_keyed_readonly, settle_to_single_file, Secret};
 use wobble_core::open_database::OpenDatabase;
-use wobble_core::router::dispatch;
 use wobble_core::sync::capture::{
     apply_remote_key_rotation, bootstrap_joined_worksite, capture_worksite_mutation,
     enable_worksite_sync, load_current_epoch_material, save_device_identity,
@@ -21,8 +21,9 @@ use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::{DeviceIdentity, EpochKey, KeyRotationEnvelope, MemberRegistry};
 use wobble_core::sync::lifecycle::worksite_sync_status;
 use wobble_core::sync::{LifecycleState, SyncMode};
+use wobble_core::{actions::fixtures::Request, handle::App};
 
-const PASS: &str = "passphrase-lifecycle-test";
+pub(crate) const PASS: &str = "passphrase-lifecycle-test";
 
 /// Every `sync_worksite_state` column that carries keys or transport state, with the SQL
 /// predicate that is true once it has been cleared.
@@ -77,25 +78,12 @@ pub(crate) fn secret() -> Secret {
 }
 
 pub(crate) fn request(
-    method: &str,
-    path: &str,
+    action: &str,
+    id: &str,
     worksite_id: Option<&str>,
     body: Option<Value>,
 ) -> Request {
-    let mut headers = Vec::new();
-    if let Some(id) = worksite_id {
-        headers.push(("x-wobble-worksite".to_owned(), id.to_owned()));
-    }
-    if body.is_some() {
-        headers.push(("content-type".to_owned(), "application/json".to_owned()));
-    }
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|b| b.to_string()),
-    }
+    wobble_core::actions::fixtures::request(action, id, worksite_id, body)
 }
 
 fn first_worksite_id(conn: &Connection) -> String {
@@ -192,8 +180,7 @@ fn synced_live(dir: &TempDir) -> (PathBuf, String) {
     let open_db = OpenDatabase::create(&live, secret()).unwrap();
     let ids = CounterId::new();
     let db = open_db.db().unwrap();
-    let ws = dispatch(db, &request("POST", "/api/worksite", None, None), &ids).body["worksite"]
-        ["id"]
+    let ws = dispatch(db, &request("createWorksite", "", None, None), &ids).body["worksite"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -202,29 +189,43 @@ fn synced_live(dir: &TempDir) -> (PathBuf, String) {
     (live, ws)
 }
 
-pub(crate) fn app_post(live: &Path, path: &str, body: Value) -> wobble_core::handle::Response {
-    let ids = CounterId::new();
+/// The app on this file, opened with the passphrase.
+fn unlocked(live: &Path, passphrase: &str) -> App {
     let app = App::locked(live.to_str().unwrap());
-    let unlock = app.handle(
-        &request(
-            "POST",
-            "/api/boot-unlock",
-            None,
-            Some(json!({ "passphrase": PASS })),
-        ),
-        &ids,
-    );
-    assert_eq!(unlock.status, 200, "{:?}", unlock.body);
-    app.handle(&request("POST", path, None, Some(body)), &ids)
+    let input = json!({ "passphrase": passphrase });
+    run(&app, "unlock", input, None, &CounterId::new());
+    app
+}
+
+pub(crate) fn app_erase(live: &Path, passphrase: &str) -> wobble_core::actions::Reply {
+    unlocked(live, passphrase).call(
+        wobble_core::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "erase" }),
+            worksite: None,
+            locale: None,
+        },
+        &CounterId::new(),
+    )
+}
+
+fn db_erase(db: &Db, ids: &CounterId) -> wobble_core::actions::Reply {
+    wobble_core::actions::call(
+        db,
+        wobble_core::actions::Call {
+            action: "erase".to_owned(),
+            input: json!({ "confirm": "erase" }),
+            worksite: None,
+            locale: None,
+        },
+        ids,
+    )
 }
 
 pub(crate) fn export_backup(live: &Path, destination: &Path) {
-    let backup = app_post(
-        live,
-        "/api/backup",
-        json!({ "path": destination.to_str().unwrap() }),
-    );
-    assert_eq!(backup.status, 200, "{:?}", backup.body);
+    let app = unlocked(live, PASS);
+    let input = json!({ "path": destination });
+    run(&app, "backUp", input, None, &CounterId::new());
 }
 
 fn assert_stripped(conn: &Connection, ws: &str) {
@@ -270,9 +271,10 @@ fn b5_export_backup_strips_epoch_keys_and_sync_metadata() {
 fn b5_pre_erase_copy_strips_sync_data() {
     let dir = TempDir::new("b5-erase");
     let (live, ws) = synced_live(&dir);
-    let erased = app_post(&live, "/api/erase", json!({ "confirm": "erase" }));
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
-    let copy_path = PathBuf::from(erased.body["safetyCopyPath"].as_str().unwrap());
+    let wobble_core::actions::Reply::Done { value: erased, .. } = app_erase(&live, PASS) else {
+        panic!("erase failed");
+    };
+    let copy_path = PathBuf::from(erased["safetyCopyPath"].as_str().unwrap());
     let copy = open_keyed_readonly(&copy_path, Some(&secret())).unwrap();
     assert_stripped(&copy, &ws);
 }
@@ -317,8 +319,8 @@ fn b5_restored_backup_rehydrates_when_sync_is_enabled_again() {
         let created = dispatch(
             open_db.db().unwrap(),
             &request(
-                "POST",
-                "/api/workers",
+                "createWorker",
+                "",
                 Some(&ws),
                 Some(json!({ "name": "Rehydrate Canary" })),
             ),
@@ -683,8 +685,8 @@ fn c5_erase_leaves_no_secret_or_worker_bytes_in_the_live_files() {
     let created = dispatch(
         &db,
         &request(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(&ws),
             Some(json!({ "name": "ERASE_WORKER_CANARY_NAME" })),
         ),
@@ -700,17 +702,11 @@ fn c5_erase_leaves_no_secret_or_worker_bytes_in_the_live_files() {
         )
         .unwrap();
 
-    let erased = dispatch(
-        &db,
-        &request(
-            "POST",
-            "/api/erase",
-            None,
-            Some(json!({ "confirm": "erase" })),
-        ),
-        &ids,
+    let erased = db_erase(&db, &ids);
+    assert!(
+        matches!(erased, wobble_core::actions::Reply::Done { .. }),
+        "{erased:?}"
     );
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
 
     for table in [
         "sync_pending_invites",
@@ -769,17 +765,11 @@ fn c5_erase_overwrites_rows_already_checkpointed_into_the_main_file() {
         b"ERASE_EPOCH_KEY_CANARY_BYTES"
     ));
 
-    let erased = dispatch(
-        &db,
-        &request(
-            "POST",
-            "/api/erase",
-            None,
-            Some(json!({ "confirm": "erase" })),
-        ),
-        &ids,
+    let erased = db_erase(&db, &ids);
+    assert!(
+        matches!(erased, wobble_core::actions::Reply::Done { .. }),
+        "{erased:?}"
     );
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
     db.conn()
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
         .unwrap();
@@ -806,12 +796,14 @@ fn c5_erase_reports_the_original_sqlite_error() {
             )
             .unwrap();
     }
-    let erased = app_post(&live, "/api/erase", json!({ "confirm": "erase" }));
-    assert_eq!(erased.status, 500, "{:?}", erased.body);
+    let erased = app_erase(&live, PASS);
+    let wobble_core::actions::Reply::Failed(failure) = erased else {
+        panic!("expected erase failure, got {erased:?}");
+    };
     assert!(
-        erased.body.to_string().contains("canary-erase-failure"),
+        failure.message.contains("canary-erase-failure"),
         "{}",
-        erased.body
+        failure.message
     );
     let open_db = OpenDatabase::open(&live, secret()).unwrap();
     assert!(
@@ -942,9 +934,10 @@ fn erase_strips_sync_keys_from_every_older_safety_copy() {
     })
     .collect();
 
-    let erased = app_post(&live, "/api/erase", json!({ "confirm": "erase" }));
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
-    assert!(erased.body.get("unstrippedSafetyCopies").is_none());
+    let wobble_core::actions::Reply::Done { value: erased, .. } = app_erase(&live, PASS) else {
+        panic!("erase failed");
+    };
+    assert!(erased.get("unstrippedSafetyCopies").is_none());
 
     for copy in &copies {
         let conn = open_keyed_readonly(copy, Some(&secret())).unwrap();
@@ -961,7 +954,7 @@ fn erase_strips_sync_keys_from_every_older_safety_copy() {
             "pruning orders copies by this"
         );
     }
-    let undo = PathBuf::from(erased.body["safetyCopyPath"].as_str().unwrap());
+    let undo = PathBuf::from(erased["safetyCopyPath"].as_str().unwrap());
     let undo = open_keyed_readonly(&undo, Some(&secret())).unwrap();
     assert!(count(&undo, "worksites") > 0);
 }
@@ -995,34 +988,15 @@ fn erase_deletes_the_older_copies_it_cannot_open() {
     .unwrap();
     let export_before = std::fs::read(&own_export).unwrap();
 
-    let ids = CounterId::new();
-    let app = App::locked(live.to_str().unwrap());
-    let unlock = app.handle(
-        &request(
-            "POST",
-            "/api/boot-unlock",
-            None,
-            Some(json!({ "passphrase": next })),
-        ),
-        &ids,
-    );
-    assert_eq!(unlock.status, 200, "{:?}", unlock.body);
-    let erased = app.handle(
-        &request(
-            "POST",
-            "/api/erase",
-            None,
-            Some(json!({ "confirm": "erase" })),
-        ),
-        &ids,
-    );
-    assert_eq!(erased.status, 200, "{:?}", erased.body);
+    let wobble_core::actions::Reply::Done { value: erased, .. } = app_erase(&live, next) else {
+        panic!("erase failed");
+    };
 
     assert!(!rotation_copy.exists(), "made before the passphrase change");
     assert!(!older_erase.exists(), "made before the passphrase change");
-    assert!(erased.body.get("unstrippedSafetyCopies").is_none());
+    assert!(erased.get("unstrippedSafetyCopies").is_none());
     assert_eq!(std::fs::read(&own_export).unwrap(), export_before);
-    let undo = PathBuf::from(erased.body["safetyCopyPath"].as_str().unwrap());
+    let undo = PathBuf::from(erased["safetyCopyPath"].as_str().unwrap());
     let next = Secret::from_passphrase(next).unwrap();
     let undo = open_keyed_readonly(&undo, Some(&next)).unwrap();
     assert!(count(&undo, "worksites") > 0, "the undo copy is kept");

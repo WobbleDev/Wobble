@@ -103,15 +103,15 @@ pub fn save_worker_agitations(
     worker_id: &str,
     ids: &[String],
 ) -> Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "DELETE FROM worker_agitations \
          WHERE worker_id = ?1 \
            AND worker_id IN (SELECT id FROM workers WHERE worksite_id = ?2) \
            AND agitation_id IN (SELECT id FROM agitations WHERE worksite_id = ?3)",
-        params![worker_id, worksite.id, worksite.id],
-    )?;
+    )?
+    .execute(params![worker_id, worksite.id, worksite.id])?;
 
-    let mut insert = conn.prepare(
+    let mut insert = conn.prepare_cached(
         "INSERT INTO worker_agitations (worker_id, agitation_id) \
          SELECT ?1, ?2 \
          WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?3 AND worksite_id = ?4) \
@@ -155,7 +155,7 @@ pub fn unassign_agitation(conn: &Connection, worker_id: &str, agitation_id: &str
 }
 
 /// `createAgitation`: an already-listed text wins and keeps its stored spelling,
-/// otherwise a new row is minted. No trim here — the route trims.
+/// otherwise a new row is minted. No trim here — the action trims.
 pub fn create_agitation(
     conn: &Connection,
     worksite: &Worksite,

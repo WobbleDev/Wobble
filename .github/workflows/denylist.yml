@@ -8,6 +8,10 @@ name: denylist
 # secrets and pass with a warning. Keep the `pull_request` trigger. Never switch it to
 # `pull_request_target`: that trigger hands secrets to code from a fork.
 #
+# The verdict comes from main's copy of the scripts, so a branch cannot run an old or edited one. A
+# branch that changes them has its own copy run too, after main's has passed: it can fail the job,
+# never pass it. This file is still the branch's own, so a change to it needs review.
+#
 # Comments do not start a run: one posted after the last run is read by the next.
 on:
   pull_request:
@@ -30,7 +34,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - name: Scan for denylisted strings (counts only)
+      - name: Scan for denylisted strings with main's copy (counts only)
         # Never put the PR's title or description in `env`: the log prints it.
         env:
           DENYLIST_HASHES: ${{ secrets.DENYLIST_HASHES }}
@@ -40,10 +44,21 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           NO_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
+          # The full ref name: a branch or tag called `origin/main` would otherwise be read instead.
+          main=refs/remotes/origin/main
+          # Everything main lacks, also for a pull request into another branch: that branch's commits come too.
+          if [ -n "$PR" ]; then BASE_SHA="$main"; fi
           args=()
           if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
             args+=(--range "$BASE_SHA..$HEAD_SHA")
           fi
           if [ -n "$PR" ]; then args+=(--pr "$PR"); fi
           if [ "$NO_SECRETS" = true ]; then args+=(--allow-missing); fi
-          node scripts/check-denylist-hashes.mjs "${args[@]}"
+          trusted="$(mktemp -d)"
+          git archive "$main" scripts | tar -x -C "$trusted"
+          node "$trusted/scripts/check-denylist-hashes.mjs" "${args[@]}"
+          # Only reached when main's copy passed. Three dots: what this branch changed, not what it lacks.
+          if ! git diff --quiet "$main...HEAD" -- scripts/check-denylist-hashes.mjs scripts/denylist-hash.mjs scripts/git-content.mjs; then
+            echo "denylist: this branch changes the check, so its own copy runs too."
+            node scripts/check-denylist-hashes.mjs "${args[@]}"
+          fi

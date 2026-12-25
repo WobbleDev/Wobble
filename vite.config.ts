@@ -59,9 +59,9 @@ export default defineConfig({
 		// and leave the window blank.
 		port: 5173,
 		strictPort: true,
-		// A browser on the dev server has no Rust core of its own; `/api` goes to the dev shim
+		// A browser on the dev server has no Rust core of its own; `/call` goes to the dev shim
 		// (`cargo run -p wobble-dev-shim`). Inside Tauri the client uses IPC and never fetches this.
-		proxy: { '/api': `http://127.0.0.1:${process.env.WOBBLE_SHIM_PORT ?? 4173}` },
+		proxy: { '^/call$': `http://127.0.0.1:${process.env.WOBBLE_SHIM_PORT ?? 4173}` },
 		warmup: {
 			clientFiles: ['./src/routes/**/+layout.svelte', './src/routes/**/+page.svelte']
 		}

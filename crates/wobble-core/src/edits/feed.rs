@@ -6,22 +6,32 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use super::record::{Fold, Row};
-use crate::assembly::read_worker;
+use crate::assembly::{read_worker, read_workers};
 use crate::attribute_migration::{answers_from_json, PositionedWorkerAttributeDefinition};
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
-use crate::sync::capture::{capture_worksite_mutation, worker_to_update};
+use crate::sync::capture::{
+    capture_worksite_mutation, merged_into, project_document, worker_to_update,
+};
 use crate::sync::crdt::WorksiteCrdt;
 use crate::worksite_persistence::find_worksite;
 
 /// Tells Sync what `rows` changed and `folds` merged, in the caller's transaction: one capture
-/// per Worksite. An edit belongs to one Worksite, so its merges do too.
+/// per Worksite. An edit belongs to one Worksite, so its merges do too. `unmerged` is the Worker
+/// whose merge an Undo takes back.
 pub(super) fn tell_sync(
     conn: &Connection,
     locale: &str,
     rows: &[Row],
     folds: &[Fold],
+    unmerged: Option<&str>,
 ) -> Result<()> {
+    // A deleted Worker can no longer say which Worksite its links belonged to.
+    let gone: BTreeMap<&str, &str> = rows
+        .iter()
+        .filter(|row| row.table() == "workers" && row.new.is_none())
+        .map(|row| (row.id(0), row.id(1)))
+        .collect();
     let mut by_worksite: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
     for row in rows {
         let worksite = match row.table() {
@@ -30,19 +40,40 @@ pub(super) fn tell_sync(
                 row.id(1).to_owned()
             }
             // A link belongs to the Worksite of its Worker.
-            _ => worksite_of(conn, row.id(0))?,
+            _ => match gone.get(row.id(0)) {
+                Some(worksite) => (*worksite).to_owned(),
+                None => worksite_of(conn, row.id(0))?,
+            },
         };
         by_worksite.entry(worksite).or_default().push(row);
     }
     for (worksite, rows) in by_worksite {
+        let mut brought_back = false;
         capture_worksite_mutation(conn, &worksite, |crdt| {
             // Before the folds: a merged answer is taken out of its Attribute first.
             tell_attributes(crdt, locale, &rows)?;
             tell_folds(crdt, folds)?;
-            tell(conn, crdt, &worksite, &rows)
+            brought_back = tell(conn, crdt, &worksite, &rows, folds, unmerged)?;
+            Ok(())
         })?;
+        // Another device may have edited a Worker while it was deleted or merged away here, so
+        // what is stored becomes what the document holds, not what the Undo wrote.
+        if brought_back {
+            project_document(conn, &worksite)?;
+        }
     }
     Ok(())
+}
+
+/// Whether these rows remove a Worker that another device merged someone into. Only the Sync
+/// document knows: a Worker who took nothing over is stored as they were added.
+pub(super) fn takes_a_merged_worker(conn: &Connection, rows: &[Row]) -> Result<bool> {
+    let gone = |row: &&Row| row.table() == "workers" && row.new.is_none();
+    let Some(first) = rows.iter().find(gone) else {
+        return Ok(false);
+    };
+    let kept = merged_into(conn, first.id(1))?;
+    Ok(rows.iter().filter(gone).any(|row| kept.contains(row.id(0))))
 }
 
 /// The changed Attributes go as one configuration before and after. An Attribute the edit did
@@ -83,6 +114,13 @@ fn definitions<'a>(
 fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     for fold in folds {
         match fold.kind.as_str() {
+            "worker" => {
+                // Merging into a Worker that came back settles that they stay.
+                keep_apart(crdt, &fold.kept)?;
+                settle_merged_both_ways(crdt, &fold.folded)?;
+                crdt.record_merge_copy(&fold.folded)?;
+                crdt.set_worker_field(&fold.folded, "merged_into", &fold.kept)?
+            }
             "agitation" => crdt.record_fold("agitation_merges", &fold.folded, &fold.kept)?,
             "language" => crdt.record_fold("language_merges", &fold.folded, &fold.kept)?,
             "answer" => crdt.delete_answer(&fold.folded, Some(&fold.kept))?,
@@ -92,24 +130,123 @@ fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     Ok(())
 }
 
-fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -> Result<()> {
-    // A Worker the document has never held is sent whole: its changed fields alone would
-    // leave a partial Worker there.
-    let mut edited = BTreeSet::new();
+/// Clears the pointer of a Worker that came back from a merge. It would otherwise hide them
+/// again if an edit made them read as they were merged, or join them by mistake to a Worker
+/// merged into them. Two Workers merged into each other keep theirs, which is what joins them.
+fn keep_apart(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
+    if merge_target(crdt, id).is_some()
+        && merged_both_ways(crdt, id, merge_target(crdt, id)).is_empty()
+    {
+        crdt.set_worker_field(id, "merged_into", "")?;
+    }
+    Ok(())
+}
+
+/// Before a Worker is deleted or merged on: whoever was merged into each other with them no
+/// longer is, so each gets a copy as they are now, or the values the merges gave them would bring
+/// them back.
+fn settle_merged_both_ways(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
+    for other in merged_both_ways(crdt, id, merge_target(crdt, id)) {
+        crdt.record_merge_copy(&other)?;
+    }
+    Ok(())
+}
+
+/// The other Workers in a loop of merges that leaves `id` through `next` and comes back to them.
+/// None if it does not come back.
+fn merged_both_ways(crdt: &WorksiteCrdt, id: &str, mut next: Option<String>) -> Vec<String> {
+    let mut others = Vec::new();
+    while let Some(at) = next {
+        if at == id {
+            return others;
+        }
+        if others.contains(&at) {
+            break;
+        }
+        next = merge_target(crdt, &at);
+        others.push(at);
+    }
+    Vec::new()
+}
+
+fn merge_target(crdt: &WorksiteCrdt, id: &str) -> Option<String> {
+    let held = crdt.extract_raw_worker(id)?;
+    held.merged_into.filter(|_| !held.deleted)
+}
+
+/// Answers whether this brought back a Worker the document held as deleted or merged away.
+fn tell(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    rows: &[&Row],
+    folds: &[Fold],
+    unmerged: Option<&str>,
+) -> Result<bool> {
+    let (mut edited, mut added) = (BTreeSet::new(), BTreeSet::new());
+    // The Workers whose values and lists stay as the document holds them: a deleted or merged
+    // one keeps them there, and one that comes back may have had them changed by another device
+    // since.
+    let mut as_held = BTreeSet::new();
+    // Those of them whose Relationships stay too. A merge moves them, so it sends them.
+    let mut links_held = BTreeSet::new();
     for row in rows {
         if belongs_to_worker(row.table())? {
             edited.insert(row.id(0));
         }
-    }
-    let mut sent_whole = BTreeSet::new();
-    for id in edited {
-        if crdt.extract_raw_worker(id).is_none() {
-            let scope = find_worksite(conn, worksite)?;
-            let worker = read_worker(conn, &scope, id)?.ok_or_else(|| not_sent("workers"))?;
-            crdt.upsert_worker(id, &worker_to_update(&worker))?;
-            sent_whole.insert(id);
+        if row.table() == "workers" && row.new.is_none() {
+            let merged = folds
+                .iter()
+                .any(|fold| fold.kind == "worker" && fold.folded == row.id(0));
+            if !merged {
+                settle_merged_both_ways(crdt, row.id(0))?;
+                crdt.delete_worker(row.id(0))?;
+                links_held.insert(row.id(0));
+            }
+            as_held.insert(row.id(0));
+        } else if row.table() == "workers" && row.old.is_none() {
+            added.insert(row.id(0));
         }
     }
+    // A Worker the document has never held is sent whole: its changed fields alone would
+    // leave a partial Worker there.
+    let mut sent_whole = BTreeSet::new();
+    let mut brought_back = false;
+    for id in edited {
+        if as_held.contains(id) {
+            continue;
+        }
+        let Some(held) = crdt.extract_raw_worker(id) else {
+            sent_whole.insert(id);
+            continue;
+        };
+        if unmerged == Some(id) {
+            // The merge may have taken them out of a loop, which their copy still names.
+            let mut earlier = held.merges_before().into_iter();
+            let earlier =
+                earlier.find(|to| !merged_both_ways(crdt, id, Some(to.clone())).is_empty());
+            // The copy goes with the merge it was made for. It would match an edit that only they
+            // still hold, and another device's merge would then hide it.
+            crdt.drop_merge_copy(id)?;
+            if let Some(to) = &earlier {
+                crdt.record_merge_copy(id)?;
+                crdt.set_worker_field(id, "merged_into", to)?;
+            } else {
+                crdt.set_worker_field(id, "merged_into", "")?;
+            }
+            as_held.insert(id);
+            brought_back = true;
+        } else if added.contains(id) {
+            crdt.restore_worker(id)?;
+            as_held.insert(id);
+            links_held.insert(id);
+            brought_back = true;
+        } else if held.merged_into.is_some() {
+            // Shown here, so it came back.
+            keep_apart(crdt, id)?;
+        }
+    }
+    send_whole(conn, crdt, worksite, &sent_whole)?;
 
     for row in rows {
         let present = row.new.is_some();
@@ -124,10 +261,14 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             },
             "worksites" => tell_worksite(crdt, row)?,
             "saved_views" => tell_saved_view(conn, crdt, worksite, row)?,
-            "worker_relationships" => crdt.set_relationship(row.id(0), row.id(1), present)?,
+            "worker_relationships" => {
+                if !links_held.contains(row.id(0)) && !links_held.contains(row.id(1)) {
+                    crdt.set_relationship(row.id(0), row.id(1), present)?
+                }
+            }
             // Sent above, all together.
             "worker_attributes" => {}
-            _ if sent_whole.contains(row.id(0)) => {}
+            _ if sent_whole.contains(row.id(0)) || as_held.contains(row.id(0)) => {}
             "workers" => tell_worker(crdt, row)?,
             "worker_attribute_values" => tell_attribute_value(crdt, row)?,
             "worker_agitations" => {
@@ -138,6 +279,34 @@ fn tell(conn: &Connection, crdt: &WorksiteCrdt, worksite: &str, rows: &[&Row]) -
             }
             table => return Err(not_sent(table)),
         }
+    }
+    Ok(brought_back)
+}
+
+/// Sends these Workers as they are stored. For an import, one read of the whole Worksite is far
+/// quicker than one read for each of them.
+fn send_whole(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    ids: &BTreeSet<&str>,
+) -> Result<()> {
+    let Some(first) = ids.first() else {
+        return Ok(());
+    };
+    let scope = find_worksite(conn, worksite)?;
+    let workers = if ids.len() == 1 {
+        read_worker(conn, &scope, first)?.into_iter().collect()
+    } else {
+        read_workers(conn, &scope)?
+    };
+    let mut left = ids.len();
+    for worker in workers.iter().filter(|w| ids.contains(w.id.as_str())) {
+        crdt.upsert_worker(&worker.id, &worker_to_update(worker))?;
+        left -= 1;
+    }
+    if left > 0 {
+        return Err(not_sent("workers"));
     }
     Ok(())
 }
@@ -205,10 +374,6 @@ fn tell_saved_view(
 }
 
 fn tell_worker(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
-    // Creating and deleting a Worker do not come through `save` yet.
-    if row.old.is_none() || row.new.is_none() {
-        return Err(not_sent(row.table()));
-    }
     let id = row.id(0);
     for (column, old, new) in row.changed() {
         match column {
@@ -237,7 +402,7 @@ fn tell_attribute_value(crdt: &WorksiteCrdt, row: &Row) -> Result<()> {
     crdt.set_worker_attribute_value(row.id(0), row.id(1), &value)
 }
 
-fn worksite_of(conn: &Connection, worker_id: &str) -> Result<String> {
+pub(super) fn worksite_of(conn: &Connection, worker_id: &str) -> Result<String> {
     Ok(conn
         .prepare_cached("SELECT worksite_id FROM workers WHERE id = ?1")?
         .query_row([worker_id], |row| row.get(0))?)

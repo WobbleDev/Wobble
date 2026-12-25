@@ -30,18 +30,15 @@ pub(crate) fn insert_worker_record_with_attributes(
     worker: &WorkerUpdate,
     attributes: &[WorkerAttributeDefinition],
 ) -> Result<()> {
-    conn.execute(
-        INSERT_WORKER,
-        params![
-            id,
-            worksite.id,
-            worker.name,
-            worker.email,
-            worker.phone,
-            worker.assessment,
-            serde_json::to_string(&worker.notes)?,
-        ],
-    )?;
+    conn.prepare_cached(INSERT_WORKER)?.execute(params![
+        id,
+        worksite.id,
+        worker.name,
+        worker.email,
+        worker.phone,
+        worker.assessment,
+        serde_json::to_string(&worker.notes)?,
+    ])?;
 
     insert_worker_attribute_values(conn, id, &worker.attributes, attributes)?;
     save_worker_agitations(conn, worksite, id, &worker.agitations)?;

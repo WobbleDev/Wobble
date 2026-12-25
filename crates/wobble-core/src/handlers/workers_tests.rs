@@ -1,90 +1,101 @@
-use super::*;
-use crate::router::dispatch;
-use crate::test_support::{first_worksite, request, request_for, seeded};
+use rusqlite::params;
+use serde_json::{json, Value};
+
+use crate::actions::fixtures::dispatch;
+use crate::actions::{call, Call, Failure, Reply};
+use crate::db::Db;
+use crate::id::IdSource;
+use crate::test_support::{first_worksite, request, seeded};
 use crate::worker_persistence::insert_bare_worker;
 use crate::worksite_persistence::{create_worksite, delete_worksite};
-use rusqlite::params;
-use serde_json::json;
 
-#[test]
-fn post_worker_resolves_the_active_worksite_before_it_reads_the_body() {
-    let (db, ids) = seeded();
-    let id = first_worksite(&db);
+fn run(db: &Db, ids: &impl IdSource, worksite: Option<&str>, action: &str, input: Value) -> Reply {
+    call(
+        db,
+        Call {
+            action: action.to_owned(),
+            input,
+            worksite: worksite.map(str::to_owned),
+            locale: None,
+        },
+        ids,
+    )
+}
 
-    let malformed = Request {
-        method: "POST".to_owned(),
-        path: "/api/workers".to_owned(),
-        query: String::new(),
-        headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-        body: Some("{not json".to_owned()),
-    };
-    let worker_body = json!({
-        "name": "Rosalind",
-        "email": "",
-        "phone": "",
-        "assessment": "Unassessed",
-        "attributes": {},
-        "agitations": [],
-        "languages": [],
-        "relationships": [],
-        "notes": []
-    });
-
-    // With the Worksite, the malformed body is the 400 the read produces.
-    let response = dispatch(&db, &malformed, &ids);
-    assert_eq!(response.status, 400);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Request body must contain valid JSON." })
-    );
-
-    delete_worksite(db.conn(), &id).unwrap();
-
-    // Without one, the resolve wins: a malformed body and a valid one both answer 409.
-    for request in [
-        malformed,
-        request("POST", "/api/workers", Some(worker_body)),
-    ] {
-        let response = dispatch(&db, &request, &ids);
-        assert_eq!(response.status, 409);
-        assert_eq!(
-            response.body,
-            json!({ "message": "There is no Active Worksite." })
-        );
+fn ok(reply: Reply) -> (Value, Option<u64>) {
+    match reply {
+        Reply::Done { value, edit } => (value, edit),
+        Reply::Failed(failure) => panic!(
+            "expected success, got {}: {}",
+            failure.code, failure.message
+        ),
     }
 }
 
+fn err(reply: Reply) -> Failure {
+    match reply {
+        Reply::Failed(failure) => failure,
+        Reply::Done { value, .. } => panic!("expected failure, got {value}"),
+    }
+}
+
+/// Creates one Worker through `createWorker` and answers its minted id.
+fn create_worker_id(db: &Db, ids: &impl IdSource, name: &str) -> String {
+    let attributes = empty_attributes(db, ids);
+
+    let (worker, _) = ok(run(
+        db,
+        ids,
+        None,
+        "createWorker",
+        json!({
+            "name": name,
+            "email": "",
+            "phone": "",
+            "assessment": "Unassessed",
+            "attributes": attributes,
+            "agitations": [],
+            "languages": [],
+            "relationships": [],
+            "notes": []
+        }),
+    ));
+    worker["id"]
+        .as_str()
+        .expect("a minted worker id")
+        .to_owned()
+}
+
+fn empty_attributes(db: &Db, ids: &impl IdSource) -> Value {
+    let dataset = dispatch(db, &request("loadDataset", "", None), ids);
+    let mut attributes = serde_json::Map::new();
+    for attribute in dataset.body["attributes"]
+        .as_array()
+        .expect("the Worksite's attributes")
+    {
+        let id = attribute["id"].as_str().expect("an attribute id");
+        let empty = if attribute["kind"].as_str() == Some("tag") {
+            json!([])
+        } else {
+            json!("")
+        };
+        attributes.insert(id.to_owned(), empty);
+    }
+    Value::Object(attributes)
+}
+
 #[test]
-fn worker_update_patch_and_delete_read_and_resolve_in_their_own_order() {
+fn worker_saves_refuse_when_there_is_no_active_worksite() {
     let (db, ids) = seeded();
     let id = first_worksite(&db);
     delete_worksite(db.conn(), &id).unwrap();
 
-    // PUT and PATCH read the body first: a malformed body is a 400 even with no
-    // Active Worksite, where only the update's `not-found` could have answered.
-    for method in ["PUT", "PATCH"] {
-        let malformed = Request {
-            method: method.to_owned(),
-            path: "/api/workers/ghost".to_owned(),
-            query: String::new(),
-            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-            body: Some("{not json".to_owned()),
-        };
-        let response = dispatch(&db, &malformed, &ids);
-        assert_eq!(response.status, 400, "{method}");
-        assert_eq!(
-            response.body,
-            json!({ "message": "Request body must contain valid JSON." })
-        );
-    }
-
-    // A well-formed update or patch for a worker that is not there is a 404, not a 409.
-    let response = dispatch(
-        &db,
-        &request(
-            "PUT",
-            "/api/workers/ghost",
-            Some(json!({
+    for (action, input) in [
+        ("createWorker", json!({ "name": "Rosalind" })),
+        (
+            "saveWorker",
+            json!({
+                "id": "ghost",
                 "name": "Ghost",
                 "email": "",
                 "phone": "",
@@ -94,57 +105,49 @@ fn worker_update_patch_and_delete_read_and_resolve_in_their_own_order() {
                 "languages": [],
                 "relationships": [],
                 "notes": []
-            })),
+            }),
         ),
-        &ids,
-    );
-    assert_eq!(response.status, 404);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Worker not found.", "code": "worker_not_found" })
-    );
-
-    let response = dispatch(
-        &db,
-        &request(
-            "PATCH",
-            "/api/workers/ghost",
-            Some(json!({ "field": "assessment", "value": "Leader" })),
+        (
+            "editWorker",
+            json!({
+                "id": "ghost",
+                "change": { "kind": "assessment", "value": "Leader" }
+            }),
         ),
-        &ids,
-    );
-    assert_eq!(response.status, 404);
-
-    // DELETE reads no body at all and resolves to the same 404.
-    let response = dispatch(&db, &request("DELETE", "/api/workers/ghost", None), &ids);
-    assert_eq!(response.status, 404);
-    assert_eq!(
-        response.body,
-        json!({ "message": "Worker not found.", "code": "worker_not_found" })
-    );
+        ("deleteWorker", json!({ "id": "ghost" })),
+        (
+            "importWorkers",
+            json!({ "contacts": [{ "name": "Rosalind" }] }),
+        ),
+        (
+            "changeWorkers",
+            json!({ "changes": [{ "kind": "delete", "id": "ghost" }] }),
+        ),
+    ] {
+        let failure = err(run(&db, &ids, None, action, input));
+        assert_eq!(failure.code, "no_active_worksite", "{action}");
+        assert_eq!(failure.message, "There is no Active Worksite.", "{action}");
+    }
 }
 
 #[test]
-fn post_with_only_a_name_creates_an_unassessed_worker_with_empty_answers() {
+fn create_worker_with_only_a_name_creates_an_unassessed_worker_with_empty_answers() {
     let (db, ids) = seeded();
 
-    let response = dispatch(
+    let (worker, edit) = ok(run(
         &db,
-        &request(
-            "POST",
-            "/api/workers",
-            Some(json!({ "name": "  Ada Test  " })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 201, "{}", response.body);
-    let worker = &response.body["worker"];
+        None,
+        "createWorker",
+        json!({ "name": "  Ada Test  " }),
+    ));
+    assert!(edit.is_some());
     assert_eq!(worker["name"], json!("Ada Test"));
     assert_eq!(worker["assessment"], json!("Unassessed"));
     assert_eq!(worker["email"], json!(""));
     assert_eq!(worker["phone"], json!(""));
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     for attribute in dataset.body["attributes"]
         .as_array()
         .expect("the Worksite's attributes")
@@ -165,112 +168,91 @@ fn post_with_only_a_name_creates_an_unassessed_worker_with_empty_answers() {
 }
 
 #[test]
-fn post_with_a_blank_name_only_is_refused() {
+fn create_worker_with_a_blank_name_only_is_refused() {
     let (db, ids) = seeded();
 
-    let response = dispatch(
+    let failure = err(run(
         &db,
-        &request("POST", "/api/workers", Some(json!({ "name": "   " }))),
         &ids,
-    );
-
-    assert_eq!(response.status, 400);
-    assert_eq!(response.body["code"], json!("invalid_worker"));
-}
-
-/// Creates one Worker through the route and answers its minted id. Every
-/// configured Attribute has to answer, so each gets the empty value its kind takes.
-fn create_worker_id(db: &Db, ids: &impl IdSource, name: &str) -> String {
-    let dataset = dispatch(db, &request("GET", "/api/dataset", None), ids);
-    let mut attributes = serde_json::Map::new();
-    for attribute in dataset.body["attributes"]
-        .as_array()
-        .expect("the Worksite's attributes")
-    {
-        let id = attribute["id"].as_str().expect("an attribute id");
-        let empty = if attribute["kind"].as_str() == Some("tag") {
-            json!([])
-        } else {
-            json!("")
-        };
-        attributes.insert(id.to_owned(), empty);
-    }
-
-    let response = dispatch(
-        db,
-        &request(
-            "POST",
-            "/api/workers",
-            Some(json!({
-                "name": name,
-                "email": "",
-                "phone": "",
-                "assessment": "Unassessed",
-                "attributes": Value::Object(attributes),
-                "agitations": [],
-                "languages": [],
-                "relationships": [],
-                "notes": []
-            })),
-        ),
-        ids,
-    );
-    assert_eq!(response.status, 201, "{}", response.body);
-
-    response.body["worker"]["id"]
-        .as_str()
-        .expect("a minted worker id")
-        .to_owned()
+        None,
+        "createWorker",
+        json!({ "name": "   " }),
+    ));
+    assert_eq!(failure.code, "invalid_worker");
+    assert_eq!(failure.message, "Contact name is required.");
 }
 
 #[test]
-fn patch_worker_text_field_writes_that_field_alone_and_trims_it() {
+fn save_worker_refuses_when_name_email_or_phone_is_missing() {
+    let (db, ids) = seeded();
+    let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
+    let attributes = empty_attributes(&db, &ids);
+
+    for missing in ["name", "email", "phone"] {
+        let mut input = json!({
+            "id": worker_id,
+            "name": "Ada Lovelace",
+            "email": "ada@example.test",
+            "phone": "(555) 010-0100",
+            "assessment": "Unassessed",
+            "attributes": attributes,
+            "agitations": [],
+            "languages": [],
+            "relationships": [],
+            "notes": []
+        });
+        input.as_object_mut().unwrap().remove(missing);
+        let failure = err(run(&db, &ids, None, "saveWorker", input));
+        assert_eq!(failure.code, "invalid_input", "missing {missing}");
+    }
+}
+
+#[test]
+fn edit_worker_text_field_writes_that_field_alone_and_trims_it() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
 
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &request(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
-            Some(json!({ "field": "email", "value": "  ada@example.test  " })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worker"]["email"], json!("ada@example.test"));
-    assert_eq!(response.body["worker"]["name"], json!("Ada Lovelace"));
-    assert_eq!(response.body["worker"]["phone"], json!(""));
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "text", "field": "email", "value": "  ada@example.test  " }
+        }),
+    ));
+    assert_eq!(worker["email"], json!("ada@example.test"));
+    assert_eq!(worker["name"], json!("Ada Lovelace"));
+    assert_eq!(worker["phone"], json!(""));
 
-    // Phone is stored in its one shape, from digits and punctuation alike.
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &request(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
-            Some(json!({ "field": "phone", "value": " 555.010.0100 " })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worker"]["phone"], json!("(555) 010-0100"));
-    assert_eq!(response.body["worker"]["email"], json!("ada@example.test"));
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "text", "field": "phone", "value": " 555.010.0100 " }
+        }),
+    ));
+    assert_eq!(worker["phone"], json!("(555) 010-0100"));
+    assert_eq!(worker["email"], json!("ada@example.test"));
 
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &request(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
-            Some(json!({ "field": "name", "value": "Ada King" })),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(response.body["worker"]["name"], json!("Ada King"));
-    assert_eq!(response.body["worker"]["phone"], json!("(555) 010-0100"));
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "text", "field": "name", "value": "Ada King" }
+        }),
+    ));
+    assert_eq!(worker["name"], json!("Ada King"));
+    assert_eq!(worker["phone"], json!("(555) 010-0100"));
 
-    // The dataset reads back what the three writes left, nothing else moving.
-    let response = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let response = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(response.body["workers"][0]["name"], json!("Ada King"));
     assert_eq!(
         response.body["workers"][0]["email"],
@@ -283,7 +265,7 @@ fn patch_worker_text_field_writes_that_field_alone_and_trims_it() {
 }
 
 #[test]
-fn patch_worker_text_field_refuses_an_empty_name_and_a_malformed_email() {
+fn edit_worker_text_field_refuses_an_empty_name_and_a_malformed_email() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
 
@@ -295,104 +277,80 @@ fn patch_worker_text_field_refuses_an_empty_name_and_a_malformed_email() {
             "Worker email must look like an email address.",
         ),
     ] {
-        let response = dispatch(
+        let failure = err(run(
             &db,
-            &request(
-                "PATCH",
-                &format!("/api/workers/{worker_id}"),
-                Some(json!({ "field": field, "value": value })),
-            ),
             &ids,
-        );
-        assert_eq!(response.status, 400, "{field}");
-        assert_eq!(
-            response.body,
-            json!({ "message": message, "code": "invalid_worker" }),
-            "{field}"
-        );
+            None,
+            "editWorker",
+            json!({
+                "id": worker_id,
+                "change": { "kind": "text", "field": field, "value": value }
+            }),
+        ));
+        assert_eq!(failure.code, "invalid_worker", "{field}");
+        assert_eq!(failure.message, message, "{field}");
     }
 
-    // Neither refusal wrote anything.
-    let response = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let response = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(response.body["workers"][0]["name"], json!("Ada Lovelace"));
     assert_eq!(response.body["workers"][0]["email"], json!(""));
 }
 
 #[test]
-fn patch_worker_text_field_is_404_for_an_unknown_worker_and_one_from_another_worksite() {
+fn edit_worker_text_field_is_not_found_for_an_unknown_worker_and_another_worksite() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
-    let other = dispatch(&db, &request("POST", "/api/worksite", None), &ids);
+    let other = dispatch(&db, &request("createWorksite", "", None), &ids);
     let other_id = other.body["worksite"]["id"]
         .as_str()
         .expect("the second worksite's id")
         .to_owned();
 
-    let ghost = dispatch(
+    let ghost = err(run(
         &db,
-        &request(
-            "PATCH",
-            "/api/workers/ghost",
-            Some(json!({ "field": "name", "value": "Ghost" })),
-        ),
         &ids,
-    );
-    assert_eq!(ghost.status, 404);
-    assert_eq!(
-        ghost.body,
-        json!({ "message": "Worker not found.", "code": "worker_not_found" })
-    );
+        None,
+        "editWorker",
+        json!({
+            "id": "ghost",
+            "change": { "kind": "text", "field": "name", "value": "Ghost" }
+        }),
+    ));
+    assert_eq!(ghost.code, "worker_not_found");
+    assert_eq!(ghost.message, "Worker not found.");
 
-    let elsewhere = dispatch(
+    let elsewhere = err(run(
         &db,
-        &request_for(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
-            &other_id,
-            Some(json!({ "field": "name", "value": "Ada King" })),
-        ),
         &ids,
-    );
-    assert_eq!(elsewhere.status, 404);
-    assert_eq!(
-        elsewhere.body,
-        json!({ "message": "Worker not found.", "code": "worker_not_found" })
-    );
+        Some(&other_id),
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "text", "field": "name", "value": "Ada King" }
+        }),
+    ));
+    assert_eq!(elsewhere.code, "worker_not_found");
+    assert_eq!(elsewhere.message, "Worker not found.");
 }
 
-/// The Notes a Worker holds, as the route's reply wrote them.
-fn notes_of(response: &Response) -> Vec<Value> {
-    response.body["worker"]["notes"]
+fn notes_of(worker: &Value) -> Vec<Value> {
+    worker["notes"].as_array().cloned().unwrap_or_default()
+}
+
+fn relationships_of(worker: &Value) -> Vec<String> {
+    worker["relationships"]
         .as_array()
-        .cloned()
+        .map(|ids| {
+            ids.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-/// One note patch, so the three tests below name only what they care about.
-fn note_patch(worker_id: &str, action: &str, value: Value) -> Request {
-    request(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
-        Some(json!({ "field": "notes", "action": action, "value": value })),
-    )
-}
-
-/// One relationship patch: naming the other Worker by id.
-fn relationship_patch(worker_id: &str, action: &str, other_worker_id: &str) -> Request {
-    request(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
-        Some(json!({
-            "field": "relationships",
-            "action": action,
-            "value": { "id": other_worker_id }
-        })),
-    )
-}
-
-/// The Worker's Relationships as the route's reply wrote them.
-fn relationships_of(response: &Response) -> Vec<String> {
-    response.body["worker"]["relationships"]
+fn agitations_of(worker: &Value) -> Vec<String> {
+    worker["agitations"]
         .as_array()
         .map(|ids| {
             ids.iter()
@@ -404,109 +362,122 @@ fn relationships_of(response: &Response) -> Vec<String> {
 }
 
 #[test]
-fn patch_worker_note_add_keeps_the_text_and_mints_the_rest() {
+fn edit_worker_note_add_keeps_the_text_and_mints_the_rest() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
 
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &note_patch(
-            &worker_id,
-            "add",
-            json!({ "text": "  Upset about the rota.  " }),
-        ),
         &ids,
-    );
-    assert_eq!(response.status, 200, "{}", response.body);
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "addNote", "text": "  Upset about the rota.  " }
+        }),
+    ));
 
-    let notes = notes_of(&response);
+    let notes = notes_of(&worker);
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0]["text"], json!("Upset about the rota."));
-    assert!(
-        !notes[0]["id"].as_str().unwrap_or_default().is_empty(),
-        "the core mints the note id"
-    );
-    assert!(
-        notes[0].get("editedAt").is_none(),
-        "an added note is unedited"
-    );
+    assert!(!notes[0]["id"].as_str().unwrap_or_default().is_empty());
+    assert!(notes[0].get("editedAt").is_none());
     let timestamp = notes[0]["timestamp"].as_str().expect("a timestamp");
     assert!(
         timestamp.ends_with('Z') && timestamp.len() >= 20,
         "{timestamp}"
     );
 
-    // A second Note is appended after the first, not instead of it.
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &note_patch(&worker_id, "add", json!({ "text": "Mentioned Priya." })),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    let notes = notes_of(&response);
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "addNote", "text": "Mentioned Priya." }
+        }),
+    ));
+    let notes = notes_of(&worker);
     assert_eq!(notes.len(), 2);
     assert_eq!(notes[1]["text"], json!("Mentioned Priya."));
     assert_ne!(notes[0]["id"], notes[1]["id"]);
 }
 
 #[test]
-fn patch_worker_note_add_refuses_empty_text_and_an_unknown_worker() {
+fn edit_worker_note_add_refuses_empty_text_and_an_unknown_worker() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
 
-    let message = "A note needs text.";
-    let response = dispatch(
+    let failure = err(run(
         &db,
-        &note_patch(&worker_id, "add", json!({ "text": "   " })),
         &ids,
-    );
-    assert_eq!(response.status, 400, "{message}");
-    assert_eq!(
-        response.body,
-        json!({ "message": message, "code": "invalid_worker" })
-    );
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "addNote", "text": "   " }
+        }),
+    ));
+    assert_eq!(failure.code, "invalid_worker");
+    assert_eq!(failure.message, "A note needs text.");
 
-    // Neither refusal wrote anything.
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(dataset.body["workers"][0]["notes"], json!([]));
 
-    let ghost = dispatch(
+    let ghost = err(run(
         &db,
-        &note_patch("ghost", "add", json!({ "text": "Called back" })),
         &ids,
-    );
-    assert_eq!(ghost.status, 404);
-    assert_eq!(
-        ghost.body,
-        json!({ "message": "Worker not found.", "code": "worker_not_found" })
-    );
+        None,
+        "editWorker",
+        json!({
+            "id": "ghost",
+            "change": { "kind": "addNote", "text": "Called back" }
+        }),
+    ));
+    assert_eq!(ghost.code, "worker_not_found");
+    assert_eq!(ghost.message, "Worker not found.");
 }
 
 #[test]
-fn patch_worker_note_edit_keeps_the_written_time_and_marks_only_a_real_change() {
+fn edit_worker_note_edit_keeps_the_written_time_and_marks_only_a_real_change() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
-    let added = dispatch(
+    let (added, _) = ok(run(
         &db,
-        &note_patch(&worker_id, "add", json!({ "text": "First" })),
         &ids,
-    );
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "addNote", "text": "First" }
+        }),
+    ));
     let note = notes_of(&added)[0].clone();
     let id = note["id"].as_str().expect("note id").to_owned();
 
-    let same = dispatch(
+    let (same, _) = ok(run(
         &db,
-        &note_patch(&worker_id, "edit", json!({ "id": id, "text": "First" })),
         &ids,
-    );
-    assert_eq!(same.status, 200);
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "editNote", "noteId": id, "text": "First" }
+        }),
+    ));
     assert!(notes_of(&same)[0].get("editedAt").is_none());
 
-    let edited = dispatch(
+    let (edited, _) = ok(run(
         &db,
-        &note_patch(&worker_id, "edit", json!({ "id": id, "text": "Fixed" })),
         &ids,
-    );
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "editNote", "noteId": id, "text": "Fixed" }
+        }),
+    ));
     let after = notes_of(&edited)[0].clone();
     assert_eq!(after["text"], "Fixed");
     assert_eq!(after["timestamp"], note["timestamp"]);
@@ -514,21 +485,24 @@ fn patch_worker_note_edit_keeps_the_written_time_and_marks_only_a_real_change() 
 }
 
 #[test]
-fn patch_worker_note_delete_takes_one_note_off_and_leaves_the_rest() {
+fn edit_worker_note_delete_takes_one_note_off_and_leaves_the_rest() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
 
     for text in ["First", "Second"] {
-        let response = dispatch(
+        ok(run(
             &db,
-            &note_patch(&worker_id, "add", json!({ "text": text })),
             &ids,
-        );
-        assert_eq!(response.status, 200);
+            None,
+            "editWorker",
+            json!({
+                "id": worker_id,
+                "change": { "kind": "addNote", "text": text }
+            }),
+        ));
     }
 
-    let kept = dispatch(&db, &request("GET", "/api/dataset", None), &ids).body["workers"][0]
-        ["notes"]
+    let kept = dispatch(&db, &request("loadDataset", "", None), &ids).body["workers"][0]["notes"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -537,170 +511,192 @@ fn patch_worker_note_delete_takes_one_note_off_and_leaves_the_rest() {
         .expect("the first note id")
         .to_owned();
 
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &note_patch(&worker_id, "delete", json!({ "id": first_id })),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    let notes = notes_of(&response);
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "deleteNote", "noteId": first_id }
+        }),
+    ));
+    let notes = notes_of(&worker);
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0]["text"], json!("Second"));
 
-    // An id that is not there changes nothing, rather than failing an Undo
-    // that has already done its work.
-    let response = dispatch(
+    let (worker, _) = ok(run(
         &db,
-        &note_patch(&worker_id, "delete", json!({ "id": "not-a-note" })),
         &ids,
-    );
-    assert_eq!(response.status, 200);
-    assert_eq!(notes_of(&response).len(), 1);
-}
-
-/// The Relationships one Worker reads, as `GET /api/dataset` wrote them.
-fn dataset_relationships(dataset: &Response, worker_id: &str) -> Vec<String> {
-    dataset.body["workers"]
-        .as_array()
-        .and_then(|workers| {
-            workers
-                .iter()
-                .find(|worker| worker["id"].as_str() == Some(worker_id))
-        })
-        .and_then(|worker| worker["relationships"].as_array())
-        .map(|ids| {
-            ids.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+        None,
+        "editWorker",
+        json!({
+            "id": worker_id,
+            "change": { "kind": "deleteNote", "noteId": "not-a-note" }
+        }),
+    ));
+    assert_eq!(notes_of(&worker).len(), 1);
 }
 
 #[test]
-fn patch_worker_relationship_adds_and_removes_one_symmetric_pair() {
+fn edit_worker_relationship_adds_and_removes_one_symmetric_pair() {
     let (db, ids) = seeded();
     let ada = create_worker_id(&db, &ids, "Ada Lovelace");
     let grace = create_worker_id(&db, &ids, "Grace Hopper");
 
-    let added = dispatch(&db, &relationship_patch(&ada, "add", &grace), &ids);
-    assert_eq!(added.status, 200, "{}", added.body);
+    let (added, _) = ok(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "addRelationship", "otherWorkerId": grace }
+        }),
+    ));
     assert_eq!(relationships_of(&added), vec![grace.clone()]);
 
-    // One row, so the other Worker reads the same relation.
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
-    assert_eq!(dataset_relationships(&dataset, &grace), vec![ada.clone()]);
-
-    // The same pair, named the other way round, is already there.
-    let duplicate = dispatch(&db, &relationship_patch(&grace, "add", &ada), &ids);
-    assert_eq!(duplicate.status, 400);
-    assert_eq!(
-        duplicate.body,
+    let duplicate = err(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
         json!({
-            "message": "These workers are already related.",
-            "code": "relationship_already_exists"
-        })
-    );
+            "id": grace,
+            "change": { "kind": "addRelationship", "otherWorkerId": ada }
+        }),
+    ));
+    assert_eq!(duplicate.code, "relationship_already_exists");
+    assert_eq!(duplicate.message, "These workers are already related.");
 
-    // Either order names the same pair to take off.
-    let removed = dispatch(&db, &relationship_patch(&grace, "remove", &ada), &ids);
-    assert_eq!(removed.status, 200, "{}", removed.body);
+    let (removed, _) = ok(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": grace,
+            "change": { "kind": "removeRelationship", "otherWorkerId": ada }
+        }),
+    ));
     assert_eq!(relationships_of(&removed), Vec::<String>::new());
 
-    let again = dispatch(&db, &relationship_patch(&ada, "remove", &grace), &ids);
-    assert_eq!(again.status, 400);
-    assert_eq!(
-        again.body,
+    let again = err(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
         json!({
-            "message": "These workers are not related.",
-            "code": "relationship_not_found"
-        })
-    );
+            "id": ada,
+            "change": { "kind": "removeRelationship", "otherWorkerId": grace }
+        }),
+    ));
+    assert_eq!(again.code, "relationship_not_found");
+    assert_eq!(again.message, "These workers are not related.");
 }
 
 #[test]
-fn patch_worker_relationship_refuses_self_a_nobody_a_ghost_and_another_worksite() {
+fn edit_worker_relationship_refuses_self_nobody_ghost_and_another_worksite() {
     let (db, ids) = seeded();
     let ada = create_worker_id(&db, &ids, "Ada Lovelace");
 
-    for action in ["add", "remove"] {
-        let itself = dispatch(&db, &relationship_patch(&ada, action, &ada), &ids);
-        assert_eq!(itself.status, 400, "self, {action}");
-        assert_eq!(itself.body["code"], json!("relationship_unknown_worker"));
+    for kind in ["addRelationship", "removeRelationship"] {
+        let itself = err(run(
+            &db,
+            &ids,
+            None,
+            "editWorker",
+            json!({ "id": ada, "change": { "kind": kind, "otherWorkerId": ada } }),
+        ));
+        assert_eq!(itself.code, "relationship_unknown_worker");
 
-        let nobody = dispatch(&db, &relationship_patch(&ada, action, "nobody"), &ids);
-        assert_eq!(nobody.status, 400, "nobody, {action}");
-        assert_eq!(nobody.body["code"], json!("relationship_unknown_worker"));
+        let nobody = err(run(
+            &db,
+            &ids,
+            None,
+            "editWorker",
+            json!({ "id": ada, "change": { "kind": kind, "otherWorkerId": "nobody" } }),
+        ));
+        assert_eq!(nobody.code, "relationship_unknown_worker");
 
-        let ghost = dispatch(&db, &relationship_patch("ghost", action, &ada), &ids);
-        assert_eq!(ghost.status, 404, "ghost, {action}");
-        assert_eq!(ghost.body["code"], json!("worker_not_found"));
+        let ghost = err(run(
+            &db,
+            &ids,
+            None,
+            "editWorker",
+            json!({ "id": "ghost", "change": { "kind": kind, "otherWorkerId": ada } }),
+        ));
+        assert_eq!(ghost.code, "worker_not_found");
     }
 
-    // A Worker of another Worksite exists, but is not a valid relation here.
     let elsewhere = create_worksite(db.conn(), &ids).expect("a second Worksite for the refusal");
     insert_bare_worker(db.conn(), &elsewhere.id, "w-elsewhere", "Elsewhere", "");
 
-    let foreign = dispatch(&db, &relationship_patch(&ada, "add", "w-elsewhere"), &ids);
-    assert_eq!(foreign.status, 400);
-    assert_eq!(foreign.body["code"], json!("relationship_unknown_worker"));
-}
-
-/// One Agitation patch: assign or unassign by id.
-fn agitation_patch(worker_id: &str, action: &str, agitation_id: &str) -> Request {
-    request(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
-        Some(json!({
-            "field": "agitations",
-            "action": action,
-            "value": { "id": agitation_id }
-        })),
-    )
-}
-
-/// The Agitation ids a patch reply's Worker carries.
-fn agitations_of(response: &Response) -> Vec<String> {
-    response.body["worker"]["agitations"]
-        .as_array()
-        .map(|ids| {
-            ids.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    let foreign = err(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "addRelationship", "otherWorkerId": "w-elsewhere" }
+        }),
+    ));
+    assert_eq!(foreign.code, "relationship_unknown_worker");
 }
 
 #[test]
-fn patch_worker_agitation_unassigns_one_worker_and_keeps_the_shared_agitation() {
+fn edit_worker_agitation_unassigns_one_worker_and_keeps_the_shared_agitation() {
     let (db, ids) = seeded();
     let ada = create_worker_id(&db, &ids, "Ada Lovelace");
     let grace = create_worker_id(&db, &ids, "Grace Hopper");
-    let created = dispatch(
+    let (created, _) = ok(run(
         &db,
-        &request("POST", "/api/agitations", Some(json!({ "text": "Pay" }))),
         &ids,
-    );
-    let pay = created.body["agitation"]["id"]
-        .as_str()
-        .expect("an agitation id")
-        .to_owned();
+        None,
+        "addAgitation",
+        json!({ "text": "Pay" }),
+    ));
+    let pay = created["id"].as_str().expect("an agitation id").to_owned();
 
     for worker in [&ada, &grace] {
-        let assigned = dispatch(&db, &agitation_patch(worker, "assign", &pay), &ids);
-        assert_eq!(assigned.status, 200, "{}", assigned.body);
+        let (assigned, _) = ok(run(
+            &db,
+            &ids,
+            None,
+            "editWorker",
+            json!({
+                "id": worker,
+                "change": { "kind": "assignAgitation", "agitationId": pay }
+            }),
+        ));
         assert_eq!(agitations_of(&assigned), vec![pay.clone()]);
     }
-    // A repeat assignment changes nothing and does not fail.
-    let again = dispatch(&db, &agitation_patch(&ada, "assign", &pay), &ids);
+    let (again, _) = ok(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "assignAgitation", "agitationId": pay }
+        }),
+    ));
     assert_eq!(agitations_of(&again), vec![pay.clone()]);
 
-    let removed = dispatch(&db, &agitation_patch(&ada, "unassign", &pay), &ids);
-    assert_eq!(removed.status, 200, "{}", removed.body);
+    let (removed, _) = ok(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "unassignAgitation", "agitationId": pay }
+        }),
+    ));
     assert_eq!(agitations_of(&removed), Vec::<String>::new());
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(dataset.body["agitations"].as_array().map(Vec::len), Some(1));
     let grace_row = dataset.body["workers"]
         .as_array()
@@ -714,21 +710,30 @@ fn patch_worker_agitation_unassigns_one_worker_and_keeps_the_shared_agitation() 
 }
 
 #[test]
-fn patch_worker_agitation_refuses_an_unknown_agitation_and_a_ghost_worker() {
+fn edit_worker_agitation_refuses_an_unknown_agitation_and_a_ghost_worker() {
     let (db, ids) = seeded();
     let ada = create_worker_id(&db, &ids, "Ada Lovelace");
 
-    for action in ["assign", "unassign"] {
-        let unknown = dispatch(&db, &agitation_patch(&ada, action, "nope"), &ids);
-        assert_eq!(unknown.status, 400, "unknown, {action}");
-        assert_eq!(unknown.body["code"], json!("vocabulary_other_worksite"));
+    for kind in ["assignAgitation", "unassignAgitation"] {
+        let unknown = err(run(
+            &db,
+            &ids,
+            None,
+            "editWorker",
+            json!({ "id": ada, "change": { "kind": kind, "agitationId": "nope" } }),
+        ));
+        assert_eq!(unknown.code, "vocabulary_other_worksite");
 
-        let ghost = dispatch(&db, &agitation_patch("ghost", action, "nope"), &ids);
-        assert_eq!(ghost.status, 404, "ghost, {action}");
-        assert_eq!(ghost.body["code"], json!("worker_not_found"));
+        let ghost = err(run(
+            &db,
+            &ids,
+            None,
+            "editWorker",
+            json!({ "id": "ghost", "change": { "kind": kind, "agitationId": "nope" } }),
+        ));
+        assert_eq!(ghost.code, "worker_not_found");
     }
 
-    // An Agitation of another Worksite is as unknown as a made-up id.
     let elsewhere = create_worksite(db.conn(), &ids).expect("a second Worksite");
     db.conn()
         .execute(
@@ -736,7 +741,331 @@ fn patch_worker_agitation_refuses_an_unknown_agitation_and_a_ghost_worker() {
             params![elsewhere.id],
         )
         .expect("an Agitation in the second Worksite");
-    let foreign = dispatch(&db, &agitation_patch(&ada, "assign", "g-elsewhere"), &ids);
-    assert_eq!(foreign.status, 400);
-    assert_eq!(foreign.body["code"], json!("vocabulary_other_worksite"));
+    let foreign = err(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "assignAgitation", "agitationId": "g-elsewhere" }
+        }),
+    ));
+    assert_eq!(foreign.code, "vocabulary_other_worksite");
+}
+
+#[test]
+fn change_workers_rolls_back_all_entries_on_first_failure() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "changeWorkers",
+        json!({
+            "changes": [
+                {
+                    "kind": "edit",
+                    "id": ada,
+                    "change": { "kind": "assessment", "value": "Leader" }
+                },
+                { "kind": "delete", "id": "ghost" }
+            ]
+        }),
+    ));
+    assert_eq!(failure.code, "worker_not_found");
+
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
+    assert_eq!(
+        dataset.body["workers"][0]["assessment"],
+        json!("Unassessed")
+    );
+}
+
+#[test]
+fn undo_restores_an_edit_and_reports_undo_expired_when_unknown() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+
+    let (_, edit) = ok(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "text", "field": "name", "value": "Ada Byron" }
+        }),
+    ));
+    let edit_id = edit.expect("an undoable edit id");
+
+    let (undone, _) = ok(run(&db, &ids, None, "undo", json!({ "edit": edit_id })));
+    assert_eq!(undone, json!({ "restored": 1, "kept": 0 }));
+
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
+    assert_eq!(dataset.body["workers"][0]["name"], json!("Ada Lovelace"));
+
+    let expired = err(run(&db, &ids, None, "undo", json!({ "edit": edit_id })));
+    assert_eq!(expired.code, "undo_expired");
+    assert_eq!(expired.message, "This edit can no longer be undone.");
+}
+
+fn workers_of(db: &Db, ids: &impl IdSource) -> Value {
+    dispatch(db, &request("loadDataset", "", None), ids).body["workers"].clone()
+}
+
+#[test]
+fn import_workers_refuses_a_bad_batch_and_creates_nobody() {
+    let (db, ids) = seeded();
+
+    for contacts in [
+        json!([]),
+        json!([{ "name": "Ada Test" }, { "name": "   " }]),
+        json!([{ "name": "Ada Test" }, { "row": 0, "name": "Grace Test" }]),
+        json!([{ "row": 2, "name": "Ada Test" }, { "row": 2, "name": "Grace Test" }]),
+    ] {
+        let input = json!({ "contacts": contacts });
+        let failure = err(run(&db, &ids, None, "importWorkers", input));
+        assert_eq!(failure.code, "invalid_worker", "{contacts}");
+        assert_eq!(
+            failure.message,
+            "Import must include at least one contact, and every contact must have a name.",
+            "{contacts}"
+        );
+        assert_eq!(workers_of(&db, &ids), json!([]), "{contacts}");
+    }
+}
+
+#[test]
+fn change_workers_refuses_an_unknown_attribute_answer_and_changes_nobody() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let grace = create_worker_id(&db, &ids, "Grace Hopper");
+    let attributes = empty_attributes(&db, &ids);
+    let (attribute_id, empty) = attributes
+        .as_object()
+        .and_then(|attributes| attributes.iter().next())
+        .expect("an Attribute");
+    let unknown = if empty.is_array() {
+        json!(["nope"])
+    } else {
+        json!("nope")
+    };
+    let before = workers_of(&db, &ids);
+
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "changeWorkers",
+        json!({
+            "changes": [
+                {
+                    "kind": "edit",
+                    "id": ada,
+                    "change": { "kind": "assessment", "value": "Leader" }
+                },
+                {
+                    "kind": "edit",
+                    "id": grace,
+                    "change": { "kind": "attribute", "attributeId": attribute_id, "value": unknown }
+                }
+            ]
+        }),
+    ));
+    assert_eq!(failure.code, "invalid_worker");
+    assert_eq!(workers_of(&db, &ids), before);
+}
+
+#[test]
+fn save_worker_replaces_the_whole_record_and_refuses_an_unknown_field() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let mut input = json!({
+        "id": ada,
+        "name": "Ada King",
+        "email": "ada@example.test",
+        "phone": "555.010.0100",
+        "assessment": "Leader",
+        "attributes": empty_attributes(&db, &ids),
+        "agitations": [],
+        "languages": [],
+        "relationships": [],
+        "notes": []
+    });
+
+    let (saved, edit) = ok(run(&db, &ids, None, "saveWorker", input.clone()));
+    assert!(edit.is_some());
+    assert_eq!(saved["name"], json!("Ada King"));
+    assert_eq!(saved["email"], json!("ada@example.test"));
+    assert_eq!(saved["phone"], json!("(555) 010-0100"));
+    assert_eq!(saved["assessment"], json!("Leader"));
+    assert_eq!(workers_of(&db, &ids)[0]["name"], json!("Ada King"));
+
+    input["nmae"] = json!("Ada Byron");
+    let failure = err(run(&db, &ids, None, "saveWorker", input));
+    assert_eq!(failure.code, "invalid_input");
+}
+
+#[test]
+fn create_and_edit_worker_refuse_a_misspelled_extra_field() {
+    let (db, ids) = seeded();
+
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "createWorker",
+        json!({ "name": "Ada Test", "emial": "ada@example.test" }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(workers_of(&db, &ids), json!([]));
+
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let failure = err(run(
+        &db,
+        &ids,
+        None,
+        "editWorker",
+        json!({
+            "id": ada,
+            "change": { "kind": "assessment", "value": "Leader" },
+            "chnage": {}
+        }),
+    ));
+    assert_eq!(failure.code, "invalid_input");
+    assert_eq!(workers_of(&db, &ids)[0]["assessment"], json!("Unassessed"));
+}
+
+#[test]
+fn save_worker_keeps_the_notes_and_relationships_it_was_sent_and_refuses_repeated_ones() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let grace = create_worker_id(&db, &ids, "Grace Hopper");
+    let note =
+        json!({ "id": "n1", "text": "Met Tuesday", "timestamp": "2026-01-05T10:00:00.000Z" });
+    let mut input = json!({
+        "id": ada,
+        "name": "Ada Lovelace",
+        "email": "",
+        "phone": "",
+        "assessment": "Unassessed",
+        "attributes": empty_attributes(&db, &ids),
+        "agitations": [],
+        "languages": [],
+        "relationships": [grace],
+        "notes": [note]
+    });
+
+    let (saved, _) = ok(run(&db, &ids, None, "saveWorker", input.clone()));
+    assert_eq!(saved["notes"], json!([note]));
+    assert_eq!(saved["relationships"], json!([grace]));
+
+    for (field, repeated) in [
+        ("notes", json!([note, note])),
+        ("relationships", json!([grace, grace])),
+    ] {
+        let kept = input[field].take();
+        input[field] = repeated;
+        let failure = err(run(&db, &ids, None, "saveWorker", input.clone()));
+        assert_eq!(failure.code, "invalid_worker", "{field}");
+        input[field] = kept;
+    }
+}
+
+#[test]
+fn edit_worker_refuses_repeated_or_empty_ids_and_a_blank_note_and_changes_nothing() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let add = json!({ "id": ada, "change": { "kind": "addNote", "text": "First" } });
+    let (noted, _) = ok(run(&db, &ids, None, "editWorker", add));
+    let note = &notes_of(&noted)[0]["id"];
+    let before = workers_of(&db, &ids);
+
+    for (change, message) in [
+        (
+            json!({ "kind": "languages", "value": ["l1", "l1"] }),
+            "Invalid languages value.",
+        ),
+        (
+            json!({ "kind": "languages", "value": [""] }),
+            "Invalid languages value.",
+        ),
+        (
+            json!({ "kind": "agitations", "value": ["g1", "g1"] }),
+            "Invalid agitations value.",
+        ),
+        (
+            json!({ "kind": "agitations", "value": [""] }),
+            "Invalid agitations value.",
+        ),
+        (
+            json!({ "kind": "editNote", "noteId": note, "text": "  " }),
+            "A note needs text.",
+        ),
+    ] {
+        let input = json!({ "id": ada, "change": change });
+        let failure = err(run(&db, &ids, None, "editWorker", input));
+        assert_eq!(failure.code, "invalid_worker", "{change}");
+        assert_eq!(failure.message, message, "{change}");
+    }
+    assert_eq!(workers_of(&db, &ids), before);
+}
+
+#[test]
+fn delete_worker_answers_the_id_once_and_then_that_the_worker_is_gone() {
+    let (db, ids) = seeded();
+    let ada = create_worker_id(&db, &ids, "Ada Lovelace");
+    let input = json!({ "id": ada });
+
+    let (deleted, edit) = ok(run(&db, &ids, None, "deleteWorker", input.clone()));
+    assert_eq!(deleted, json!(ada));
+    assert!(edit.is_some());
+    assert_eq!(workers_of(&db, &ids), json!([]));
+
+    let gone = err(run(&db, &ids, None, "deleteWorker", input));
+    assert_eq!(gone.code, "worker_not_found");
+}
+
+#[test]
+fn import_workers_stores_the_reviewed_answers_and_refuses_a_review_of_other_attributes() {
+    let (db, ids) = seeded();
+    let mut attributes =
+        dispatch(&db, &request("loadDataset", "", None), &ids).body["attributes"].take();
+    let at = attributes
+        .as_array()
+        .and_then(|all| all.iter().position(|attribute| attribute["kind"] != "tag"))
+        .expect("a Single-Select Attribute");
+    attributes[at]["options"] = json!([{ "id": "nursing", "value": "Nursing" }]);
+    let saved = dispatch(
+        &db,
+        &request("saveAttributes", "", Some(attributes.clone())),
+        &ids,
+    );
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    let reviewed: Vec<&Value> = attributes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|attribute| &attribute["id"])
+        .collect();
+    let id = attributes[at]["id"].as_str().expect("an Attribute id");
+    let contacts = json!([{ "row": 4, "name": "Ada Test", "attributes": { id: "nursing" } }]);
+
+    let stale = json!({ "contacts": contacts, "attributeIds": ["an-older-attribute"] });
+    let failure = err(run(&db, &ids, None, "importWorkers", stale));
+    assert_eq!(failure.code, "import_stale_vocabulary");
+    assert_eq!(workers_of(&db, &ids), json!([]));
+
+    let input = json!({ "contacts": contacts, "attributeIds": reviewed });
+    let (reply, edit) = ok(run(&db, &ids, None, "importWorkers", input));
+    let worker = &workers_of(&db, &ids)[0];
+    assert_eq!(
+        reply,
+        json!({ "imported": 1, "created": [{ "row": 4, "id": worker["id"] }] })
+    );
+    assert_eq!(worker["attributes"][id], json!("nursing"));
+    assert!(edit.is_some());
 }

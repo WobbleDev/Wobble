@@ -87,16 +87,31 @@ Taking over unfinished work? Start with `npm run handoff`, which shows where the
 | Every call to the backend                              | `src/lib/client/` (generated types in `client/generated/`)                                                       |
 | Test builders and fixtures used by unit specs          | `src/lib/testing/`                                                                                               |
 | Translated text                                        | `messages/` (see its README) and `src/lib/i18n/`                                                                 |
-| The backend (database, requests, migrations)           | `crates/wobble-core/src/` (`crates/wobble-dev-shim` serves it over HTTP)                                         |
+| The backend (database, actions, migrations)            | `crates/wobble-core/src/` (`crates/wobble-dev-shim` serves it over HTTP)                                         |
 | The desktop shell                                      | `src-tauri/`                                                                                                     |
 | The contract between the app and the core              | `contract/` (see its README)                                                                                     |
-| Browser end-to-end tests and their recordings          | `e2e/` (replay recordings in `e2e/recordings/`)                                                                  |
+| Browser end-to-end tests                               | `e2e/`                                                                                                           |
 | Repo checks and helper scripts                         | `scripts/`                                                                                                       |
 | How to add a field, a column, a setting                | `docs/MAINTAINING.md` (step-by-step recipes)                                                                     |
 
 Layering rule: `shared/` imports nothing above it, a feature never imports another feature,
 and `shell/` may use both. See `src/lib/README.md`. Keep a folder's README current when you move
 or rename files in it.
+
+### Local handoffs and temporary reports
+
+Run `npm run scratch:clean -- --init` once per checkout to create the local, Git-ignored
+folders. Put unread Markdown handoffs in `.scratch/inbox/`. Move one to `.scratch/active/`
+when acknowledged, then to `.scratch/archive/` when the work is complete. Use
+`.scratch/preserved/` for anything that should stay indefinitely. Moving documents is
+manual. This inbox does not deliver messages to another checkout or cloud session.
+
+`npm run scratch:clean` previews expiry without changing files. To remove expired files,
+run `npm run scratch:clean -- --apply`. The nightly script does this automatically in
+the main checkout. Only ordinary, visible
+`.md` files directly in `archive/` expire after 14 days. In `overnight/`, only valid
+`YYYY-MM-DD.md` reports expire after 30 days. Recent changes extend retention. Links,
+subfolders, `flakes.md`, root `HANDOFF.md` and all other scratch locations are left alone.
 
 ## Data storage
 

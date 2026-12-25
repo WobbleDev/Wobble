@@ -121,6 +121,24 @@ export default defineConfig(
 		rules: { 'no-restricted-syntax': 'off' }
 	},
 	{
+		// Browser tests name actions. \u002F is `/`, which a selector's pattern cannot hold.
+		files: ['e2e/**/*.{ts,js}'],
+		ignores: ['e2e/calls.ts'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				...[
+					'Literal[value=/\\u002F(call$|call[?#]|shim\\u002F)/]',
+					'TemplateElement[value.raw=/\\u002F(call$|call[?#]|shim\\u002F)/]',
+					'Literal[regex.pattern=/\\u002F(call|shim)\\b/]'
+				].map((selector) => ({
+					selector,
+					message: 'Name the action from e2e/calls.ts, not its address.'
+				}))
+			]
+		}
+	},
+	{
 		// One-way layer boundaries: shared -> features -> shell; client -> shared/generated only.
 		// Generated wire types and shared motion tokens are allowed until relocated out of shell/.
 		files: ['src/lib/shared/**/*.{ts,svelte}'],

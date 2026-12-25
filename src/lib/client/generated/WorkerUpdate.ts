@@ -3,7 +3,7 @@ import type { AssessmentOption } from './AssessmentOption';
 import type { WorkerNote } from './WorkerNote';
 
 /**
- * The editable fields of one worker, as the create and update routes decode them.
+ * The editable fields of one worker, as the create and save actions read them.
  */
 export type WorkerUpdate = {
 	name: string;

@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { activeWorksiteHeaderName } from './api.ts';
 import { appReady } from './page-ready.ts';
 import { scenario as syncReview } from './scenarios/sync-review.ts';
+import { call, isCall, offCall, onCall } from './calls.ts';
 
 // The test Worksites are separate, but the Dropbox account belongs to the
 // installation. Relinking during recovery must not disconnect a neighbouring
@@ -34,12 +35,10 @@ test('link, enable, invite, preview, join, rename, turn off and unlink', async (
 	if (browserName === 'chromium') {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	}
-	await request.post('/api/sync', { data: { action: 'unlink' } });
+	await call(request, 'sync', { action: 'unlink' });
 	// The computer's name belongs to the installation too, and this test changes it below.
 	expect(
-		(
-			await request.post('/api/sync', { data: { action: 'renameDevice', name: 'This computer' } })
-		).ok()
+		(await call(request, 'sync', { action: 'renameDevice', name: 'This computer' })).ok()
 	).toBe(true);
 	await page.goto('/configuration#sync');
 	await appReady(page);
@@ -89,13 +88,11 @@ test('link, enable, invite, preview, join, rename, turn off and unlink', async (
 	const old = await page.evaluate(() => localStorage.getItem('wobble.active-worksite-id'));
 	const joined = page.waitForResponse(
 		(response) =>
-			response.url().endsWith('/api/sync') &&
-			response.request().method() === 'POST' &&
-			(response.request().postData() ?? '').includes('"join"')
+			isCall(response.request(), 'sync') && (response.request().postData() ?? '').includes('"join"')
 	);
 	await joinDialog.getByRole('button', { name: 'Check approval', exact: true }).click();
-	const reply = await (await joined).json();
-	expect(reply.pending).toBe(false);
+	const reply = (await (await joined).json()) as { value: { pending: boolean } };
+	expect(reply.value.pending).toBe(false);
 	await expect
 		.poll(() => page.evaluate(() => localStorage.getItem('wobble.active-worksite-id')))
 		.not.toBe(old);
@@ -153,10 +150,10 @@ for (const [state, message] of [
 		if (state === 'peer_conflict_halted') {
 			await syncReview.build(request);
 		} else {
-			expect(
-				(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
-			).toBe(true);
-			expect((await request.post('/api/sync/fixture?' + state)).ok()).toBe(true);
+			expect((await call(request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()).toBe(
+				true
+			);
+			expect((await call(request, 'syncFixture', undefined, { query: state })).ok()).toBe(true);
 		}
 		await page.goto('/configuration#sync');
 		await appReady(page);
@@ -191,9 +188,9 @@ test('found a separate Direct group from a restored Worksite without losing Work
 	request,
 	activeWorksite
 }) => {
-	await request.post('/api/workers', { data: [{ name: 'Local Organizer' }] });
-	await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
-	await request.post('/api/sync/fixture?disconnected_after_restore');
+	await call(request, 'importWorkers', [{ name: 'Local Organizer' }]);
+	await call(request, 'sync', { action: 'enable', mode: 'direct_arti' });
+	await call(request, 'syncFixture', undefined, { query: 'disconnected_after_restore' });
 	await page.goto('/configuration#sync');
 	await appReady(page);
 	await button(page, 'Start a new synced Worksite').click();
@@ -213,9 +210,9 @@ test('remote row appears while the open Worker draft and stored draft survive', 
 	request,
 	activeWorksite
 }) => {
-	await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
-	await request.post('/api/workers', { data: [{ name: 'Draft Keeper' }] });
-	const { workers } = (await (await request.get('/api/dataset')).json()) as {
+	await call(request, 'sync', { action: 'enable', mode: 'direct_arti' });
+	await call(request, 'importWorkers', [{ name: 'Draft Keeper' }]);
+	const { workers } = (await (await call(request, 'loadDataset')).json()) as {
 		workers: { id: string }[];
 	};
 	await page.goto('/workers');
@@ -229,13 +226,13 @@ test('remote row appears while the open Worker draft and stored draft survive', 
 	await email.fill('draft@example.test');
 	const draft = async () =>
 		(
-			(await (await request.get('/api/worker-drafts/' + workers[0].id)).json()) as {
+			(await (await call(request, 'readDraft', undefined, { id: workers[0].id })).json()) as {
 				draft: unknown;
 			}
 		).draft;
 	await expect.poll(draft).not.toBeNull();
 	const before = await draft();
-	await request.post('/api/workers', { data: [{ name: 'Incoming Worker' }] });
+	await call(request, 'importWorkers', [{ name: 'Incoming Worker' }]);
 	await page.evaluate(
 		(id) =>
 			window.dispatchEvent(
@@ -271,14 +268,15 @@ test('Settings Privacy Used by badge switches Active Worksite and opens Configur
 	context,
 	activeWorksite
 }) => {
-	const linked = await request.post('/api/sync', { data: { action: 'link' } });
+	const linked = await call(request, 'sync', { action: 'link' });
 	expect(linked.ok()).toBe(true);
-	const enabled = await request.post('/api/sync', {
-		data: { action: 'enable', mode: 'always_available_dropbox' }
+	const enabled = await call(request, 'sync', {
+		action: 'enable',
+		mode: 'always_available_dropbox'
 	});
 	expect(enabled.ok()).toBe(true);
-	const created = await request.post('/api/worksite');
-	expect(created.status()).toBe(201);
+	const created = await call(request, 'createWorksite');
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite: second } = (await created.json()) as {
 		worksite: { id: string; name: string };
 	};
@@ -309,20 +307,19 @@ test('restored replace join with unlinked Dropbox links then replaces without mi
 	context,
 	activeWorksite
 }) => {
-	const linked = await request.post('/api/sync', { data: { action: 'link' } });
+	const linked = await call(request, 'sync', { action: 'link' });
 	expect(linked.ok()).toBe(true);
-	const enabled = await request.post('/api/sync', {
-		data: { action: 'enable', mode: 'always_available_dropbox' }
+	const enabled = await call(request, 'sync', {
+		action: 'enable',
+		mode: 'always_available_dropbox'
 	});
 	expect(enabled.ok()).toBe(true);
-	const invited = await request.post('/api/sync', {
-		data: { action: 'invite', target: 'peer@example.test' }
-	});
+	const invited = await call(request, 'sync', { action: 'invite', target: 'peer@example.test' });
 	expect(invited.ok()).toBe(true);
 	const { ticket } = (await invited.json()) as { ticket: string };
 
-	const created = await request.post('/api/worksite');
-	expect(created.status()).toBe(201);
+	const created = await call(request, 'createWorksite');
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite: second } = (await created.json()) as {
 		worksite: { id: string; name: string };
 	};
@@ -334,15 +331,15 @@ test('restored replace join with unlinked Dropbox links then replaces without mi
 	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
 	expect(
 		(
-			await context.request.post('/api/sync', {
-				data: { action: 'enable', mode: 'always_available_dropbox' }
-			})
+			await call(context.request, 'sync', { action: 'enable', mode: 'always_available_dropbox' })
 		).ok()
 	).toBe(true);
-	expect((await context.request.post('/api/sync/fixture?disconnected_after_restore')).ok()).toBe(
-		true
-	);
-	expect((await context.request.post('/api/sync', { data: { action: 'unlink' } })).ok()).toBe(true);
+	expect(
+		(
+			await call(context.request, 'syncFixture', undefined, { query: 'disconnected_after_restore' })
+		).ok()
+	).toBe(true);
+	expect((await call(context.request, 'sync', { action: 'unlink' })).ok()).toBe(true);
 
 	await page.goto('/configuration#sync');
 	await appReady(page);
@@ -368,8 +365,8 @@ test('navigation rail switcher shows sync subtitle, guards dirty Configuration b
 	request,
 	activeWorksite
 }) => {
-	await request.post('/api/workers', { data: [{ name: 'Ana' }] });
-	await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } });
+	await call(request, 'importWorkers', [{ name: 'Ana' }]);
+	await call(request, 'sync', { action: 'enable', mode: 'direct_arti' });
 
 	await page.goto('/configuration');
 	await appReady(page);
@@ -400,9 +397,7 @@ test('navigation rail switcher shows sync subtitle, guards dirty Configuration b
 });
 
 test('solo delivery details open and close from the keyboard', async ({ page, request }) => {
-	expect(
-		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
-	).toBe(true);
+	expect((await call(request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()).toBe(true);
 	await page.goto('/workers');
 	const status = page.locator('[data-mobile-sync-pill]');
 	await status.press('Enter');
@@ -415,11 +410,11 @@ test('keep paused edits in a separate local Worksite from Configuration', async 
 	page,
 	request
 }) => {
+	expect((await call(request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()).toBe(true);
 	expect(
-		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
+		(await call(request, 'syncFixture', undefined, { query: 'peer_conflict_halted' })).ok()
 	).toBe(true);
-	expect((await request.post('/api/sync/fixture?peer_conflict_halted')).ok()).toBe(true);
-	expect((await request.post('/api/workers', { data: { name: 'Local edit' } })).ok()).toBe(true);
+	expect((await call(request, 'createWorker', { name: 'Local edit' })).ok()).toBe(true);
 	await page.goto('/configuration#sync');
 	await appReady(page);
 	await button(page, 'Keep a separate local copy').click();
@@ -469,8 +464,8 @@ test('local Sync keeps Attributes in reach and opens from the disclosure and rai
 });
 
 test('unavailable Sync status offers a retry without showing local setup', async ({ page }) => {
-	await page.route('**/api/sync/status', (route) =>
-		route.fulfill({ status: 503, json: { message: 'unavailable' } })
+	await onCall(page, 'syncStatus', (route) =>
+		route.fulfill({ json: { code: 'sync_unavailable', message: 'unavailable' } })
 	);
 	await page.goto('/configuration#sync');
 	await appReady(page);
@@ -478,7 +473,7 @@ test('unavailable Sync status offers a retry without showing local setup', async
 	await expect(well.getByRole('alert')).toBeVisible();
 	await expect(well.locator('input[type="radio"]')).toHaveCount(0);
 	await expect(page.locator('[data-rail-sync-status]')).toHaveText('Unconfirmed');
-	await page.unroute('**/api/sync/status');
+	await offCall(page, 'syncStatus');
 	await well.getByRole('button', { name: 'Try again' }).click();
 	await expect(well.getByRole('radio', { name: /Local only/ })).toBeChecked();
 	await expect(well.getByRole('alert')).toHaveCount(0);
@@ -488,12 +483,8 @@ test('join activation failure retries without repeating join and keeps the origi
 	page,
 	request
 }) => {
-	expect(
-		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
-	).toBe(true);
-	const invited = await request.post('/api/sync', {
-		data: { action: 'invite', target: '' }
-	});
+	expect((await call(request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()).toBe(true);
+	const invited = await call(request, 'sync', { action: 'invite', target: '' });
 	expect(invited.ok()).toBe(true);
 	const { ticket } = (await invited.json()) as { ticket: string };
 
@@ -502,20 +493,18 @@ test('join activation failure retries without repeating join and keeps the origi
 
 	let joinCalls = 0;
 	let activateAttempts = 0;
-	await page.route('**/api/sync', async (route) => {
+	await onCall(page, 'sync', async (route) => {
 		const postData = route.request().postData() ?? '';
-		if (route.request().method() === 'POST' && postData.includes('"action":"join"')) {
+		if (postData.includes('"action":"join"')) {
 			joinCalls += 1;
 		}
 		await route.fallback();
 	});
-	await page.route('**/api/worksite/active', async (route) => {
-		if (route.request().method() === 'PUT') {
-			activateAttempts += 1;
-			if (activateAttempts === 1) {
-				await route.fulfill({ status: 503, body: 'Activation unavailable' });
-				return;
-			}
+	await onCall(page, 'chooseWorksite', async (route) => {
+		activateAttempts += 1;
+		if (activateAttempts === 1) {
+			await route.fulfill({ json: { code: 'unexpected', message: 'Activation unavailable' } });
+			return;
 		}
 		await route.fallback();
 	});
@@ -566,12 +555,8 @@ test('closing join dialog with delayed reply ignores the late response on reopen
 	request,
 	activeWorksite
 }) => {
-	expect(
-		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
-	).toBe(true);
-	const invited = await request.post('/api/sync', {
-		data: { action: 'invite', target: '' }
-	});
+	expect((await call(request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()).toBe(true);
+	const invited = await call(request, 'sync', { action: 'invite', target: '' });
 	expect(invited.ok()).toBe(true);
 	const { ticket } = (await invited.json()) as { ticket: string };
 
@@ -592,9 +577,9 @@ test('closing join dialog with delayed reply ignores the late response on reopen
 		delayedFinished = resolve;
 	});
 
-	await page.route('**/api/sync', async (route) => {
+	await onCall(page, 'sync', async (route) => {
 		const postData = route.request().postData() ?? '';
-		if (route.request().method() === 'POST' && postData.includes('"action":"join"')) {
+		if (postData.includes('"action":"join"')) {
 			joinCalls += 1;
 			if (joinCalls === 2) {
 				const response = await route.fetch();
@@ -617,8 +602,7 @@ test('closing join dialog with delayed reply ignores the late response on reopen
 
 	const delayedResponsePromise = page.waitForResponse(
 		(response) =>
-			response.url().endsWith('/api/sync') &&
-			response.request().method() === 'POST' &&
+			isCall(response.request(), 'sync') &&
 			(response.request().postData() ?? '').includes('"action":"join"') &&
 			joinCalls === 2
 	);
@@ -663,17 +647,13 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	context,
 	activeWorksite
 }) => {
-	expect(
-		(await request.post('/api/sync', { data: { action: 'enable', mode: 'direct_arti' } })).ok()
-	).toBe(true);
-	const invited = await request.post('/api/sync', {
-		data: { action: 'invite', target: '' }
-	});
+	expect((await call(request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()).toBe(true);
+	const invited = await call(request, 'sync', { action: 'invite', target: '' });
 	expect(invited.ok()).toBe(true);
 	const { ticket } = (await invited.json()) as { ticket: string };
 
-	const created = await request.post('/api/worksite');
-	expect(created.status()).toBe(201);
+	const created = await call(request, 'createWorksite');
+	expect(created.ok(), await created.text()).toBeTruthy();
 	const { worksite: second } = (await created.json()) as {
 		worksite: { id: string; name: string };
 	};
@@ -684,15 +664,13 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 
 	await context.setExtraHTTPHeaders({ [activeWorksiteHeaderName]: second.id });
 	expect(
+		(await call(context.request, 'sync', { action: 'enable', mode: 'direct_arti' })).ok()
+	).toBe(true);
+	expect(
 		(
-			await context.request.post('/api/sync', {
-				data: { action: 'enable', mode: 'direct_arti' }
-			})
+			await call(context.request, 'syncFixture', undefined, { query: 'disconnected_after_restore' })
 		).ok()
 	).toBe(true);
-	expect((await context.request.post('/api/sync/fixture?disconnected_after_restore')).ok()).toBe(
-		true
-	);
 
 	await page.goto('/configuration#sync');
 	await appReady(page);
@@ -736,3 +714,38 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	await expect(joinDialog).toBeHidden();
 	await expect(switcher).toBeFocused();
 });
+
+for (const { locale, notice } of [
+	{ locale: 'en-US', notice: 'Update Wobble on this device to get new changes.' },
+	{
+		locale: 'es-MX',
+		notice: 'Actualiza Wobble en este dispositivo para recibir los cambios nuevos.'
+	}
+]) {
+	test.describe(`a device behind a newer Wobble, ${locale}`, () => {
+		test.use({ locale });
+
+		test('is told to update, in light and dark', async ({ page }, testInfo) => {
+			await onCall(page, 'syncStatus', async (route) => {
+				const reply = await route.fetch();
+				const body = (await reply.json()) as { value: Record<string, unknown>; edit: null };
+				await route.fulfill({
+					response: reply,
+					json: { ...body, value: { ...body.value, mode: 'direct_arti', needsUpdate: true } }
+				});
+			});
+			for (const colorScheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+				await page.goto('/configuration#sync');
+				await appReady(page);
+				await expect(page.locator('html.dark')).toHaveCount(colorScheme === 'dark' ? 1 : 0);
+				await expect(page.getByRole('alert').filter({ hasText: notice })).toBeVisible();
+				await testInfo.attach(`${locale}-${colorScheme}`, {
+					// Every surface eases into its colour; finish that before the picture.
+					body: await page.screenshot({ animations: 'disabled' }),
+					contentType: 'image/png'
+				});
+			}
+		});
+	});
+}
