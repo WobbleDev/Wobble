@@ -6,10 +6,11 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::Db;
+use crate::event_log::EventLog;
 use crate::handle;
 use crate::handlers::{
-    attributes, configuration, data, datasets, drafts, runtime, undo, views, vocabulary,
-    worker_merge, workers, worksite,
+    attributes, auto_backup, backup, configuration, data, datasets, diagnostics, drafts, runtime,
+    settings, undo, views, vocabulary, worker_merge, workers, worksite,
 };
 use crate::id::IdSource;
 use crate::key::Secret;
@@ -29,6 +30,7 @@ use crate::{edits, Error};
 /// - `replace` replaces or destroys stored data. Sync pauses, and nothing before it can be undone.
 fn actions(a: &mut impl Actions) {
     a.boot_read("bootStatus", handle::boot_status);
+    a.boot_read("readLogs", diagnostics::read_logs);
     a.unlock("createData", handle::create_data);
     a.unlock("unlock", handle::unlock);
     a.swap("changePassphrase", handle::change_passphrase);
@@ -76,6 +78,15 @@ fn actions(a: &mut impl Actions) {
     );
     a.change("previewMerge", worker_merge::preview_merge_action);
     a.save("mergeWorkers", worker_merge::merge_workers);
+    a.read("readSettings", settings::read_settings);
+    a.change("saveSettings", settings::save_settings);
+    a.change("resetSettings", settings::reset_settings);
+    a.change("backUp", backup::back_up);
+    a.read("readAutoBackup", auto_backup::read_auto_backup);
+    a.change("changeAutoBackup", auto_backup::change_auto_backup);
+    a.change("runAutoBackup", auto_backup::run_auto_backup);
+    a.read("readDataFile", data::read_data_file);
+    // `App::call` answers this one, in any boot state. A bare database has no log.
 }
 
 #[cfg(not(feature = "ts"))]
@@ -100,6 +111,7 @@ impl<T: Serialize + ts_rs::TS + 'static> Output for T {}
 pub(crate) struct AppCtx<'a> {
     pub state: &'a mut handle::AppState,
     pub path: &'a str,
+    pub log: Option<&'a EventLog>,
 }
 
 pub(crate) type BootRun<I, O> = fn(&mut AppCtx, I) -> Answer<O>;
@@ -120,11 +132,13 @@ pub(crate) trait Actions {
 /// `change` or `replace` it is None when the page named one that is gone.
 pub(crate) struct Ctx<'a> {
     pub db: &'a Db,
-    pub secret: Option<&'a Secret>,
     pub worksite: Option<Worksite>,
     /// The language the organizer is writing in, "en" when the call names none.
     pub locale: String,
     pub ids: Ids<'a>,
+    /// The installation's key, which every copy of the database is encrypted with. None when
+    /// the database has none.
+    pub secret: Option<&'a Secret>,
 }
 
 impl Ctx<'_> {
@@ -234,14 +248,6 @@ pub enum Effect {
     Unlocks,
 }
 
-/// The effect of a route that is not an action yet. Its mark moves to the list when it does.
-pub fn route_effect(method: &str, path: &str) -> Effect {
-    match (method, path) {
-        ("GET", _) => Effect::Read,
-        _ => Effect::Save,
-    }
-}
-
 struct Find<'a> {
     name: &'a str,
     found: Option<(&'static str, Effect)>,
@@ -300,26 +306,38 @@ pub fn call(db: &Db, call: Call, ids: &dyn IdSource) -> Reply {
     call_with_secret(db, None, call, ids)
 }
 
-/// Runs one action on the open database with an optional installation secret.
+/// Runs one action on the open database, with the installation's key if it has one.
 pub(crate) fn call_with_secret(
     db: &Db,
     secret: Option<&Secret>,
     call: Call,
     ids: &dyn IdSource,
 ) -> Reply {
-    dispatch(actions, db, secret, call, ids)
+    dispatch_with_secret(actions, db, secret, call, ids)
+}
+
+#[cfg(test)]
+fn dispatch<'a>(
+    list: impl FnOnce(&mut Dispatch<'a>),
+    db: &'a Db,
+    call: Call,
+    ids: &'a dyn IdSource,
+) -> Reply {
+    dispatch_with_secret(list, db, None, call, ids)
 }
 
 /// Runs one action on the app, whether or not its database is open.
 pub(crate) fn call_app(
     state: &mut handle::AppState,
     path: &str,
+    log: Option<&EventLog>,
     call: Call,
     ids: &dyn IdSource,
 ) -> Reply {
     let mut app = AppDispatch {
         state,
         path,
+        log,
         call,
         reply: None,
     };
@@ -328,7 +346,7 @@ pub(crate) fn call_app(
         return reply;
     }
     match app.state.open_db() {
-        Ok((db, secret)) => dispatch(actions, db, secret, app.call, ids),
+        Ok((db, secret)) => dispatch_with_secret(actions, db, secret, app.call, ids),
         Err(refused) => Reply::Failed(refused),
     }
 }
@@ -338,6 +356,7 @@ pub(crate) fn call_app(
 struct AppDispatch<'a> {
     state: &'a mut handle::AppState,
     path: &'a str,
+    log: Option<&'a EventLog>,
     call: Call,
     reply: Option<Reply>,
 }
@@ -348,6 +367,7 @@ impl AppDispatch<'_> {
             let mut ctx = AppCtx {
                 state: self.state,
                 path: self.path,
+                log: self.log,
             };
             Ok((run(&mut ctx, input)?, None))
         }))
@@ -394,7 +414,7 @@ struct Dispatch<'a> {
     reply: Option<Reply>,
 }
 
-fn dispatch<'a>(
+fn dispatch_with_secret<'a>(
     list: impl FnOnce(&mut Dispatch<'a>),
     db: &'a Db,
     secret: Option<&'a Secret>,
@@ -420,7 +440,6 @@ impl<'a> Dispatch<'a> {
         let locale = locale.filter(|locale| !locale.is_empty()).unwrap_or("en");
         Ok(Ctx {
             db: self.db,
-            secret: self.secret,
             // A write that names a Worksite which is gone must not land in another one.
             worksite: resolve_named_worksite(
                 self.db.conn(),
@@ -429,6 +448,7 @@ impl<'a> Dispatch<'a> {
             )?,
             locale: locale.to_owned(),
             ids: Ids(self.ids),
+            secret: self.secret,
         })
     }
 
@@ -441,7 +461,7 @@ impl<'a> Dispatch<'a> {
     }
 }
 
-fn answer<O: Output>(answer: Answer<(O, Option<u64>)>) -> Reply {
+pub(crate) fn answer<O: Output>(answer: Answer<(O, Option<u64>)>) -> Reply {
     let value = answer.and_then(|(output, edit)| {
         let value = serde_json::to_value(output).map_err(Error::from)?;
         Ok(Reply::Done { value, edit })

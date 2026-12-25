@@ -44,12 +44,15 @@ export const calls = {
 	deleteWorksite: 'POST /call',
 	readRuntime: 'POST /call',
 
-	readSettings: 'GET /api/settings',
-	saveSettings: 'PUT /api/settings',
-	resetSettings: 'DELETE /api/settings',
-	backUp: 'POST /api/backup',
-	readDataFile: 'GET /api/data-file',
-	readLogs: 'GET /api/logs',
+	readSettings: 'POST /call',
+	saveSettings: 'POST /call',
+	resetSettings: 'POST /call',
+	backUp: 'POST /call',
+	readAutoBackup: 'POST /call',
+	changeAutoBackup: 'POST /call',
+	runAutoBackup: 'POST /call',
+	readDataFile: 'POST /call',
+	readLogs: 'POST /call',
 
 	bootStatus: 'POST /call',
 	createData: 'POST /call',
@@ -99,7 +102,10 @@ const moved: Partial<Record<CallName, string>> = {
 	createWorksite: 'worksite',
 	chooseWorksite: 'worksite',
 	changeWorksite: 'worksite',
-	deleteWorksite: 'worksite'
+	deleteWorksite: 'worksite',
+	readSettings: 'settings',
+	saveSettings: 'settings',
+	resetSettings: 'settings'
 };
 
 /** The actions that change nothing. */
@@ -115,7 +121,9 @@ const reads: ReadonlySet<CallName> = new Set<CallName>([
 	'suggestAbbreviations',
 	'previewMerge',
 	'readSettings',
+	'readAutoBackup',
 	'readDataFile',
+	'readLogs',
 	'bootStatus',
 	'syncAccount',
 	'syncStatus',

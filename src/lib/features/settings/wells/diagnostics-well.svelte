@@ -2,8 +2,8 @@
 	import { onDestroy } from 'svelte';
 	import CopyLabel from '../copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
-	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
-	import { getRecentLogs, revealLogFolder } from '#lib/client/settings-api.ts';
+	import { dataErrorCopy, revealLogFolder, type DataErrorCopy } from '#lib/client/data-api.ts';
+	import { core } from '#lib/client/generated/core.ts';
 	import { isTauriTransport } from '#lib/client/transport.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -33,7 +33,7 @@
 		logNotice = '';
 		logError = null;
 		try {
-			const { lines } = await getRecentLogs();
+			const { lines } = await core.readLogs(null);
 			if (lines.length === 0) {
 				logNotice = m.settings_logs_empty();
 				return;

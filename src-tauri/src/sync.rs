@@ -8,7 +8,7 @@ use std::sync::{
 use std::time::Duration;
 use tauri::Emitter;
 use wobble_core::{
-    actions::{action_effect, route_effect, Call, Effect, Reply},
+    actions::{action_effect, Call, Effect, Reply},
     db::Db,
     handle::{App, Request, Response},
     id::RandomId,
@@ -136,26 +136,12 @@ impl Desktop {
         &self,
         request: Request,
     ) -> Result<(Response, Option<bool>), &'static str> {
-        self.dispatch_with(request, |app, request| app.handle(request, &RandomId))
-            .await
-    }
-
-    async fn dispatch_with(
-        &self,
-        request: Request,
-        handle: impl FnOnce(&App, &Request) -> Response + Send + 'static,
-    ) -> Result<(Response, Option<bool>), &'static str> {
-        let effect = route_effect(&request.method, &request.path);
-        let worksite = request
-            .headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("x-wobble-worksite"))
-            .map(|(_, v)| v.clone());
+        // No address is left that reads or changes anything.
         self.with_app(
-            effect,
-            worksite,
-            move |app| handle(app, &request),
-            |response| response.status == 200,
+            Effect::Read,
+            None,
+            move |app| app.handle(&request),
+            |_| false,
         )
         .await
     }

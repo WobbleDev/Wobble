@@ -1,14 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { jsonResponse, scriptFetch, stubStorage } from '#lib/testing/http.ts';
+import { scriptFetch, stubStorage } from '#lib/testing/http.ts';
 import { readStoredActiveWorksiteId, storeActiveWorksiteId } from './active-worksite-storage.ts';
 import { ApiError } from './api-error.ts';
-import {
-	dataErrorCopy,
-	exportBackup,
-	getDataFile,
-	recoveryPathFromError,
-	restoreBackup
-} from './data-api.ts';
+import { dataErrorCopy, recoveryPathFromError, restoreBackup } from './data-api.ts';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -66,52 +60,6 @@ describe('dataErrorCopy', () => {
 	});
 });
 
-describe('reading the database file', () => {
-	it('gets the path, size and latest write the core reports', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(
-			jsonResponse({
-				path: '/tmp/wobble/workers.sqlite',
-				sizeBytes: 4096,
-				modifiedAt: '2026-10-21T20:00:00.000Z'
-			})
-		);
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(getDataFile()).resolves.toEqual({
-			path: '/tmp/wobble/workers.sqlite',
-			sizeBytes: 4096,
-			modifiedAt: '2026-10-21T20:00:00.000Z'
-		});
-		expect(fetchMock).toHaveBeenCalledWith('/api/data-file', expect.objectContaining({}));
-	});
-
-	it('keeps an unreadable size or write time null instead of inventing one', async () => {
-		vi.stubGlobal(
-			'fetch',
-			vi
-				.fn()
-				.mockResolvedValue(
-					jsonResponse({ path: '/tmp/wobble/workers.sqlite', sizeBytes: null, modifiedAt: null })
-				)
-		);
-
-		await expect(getDataFile()).resolves.toEqual({
-			path: '/tmp/wobble/workers.sqlite',
-			sizeBytes: null,
-			modifiedAt: null
-		});
-	});
-
-	it('surfaces the server message when the path cannot be read', async () => {
-		vi.stubGlobal(
-			'fetch',
-			vi.fn().mockResolvedValue(jsonResponse({ message: 'The database has no file path.' }, 400))
-		);
-
-		await expect(getDataFile()).rejects.toThrow('The database has no file path.');
-	});
-});
-
 describe('restoring a backup', () => {
 	const copy = { safetyCopyPath: '/tmp/workers.pre-restore-1.sqlite' };
 
@@ -160,39 +108,5 @@ describe('restoring a backup', () => {
 		scriptFetch({ 'CALL restore': () => ({ body: copy }) });
 		await restoreBackup('/tmp/legacy.sqlite', { kind: 'legacy' });
 		expect(readStoredActiveWorksiteId()).toBeNull();
-	});
-});
-
-describe('exporting a backup', () => {
-	it('posts the chosen path as JSON', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(exportBackup('/tmp/wobble-backup.sqlite')).resolves.toBeUndefined();
-		expect(fetchMock).toHaveBeenCalledWith(
-			'/api/backup',
-			expect.objectContaining({
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ path: '/tmp/wobble-backup.sqlite' })
-			})
-		);
-	});
-
-	it('surfaces the server message when the copy is refused', async () => {
-		vi.stubGlobal(
-			'fetch',
-			vi.fn().mockResolvedValue(jsonResponse({ message: 'A backup path is required.' }, 400))
-		);
-
-		await expect(exportBackup('')).rejects.toThrow('A backup path is required.');
-	});
-
-	it('surfaces the fallback message when the copy fails without a body', async () => {
-		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 500 })));
-
-		await expect(exportBackup('/tmp/wobble-backup.sqlite')).rejects.toThrow(
-			'Backup failed with status 500.'
-		);
 	});
 });

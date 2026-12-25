@@ -318,19 +318,19 @@ test('a failed preference save reports an error and restores the saved choice', 
 	await page.goto('/settings');
 	await appReady(page);
 	const invalidTheme = await call(page.request, 'saveSettings', { theme: 'sepia' });
-	expect(invalidTheme.status()).toBe(400);
+	expect(invalidTheme.ok()).toBe(false);
 	const combinedUpdate = await call(page.request, 'saveSettings', {
 		theme: 'dark',
 		density: 'compact'
 	});
-	expect(combinedUpdate.status()).toBe(400);
+	expect(combinedUpdate.ok()).toBe(false);
 	await onCall(page, 'saveSettings', async (route) => {
-		await route.fulfill({ status: 503, body: 'Settings unavailable' });
+		await route.fulfill({ json: { code: 'unexpected', message: 'Settings unavailable' } });
 	});
 
 	const failedSave = waitForCall(page, 'saveSettings');
 	await option(page, 'Dark').click();
-	expect((await failedSave).status()).toBe(503);
+	expect(((await (await failedSave).json()) as { code?: string }).code).toBe('unexpected');
 	await expect(page.getByRole('alert')).toContainText('Could not save settings');
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
 });
@@ -372,7 +372,7 @@ test('open browsers receive shared preference changes and retry after polling fa
 		await expect(secondPage.locator('html')).toHaveCSS('font-size', '15px');
 
 		await onCall(secondContext, 'readSettings', async (route) => {
-			await route.fulfill({ status: 503, body: 'Settings unavailable' });
+			await route.fulfill({ json: { code: 'unexpected', message: 'Settings unavailable' } });
 		});
 		await dispatchVisibilityChange(secondPage);
 		const staleStatus = secondPage.getByRole('status').filter({ hasText: 'out of date' });
@@ -984,14 +984,10 @@ test.describe('Language persistence and the applied session', () => {
 
 		const save = page.waitForResponse((response) => isCall(response.request(), 'saveSettings'));
 		await onCall(page, 'saveSettings', async (route) => {
-			await route.fulfill({
-				status: 500,
-				contentType: 'application/json',
-				body: JSON.stringify({ message: 'storage unavailable' })
-			});
+			await route.fulfill({ json: { code: 'unexpected', message: 'storage unavailable' } });
 		});
 		await pick(page, 'Language', 'Español (Latinoamérica)');
-		expect((await save).ok()).toBeFalsy();
+		expect(((await (await save).json()) as { code?: string }).code).toBe('unexpected');
 		await offCall(page, 'saveSettings');
 
 		await expect(page.getByRole('alert')).toContainText(
@@ -1335,7 +1331,7 @@ test('encrypted export, guarded passphrase change and source-key restore preserv
 	const nextPassphrase = 'New isolated Settings fixture credential';
 	const before = await (await call(request, 'loadDataset')).json();
 	const backup = await call(request, 'backUp', { path: exported });
-	expect(backup.status()).toBe(200);
+	expect(backup.ok(), await backup.text()).toBeTruthy();
 	expect(readFileSync(exported).subarray(0, 16).toString()).not.toBe('SQLite format 3\0');
 	expect(await (await call(request, 'loadDataset')).json()).toEqual(before);
 	let release: () => void = () => {};

@@ -1,9 +1,8 @@
 import { m } from '#lib/paraglide/messages.js';
 import { ApiError } from './api-error.ts';
 import { storeActiveWorksiteId } from './active-worksite-storage.ts';
-import { decodeDataFile, isRecord, type DataFileInfo } from './api-decode.ts';
+import { isRecord } from './api-decode.ts';
 import { core } from './generated/core.ts';
-import { jsonInit, requestJson, requestVoid } from './request-json.ts';
 
 /** What Settings shows for a data-control failure: the UI copy and the core's detail. */
 export type DataErrorCopy = { message: string; detail: string };
@@ -70,19 +69,6 @@ export function dataErrorCopy(error: unknown, fallback: string): DataErrorCopy {
 }
 
 /**
- * Reads this installation's live database file: its path, main-file size, and latest
- * main-or-WAL write. The core owns the answer; the browser never guesses it.
- */
-export function getDataFile(): Promise<DataFileInfo> {
-	return requestJson(
-		'/api/data-file',
-		{},
-		(status) => m.settings_data_error_http_path({ status }),
-		decodeDataFile
-	);
-}
-
-/**
  * Asks the operating system, through the desktop shell's open dialog, which backup to
  * restore. Resolves to the chosen path, or `null` when the person cancels. The plugin is
  * imported here, not at module load, so the web bundle never loads it.
@@ -130,6 +116,15 @@ export async function revealDataFile(path: string): Promise<void> {
 }
 
 /**
+ * Shows the log folder in the platform's file manager. The shell knows where it is, so no
+ * path crosses from the page.
+ */
+export async function revealLogFolder(): Promise<void> {
+	const { invoke } = await import('@tauri-apps/api/core');
+	await invoke('reveal_log_folder');
+}
+
+/**
  * Asks the operating system, through the desktop shell's save dialog, where to write a backup.
  *
  * Resolves to the chosen path, or `null` when the person cancels. The plugin is imported here,
@@ -142,18 +137,4 @@ export async function pickBackupPath(): Promise<string | null> {
 		title: m.native_backup_save_title(),
 		filters: [{ name: m.native_database_filter(), extensions: ['sqlite', 'db'] }]
 	});
-}
-
-/**
- * Asks the app to write a copy of its database to `path` (F01's Export backup).
- *
- * The copy is made by SQLite's backup API against the open connection, so the original
- * stays open and untouched; a path the process cannot write throws the server's message.
- */
-export function exportBackup(path: string): Promise<void> {
-	return requestVoid(
-		'/api/backup',
-		jsonInit('POST', { path }),
-		(status) => `Backup failed with status ${status}.`
-	);
 }

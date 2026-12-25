@@ -1,77 +1,109 @@
-//! The settings routes: read the typed registry, change one setting at a time, and reset.
+//! The settings actions: read the typed registry, change one setting at a time, and reset.
 
-use serde_json::{json, Value};
+use serde::Deserialize;
+use serde_json::json;
 
+use crate::actions::{Answer, Ctx, Failure};
 use crate::app_settings::{
     get_app_settings, reset_app_settings, save_app_settings, AppSettings, AppSettingsUpdate,
 };
-use crate::db::Db;
-use crate::error::Result;
-use crate::handle::{Request, Response};
-use crate::router::{message_response, no_store_headers, read_payload};
 
-const SETTING_VALUE_REQUIRED_MESSAGE: &str = "A setting value is required.";
-const ONE_SETTING_AT_A_TIME_MESSAGE: &str = "Update one setting at a time.";
 const INVALID_SETTING_MESSAGE: &str = "The setting value is invalid.";
 
-fn settings_response(settings: AppSettings) -> Response {
-    Response {
-        status: 200,
-        headers: no_store_headers(),
-        body: json!({ "settings": settings }),
+/// One setting to save. The externally tagged enum accepts an object with exactly one known key
+/// and a value of the expected JSON type.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) enum SaveSettings {
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'light' | 'dark'"))]
+    Theme(String),
+    #[cfg_attr(feature = "ts", ts(type = "'compact' | 'standard' | 'comfortable'"))]
+    Density(String),
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'reduce' | 'full'"))]
+    ReduceMotion(String),
+    IncreaseContrast(bool),
+    ColorBlindAssessments(bool),
+    #[cfg_attr(feature = "ts", ts(type = "'100' | '110' | '125' | '150'"))]
+    TextSize(String),
+    RememberWindow(bool),
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'dmy' | 'mdy' | 'iso'"))]
+    DateFormat(String),
+    #[cfg_attr(feature = "ts", ts(type = "'system' | '12' | '24'"))]
+    TimeFormat(String),
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'en' | 'es-419'"))]
+    Language(String),
+}
+
+impl From<SaveSettings> for AppSettingsUpdate {
+    fn from(input: SaveSettings) -> Self {
+        let (key, value) = match input {
+            SaveSettings::Theme(v) => ("theme", json!(v)),
+            SaveSettings::Density(v) => ("density", json!(v)),
+            SaveSettings::ReduceMotion(v) => ("reduceMotion", json!(v)),
+            SaveSettings::IncreaseContrast(v) => ("increaseContrast", json!(v)),
+            SaveSettings::ColorBlindAssessments(v) => ("colorBlindAssessments", json!(v)),
+            SaveSettings::TextSize(v) => ("textSize", json!(v)),
+            SaveSettings::RememberWindow(v) => ("rememberWindow", json!(v)),
+            SaveSettings::DateFormat(v) => ("dateFormat", json!(v)),
+            SaveSettings::TimeFormat(v) => ("timeFormat", json!(v)),
+            SaveSettings::Language(v) => ("language", json!(v)),
+        };
+        Self {
+            key: key.to_owned(),
+            value,
+        }
     }
 }
 
-/// `GET /api/settings`: every registered setting, with defaults for anything not stored.
-pub(crate) fn get_settings(db: &Db) -> Result<Response> {
-    Ok(settings_response(get_app_settings(db.conn())?))
+/// Every registered setting, with defaults for anything not stored.
+pub(crate) fn read_settings(ctx: &Ctx, _: ()) -> Answer<AppSettings> {
+    Ok(get_app_settings(ctx.db.conn())?)
 }
 
-/// `PUT /api/settings`. One setting per request: an array or a scalar is a missing
-/// value, two keys is its own error, and an unknown key or a value of the wrong type is
-/// the shared invalid-setting 400.
-pub(crate) fn put_settings(db: &Db, request: &Request) -> Result<Response> {
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-
-    let Value::Object(fields) = &payload else {
-        return Ok(message_response(400, SETTING_VALUE_REQUIRED_MESSAGE));
-    };
-    if fields.len() != 1 {
-        return Ok(message_response(400, ONE_SETTING_AT_A_TIME_MESSAGE));
-    }
-
-    let Some((key, value)) = fields.iter().next() else {
-        return Ok(message_response(400, SETTING_VALUE_REQUIRED_MESSAGE));
-    };
-    let update = AppSettingsUpdate {
-        key: key.clone(),
-        value: value.clone(),
-    };
+/// Writes the one supplied setting and returns the fresh settings.
+pub(crate) fn save_settings(ctx: &Ctx, input: SaveSettings) -> Answer<AppSettings> {
+    let update = AppSettingsUpdate::from(input);
     if update.encode().is_none() {
-        return Ok(message_response(400, INVALID_SETTING_MESSAGE));
+        return Err(Failure::new("invalid_input", INVALID_SETTING_MESSAGE));
     }
-
-    Ok(settings_response(save_app_settings(db.conn(), &update)?))
+    Ok(save_app_settings(ctx.db.conn(), &update)?)
 }
 
-/// `DELETE /api/settings`: deletes every settings row and returns the fresh defaults.
+/// Deletes every settings row and returns the fresh defaults.
 /// Worksites, Workers and the Active Worksite are untouched.
-pub(crate) fn delete_settings(db: &Db) -> Result<Response> {
-    Ok(settings_response(reset_app_settings(db.conn())?))
+pub(crate) fn reset_settings(ctx: &Ctx, _: ()) -> Answer<AppSettings> {
+    Ok(reset_app_settings(ctx.db.conn())?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::app_settings::AppSettings;
-    use crate::router::dispatch;
-    use crate::test_support::{request, seeded};
+    use serde_json::Value;
 
-    fn default_body() -> Value {
-        json!({ "settings": AppSettings::default() })
+    use super::*;
+    use crate::actions::{call, Call, Reply};
+    use crate::app_settings::AppSettings;
+    use crate::db::Db;
+    use crate::id::CounterId;
+    use crate::test_support::seeded;
+    use crate::worksite_persistence::{delete_worksite, list_worksites};
+
+    fn send(db: &Db, ids: &CounterId, action: &str, input: Value) -> Value {
+        serde_json::to_value(call(
+            db,
+            Call {
+                action: action.to_owned(),
+                input,
+                worksite: None,
+                locale: None,
+            },
+            ids,
+        ))
+        .unwrap()
+    }
+
+    fn default_value() -> Value {
+        serde_json::to_value(AppSettings::default()).unwrap()
     }
 
     fn stored_rows(db: &Db) -> i64 {
@@ -81,33 +113,21 @@ mod tests {
     }
 
     #[test]
-    fn settings_get_and_put_carry_no_store_and_one_setting_only() {
+    fn read_and_save_settings_update_one_setting_only() {
         let (db, ids) = seeded();
 
-        let response = dispatch(&db, &request("GET", "/api/settings", None), &ids);
-        assert_eq!(response.status, 200);
-        assert_eq!(response.body, default_body());
-        assert_eq!(
-            response.headers,
-            vec![("Cache-Control".to_owned(), "no-store".to_owned())]
-        );
+        let reply = send(&db, &ids, "readSettings", Value::Null);
+        assert_eq!(reply["value"], default_value());
+        assert_eq!(reply["edit"], Value::Null);
 
-        let response = dispatch(
-            &db,
-            &request("PUT", "/api/settings", Some(json!({ "theme": "dark" }))),
-            &ids,
-        );
-        assert_eq!(response.status, 200);
-        assert_eq!(response.body["settings"]["theme"], json!("dark"));
-        assert_eq!(response.body["settings"]["density"], json!("standard"));
-        assert_eq!(
-            response.headers,
-            vec![("Cache-Control".to_owned(), "no-store".to_owned())]
-        );
+        let reply = send(&db, &ids, "saveSettings", json!({ "theme": "dark" }));
+        assert_eq!(reply["value"]["theme"], json!("dark"));
+        assert_eq!(reply["value"]["density"], json!("standard"));
+        assert_eq!(reply["edit"], Value::Null);
     }
 
     #[test]
-    fn settings_put_accepts_every_registered_key_at_its_own_typed_value() {
+    fn save_settings_accepts_every_registered_key_at_its_own_typed_value() {
         let (db, ids) = seeded();
 
         for (key, value) in [
@@ -122,85 +142,113 @@ mod tests {
             ("timeFormat", json!("24")),
             ("language", json!("es-419")),
         ] {
-            let response = dispatch(
-                &db,
-                &request("PUT", "/api/settings", Some(json!({ key: value }))),
-                &ids,
-            );
-            assert_eq!(response.status, 200, "{key}");
-            assert_eq!(response.body["settings"][key], value, "{key}");
+            let reply = send(&db, &ids, "saveSettings", json!({ key: value }));
+            assert_eq!(reply["value"][key], value, "{key}: {reply}");
         }
     }
 
     #[test]
-    fn settings_put_rejects_arrays_scalars_two_keys_and_unknown_values() {
+    fn save_settings_rejects_bad_shapes_two_keys_and_unknown_values() {
         let (db, ids) = seeded();
 
-        for body in [json!([]), json!(42), json!(null), json!("theme")] {
-            let response = dispatch(&db, &request("PUT", "/api/settings", Some(body)), &ids);
-            assert_eq!(response.status, 400);
-            assert_eq!(
-                response.body,
-                json!({ "message": "A setting value is required." })
-            );
-        }
-
-        for body in [json!({ "theme": "dark", "density": "compact" }), json!({})] {
-            let response = dispatch(&db, &request("PUT", "/api/settings", Some(body)), &ids);
-            assert_eq!(response.status, 400);
-            assert_eq!(
-                response.body,
-                json!({ "message": "Update one setting at a time." })
-            );
-        }
-
-        for body in [
-            json!({ "theme": "sepia" }),
-            json!({ "density": "cozy" }),
+        for input in [
+            json!([]),
+            json!(42),
+            json!(null),
+            json!("theme"),
+            json!({ "theme": "dark", "density": "compact" }),
+            json!({}),
             json!({ "volume": 1 }),
-            json!({ "language": "fr" }),
-            json!({ "language": "es" }),
-            json!({ "language": "en-US" }),
             json!({ "increaseContrast": "true" }),
             json!({ "increaseContrast": 1 }),
             json!({ "textSize": 125 }),
         ] {
-            let response = dispatch(&db, &request("PUT", "/api/settings", Some(body)), &ids);
-            assert_eq!(response.status, 400);
-            assert_eq!(
-                response.body,
-                json!({ "message": "The setting value is invalid." })
-            );
+            let reply = send(&db, &ids, "saveSettings", input.clone());
+            assert_eq!(reply["code"], json!("invalid_input"), "{input}: {reply}");
+            assert!(reply.get("value").is_none(), "{input}");
         }
 
-        let response = dispatch(&db, &request("GET", "/api/settings", None), &ids);
-        assert_eq!(response.body, default_body());
+        for input in [
+            json!({ "theme": "sepia" }),
+            json!({ "density": "cozy" }),
+            json!({ "language": "fr" }),
+            json!({ "language": "es" }),
+            json!({ "language": "en-US" }),
+        ] {
+            let reply = send(&db, &ids, "saveSettings", input.clone());
+            assert_eq!(reply["code"], json!("invalid_input"), "{input}: {reply}");
+            assert_eq!(reply["message"], json!(INVALID_SETTING_MESSAGE), "{input}");
+        }
+
+        let reply = send(&db, &ids, "readSettings", Value::Null);
+        assert_eq!(reply["value"], default_value());
     }
 
     #[test]
-    fn settings_delete_resets_the_registry_and_keeps_the_data() {
+    fn read_settings_repairs_invalid_stored_values_with_defaults() {
+        let (db, ids) = seeded();
+        db.conn()
+            .execute(
+                "INSERT INTO app_settings (key, value) VALUES ('theme', 'sepia') \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "INSERT INTO app_settings (key, value) VALUES ('unknownSetting', 'value')",
+                [],
+            )
+            .unwrap();
+
+        let reply = send(&db, &ids, "readSettings", Value::Null);
+        assert_eq!(reply["value"], default_value());
+    }
+
+    /// Settings belong to the installation, so a Worksite that is gone changes nothing.
+    #[test]
+    fn settings_save_with_a_missing_worksite_or_none() {
+        let (db, ids) = seeded();
+        for worksite in list_worksites(db.conn()).unwrap() {
+            delete_worksite(db.conn(), &worksite.id).unwrap();
+        }
+        for (worksite, theme) in [(Some("gone"), "dark"), (None, "light")] {
+            let saved = call(
+                &db,
+                Call {
+                    action: "saveSettings".to_owned(),
+                    input: json!({ "theme": theme }),
+                    worksite: worksite.map(str::to_owned),
+                    locale: None,
+                },
+                &ids,
+            );
+            assert!(matches!(saved, Reply::Done { .. }), "{saved:?}");
+            assert_eq!(get_app_settings(db.conn()).unwrap().theme, theme);
+        }
+    }
+
+    #[test]
+    fn reset_settings_resets_the_registry_and_keeps_the_data() {
         let (db, ids) = seeded();
         let worksites: i64 = db
             .conn()
             .query_row("SELECT COUNT(*) FROM worksites", [], |row| row.get(0))
             .unwrap();
 
-        for body in [
+        for input in [
             json!({ "theme": "dark" }),
             json!({ "density": "compact" }),
             json!({ "increaseContrast": true }),
         ] {
-            dispatch(&db, &request("PUT", "/api/settings", Some(body)), &ids);
+            let reply = send(&db, &ids, "saveSettings", input);
+            assert!(reply.get("value").is_some(), "{reply}");
         }
         assert!(stored_rows(&db) >= 2);
 
-        let response = dispatch(&db, &request("DELETE", "/api/settings", None), &ids);
-        assert_eq!(response.status, 200);
-        assert_eq!(response.body, default_body());
-        assert_eq!(
-            response.headers,
-            vec![("Cache-Control".to_owned(), "no-store".to_owned())]
-        );
+        let reply = send(&db, &ids, "resetSettings", Value::Null);
+        assert_eq!(reply["value"], default_value());
+        assert_eq!(reply["edit"], Value::Null);
         assert_eq!(stored_rows(&db), 0);
         assert_eq!(
             db.conn()
@@ -211,7 +259,7 @@ mod tests {
             worksites
         );
 
-        let response = dispatch(&db, &request("GET", "/api/settings", None), &ids);
-        assert_eq!(response.body, default_body());
+        let reply = send(&db, &ids, "readSettings", Value::Null);
+        assert_eq!(reply["value"], default_value());
     }
 }

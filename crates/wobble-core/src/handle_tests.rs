@@ -1,16 +1,6 @@
 use super::*;
 use crate::id::CounterId;
 
-fn req(method: &str, path: &str) -> Request {
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers: Vec::new(),
-        body: None,
-    }
-}
-
 fn call_action(
     app: &App,
     action: &str,
@@ -27,6 +17,14 @@ fn call_action(
         },
         ids,
     )
+}
+
+/// What an action that must succeed answers.
+fn run(app: &App, action: &str, input: Value, ids: &CounterId) -> Value {
+    match call_action(app, action, input, None, ids) {
+        actions::Reply::Done { value, .. } => value,
+        actions::Reply::Failed(failure) => panic!("{action} failed: {failure:?}"),
+    }
 }
 
 fn load_dataset(app: &App, ids: &CounterId) -> actions::Reply {
@@ -154,14 +152,11 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
         }
     }
     let app = App::locked(&path);
-    for route in ["/api/settings", "/api/data-file"] {
-        let response = app.handle(&req("GET", route), &ids);
-        assert_eq!(response.status, 423);
-        assert_eq!(response.body["code"], "database_locked");
-        assert!(!response.body.to_string().contains("Private Worksite"));
+    for action in ["loadDataset", "readSettings", "readDataFile", "syncStatus"] {
+        let refused = call_app(&app, action, Value::Null, &ids);
+        assert_eq!(refused["code"], json!("database_locked"), "{refused}");
+        assert!(!refused.to_string().contains("Private Worksite"));
     }
-    let refused = call_app(&app, "loadDataset", Value::Null, &ids);
-    assert_eq!(refused["code"], json!("database_locked"), "{refused}");
     let wrong = call_app(
         &app,
         "unlock",
@@ -291,17 +286,12 @@ fn window_preference_is_unavailable_until_authenticated() {
     );
     assert!(is_done(&created), "{created}");
     assert_eq!(app.unlocked_window_preference().unwrap(), Some(true));
-    let response = app.handle(
-        &Request {
-            method: "PUT".to_owned(),
-            path: "/api/settings".to_owned(),
-            query: String::new(),
-            headers: vec![],
-            body: Some(json!({"rememberWindow":false}).to_string()),
-        },
+    run(
+        &app,
+        "saveSettings",
+        json!({ "rememberWindow": false }),
         &ids,
     );
-    assert_eq!(response.status, 200);
     assert_eq!(app.unlocked_window_preference().unwrap(), Some(false));
 }
 #[test]
@@ -476,15 +466,7 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         )
     });
     let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
-    let requests = vec![
-        post("/api/zed.testname@example.test", person.clone()),
-        post("/api/settings", person.clone()),
-        post("/api/backup", json!({ "path": backup_path })),
-        post("/api/auto-backup/run", json!({ "force": true })),
-    ];
-    for request in &requests {
-        app.handle(request, &ids);
-    }
+    app.handle(&post("/api/zed.testname@example.test", person.clone()));
 
     call_action(&app, "createWorksite", Value::Null, None, &ids);
     let enabled = call_app(
@@ -513,6 +495,9 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         ("erase", json!({ "confirm": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname" })),
         ("addLanguage", json!({ "name": "Zed Testname", "x": 1 })),
+        ("saveSettings", person.clone()),
+        ("backUp", json!({ "path": backup_path })),
+        ("runAutoBackup", json!({ "force": true })),
         ("Zed Testname", person.clone()),
     ] {
         let reply = call_app(&app, action, input, &ids);
@@ -531,16 +516,18 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
     for line in [
         "action name=addLanguage\n",
         "action name=addLanguage code=invalid_input\n",
+        "action name=saveSettings code=invalid_input\n",
+        "action name=backUp code=backup_destination_invalid\n",
+        "action name=runAutoBackup\n",
         "action name=unknown code=unknown_action\n",
     ] {
         assert!(logged.contains(line), "{line} is not in the log:\n{logged}");
     }
 
-    // Something was logged (the log works), and the reader sees it through the route.
-    let served = app.handle(&req("GET", "/api/logs"), &ids);
-    assert_eq!(served.status, 200);
-    assert_eq!(served.body["available"], json!(true));
-    let served_lines = served.body["lines"].as_array().unwrap();
+    // Something was logged (the log works), and the reader sees it through the action.
+    let served = run(&app, "readLogs", Value::Null, &ids);
+    assert_eq!(served["available"], json!(true));
+    let served_lines = served["lines"].as_array().unwrap();
     assert!(served_lines.len() >= 4, "{served_lines:?}");
 
     let mut seen = 0;
@@ -878,8 +865,7 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .find(|(name, _)| name == "x-wobble-edit")
         .unwrap();
     let edit: u64 = edit.parse().unwrap();
-    let backup_resp = app.handle(&post("/api/backup", json!({ "path": backup })), &ids);
-    assert_eq!(backup_resp.status, 200, "{}", backup_resp.body);
+    run(&app, "backUp", json!({ "path": backup }), &ids);
     let restored = call_app(
         &app,
         "restore",
@@ -1009,6 +995,64 @@ fn an_unlock_that_needs_recovery_says_so_from_then_on() {
     let status = call_app(&app, "bootStatus", Value::Null, &ids);
     assert_eq!(status["value"]["state"], json!("failed"), "{status}");
     assert_eq!(status["value"]["recoveryPath"], json!(marker), "{status}");
+}
+
+#[test]
+fn read_logs_answers_when_locked() {
+    let files = Files::new();
+    let mut app = App::locked(&files.path());
+    let read = |app: &App| run(app, "readLogs", Value::Null, &CounterId::new());
+    assert_eq!(read(&app), json!({ "available": false, "lines": [] }));
+
+    app.set_event_log(files.0.join("logs"));
+
+    let logs = read(&app);
+    assert_eq!(logs["available"], json!(true));
+    let lines = logs["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].as_str().unwrap().contains("app_started"));
+}
+
+/// Both kinds of copy are written with the installation's key, and each leaves a line in the log.
+#[test]
+fn every_copy_is_encrypted_and_logged() {
+    let files = Files::new();
+    let logs = files.0.join("logs");
+    let mut app = App::locked(&files.path());
+    app.set_event_log(&logs);
+    let ids = CounterId::new();
+    let passphrase = json!({ "passphrase": "installation", "confirm": "installation" });
+    run(&app, "createData", passphrase, &ids);
+    let copies = || -> Vec<std::path::PathBuf> {
+        let entries = std::fs::read_dir(&files.0).unwrap();
+        let paths = entries.map(|entry| entry.unwrap().path());
+        paths
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.contains(".pre-auto-") || name == "exported.sqlite"
+            })
+            .collect()
+    };
+
+    let copied = run(&app, "runAutoBackup", json!({ "force": true }), &ids);
+    assert_eq!(copied["ran"], json!(true));
+    assert_eq!(copied["autoBackup"]["failure"], Value::Null);
+    run(
+        &app,
+        "backUp",
+        json!({ "path": files.0.join("exported.sqlite") }),
+        &ids,
+    );
+
+    assert_eq!(copies().len(), 2);
+    for copy in copies() {
+        let start = &std::fs::read(&copy).unwrap()[..16];
+        assert_ne!(start, b"SQLite format 3\0", "{}", copy.display());
+    }
+    let logged = std::fs::read_to_string(logs.join("wobble.log")).unwrap();
+    assert!(logged.contains("INFO action name=runAutoBackup\n"));
+    assert!(logged.contains("INFO action name=backUp\n"));
+    assert!(!logged.contains("auto_backup_failed"));
 }
 
 #[test]

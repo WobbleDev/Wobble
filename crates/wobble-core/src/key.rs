@@ -936,10 +936,6 @@ pub enum BootState {
     },
 }
 
-pub fn locked_rejection() -> (u16, &'static str, &'static str) {
-    (423, BOOT_LOCKED_CODE, LOCKED_MESSAGE)
-}
-
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]

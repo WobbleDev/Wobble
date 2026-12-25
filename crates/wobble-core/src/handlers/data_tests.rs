@@ -3,15 +3,14 @@ use crate::app_settings::get_app_settings;
 use crate::db::open_seeded_keyed;
 use crate::id::CounterId;
 use crate::schema::CURRENT_SCHEMA_VERSION;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::actions::{self, Call, Reply};
-use crate::handle::Request;
 use crate::test_support::{request, seeded, temp_db_path};
 use crate::worksite_persistence::list_worksites;
 use std::time::{Duration, SystemTime};
 
-fn call_erase(db: &Db, input: serde_json::Value, ids: &CounterId) -> Reply {
+fn call_erase(db: &Db, input: Value, ids: &CounterId) -> Reply {
     let key = fixture_key();
     let secret = db.path().is_some().then_some(&key);
     actions::call_with_secret(
@@ -44,20 +43,6 @@ fn file_database(name: &str) -> (Db, CounterId, String) {
     let db =
         open_seeded_keyed(&path, Some(&fixture_key()), &ids).expect("a current encrypted database");
     (db, ids, path)
-}
-
-fn dispatch(db: &Db, request: &Request, ids: &CounterId) -> Response {
-    let key = fixture_key();
-    crate::router::dispatch_keyed(
-        db,
-        request,
-        ids,
-        if db.path().is_some() {
-            Some(&key)
-        } else {
-            None
-        },
-    )
 }
 
 fn schema_version(conn: &Connection) -> i64 {
@@ -95,13 +80,26 @@ fn insert_worker(db: &Db, worksite_id: &str, id: &str, name: &str) {
         .unwrap();
 }
 
+fn send_action(db: &Db, ids: &CounterId, action: &str, input: Value) -> Value {
+    serde_json::to_value(crate::actions::call(
+        db,
+        crate::actions::Call {
+            action: action.to_owned(),
+            input,
+            worksite: None,
+            locale: None,
+        },
+        ids,
+    ))
+    .unwrap()
+}
+
 #[test]
 fn data_file_answers_the_path_the_database_was_opened_with() {
     let (memory, ids) = seeded();
-    let response = dispatch(&memory, &request("GET", "/api/data-file", None), &ids);
-    assert_eq!(response.status, 400);
+    let reply = send_action(&memory, &ids, "readDataFile", Value::Null);
     assert_eq!(
-        response.body,
+        reply,
         json!({
             "message": DATA_FILE_PATH_MISSING_MESSAGE,
             "code": DATA_FILE_NO_PATH_CODE
@@ -109,16 +107,18 @@ fn data_file_answers_the_path_the_database_was_opened_with() {
     );
 
     let (db, ids, path) = file_database("wobble-data-file.sqlite");
-    let response = dispatch(&db, &request("GET", "/api/data-file", None), &ids);
-    assert_eq!(response.status, 200);
+    let reply = send_action(&db, &ids, "readDataFile", Value::Null);
     // The core stores an absolute canonical path, so a relative WOBBLE_DB_PATH and a
     // symlinked temp directory both surface the file the person actually has.
     let canonical = std::fs::canonicalize(&path).unwrap();
-    assert_eq!(response.body["path"], json!(canonical.to_string_lossy()));
+    assert_eq!(reply["value"]["path"], json!(canonical.to_string_lossy()));
     // The live file's details ride along; a value the core cannot read stays null.
-    assert!(response.body["sizeBytes"].as_u64().unwrap() > 0);
-    assert!(response.body["modifiedAt"].as_str().unwrap().ends_with('Z'));
-    assert!(response.headers.is_empty());
+    assert!(reply["value"]["sizeBytes"].as_u64().unwrap() > 0);
+    assert!(reply["value"]["modifiedAt"]
+        .as_str()
+        .unwrap()
+        .ends_with('Z'));
+    assert_eq!(reply["edit"], Value::Null);
 
     drop(db);
     remove_database(&path);
@@ -200,12 +200,8 @@ fn erase_wipes_the_data_keeps_the_settings_and_schema_and_copies_first() {
     let (db, ids, target) = file_database("wobble-erase-success.sqlite");
     let worksite = list_worksites(db.conn()).unwrap().remove(0);
     insert_worker(&db, &worksite.id, "wiped-worker", "Wiped Worker");
-    let saved = dispatch(
-        &db,
-        &request("PUT", "/api/settings", Some(json!({ "theme": "dark" }))),
-        &ids,
-    );
-    assert_eq!(saved.status, 200);
+    let saved = send_action(&db, &ids, "saveSettings", json!({ "theme": "dark" }));
+    assert!(saved.get("value").is_some(), "{saved}");
 
     let reply = call_erase(&db, json!({ "confirm": "erase" }), &ids);
     let Reply::Done { value, edit } = reply else {
@@ -273,9 +269,8 @@ fn product_gap_16_reports_the_main_file_size_and_the_latest_main_or_wal_write() 
         )
         .unwrap();
 
-    let response = dispatch(&db, &request("GET", "/api/data-file", None), &ids);
-    assert_eq!(response.status, 200);
-    let body = &response.body;
+    let reply = send_action(&db, &ids, "readDataFile", Value::Null);
+    let body = &reply["value"];
     assert_eq!(body["path"], json!(std::fs::canonicalize(&path).unwrap()));
 
     let main_size = std::fs::metadata(&path).unwrap().len();

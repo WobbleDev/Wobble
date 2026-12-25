@@ -135,16 +135,24 @@ pub fn setting_definition(key: &str) -> Option<&'static SettingDefinition> {
 /// The installation-wide settings as the handlers surface them, with every key present.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct AppSettings {
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'light' | 'dark'"))]
     pub theme: String,
+    #[cfg_attr(feature = "ts", ts(type = "'compact' | 'standard' | 'comfortable'"))]
     pub density: String,
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'reduce' | 'full'"))]
     pub reduce_motion: String,
     pub increase_contrast: bool,
     pub color_blind_assessments: bool,
+    #[cfg_attr(feature = "ts", ts(type = "'100' | '110' | '125' | '150'"))]
     pub text_size: String,
     pub remember_window: bool,
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'dmy' | 'mdy' | 'iso'"))]
     pub date_format: String,
+    #[cfg_attr(feature = "ts", ts(type = "'system' | '12' | '24'"))]
     pub time_format: String,
+    #[cfg_attr(feature = "ts", ts(type = "'system' | 'en' | 'es-419'"))]
     pub language: String,
 }
 

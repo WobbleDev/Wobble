@@ -9,7 +9,7 @@ use crate::db::Db;
 use crate::id::IdSource;
 use crate::Error;
 
-/// Success body for `GET /api/logs`: whether a log file is active and its newest lines.
+/// Success body for `readLogs`: whether a log file is active and its newest lines.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -521,81 +521,31 @@ impl App {
         self.log = Some(log);
     }
 
-    /// `GET /api/logs`: the newest lines of the diagnostics log (`?lines=`, default 200).
-    /// Answered in any boot state, since a locked or failed database is when the log matters.
-    fn recent_log(&self, request: &Request) -> Response {
-        let count = request
-            .query
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("lines="))
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(200);
-        let lines = self
-            .log
-            .as_ref()
-            .map(|log| log.recent(count))
-            .unwrap_or_default();
-        let body = serde_json::to_value(RecentLogs {
-            available: self.log.is_some(),
-            lines,
-        })
-        .expect("RecentLogs serializes");
-        Response {
-            status: 200,
-            headers: crate::router::no_store_headers(),
-            body,
-        }
-    }
-
     /// Runs one action. The log names the action and the failure's code, never the input.
     pub fn call(&self, call: actions::Call, id_source: &dyn IdSource) -> actions::Reply {
         let name = actions::listed_name(&call.action);
         let effect = actions::action_effect(&call.action);
         let saves = effect.is_some_and(|effect| effect != actions::Effect::Read);
-        let reply = actions::call_app(&mut self.state.borrow_mut(), &self.path, call, id_source);
+        let reply = actions::call_app(
+            &mut self.state.borrow_mut(),
+            &self.path,
+            self.log.as_ref(),
+            call,
+            id_source,
+        );
         if let Some(log) = &self.log {
             crate::handlers::diagnostics::log_action(log, name, saves, &reply);
         }
         reply
     }
 
-    pub fn handle(&self, request: &Request, id_source: &impl IdSource) -> Response {
-        if request.method == "GET" && request.path == "/api/logs" {
-            return self.recent_log(request);
-        }
-        let response = self.handle_request(request, id_source);
+    /// Answers a web-style request. No address is left, so it only says so.
+    pub fn handle(&self, request: &Request) -> Response {
+        let response = crate::router::not_implemented();
         if let Some(log) = &self.log {
             crate::handlers::diagnostics::log_exchange(log, request, &response);
         }
         response
-    }
-
-    fn handle_request(&self, request: &Request, id_source: &impl IdSource) -> Response {
-        let state = self.state.borrow();
-        match &*state {
-            AppState::Unavailable(crate::key::BootState::Locked { .. }) => {
-                let (status, code, message) = crate::key::locked_rejection();
-                crate::router::coded_message_response(status, code, message)
-            }
-            AppState::Unavailable(_) => crate::router::coded_message_response(
-                500,
-                "database_recovery_required",
-                "Database recovery is required.",
-            ),
-            AppState::Legacy(Err(error)) => crate::router::error_response(error),
-            AppState::Legacy(Ok(db)) => crate::router::dispatch(db, request, id_source),
-            AppState::Encrypted(opened) => match opened.db() {
-                Ok(db) => {
-                    crate::router::dispatch_keyed(db, request, id_source, Some(opened.secret()))
-                }
-                Err(_) => crate::router::coded_message_response(
-                    500,
-                    "database_recovery_required",
-                    "Database recovery is required.",
-                ),
-            },
-        }
     }
 }
 

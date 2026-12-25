@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::common::http::run;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
@@ -202,49 +203,23 @@ fn synced_live(dir: &TempDir) -> (PathBuf, String) {
     (live, ws)
 }
 
-pub(crate) fn app_post(live: &Path, path: &str, body: Value) -> wobble_core::handle::Response {
-    let ids = CounterId::new();
+/// The app on this file, opened with the passphrase.
+fn unlocked(live: &Path, passphrase: &str) -> App {
     let app = App::locked(live.to_str().unwrap());
-    let unlock = app.call(
-        wobble_core::actions::Call {
-            action: "unlock".to_owned(),
-            input: json!({ "passphrase": PASS }),
-            worksite: None,
-            locale: None,
-        },
-        &ids,
-    );
-    assert!(
-        matches!(unlock, wobble_core::actions::Reply::Done { .. }),
-        "{unlock:?}"
-    );
-    app.handle(&request("POST", path, None, Some(body)), &ids)
+    let input = json!({ "passphrase": passphrase });
+    run(&app, "unlock", input, None, &CounterId::new());
+    app
 }
 
 pub(crate) fn app_erase(live: &Path, passphrase: &str) -> wobble_core::actions::Reply {
-    let ids = CounterId::new();
-    let app = App::locked(live.to_str().unwrap());
-    let unlock = app.call(
-        wobble_core::actions::Call {
-            action: "unlock".to_owned(),
-            input: json!({ "passphrase": passphrase }),
-            worksite: None,
-            locale: None,
-        },
-        &ids,
-    );
-    assert!(
-        matches!(unlock, wobble_core::actions::Reply::Done { .. }),
-        "{unlock:?}"
-    );
-    app.call(
+    unlocked(live, passphrase).call(
         wobble_core::actions::Call {
             action: "erase".to_owned(),
             input: json!({ "confirm": "erase" }),
             worksite: None,
             locale: None,
         },
-        &ids,
+        &CounterId::new(),
     )
 }
 
@@ -262,12 +237,9 @@ fn db_erase(db: &Db, ids: &CounterId) -> wobble_core::actions::Reply {
 }
 
 pub(crate) fn export_backup(live: &Path, destination: &Path) {
-    let backup = app_post(
-        live,
-        "/api/backup",
-        json!({ "path": destination.to_str().unwrap() }),
-    );
-    assert_eq!(backup.status, 200, "{:?}", backup.body);
+    let app = unlocked(live, PASS);
+    let input = json!({ "path": destination });
+    run(&app, "backUp", input, None, &CounterId::new());
 }
 
 fn assert_stripped(conn: &Connection, ws: &str) {

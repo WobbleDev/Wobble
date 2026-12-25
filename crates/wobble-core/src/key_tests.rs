@@ -578,11 +578,9 @@ fn downgrade_guard_fails_closed_without_truncation() {
 }
 
 #[test]
-fn locked_routes_reject_with_stable_code() {
-    let (status, code, message) = locked_rejection();
-    assert_eq!(status, 423);
-    assert_eq!(code, BOOT_LOCKED_CODE);
-    assert!(message.to_lowercase().contains("unlock"));
-    assert!(!message.to_lowercase().contains("passphrase"));
-    assert!(!message.to_lowercase().contains("key"));
+fn the_locked_message_says_to_unlock_and_no_more() {
+    let message = LOCKED_MESSAGE.to_lowercase();
+    assert!(message.contains("unlock"));
+    assert!(!message.contains("passphrase"));
+    assert!(!message.contains("key"));
 }

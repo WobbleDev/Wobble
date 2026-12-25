@@ -311,7 +311,7 @@ fn serve_memory(
     let app = cores
         .entry(name.clone())
         .or_insert_with(|| App::open(MEMORY_DB_PATH));
-    to_http_response(app.handle(request, ids))
+    to_http_response(app.handle(request))
 }
 
 /// Answers one request: `/api/*` through a core, everything else from the static build.
@@ -328,11 +328,11 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
         return serve_static(static_dir, &path);
     }
 
-    // POST /api/backup forwards to the lifecycle owner like every other route:
+    // The `backUp` action forwards to the lifecycle owner like every other action:
     // the core keys the copy with the installation secret when unlocked and rejects
     // when locked. The UI path stays gated behind the native save dialog
     // (pickBackupPath), which does not exist in the shim/browser build, so only
-    // direct API callers (e2e with owned tmp paths) reach this route here.
+    // direct callers (e2e with owned tmp paths) reach this action here.
 
     let Ok(body) = String::from_utf8(request.body) else {
         eprintln!(
@@ -385,7 +385,7 @@ fn serve(cores: &mut Cores, static_dir: &Path, ids: &ShimIds, request: Request) 
         });
         return to_http_response(response.unwrap_or_else(|_| api::failure("sync_invalid")));
     }
-    to_http_response(app.handle(&forwarded, ids))
+    to_http_response(app.handle(&forwarded))
 }
 
 #[cfg(test)]

@@ -3,7 +3,12 @@ import { call, save, type CallOptions } from '../call.ts';
 import type { AddAgitation } from './AddAgitation.ts';
 import type { AddLanguage } from './AddLanguage.ts';
 import type { Agitation } from './Agitation.ts';
+import type { AppSettings } from './AppSettings.ts';
+import type { AutoBackupRun } from './AutoBackupRun.ts';
+import type { AutoBackupStatus } from './AutoBackupStatus.ts';
+import type { BackUp } from './BackUp.ts';
 import type { BootStatus } from './BootStatus.ts';
+import type { ChangeAutoBackup } from './ChangeAutoBackup.ts';
 import type { ChangePassphrase } from './ChangePassphrase.ts';
 import type { ChangeView } from './ChangeView.ts';
 import type { ChangeWorkers } from './ChangeWorkers.ts';
@@ -16,6 +21,7 @@ import type { CreateData } from './CreateData.ts';
 import type { CreateView } from './CreateView.ts';
 import type { CreateWorker } from './CreateWorker.ts';
 import type { CreateWorksite } from './CreateWorksite.ts';
+import type { DataFileInfo } from './DataFileInfo.ts';
 import type { DatasetReply } from './DatasetReply.ts';
 import type { DeleteDraft } from './DeleteDraft.ts';
 import type { DeleteView } from './DeleteView.ts';
@@ -31,7 +37,9 @@ import type { MergePreview } from './MergePreview.ts';
 import type { MergeWorkers } from './MergeWorkers.ts';
 import type { PreviewMerge } from './PreviewMerge.ts';
 import type { ReadDraft } from './ReadDraft.ts';
+import type { RecentLogs } from './RecentLogs.ts';
 import type { Restore } from './Restore.ts';
+import type { RunAutoBackup } from './RunAutoBackup.ts';
 import type { RuntimeReply } from './RuntimeReply.ts';
 import type { SafetyCopyReceipt } from './SafetyCopyReceipt.ts';
 import type { SaveAgitations } from './SaveAgitations.ts';
@@ -39,6 +47,7 @@ import type { SaveAttributes } from './SaveAttributes.ts';
 import type { SaveConfiguration } from './SaveConfiguration.ts';
 import type { SaveDraft } from './SaveDraft.ts';
 import type { SaveLanguages } from './SaveLanguages.ts';
+import type { SaveSettings } from './SaveSettings.ts';
 import type { SaveWorker } from './SaveWorker.ts';
 import type { SavedView } from './SavedView.ts';
 import type { SyncAccount } from './SyncAccount.ts';
@@ -57,6 +66,7 @@ import type { WorksiteCount } from './WorksiteCount.ts';
 export const core = {
 	bootStatus: (input: null, options?: CallOptions) =>
 		call<BootStatus>('bootStatus', input, options),
+	readLogs: (input: null, options?: CallOptions) => call<RecentLogs>('readLogs', input, options),
 	createData: (input: CreateData, options?: CallOptions) =>
 		call<BootStatus>('createData', input, options),
 	unlock: (input: Unlock, options?: CallOptions) => call<BootStatus>('unlock', input, options),
@@ -134,5 +144,20 @@ export const core = {
 	previewMerge: (input: PreviewMerge, options?: CallOptions) =>
 		call<MergePreview>('previewMerge', input, options),
 	mergeWorkers: (input: MergeWorkers, options?: CallOptions) =>
-		save<MergeCommitted>('mergeWorkers', input, options)
+		save<MergeCommitted>('mergeWorkers', input, options),
+	readSettings: (input: null, options?: CallOptions) =>
+		call<AppSettings>('readSettings', input, options),
+	saveSettings: (input: SaveSettings, options?: CallOptions) =>
+		call<AppSettings>('saveSettings', input, options),
+	resetSettings: (input: null, options?: CallOptions) =>
+		call<AppSettings>('resetSettings', input, options),
+	backUp: (input: BackUp, options?: CallOptions) => call<null>('backUp', input, options),
+	readAutoBackup: (input: null, options?: CallOptions) =>
+		call<AutoBackupStatus>('readAutoBackup', input, options),
+	changeAutoBackup: (input: ChangeAutoBackup, options?: CallOptions) =>
+		call<AutoBackupStatus>('changeAutoBackup', input, options),
+	runAutoBackup: (input: RunAutoBackup, options?: CallOptions) =>
+		call<AutoBackupRun>('runAutoBackup', input, options),
+	readDataFile: (input: null, options?: CallOptions) =>
+		call<DataFileInfo>('readDataFile', input, options)
 };

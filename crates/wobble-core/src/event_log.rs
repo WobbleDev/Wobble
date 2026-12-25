@@ -153,26 +153,6 @@ impl EventLog {
     }
 }
 
-/// The routes the app has, so a log line names a route and never the text a request put in its
-/// path.
-const ROUTES: &[&str] = &[
-    "/api/settings",
-    "/api/backup",
-    "/api/auto-backup/run",
-    "/api/auto-backup",
-    "/api/data-file",
-    "/api/logs",
-];
-
-/// The route a path is, or `unknown` when the app has no such route, whatever the path contains.
-pub fn route_of(path: &str) -> &'static str {
-    ROUTES
-        .iter()
-        .find(|route| **route == path)
-        .copied()
-        .unwrap_or("unknown")
-}
-
 /// A request method as a fixed word.
 pub fn method_word(method: &str) -> &'static str {
     match method {
@@ -252,14 +232,6 @@ mod tests {
         ] {
             assert_eq!(Field::code("code", hostile).value, "invalid", "{hostile:?}");
         }
-    }
-
-    #[test]
-    fn unknown_paths_are_not_echoed() {
-        assert_eq!(route_of("/api/settings"), "/api/settings");
-        assert_eq!(route_of("/api/settings/abc-123"), "unknown");
-        assert_eq!(route_of("/api/zed.testname@example.test"), "unknown");
-        assert_eq!(route_of("/somewhere/else"), "unknown");
     }
 
     #[test]

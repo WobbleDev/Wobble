@@ -12,8 +12,6 @@ mod attribute_moves;
 mod configuration_preview_edges;
 #[path = "core/configuration_preview_moves.rs"]
 mod configuration_preview_moves;
-#[path = "core/contract_responses.rs"]
-mod contract_responses;
 #[path = "core/contract_vocabulary.rs"]
 mod contract_vocabulary;
 #[path = "core/dependencies.rs"]

@@ -257,7 +257,7 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             "saveLanguages",
             "listLanguages",
         ),
-        _ => return router::dispatch(db, request, ids),
+        _ => return router::not_implemented(),
     };
     let count = || match run(get, Value::Null) {
         Reply::Done { value, .. } => value.as_array().map_or(0, Vec::len),

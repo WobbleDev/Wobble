@@ -35,7 +35,7 @@ describe('sending the Active Worksite header', () => {
 		vi.stubGlobal('fetch', fetchMock);
 
 		await requestVoid(
-			'/api/settings',
+			'/api/dataset',
 			{ headers: { 'content-type': 'application/json' } },
 			() => 'nope'
 		);
@@ -51,7 +51,7 @@ describe('sending the Active Worksite header', () => {
 		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await requestVoid('/api/settings', {}, () => 'nope');
+		await requestVoid('/api/dataset', {}, () => 'nope');
 
 		expect(fetchMock.mock.calls[0][1].headers).toBeUndefined();
 	});

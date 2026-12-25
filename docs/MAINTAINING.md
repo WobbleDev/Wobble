@@ -42,10 +42,8 @@ Two things not to touch:
 
 - `src/lib/components/ui/` is a vendored copy of a component library, kept exactly as its authors
   ship it. It is not ours.
-- `contract/fixtures/responses.json` and `contract/vocabulary.json` hold the shared contract
-  between Rust and TypeScript. `contract/fixtures/responses.json` is generated and verified by
-  `crates/wobble-core/tests/core/contract_responses.rs` and decoded by
-  `src/lib/contract/scenario-decode.spec.ts`, so update it together with the Rust code it describes.
+- `contract/vocabulary.json` holds the choices and defaults that Rust and TypeScript share, and tests
+  on both sides check it. Update it together with the Rust code it describes.
 
 The backend is the Rust crate `crates/wobble-core`; `crates/wobble-dev-shim` serves it over HTTP
 for browser runs and the Playwright suites, and `src-tauri/` is the desktop shell. Large Rust
@@ -130,8 +128,7 @@ Getting it to other devices:
 A whole-record save must contain every text field, so many existing Rust tests answer 400 until
 their Worker bodies include the new one.
 
-Then run `cargo test -p wobble-core --test core contract_responses::regenerate_responses_fixture -- --ignored`
-to rewrite `contract/fixtures/responses.json`, and run `npm run verify`.
+Then run `npm run verify`.
 `contract/vocabulary.json` changes only for a field with a fixed set of choices.
 A new route is needed only if the existing Worker routes cannot carry the field. CSV import does not
 pick the field up by itself; see `src/lib/features/workers/contact-import/`.

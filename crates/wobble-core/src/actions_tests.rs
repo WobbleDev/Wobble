@@ -89,7 +89,6 @@ fn a_save_that_fails_after_writing_rolls_back() {
     let reply = dispatch(
         |a| a.save("writeThenFail", write_then_fail),
         &db,
-        None,
         named("writeThenFail", Value::Null, None),
         &ids,
     );
@@ -213,7 +212,7 @@ fn only_start_up_runs_without_an_open_database() {
             );
         }
     }
-    assert_eq!(allowed, ["bootStatus", "createData", "unlock"]);
+    assert_eq!(allowed, ["bootStatus", "readLogs", "createData", "unlock"]);
 }
 
 #[test]
@@ -250,7 +249,6 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     let undone = dispatch(
         |a| a.change("undo", undo_it),
         &db,
-        None,
         named("undo", added["edit"].clone(), None),
         &ids,
     );
@@ -261,7 +259,6 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     let gone = dispatch(
         |a| a.replace("delete", delete),
         &db,
-        None,
         named("delete", Value::Null, None),
         &ids,
     );
@@ -273,7 +270,6 @@ fn a_change_runs_its_own_transaction_and_a_replace_ends_undo() {
     let made = dispatch(
         |a| a.change("create", new_worksite),
         &db,
-        None,
         named("create", Value::Null, None),
         &ids,
     );
@@ -332,7 +328,6 @@ fn a_read_that_writes_fails_its_test() {
     dispatch(
         |a| a.read("addLanguage", vocabulary::add_language),
         &db,
-        None,
         named("addLanguage", json!({ "name": "Welsh" }), None),
         &ids,
     );
@@ -351,7 +346,7 @@ fn an_action_gets_the_language_of_the_call_or_english() {
     ] {
         let mut call = named("language", Value::Null, None);
         call.locale = locale.map(str::to_owned);
-        let reply = dispatch(|a| a.read("language", language), &db, None, call, &ids);
+        let reply = dispatch(|a| a.read("language", language), &db, call, &ids);
         assert!(matches!(reply, Reply::Done { value, .. } if value == json!(expected)));
     }
 }
@@ -363,7 +358,6 @@ fn a_change_that_writes_to_a_recorded_table_fails_and_names_it() {
     let reply = dispatch(
         |a| a.change("unrecordedLanguage", vocabulary::add_language),
         &db,
-        None,
         named("unrecordedLanguage", json!({ "name": "Welsh" }), None),
         &ids,
     );
