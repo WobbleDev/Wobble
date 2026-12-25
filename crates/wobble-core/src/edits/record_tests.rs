@@ -134,3 +134,90 @@ fn a_row_whose_key_changes_is_one_row_gone_and_another_there() {
         [(link("a"), None), (None, link("b"))]
     );
 }
+
+/// Two Workers and one row or more in every recorded table.
+const ONE_OF_EACH: &str = "
+    INSERT INTO worksites (id, name) VALUES ('ws', 'Example Works');
+    INSERT INTO worker_attributes VALUES ('at', 'ws', 'Shift', 'category', '[]', 0);
+    INSERT INTO saved_views VALUES ('v', 'ws', 'Night', 'workers', '{}', 'now', 'now');
+    INSERT INTO agitations VALUES ('ag', 'ws', 'Pay');
+    INSERT INTO languages VALUES ('la', 'ws', 'Welsh');
+    INSERT INTO workers VALUES ('w', 'ws', 'Ada Example', '', '', 'Unassessed', '[]'),
+                               ('x', 'ws', 'Bea Example', '', '', 'Unassessed', '[]');
+    INSERT INTO worker_attribute_values VALUES ('w', 'at', '\"\"');
+    INSERT INTO worker_agitations VALUES ('w', 'ag');
+    INSERT INTO worker_languages VALUES ('w', 'la');
+    INSERT INTO worker_relationships VALUES ('w', 'x');";
+
+fn refused(db: &Db, sql: &str) -> Option<String> {
+    let done = db.conn().execute_batch(sql);
+    done.err().map(|error| error.to_string())
+}
+
+#[test]
+fn the_guard_refuses_every_change_to_every_recorded_table() {
+    let db = Db::open(":memory:").unwrap();
+    db.conn().execute_batch(ONE_OF_EACH).unwrap();
+    let before = db.conn().total_changes();
+    let guarded = guard(db.conn());
+    for Table { name, columns, .. } in &TABLES {
+        for change in [
+            format!("INSERT INTO {name} SELECT * FROM {name}"),
+            format!("UPDATE {name} SET {0} = {0}", columns[0]),
+            format!("DELETE FROM {name}"),
+        ] {
+            let message = refused(&db, &change).unwrap_or_default();
+            let expected = format!("Table {name} changed outside edits::save");
+            assert!(message.contains(&expected), "{change}: {message}");
+        }
+    }
+    drop(guarded);
+    // `actions` finds a read that writes by this count, so the guard must not add to it.
+    assert_eq!(db.conn().total_changes(), before);
+    assert_eq!(refused(&db, "DELETE FROM worksites"), None);
+}
+
+#[test]
+fn the_guard_lets_an_edit_an_exemption_and_other_tables_through() {
+    let db = Db::open(":memory:").unwrap();
+    db.conn().execute_batch(ONE_OF_EACH).unwrap();
+    let rename = "UPDATE workers SET name = 'Cam Example' WHERE id = 'w'";
+    let _guarded = guard(db.conn());
+
+    let other = "INSERT INTO app_settings (key, value) VALUES ('example', 'yes')";
+    assert_eq!(refused(&db, other), None);
+    assert_eq!(record(&db, rename).len(), 1);
+    assert!(refused(&db, rename).is_some(), "the edit is over");
+
+    let outer = exempt(db.conn(), Exempt::SyncApply);
+    drop(exempt(db.conn(), Exempt::DeleteWorksite));
+    assert_eq!(
+        refused(&db, rename),
+        None,
+        "the outer exemption still holds"
+    );
+    drop(outer);
+    assert!(refused(&db, rename).is_some(), "the exemption is over");
+}
+
+/// The switch lives in the database, so a rollback takes it back too.
+#[test]
+fn a_rollback_inside_or_around_an_exemption_leaves_the_guard_on() {
+    let db = Db::open(":memory:").unwrap();
+    db.conn().execute_batch(ONE_OF_EACH).unwrap();
+    let rename = "UPDATE workers SET name = 'Cam Example' WHERE id = 'w'";
+    let _guarded = guard(db.conn());
+
+    let around = db.conn().unchecked_transaction().unwrap();
+    let exemption = exempt(&around, Exempt::SyncApply);
+    assert_eq!(refused(&db, rename), None);
+    drop(exemption);
+    around.rollback().unwrap();
+    assert!(refused(&db, rename).is_some());
+
+    let inside = db.conn().unchecked_transaction().unwrap();
+    let exemption = exempt(db.conn(), Exempt::SyncApply);
+    inside.rollback().unwrap();
+    drop(exemption);
+    assert!(refused(&db, rename).is_some());
+}

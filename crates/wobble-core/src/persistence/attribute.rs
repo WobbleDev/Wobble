@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::attribute_migration::{
@@ -578,38 +578,6 @@ pub fn save_worker_attribute_values(
     )?;
 
     insert_worker_attribute_values(conn, worker_id, values, attributes)
-}
-
-/// `saveWorkerAttributeValue`: one value, written only when the worker and the attribute
-/// both belong to this Worksite. The TS wraps this one in its own transaction.
-pub fn save_worker_attribute_value(
-    conn: &Connection,
-    worksite: &Worksite,
-    worker_id: &str,
-    attribute_id: &str,
-    value: &Value,
-) -> Result<()> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
-    tx.execute(
-        "INSERT INTO worker_attribute_values (worker_id, attribute_id, value) \
-         SELECT ?1, ?2, ?3 \
-         WHERE EXISTS (SELECT 1 FROM workers WHERE id = ?4 AND worksite_id = ?5) \
-           AND EXISTS (SELECT 1 FROM worker_attributes WHERE id = ?6 AND worksite_id = ?7) \
-         ON CONFLICT(worker_id, attribute_id) DO UPDATE SET value = excluded.value",
-        params![
-            worker_id,
-            attribute_id,
-            serde_json::to_string(value)?,
-            worker_id,
-            worksite.id,
-            attribute_id,
-            worksite.id,
-        ],
-    )?;
-
-    tx.commit()?;
-
-    Ok(())
 }
 
 /// `applyAttributeMigrationPlan`: deletes, blanks the renamed survivors, upserts the

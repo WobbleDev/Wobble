@@ -1,6 +1,6 @@
 //! Worker relationships: read, add, remove, and replace the normalized worker pairs.
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
 use crate::schema::Worksite;
@@ -99,12 +99,8 @@ pub fn remove_relationship_pair(
 }
 
 /// `replaceRelationships`: a no-op for a worker this Worksite does not have, otherwise
-/// the worker's rows go and the given ids are inserted — both in one deferred
-/// transaction, with the pair stored in lexicographic order.
-///
-/// better-sqlite3 nests a `db.transaction` inside an already-open one as a savepoint; the
-/// worker service calls this inside its own transaction (C08), so the writes simply join
-/// the caller's. An error then rolls back both together, exactly as the savepoint would.
+/// the worker's rows go and the given ids are inserted, with the pair stored in
+/// lexicographic order. Runs inside the caller's edit transaction.
 pub fn replace_relationships(
     conn: &Connection,
     worksite: &Worksite,
@@ -115,21 +111,8 @@ pub fn replace_relationships(
         return Ok(());
     }
 
-    let transaction = if conn.is_autocommit() {
-        Some(Transaction::new_unchecked(
-            conn,
-            TransactionBehavior::Deferred,
-        )?)
-    } else {
-        None
-    };
-    let write_conn: &Connection = match &transaction {
-        Some(transaction) => transaction,
-        None => conn,
-    };
-
     // The `EXISTS` clause is the TS's second same-Worksite guard on the delete.
-    write_conn.execute(
+    conn.execute(
         "DELETE FROM worker_relationships \
          WHERE (worker_a_id = ?1 OR worker_b_id = ?2) \
            AND EXISTS (SELECT 1 FROM workers WHERE id = ?3 AND worksite_id = ?4)",
@@ -137,17 +120,13 @@ pub fn replace_relationships(
     )?;
 
     {
-        let mut insert = write_conn.prepare(
+        let mut insert = conn.prepare(
             "INSERT INTO worker_relationships (worker_a_id, worker_b_id) VALUES (?1, ?2)",
         )?;
         for related_id in related_ids {
             let (worker_a_id, worker_b_id) = ordered_worker_pair(worker_id, related_id);
             insert.execute(params![worker_a_id, worker_b_id])?;
         }
-    }
-
-    if let Some(transaction) = transaction {
-        transaction.commit()?;
     }
 
     Ok(())
