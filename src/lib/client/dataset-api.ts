@@ -79,7 +79,7 @@ function decodeAttribute(value: unknown): WorkerAttributeDefinition {
 		value.id.length === 0 ||
 		typeof value.name !== 'string' ||
 		value.name.length === 0 ||
-		(value.kind !== 'category' && value.kind !== 'tag')
+		(value.kind !== 'category' && value.kind !== 'tag' && value.kind !== 'text')
 	) {
 		throw new Error('Server returned an invalid attribute.');
 	}

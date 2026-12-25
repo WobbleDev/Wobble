@@ -4,6 +4,7 @@
  * The host is the boundary: the live Worksite and Attribute snapshot, the commit, the
  * list refresh and the hand-off to the created Workers.
  */
+import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { ApiError } from '#lib/client/api-error.ts';
 import type { ImportReply } from '#lib/client/generated/ImportReply.ts';
@@ -291,7 +292,7 @@ export function createContactImport(host: ContactImportHost) {
 		const claimed = [taken.name, taken.email, taken.phone];
 		const suggested: Record<string, number> = {};
 		const normal = (text: string) => text.normalize('NFC').trim().toLocaleLowerCase();
-		for (const attribute of attributes) {
+		for (const attribute of choiceAttributes(attributes)) {
 			const index = headerRow.findIndex(
 				(header, at) => !claimed.includes(at) && normal(header) === normal(attribute.name)
 			);

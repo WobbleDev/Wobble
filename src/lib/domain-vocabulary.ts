@@ -120,7 +120,17 @@ export type { ConfigurationPreview } from '#lib/client/generated/ConfigurationPr
 
 export type { ConfigurationResolutions } from '#lib/client/generated/ConfigurationResolutions.ts';
 
-/** The empty answer for one kind: a blank Category, or a Tag with nothing chosen. */
+/** The empty answer for one kind: a blank Category or text, or a Tag with nothing chosen. */
 export function emptyValue(kind: WorkerAttributeKind): WorkerAttributeValue {
-	return kind === 'category' ? '' : [];
+	return kind === 'tag' ? [] : '';
+}
+
+/**
+ * The Attributes a screen shows: those with answers to choose from. The app does not show or
+ * edit a text Attribute yet, but keeps it, so whatever saves takes the whole list.
+ */
+export function choiceAttributes(
+	attributes: readonly WorkerAttributeDefinition[]
+): WorkerAttributeDefinition[] {
+	return attributes.filter((attribute) => attribute.kind !== 'text');
 }

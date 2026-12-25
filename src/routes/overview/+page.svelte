@@ -10,6 +10,7 @@
 	 * instead. The shell branches this route needs (the rail-reach clip and the
 	 * surface-less card) live in the layout, keyed on this route.
 	 */
+	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import { page } from '$app/state';
 	import AssessmentBullseye from '#lib/features/overview/bullseye/assessment-bullseye.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -204,7 +205,7 @@
 				{activeGroup}
 				{matrix}
 				{attribute}
-				attributes={data.attributes}
+				attributes={choiceAttributes(data.attributes)}
 				workerCount={workers.length}
 			/>
 		{/if}

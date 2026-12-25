@@ -362,7 +362,7 @@ type SavedDataset = {
 	attributes: {
 		id: string;
 		name: string;
-		kind: 'category' | 'tag';
+		kind: 'category' | 'tag' | 'text';
 		options: { id: string; value: string }[];
 	}[];
 	workers: { name: string; attributes: Record<string, string | string[]> }[];
