@@ -129,7 +129,7 @@ export function saveWorkerDraft(workerId: string, draft: WorkerDraftInput): Prom
 				id: workerId,
 				update: draft.update,
 				pendingNote: draft.pendingNote,
-				...(draft.base ? { base: draft.base } : {})
+				base: draft.base
 			},
 			{ worksite }
 		);

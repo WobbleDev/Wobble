@@ -191,6 +191,7 @@ mod tests {
         );
         assert_eq!(renamed["value"]["name"], "Renamed");
         assert_eq!(renamed["value"]["id"], id.as_str());
+        assert!(renamed["edit"].is_u64());
 
         let mut changed = workers_snapshot();
         changed["workers"]["hiddenColumns"] = json!(["email", "phone"]);
@@ -208,6 +209,7 @@ mod tests {
 
         let deleted = send(&db, &ids, &worksite, "deleteView", json!({ "id": id }));
         assert_eq!(deleted["value"], id.as_str());
+        assert!(deleted["edit"].is_u64());
         let again = send(&db, &ids, &worksite, "deleteView", json!({ "id": id }));
         assert_eq!(again["code"], "view_not_found");
     }
@@ -247,6 +249,41 @@ mod tests {
 
         let listed = send(&db, &ids, &worksite, "listViews", Value::Null);
         assert_eq!(listed["value"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_change_that_says_nothing_or_turns_the_view_into_the_other_kind_is_refused() {
+        let (db, ids) = seeded();
+        let worksite = first_worksite(&db);
+        let send = |action, input| send(&db, &ids, &worksite, action, input);
+        let view = json!({ "name": "Mine", "snapshot": workers_snapshot() });
+        let id = send("createView", view)["value"]["id"].clone();
+        let mapping = json!({
+            "version": 1,
+            "kind": "mapping",
+            "mapping": {
+                "grouping": { "group": "", "subGroup": "" },
+                "detail": { "expanded": [], "expandedSub": [] },
+                "layout": "grouped",
+                "population": { "answers": {}, "exactAnswers": {}, "missing": [] },
+                "visibility": { "assessments": [], "values": {}, "languages": [] },
+                "highlight": { "query": "" }
+            }
+        });
+
+        let nothing = send("changeView", json!({ "id": id }));
+        let other_kind = send("changeView", json!({ "id": id, "snapshot": mapping }));
+
+        assert_eq!(nothing["message"], "Send a name, a snapshot, or both.");
+        assert_eq!(
+            other_kind["message"],
+            "A saved view cannot change between Workers and Mapping."
+        );
+        for reply in [nothing, other_kind] {
+            assert_eq!(reply["code"], "invalid_view");
+        }
+        let listed = send("listViews", Value::Null);
+        assert_eq!(listed["value"][0]["kind"], "workers");
     }
 
     #[test]

@@ -49,8 +49,7 @@
 	import MapTable from '../map-table.svelte';
 	import { mapEmptyKind, mapScope } from '../map-scope.ts';
 	import { recentRelationship } from '#lib/shared/workers/recent-relationship.svelte.ts';
-	import { core } from '#lib/client/generated/core.ts';
-	import { createSavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
+	import { createSavedViews, storedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 	import SavedViewReviewDialog from '#lib/features/saved-views/saved-view-review-dialog.svelte';
 	import {
 		captureMappingView,
@@ -87,12 +86,7 @@
 	 */
 	const savedViews = createSavedViews({
 		kind: 'mapping',
-		api: {
-			list: () => core.listViews(null),
-			create: (name, snapshot) => core.createView({ name, snapshot }).then((r) => r.value),
-			update: (id, change) => core.changeView({ id, ...change }).then((r) => r.value),
-			remove: (id) => core.deleteView({ id }).then(() => undefined)
-		},
+		api: storedViews,
 		vocabulary: () => ({ attributes, languages, agitations }),
 		capture: () => ({ version: 1, kind: 'mapping', mapping: captureMappingView(view.capture()) }),
 		apply: (snapshot) => {

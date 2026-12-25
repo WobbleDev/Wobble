@@ -6,5 +6,5 @@ export type SaveDraft = {
 	id: string;
 	update: WorkerUpdate;
 	pendingNote: PendingNoteDraft;
-	base?: WorkerUpdate;
+	base: WorkerUpdate | null;
 };

@@ -35,11 +35,7 @@ pub(crate) struct SaveDraft {
     pub update: Value,
     #[cfg_attr(feature = "ts", ts(as = "PendingNote"))]
     pending_note: PendingNoteInput,
-    #[serde(default)]
-    #[cfg_attr(
-        feature = "ts",
-        ts(optional, as = "Option<crate::service::WorkerUpdate>")
-    )]
+    #[cfg_attr(feature = "ts", ts(as = "Option<crate::service::WorkerUpdate>"))]
     pub base: Option<Value>,
 }
 
@@ -298,9 +294,9 @@ mod tests {
         let worksite = first_worksite(&db);
         for base in [Value::Null, valid_update(&db, &worksite)] {
             let mut body = draft("new", valid_update(&db, &worksite));
-            body["base"] = base;
+            body["base"] = base.clone();
             let reply = send(&db, &ids, Some(&worksite), "saveDraft", body);
-            assert!(reply.get("value").is_some(), "{reply}");
+            assert_eq!(reply["value"]["base"], base, "{reply}");
         }
 
         let mut empty_pending_note = draft("new", valid_update(&db, &worksite));
@@ -311,6 +307,22 @@ mod tests {
             let reply = send(&db, &ids, Some(&worksite), "saveDraft", body);
             assert_eq!(reply["code"], json!("invalid_input"), "{reply}");
         }
+    }
+
+    #[test]
+    fn delete_forgets_only_that_workers_draft() {
+        let (db, ids) = seeded();
+        let worksite = first_worksite(&db);
+        let send = |action, input| send(&db, &ids, Some(&worksite), action, input);
+        for id in ["new", "other"] {
+            send("saveDraft", draft(id, valid_update(&db, &worksite)));
+        }
+
+        let deleted = send("deleteDraft", json!({ "id": "new" }));
+
+        assert_eq!(deleted, json!({ "value": "new", "edit": null }));
+        assert!(send("readDraft", json!({ "id": "new" }))["value"].is_null());
+        assert!(send("readDraft", json!({ "id": "other" }))["value"].is_object());
     }
 
     #[test]
