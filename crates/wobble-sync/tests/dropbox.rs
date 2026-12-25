@@ -1,6 +1,7 @@
 mod server;
 use server::Server;
 use std::{
+    sync::atomic::{AtomicUsize, Ordering},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -22,8 +23,16 @@ use wobble_sync::{
 use zeroize::Zeroizing;
 
 #[derive(Clone)]
-struct Peer(Arc<Mutex<Db>>);
+struct Peer(Arc<Mutex<Db>>, Arc<AtomicUsize>);
 impl Host for Peer {
+    fn sync_updated(&self, _ws: &str) {
+        self.1.fetch_add(1, Ordering::SeqCst);
+    }
+    fn delivery_updated(&self, _ws: &str) {}
+    /// Batches of one change or a few, however fast the machine is.
+    fn held_batch(&self) -> Duration {
+        Duration::from_millis(1)
+    }
     fn with_db<T>(&self, work: impl FnOnce(&Db) -> wobble_core::Result<T>) -> Result<T> {
         Ok(work(&self.0.lock().unwrap())?)
     }
@@ -42,7 +51,7 @@ impl Peer {
             },
         )
         .unwrap();
-        Self(Arc::new(Mutex::new(db)))
+        Self(Arc::new(Mutex::new(db)), Arc::default())
     }
     fn api(&self, s: &Server) -> DropboxApiTransport<Self> {
         DropboxApiTransport::fixture(self.clone(), s.port).unwrap()
@@ -1171,6 +1180,24 @@ impl Peer {
         })
         .unwrap();
     }
+    /// Leaves this device's oldest waiting change held on `other`, as an older build would
+    /// have: stored there, and never sent to the folder.
+    fn hold_next_on(&self, other: &Peer) {
+        let row = self.pending().remove(0);
+        let epoch = other.site().epoch;
+        other
+            .with_db(|db| {
+                db.conn().execute(
+                    "INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
+                     VALUES(?1,?2,?3,?4)",
+                    (&other.site_id(db)?, row.envelope_id, epoch as i64, &row.bytes),
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        self.with_db(|db| mark_outbox_delivered(db.conn(), &other.site_id(db)?, &row.envelope_id))
+            .unwrap();
+    }
     fn held(&self) -> i64 {
         self.with_db(|db| {
             Ok(db
@@ -1208,8 +1235,7 @@ async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
     .expect("test timed out");
 }
 
-#[tokio::test]
-async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
+async fn held_is_applied_after_the_unlock_reply(linked: bool) {
     timeout(Duration::from_secs(10), async {
         let s = Server::start().await;
         let (a, b) = (Peer::new("a"), Peer::new("b"));
@@ -1217,23 +1243,128 @@ async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
         a.add(&s, &b, "b").await;
         a.deliver(&s).await;
         a.edit("Held");
-        // As an older build would have left it: stored here, and never sent to the folder.
-        let row = a.pending().remove(0);
-        let epoch = b.site().epoch;
-        b.with_db(|db| {
-            db.conn().execute(
-                "INSERT INTO sync_pending_envelopes(worksite_id,envelope_id,epoch,envelope_bytes)
-                 VALUES(?1,?2,?3,?4)",
-                (&b.site_id(db)?, row.envelope_id, epoch as i64, &row.bytes),
-            )?;
-            Ok(())
-        })
-        .unwrap();
+        a.hold_next_on(&b);
+        let cb = if linked {
+            b.coordinator(&s)
+        } else {
+            // Dropbox not linked: the Worksite has no worker.
+            SyncCoordinator::new(b.clone(), |_, _| Ok(None))
+        };
+        cb.start_after_unlock().await.unwrap();
+        // This test's runtime has one thread, so nothing spawned has run yet: the unlock
+        // answered without waiting for what is held.
+        assert_eq!(b.held(), 1);
+        assert_eq!(cb.worker_count().await, usize::from(linked));
+        until(|| b.held() == 0).await;
+        assert_eq!(b.name(), "Held");
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn what_was_held_is_tried_again_after_an_unlock_with_nothing_to_fetch() {
+    held_is_applied_after_the_unlock_reply(true).await;
+}
+
+#[tokio::test]
+async fn what_was_held_is_tried_again_for_a_worksite_with_no_worker() {
+    held_is_applied_after_the_unlock_reply(false).await;
+}
+
+#[tokio::test]
+async fn a_read_gets_through_while_a_large_hold_is_applied() {
+    timeout(Duration::from_secs(60), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let all = 60;
+        for n in 0..all {
+            a.edit(&format!("Held {n}"));
+            a.hold_next_on(&b);
+        }
         let cb = b.coordinator(&s);
         cb.start_after_unlock().await.unwrap();
-        assert_eq!(b.name(), "Held");
-        assert_eq!(b.held(), 0);
+        // One thread: this reads only when the retry has let go of the database.
+        let mut between = false;
+        let calls = s.state().calls.len();
+        until(|| {
+            let held = b.held();
+            between |= held > 0 && held < all;
+            // Else a change it fetched would retry everything held in one go.
+            assert!(
+                held == 0 || s.state().calls.len() == calls,
+                "the worker did not wait"
+            );
+            held == 0
+        })
+        .await;
+        assert!(between, "nothing got in until everything had been applied");
+        assert_eq!(b.name(), format!("Held {}", all - 1));
         cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn a_retry_stopped_halfway_carries_on_later() {
+    timeout(Duration::from_secs(60), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        let all = 60;
+        for n in 0..all {
+            a.edit(&format!("Held {n}"));
+            a.hold_next_on(&b);
+        }
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.held() < all).await;
+        b.set_goal(23);
+        cb.shutdown().await.unwrap();
+        let left = b.held();
+        assert!(left > 0 && left < all, "{left} left");
+        assert!(b.pending().is_empty(), "its own change went out");
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.held() == 0).await;
+        assert_eq!(b.name(), format!("Held {}", all - 1));
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
+#[tokio::test]
+async fn the_app_is_told_when_an_approval_applied_what_was_held() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b, c) = (Peer::new("a"), Peer::new("b"), Peer::new("c"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        b.edit("Held");
+        b.hold_next_on(&a);
+        let ca = a.coordinator(&s);
+        ca.start_after_unlock().await.unwrap();
+        {
+            // As the app runs a Sync command: the retry is stopped before it has run, and the
+            // approval's key rotation applies what was held.
+            let _command = ca.quiesce().await;
+            assert_eq!(a.held(), 1);
+            a.add(&s, &c, "c").await;
+            assert_eq!(a.held(), 0);
+            assert_eq!(a.name(), "Held");
+        }
+        let told = a.1.load(Ordering::SeqCst);
+        until(|| a.1.load(Ordering::SeqCst) > told).await;
+        ca.shutdown().await.unwrap();
     })
     .await
     .expect("test timed out");

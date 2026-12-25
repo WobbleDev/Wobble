@@ -1,6 +1,7 @@
 //! Remote envelope/snapshot application, peer acknowledgments, and F_ack compaction.
 use super::*;
 use crate::sync::crypto::is_newer;
+use std::time::{Duration, Instant};
 
 /// Outcome of applying a remote `DataEnvelope` to a Worksite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,34 +168,147 @@ fn rejects_envelope(error: &Error) -> bool {
 /// that turn out to be unacceptable, such as from a revoked device or an epoch this device never
 /// held, are dropped.
 pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool> {
-    let mut applied = false;
-    loop {
-        let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
-        let held: Vec<(Vec<u8>, i64, Vec<u8>)> = conn
-            .prepare(
-                "SELECT envelope_id, epoch, envelope_bytes FROM sync_pending_envelopes \
-                 WHERE worksite_id = ?1 ORDER BY epoch, rowid",
-            )?
-            .query_map(params![worksite_id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?
-            .collect::<std::result::Result<_, _>>()?;
-        let mut progressed = false;
-        for (envelope_id, epoch, bytes) in held {
+    let mut retry = HeldRetry::default();
+    let mut doc = OpenDoc::default();
+    while retry.next(conn, worksite_id, &mut doc)? {}
+    doc.save(conn, worksite_id)?;
+    Ok(retry.applied)
+}
+
+/// The Sync document, kept open while several deltas apply in one transaction. Writing it out
+/// takes far longer than importing a delta, so it is written once, by `save`.
+#[derive(Default)]
+struct OpenDoc {
+    /// None until needed, and again after an import that did not end in an applied delta.
+    crdt: Option<WorksiteCrdt>,
+    /// The deltas applied since the document was last written.
+    unsaved: Vec<Vec<u8>>,
+}
+
+impl OpenDoc {
+    /// Takes the document out. A caller that changed it without applying it leaves it out.
+    fn take(&mut self, conn: &Connection, worksite_id: &str) -> Result<WorksiteCrdt> {
+        if let Some(crdt) = self.crdt.take() {
+            return Ok(crdt);
+        }
+        let crdt = load_crdt(conn, worksite_id)?;
+        for delta in &self.unsaved {
+            crdt.import_bytes(delta)?;
+        }
+        Ok(crdt)
+    }
+
+    fn save(&mut self, conn: &Connection, worksite_id: &str) -> Result<()> {
+        if !self.unsaved.is_empty() {
+            let crdt = self.take(conn, worksite_id)?;
+            conn.execute(
+                "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
+                params![crdt.export_full_snapshot()?, worksite_id],
+            )?;
+            self.unsaved.clear();
+        }
+        // Whatever comes next may write it too.
+        self.crdt = None;
+        Ok(())
+    }
+}
+
+/// Whether anything is held for this Worksite, whatever it waits for.
+pub fn holds_envelopes(conn: &Connection, worksite_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
+        [worksite_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// [`drain_pending`] one envelope at a time, so that it can be left and taken up again. Each
+/// pass takes what was held when it began, oldest epoch and arrival first.
+#[derive(Default)]
+pub struct HeldRetry {
+    pass: std::collections::VecDeque<Vec<u8>>,
+    progressed: bool,
+    applied: bool,
+}
+
+impl HeldRetry {
+    /// Whether anything was applied so far.
+    pub fn applied(&self) -> bool {
+        self.applied
+    }
+
+    /// Retries held envelopes for about `budget`, and at least one, in one transaction. Says
+    /// whether any are left to try. The database is free between calls, and stopping there
+    /// leaves the rest held.
+    pub fn step(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
+        let applied = self.applied;
+        let more = self.batch(db, worksite_id, budget);
+        if more.is_err() {
+            self.applied = applied;
+        }
+        more
+    }
+
+    fn batch(&mut self, db: &Db, worksite_id: &str, budget: Duration) -> Result<bool> {
+        let started = Instant::now();
+        let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+        let mut doc = OpenDoc::default();
+        let mut more = self.next(&tx, worksite_id, &mut doc)?;
+        while more && started.elapsed() < budget {
+            more = self.next(&tx, worksite_id, &mut doc)?;
+        }
+        doc.save(&tx, worksite_id)?;
+        tx.commit()?;
+        Ok(more)
+    }
+
+    /// Retries one envelope, starting another pass if the last one got anywhere.
+    fn next(&mut self, conn: &Connection, worksite_id: &str, doc: &mut OpenDoc) -> Result<bool> {
+        if self.pass.is_empty() {
+            self.pass = conn
+                .prepare(
+                    "SELECT envelope_id FROM sync_pending_envelopes \
+                     WHERE worksite_id = ?1 ORDER BY epoch, rowid",
+                )?
+                .query_map(params![worksite_id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            self.progressed = false;
+        }
+        let Some(envelope_id) = self.pass.pop_front() else {
+            return Ok(false);
+        };
+        let held: Option<(i64, Vec<u8>)> = conn
+            .query_row(
+                "SELECT epoch, envelope_bytes FROM sync_pending_envelopes \
+                 WHERE worksite_id = ?1 AND envelope_id = ?2",
+                params![worksite_id, envelope_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        // Gone if something else applied it since the pass began.
+        if let Some((epoch, bytes)) = held {
+            let (current, _, _, _) = load_current_epoch_material(conn, worksite_id)?;
             if epoch <= current as i64 {
+                let snapshot = DataEnvelope::decode(&bytes)
+                    .is_ok_and(|e| e.header.kind == DataEnvelopeKind::Snapshot);
+                if snapshot {
+                    // It reads and writes the stored document. Outside the savepoint, so that a
+                    // refused snapshot does not take back what was applied before it.
+                    doc.save(conn, worksite_id)?;
+                }
                 let retried = atomically(conn, |conn| {
-                    if DataEnvelope::decode(&bytes)?.header.kind == DataEnvelopeKind::Snapshot {
+                    if snapshot {
                         apply_snapshot(conn, worksite_id, &bytes, true)
                     } else {
-                        apply_one(conn, worksite_id, &bytes)
+                        apply_delta(conn, worksite_id, &bytes, doc)
                     }
                 });
                 match retried {
                     Ok(ApplyDataOutcome::Deferred { .. }) => {}
                     Ok(outcome) => {
                         drop_held(conn, worksite_id, &envelope_id)?;
-                        applied |= outcome != ApplyDataOutcome::Duplicate;
-                        progressed = true;
+                        self.applied |= outcome != ApplyDataOutcome::Duplicate;
+                        self.progressed = true;
                     }
                     Err(error) if rejects_envelope(&error) => {
                         drop_held(conn, worksite_id, &envelope_id)?;
@@ -204,24 +318,16 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool
                 }
             }
         }
-        if !progressed {
-            return Ok(applied);
-        }
+        Ok(!self.pass.is_empty() || self.progressed)
     }
 }
 
-/// The retry after an unlock: an update may have taught this Wobble to read what an earlier
-/// one had to hold. Says whether anything was applied.
+/// The retry after an unlock, all at once: an update may have taught this Wobble to read what
+/// an earlier one had to hold. Says whether anything was applied.
 pub fn retry_held_envelopes_on_db(db: &Db, worksite_id: &str) -> Result<bool> {
-    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-    let holds: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sync_pending_envelopes WHERE worksite_id = ?1)",
-        [worksite_id],
-        |r| r.get(0),
-    )?;
-    let applied = holds && drain_pending(&tx, worksite_id)?;
-    tx.commit()?;
-    Ok(applied)
+    let mut retry = HeldRetry::default();
+    while retry.step(db, worksite_id, Duration::MAX)? {}
+    Ok(retry.applied)
 }
 
 /// Verifies, decrypts, imports, canonicalizes, and atomically projects a remote `DataEnvelope`
@@ -298,6 +404,20 @@ fn open_earlier(
 }
 
 fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<ApplyDataOutcome> {
+    let mut doc = OpenDoc::default();
+    let outcome = apply_delta(conn, worksite_id, serialized, &mut doc)?;
+    doc.save(conn, worksite_id)?;
+    Ok(outcome)
+}
+
+/// Applies one delta to the database and to `doc`, which the caller saves in the same
+/// transaction.
+fn apply_delta(
+    conn: &Connection,
+    worksite_id: &str,
+    serialized: &[u8],
+    doc: &mut OpenDoc,
+) -> Result<ApplyDataOutcome> {
     if serialized.len() > DataEnvelopeKind::Delta.max_serialized_bytes() {
         return Err(Error::coded(
             "sync_payload_too_large",
@@ -316,10 +436,10 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         return Ok(ApplyDataOutcome::Duplicate);
     }
 
-    let (lifecycle_str, crdt_blob): (String, Vec<u8>) = conn.query_row(
-        "SELECT lifecycle_state, crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
+    let lifecycle_str: String = conn.query_row(
+        "SELECT lifecycle_state FROM sync_worksite_state WHERE worksite_id = ?1",
         params![worksite_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| r.get(0),
     )?;
     if LifecycleState::parse(&lifecycle_str) != Some(LifecycleState::Active) {
         return Err(Error::coded(
@@ -367,8 +487,9 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         );
     }
 
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
+    let crdt = doc.take(conn, worksite_id)?;
     if crdt.is_missing_any(&body.parents)? {
+        doc.crdt = Some(crdt);
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
     let imported = crdt.import_delta(&body.crdt_bytes)?;
@@ -400,11 +521,6 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
         }
     };
 
-    let updated_crdt = crdt.export_full_snapshot()?;
-    conn.execute(
-        "UPDATE sync_worksite_state SET crdt_doc_blob = ?1 WHERE worksite_id = ?2",
-        params![updated_crdt, worksite_id],
-    )?;
     conn.execute(
         "INSERT INTO sync_envelopes_seen (worksite_id, envelope_id, delta_for_gc) VALUES (?1, ?2, 1)",
         params![worksite_id, verified_id.as_slice()],
@@ -412,6 +528,8 @@ fn apply_one(conn: &Connection, worksite_id: &str, serialized: &[u8]) -> Result<
     record_peer_activity(conn, worksite_id, &body.author_device_id)?;
     drop_held(conn, worksite_id, &verified_id)?;
 
+    doc.unsaved.push(body.crdt_bytes);
+    doc.crdt = Some(crdt);
     Ok(outcome)
 }
 

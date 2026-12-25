@@ -59,6 +59,10 @@ pub trait Host: Clone + Send + Sync + 'static {
     /// Reports whether a Direct Sync peer was reachable during reconciliation.
     fn peer_reachable(&self, _ws: &str, _peer: &str, _reachable: bool) {}
     fn sync_updated(&self, _ws: &str) {}
+    /// How long one batch of held changes keeps the database before others get a turn.
+    fn held_batch(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(100)
+    }
     fn delivery_updated(&self, ws: &str) {
         self.sync_updated(ws)
     }
