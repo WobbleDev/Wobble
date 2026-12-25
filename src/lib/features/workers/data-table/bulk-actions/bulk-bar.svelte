@@ -162,9 +162,7 @@
 	/** Past this many Languages the menu is worth searching; shorter lists stay short. */
 	const LANGUAGE_SEARCH_THRESHOLD = 8;
 	const matchingLanguages = $derived(
-		languages.filter((language) =>
-			language.name.toLowerCase().includes(normalizeForMatch(languageSearch))
-		)
+		languages.filter((language) => language.name.includes(normalizeForMatch(languageSearch)))
 	);
 
 	function matchesSearch(name: string): boolean {
