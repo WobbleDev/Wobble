@@ -4,6 +4,8 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
+use crate::attribute_migration::{WorkerAttributeDefinition, WorkerAttributeKind};
+use crate::domain::attribute_text::{one_line, TEXT_ATTRIBUTE_MAX_CHARS};
 use crate::domain::worker_text::is_worker_name;
 pub use crate::domain::worker_text::WorkerTextField;
 use crate::phone::{normalize_phone, phone_for_whole_record_update};
@@ -45,6 +47,41 @@ pub fn normalize_worker_update(
     update.email = update.email.trim().to_owned();
     update.phone = phone_for_whole_record_update(&update.phone);
     Ok(update)
+}
+
+/// Makes one value of a save the line a text Attribute stores, and refuses one that is too
+/// long. A value of another kind, or of the wrong shape, is left for the other checks.
+pub fn tidy_attribute_text(
+    attribute_id: &str,
+    value: &mut Value,
+    attributes: &[WorkerAttributeDefinition],
+) -> crate::Result<()> {
+    let is_text = attributes.iter().any(|attribute| {
+        attribute.id == attribute_id && attribute.kind == WorkerAttributeKind::Text.as_str()
+    });
+    let Some(text) = value.as_str().filter(|_| is_text) else {
+        return Ok(());
+    };
+    let line = one_line(text);
+    if line.chars().count() > TEXT_ATTRIBUTE_MAX_CHARS {
+        return Err(crate::Error::coded(
+            "text_too_long",
+            format!("A text field holds at most {TEXT_ATTRIBUTE_MAX_CHARS} characters."),
+        ));
+    }
+    *value = Value::String(line);
+    Ok(())
+}
+
+/// [`tidy_attribute_text`] over every value of a Worker.
+pub fn tidy_attribute_texts(
+    values: &mut Value,
+    attributes: &[WorkerAttributeDefinition],
+) -> crate::Result<()> {
+    for (attribute_id, value) in values.as_object_mut().into_iter().flatten() {
+        tidy_attribute_text(attribute_id, value, attributes)?;
+    }
+    Ok(())
 }
 
 /// Trims and validates one free-text field edit. Email may be emptied; Name may not be, and

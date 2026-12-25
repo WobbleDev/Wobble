@@ -14,7 +14,8 @@ import {
 	type AssessmentOption,
 	type Language,
 	type Worker,
-	type WorkerAttributeValue
+	type WorkerAttributeValue,
+	choiceAttributes
 } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { workerNameForSearch } from '#lib/shared/workers/name-search.ts';
@@ -247,10 +248,11 @@ export function columnsKey(
  * module-level English metadata to get stale.
  */
 export function createColumns(
-	attributes: readonly WorkerAttributeDefinition[],
+	allAttributes: readonly WorkerAttributeDefinition[],
 	agitations: readonly Agitation[],
 	languages: readonly Language[]
 ) {
+	const attributes = choiceAttributes(allAttributes);
 	const languageLabels = languages.map((language) => language.name);
 	const languageOptions = languageLabels.map((label) => ({ value: label, label }));
 	const languageIdsByName = new Map(languages.map((language) => [language.name, language.id]));

@@ -4,8 +4,8 @@ import type { WorkerAttributeKind } from './WorkerAttributeKind';
 
 /**
  * The Rust shape of `WorkerAttributeDefinition`. `kind` stays a string because the
- * guard `is_worker_attribute_definition` has already pinned it to `category` or
- * `tag` by the time one of these exists.
+ * guard `is_worker_attribute_definition` has already pinned it to a
+ * [`WorkerAttributeKind`] by the time one of these exists.
  */
 export type WorkerAttributeDefinition = {
 	id: string;

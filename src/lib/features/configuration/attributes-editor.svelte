@@ -99,6 +99,7 @@
 	const unfoldedCount = $derived(
 		attributes.filter((attribute) => expandedIds.has(attribute.id)).length
 	);
+	const shown = $derived(attributes.filter((attribute) => attribute.type !== 'text'));
 	/** The column's width: list and detail needs room for the list and the values side by side. */
 	let columnWidth = $state(0);
 	const listAndDetail = $derived(columnWidth >= DETAIL_MIN_WIDTH);
@@ -337,7 +338,8 @@
 		bind:this={tree}
 		onkeydown={outline.keydown}
 	>
-		{#each attributes as attribute (attribute.id)}
+		<!-- A text Attribute is kept in the draft, so Save keeps it, but is not shown yet. -->
+		{#each shown as attribute (attribute.id)}
 			<AttributeOutline
 				{attribute}
 				{placement}
@@ -437,7 +439,7 @@
 		</div>
 	{/if}
 
-	{#if !attributes.length}
+	{#if !shown.length}
 		<p class="px-2 py-1.5 text-sm text-ink-3">{m.configuration_no_attributes()}</p>
 	{/if}
 </div>

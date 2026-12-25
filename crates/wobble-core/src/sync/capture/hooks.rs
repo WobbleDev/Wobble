@@ -148,7 +148,7 @@ const MAX_DELTA_CRDT_BYTES: usize = 1536 * 1024;
 /// Stores what the Sync document holds for a Worksite, in the caller's transaction.
 pub(crate) fn project_document(conn: &Connection, worksite_id: &str) -> Result<()> {
     let raw = load_crdt(conn, worksite_id)?.extract_raw_state()?;
-    project_to_sqlite(conn, worksite_id, &canonicalize(&raw))
+    project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)
 }
 
 /// The Workers that others were merged into, as the Sync document of a Worksite holds them. None

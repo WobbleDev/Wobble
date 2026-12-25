@@ -14,6 +14,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::attribute_migration::WorkerAttributeDefinition;
+use crate::attribute_migration::WorkerAttributeKind;
 use crate::attribute_persistence::get_worker_attributes;
 use crate::error::{Error, Result};
 use crate::id::IdSource;
@@ -416,6 +417,9 @@ fn plan(
             None
         } else if mine_ids.is_empty() {
             Some(theirs.clone())
+        } else if attribute.kind == WorkerAttributeKind::Text.as_str() {
+            // The kept Worker's text wins.
+            None
         } else if resolve_ids(&attribute.kind, &attribute.options, &union)
             .1
             .is_empty()

@@ -1210,6 +1210,37 @@ impl Peer {
     }
 }
 
+/// A build from before held changes moved its cursor past one it could not read. The upgrade
+/// forgets the cursor, so the folder is read again.
+#[tokio::test]
+async fn after_the_upgrade_a_skipped_change_arrives() {
+    timeout(Duration::from_secs(10), async {
+        let s = Server::start().await;
+        let (a, b) = (Peer::new("a"), Peer::new("b"));
+        a.api(&s).enable(&a.ws()).await.unwrap();
+        a.add(&s, &b, "b").await;
+        a.deliver(&s).await;
+        a.edit("Skipped");
+        a.deliver(&s).await;
+        let past = s.state().folders["1"].history.len().to_string();
+        let ws = b.site().worksite_id;
+        b.with_db(|db| {
+            update_dropbox_sync_metadata(db.conn(), &ws, Some("1"), Some(&past))?;
+            db.conn()
+                .execute("UPDATE schema_migrations SET version = 31", [])?;
+            wobble_core::schema::apply_migrations(db.conn())
+        })
+        .unwrap();
+        assert_eq!(b.site().dropbox_cursor, None);
+        let cb = b.coordinator(&s);
+        cb.start_after_unlock().await.unwrap();
+        until(|| b.name() == "Skipped").await;
+        cb.shutdown().await.unwrap();
+    })
+    .await
+    .expect("test timed out");
+}
+
 #[tokio::test]
 async fn a_change_from_a_newer_wobble_is_kept_not_skipped() {
     timeout(Duration::from_secs(10), async {

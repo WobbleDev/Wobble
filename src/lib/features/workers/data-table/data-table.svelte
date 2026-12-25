@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The Workers table grid itself: the table, its filter bar, and the record panel (a rail on
@@ -188,13 +189,24 @@
 	 * through the filter state below, while sort, columns and order are set here directly
 	 * and so reset to the table's defaults on reload. The Name search is never part of one.
 	 */
+	// What the table, its filters and bulk changes offer. The record panel gets the whole list.
+	const columnAttributes = $derived(choiceAttributes(attributes));
 	const savedViews = createSavedViews({
 		kind: 'workers',
 		api: storedViews,
-		vocabulary: () => ({ attributes, languages, agitations }),
-		capture: () => captureTableView(tableViewPort(table), { attributes, languages, agitations }),
+		vocabulary: () => ({ attributes: columnAttributes, languages, agitations }),
+		capture: () =>
+			captureTableView(tableViewPort(table), {
+				attributes: columnAttributes,
+				languages,
+				agitations
+			}),
 		apply: (snapshot) =>
-			applyTableView(tableViewPort(table), snapshot, { attributes, languages, agitations })
+			applyTableView(tableViewPort(table), snapshot, {
+				attributes: columnAttributes,
+				languages,
+				agitations
+			})
 	});
 
 	/** Arrow movement, focus and Shift ranges across the rows. */
@@ -491,14 +503,14 @@
 		'name',
 		'languages',
 		'assessment',
-		...attributes.map((a) => a.id),
+		...columnAttributes.map((a) => a.id),
 		'agitations'
 	]);
 
 	/** The filters as the address encodes them, and what the table is filtered by in words. */
 	const urlFilters = createWorkersUrlFilters({
 		filterValue: (columnId) => table.getColumn(columnId)?.getFilterValue(),
-		attributes: () => attributes,
+		attributes: () => columnAttributes,
 		agitations: () => agitations
 	});
 
@@ -555,7 +567,7 @@
 			</p>
 			<DataTableFilterBar
 				{table}
-				{attributes}
+				attributes={columnAttributes}
 				{agitations}
 				{languages}
 				{savedViews}
@@ -567,7 +579,7 @@
 					<DataTableBulkBar
 						{selection}
 						workers={data}
-						{attributes}
+						attributes={columnAttributes}
 						{languages}
 						{reportEdit}
 						onErrorChange={(message) => (bulkErrorMessage = message)}
@@ -577,7 +589,7 @@
 					/>
 				{/snippet}
 			</DataTableFilterBar>
-			<SavedViewReviewDialog views={savedViews} {attributes} />
+			<SavedViewReviewDialog views={savedViews} attributes={columnAttributes} />
 			<!-- Keep each column in place when opening a Worker, but make the last
                  column reachable without closing the card. Only the scrollport narrows. -->
 			<div class="grid-frame relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:min-h-56">
@@ -613,7 +625,7 @@
 							? `${columnFit.style}width:${resize.sizes.total}px;`
 							: columnFit.style}
 						data-stack-headings={(!mobileViewport.current &&
-							attributes.length < WIDE_ATTRIBUTES_MIN &&
+							columnAttributes.length < WIDE_ATTRIBUTES_MIN &&
 							columnFit.shrinking) ||
 							undefined}
 					>

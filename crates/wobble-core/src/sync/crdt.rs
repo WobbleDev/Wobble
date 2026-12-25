@@ -1498,7 +1498,7 @@ mod hardening {
     fn deep_tree_is_iterative_and_bounded_and_uses_spanish_forms() {
         let doc = WorksiteCrdt::new().unwrap();
         doc.set_locale("es-419").unwrap();
-        doc.upsert_attribute("a", "Área", "select", 0).unwrap();
+        doc.upsert_attribute("a", "Área", "category", 0).unwrap();
         let tree = doc.doc.get_tree(ROOT_ANSWER_TREE);
         let mut parent = TreeParentId::Root;
         for i in 0..1024 {
@@ -1517,7 +1517,7 @@ mod hardening {
             .unwrap();
             parent = TreeParentId::Node(id);
         }
-        let state = canonicalize(&doc.extract_raw_state().unwrap());
+        let state = canonicalize(&doc.extract_raw_state().unwrap()).unwrap();
         let options = &state.attributes[0].options;
         assert_eq!(options.len(), 1024);
         assert_eq!(options[0].abbreviation.as_deref(), Some("Mant."));
@@ -1555,7 +1555,7 @@ mod hardening {
             (vec![copy(&edited), copy(&worker("dup"))], 1),
         ] {
             raw.workers[1].merged_as = copies;
-            assert_eq!(canonicalize(&raw).workers.len(), shown, "{raw:?}");
+            assert_eq!(canonicalize(&raw).unwrap().workers.len(), shown, "{raw:?}");
         }
     }
 
@@ -1596,7 +1596,7 @@ mod hardening {
                     }],
                 });
             }
-            let state = canonicalize(&raw);
+            let state = canonicalize(&raw).unwrap();
             assert_eq!(state.workers.len(), 1);
             let w = &state.workers[0];
             assert_eq!(w.id, "0");
@@ -1605,7 +1605,7 @@ mod hardening {
             assert_eq!(w.agitations.len(), size);
             assert_eq!(w.languages.len(), size);
             raw.workers[0].deleted = true;
-            assert!(canonicalize(&raw).workers.is_empty());
+            assert!(canonicalize(&raw).unwrap().workers.is_empty());
         }
     }
 }

@@ -247,6 +247,60 @@ fn a_v28_database_upgrades_without_losing_a_row_and_keeps_a_verified_backup() {
     assert_eq!(upgrade_backups_beside(&path), backups);
 }
 
+/// Puts the database back as a build before text Attributes left it, at `version`.
+fn as_before_text_attributes(conn: &Connection, version: i64) {
+    let sql: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'worker_attributes'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let old = sql.replace(
+        "kind TEXT NOT NULL,",
+        "kind TEXT NOT NULL CHECK (kind IN ('category', 'tag')),",
+    );
+    assert_ne!(old, sql);
+    conn.execute_batch(&format!(
+        "PRAGMA foreign_keys = OFF;
+         CREATE TEMP TABLE kept AS SELECT * FROM worker_attributes;
+         DROP TABLE worker_attributes;
+         {old};
+         INSERT INTO worker_attributes SELECT * FROM kept;
+         DROP TABLE temp.kept;
+         DELETE FROM schema_migrations;
+         INSERT INTO schema_migrations (version, name) VALUES ({version}, 'fixture');
+         PRAGMA foreign_keys = ON;"
+    ))
+    .expect("goes back to the old layout");
+}
+
+#[test]
+fn a_v29_v30_or_v31_database_keeps_every_row_and_a_backup() {
+    for version in [29, 30, 31] {
+        let folder = Folder::new(&format!("from-{version}"));
+        let path = folder.file("workers.sqlite");
+        write_v28(&path);
+        let db = current_db(&path).expect("upgrades the fixture");
+        as_before_text_attributes(db.conn(), version);
+        let before = v28_rows(db.conn());
+        drop(db);
+        for backup in upgrade_backups_beside(&path) {
+            std::fs::remove_file(backup).unwrap();
+        }
+
+        let db = current_db(&path).expect("the old database upgrades");
+        assert_eq!(raw_version(db.conn()), Some(CURRENT_SCHEMA_VERSION));
+        assert_eq!(v28_rows(db.conn()), before, "from v{version}");
+        drop(db);
+        let backups = upgrade_backups_beside(&path);
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        let backup = key::open_keyed_readonly(&backups[0], Some(&installation_key())).unwrap();
+        assert_eq!(raw_version(&backup), Some(version));
+        assert_eq!(v28_rows(&backup), before);
+    }
+}
+
 #[test]
 fn an_upgraded_database_has_the_same_schema_as_a_fresh_one() {
     let folder = Folder::new("schema");

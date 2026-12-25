@@ -514,7 +514,7 @@ fn apply_delta(
         Some(outcome) => outcome,
         None => {
             let raw = crdt.extract_raw_state()?;
-            project_to_sqlite(conn, worksite_id, &canonicalize(&raw))?;
+            project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)?;
             ApplyDataOutcome::AppliedFull {
                 envelope_id: verified_id,
             }
@@ -873,7 +873,7 @@ fn apply_snapshot(
                 return Err(Error::coded("sync_needs_snapshot", "Unmerged local edits."));
             }
         }
-        project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?))?;
+        project_to_sqlite(conn, ws, &canonicalize(&incoming.extract_raw_state()?)?)?;
         conn.execute(
             "UPDATE sync_worksite_state SET crdt_doc_blob=?2 WHERE worksite_id=?1",
             params![ws, incoming.export_full_snapshot()?],

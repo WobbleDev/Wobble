@@ -24,6 +24,7 @@ use crate::schema::Worksite;
 use crate::serialization::is_worker_attribute_values;
 use crate::worker_draft_persistence::rekey_new_worker_drafts;
 use crate::worker_persistence::insert_worker_record_with_attributes;
+use crate::worker_request::tidy_attribute_texts;
 
 /// The editable fields of one worker, as the create and save actions read them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -727,6 +728,7 @@ pub fn import_reviewed_rows(
                 fields.insert(attribute_id.clone(), value.clone());
             }
         }
+        tidy_attribute_texts(&mut values, &attributes)?;
         if !import_row.attributes.is_empty() && !is_worker_attribute_values(&values, &definitions) {
             return Ok(ImportOutcome::StaleVocabulary);
         }

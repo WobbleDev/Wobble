@@ -100,23 +100,23 @@ fn lookup_queries_use_their_indexes() {
 }
 
 #[test]
-fn a_fresh_database_bootstraps_at_v31_with_the_final_schema() {
+fn a_fresh_database_bootstraps_at_v32_with_the_final_schema() {
     let conn = Connection::open_in_memory().unwrap();
 
     apply_migrations(&conn).unwrap();
 
-    assert_eq!(read_schema_version(&conn).unwrap(), Some(31));
+    assert_eq!(read_schema_version(&conn).unwrap(), Some(32));
     assert_no_assignment_schema(&conn);
     let bootstrap: (i64, String) = conn
         .query_row("SELECT version, name FROM schema_migrations", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })
         .unwrap();
-    assert_eq!(bootstrap, (31, "current-schema-bootstrap".to_owned()));
+    assert_eq!(bootstrap, (32, "current-schema-bootstrap".to_owned()));
 }
 
 #[test]
-fn reopening_a_v31_database_is_a_no_op() {
+fn reopening_a_v32_database_is_a_no_op() {
     let conn = Connection::open_in_memory().unwrap();
     apply_migrations(&conn).unwrap();
     apply_migrations(&conn).unwrap();
@@ -147,7 +147,7 @@ fn both_experimental_v30_schemas_upgrade_without_rejoining() {
            c.execute_batch(partial).unwrap();
            apply_migrations(&c).unwrap();
            apply_migrations(&c).unwrap();
-           assert_eq!(read_schema_version(&c).unwrap(),Some(31));
+           assert_eq!(read_schema_version(&c).unwrap(),Some(32));
            crate::sync::lifecycle::validate_sync_tables(&c).unwrap();
            assert_eq!(c.query_row("SELECT name FROM worksites JOIN sync_worksite_state ON id=worksite_id WHERE lifecycle_state='disconnected_after_restore' AND length(epoch_keys_blob)=0 AND last_synced_at IS NULL",[],|r|r.get::<_,String>(0)).unwrap(),"Local");
            c.prepare("SELECT consent_hash FROM sync_join_attempts").unwrap();
@@ -171,7 +171,7 @@ DROP TABLE sync_delivery; DROP TABLE sync_join_attempts;").unwrap();
 
 #[test]
 fn refuses_a_version_it_does_not_upgrade_and_names_it() {
-    for unsupported in [11_i64, 12, 20, 27, 32] {
+    for unsupported in [11_i64, 12, 20, 27, 33] {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(DDL).unwrap();
         record_migration(&conn, unsupported, "unsupported").unwrap();
@@ -183,7 +183,7 @@ fn refuses_a_version_it_does_not_upgrade_and_names_it() {
             "{message}"
         );
         assert!(
-            message.contains("This app supports schema version 31 and upgrades version 28, version 29 and version 30 databases."),
+            message.contains("This app supports schema version 32 and upgrades version 28, version 29, version 30 and version 31 databases."),
             "{message}"
         );
     }
