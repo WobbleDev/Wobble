@@ -132,7 +132,10 @@ export function acceptedRows(
 			const values: WorkerAttributeValues = {};
 			for (const { attributeId, reading } of readings) {
 				const attribute = attributes.find((candidate) => candidate.id === attributeId);
-				if (attribute && reading.ids.length > 0) {
+				if (!attribute) continue;
+				if (reading.text !== undefined) {
+					values[attributeId] = reading.text;
+				} else if (reading.ids.length > 0) {
 					values[attributeId] = attributeValue(attribute, reading.ids);
 				}
 			}
@@ -200,7 +203,7 @@ export type DiagnosticLabels = {
 	columns: Record<Exclude<ImportProblemColumn, 'attribute'>, string>;
 	/** An Attribute's name, for the column of a cell problem. */
 	attributeName: (attributeId: string) => string;
-	problems: Record<ImportProblemCode, string>;
+	problems: Record<ImportProblemCode, string | ((column: string) => string)>;
 };
 
 /** One line of the problems download. It has no field for a cell value. */
@@ -211,14 +214,18 @@ export function diagnosticEntries(
 	labels: DiagnosticLabels
 ): DiagnosticEntry[] {
 	return rows.flatMap((row) =>
-		row.problems.map((problem) => ({
-			row: row.rowNumber,
-			column:
+		row.problems.map((problem) => {
+			const column =
 				problem.column === 'attribute'
 					? labels.attributeName(problem.attributeId ?? '')
-					: labels.columns[problem.column],
-			problem: labels.problems[problem.code]
-		}))
+					: labels.columns[problem.column];
+			const label = labels.problems[problem.code];
+			return {
+				row: row.rowNumber,
+				column,
+				problem: typeof label === 'function' ? label(column) : label
+			};
+		})
 	);
 }
 

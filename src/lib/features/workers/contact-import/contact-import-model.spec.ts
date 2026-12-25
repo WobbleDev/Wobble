@@ -575,5 +575,46 @@ describe('the contact import', () => {
 			// "Spanish" no longer exists: its rows are put to the organizer again.
 			expect(model.undecidedCount).toBe(2);
 		});
+
+		it('matches a text Attribute column by name, imports its text, and holds over-long cells for review', async () => {
+			const nickname = { id: 'nickname', name: 'Nickname', kind: 'text' as const, answers: [] };
+			const h = host({
+				snapshot: vi.fn().mockResolvedValue({
+					worksiteId: 'ws1',
+					worksiteName: 'Worksite 01',
+					attributes: [nickname],
+					workers: []
+				})
+			});
+			const model = createContactImport(h);
+			const overLong = 'x'.repeat(201);
+			const textCsv =
+				'Name,Nickname\n' +
+				'Worker 01,"Café, ""el jefe""\nline 2"\n' +
+				`Worker 02,${overLong}\n` +
+				'Worker 03,\n';
+
+			await chooseAndReview(model, textCsv);
+			expect(model.attributeColumns).toEqual({ nickname: 1 });
+			expect(model.undecidedCount).toBe(1);
+			expect(await model.commit()).toBe(false);
+
+			model.decideAttribute(3, 'omit');
+			expect(await model.commit()).toBe(true);
+			expect(h.importRows).toHaveBeenCalledWith(
+				[
+					{
+						row: 2,
+						name: 'Worker 01',
+						email: '',
+						phone: '',
+						attributes: { nickname: 'Café, "el jefe" line 2' }
+					},
+					{ row: 3, name: 'Worker 02', email: '', phone: '' },
+					{ row: 4, name: 'Worker 03', email: '', phone: '' }
+				],
+				['nickname']
+			);
+		});
 	});
 });

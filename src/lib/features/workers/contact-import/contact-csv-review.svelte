@@ -5,7 +5,10 @@
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
-	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
+	import {
+		TEXT_ATTRIBUTE_MAX_CHARS,
+		type WorkerAttributeDefinition
+	} from '#lib/domain-vocabulary.ts';
 	import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 	import type {
 		AttributeDecision,
@@ -91,7 +94,7 @@
 		rows.filter((row) => row.duplicates.length > 0 && row.decisions.duplicate === undefined).length
 	);
 
-	const cellProblemLabels: Record<CellProblem['code'], () => string> = {
+	const cellProblemLabels: Record<Exclude<CellProblem['code'], 'text_too_long'>, () => string> = {
 		unknown_value: () => m.workers_import_problem_unknown_value(),
 		ambiguous_value: () => m.workers_import_problem_ambiguous_value(),
 		select_mode: () => m.workers_import_problem_select_mode(),
@@ -107,6 +110,9 @@
 
 	function cellProblemLine(attributeId: string, problem: CellProblem) {
 		const attribute = attributeName(attributeId);
+		if (problem.code === 'text_too_long') {
+			return m.workers_text_too_long({ field: attribute, max: TEXT_ATTRIBUTE_MAX_CHARS });
+		}
 		const label = cellProblemLabels[problem.code]();
 		return problem.text
 			? m.workers_import_cell_problem_text({ attribute, text: problem.text, problem: label })
@@ -114,15 +120,17 @@
 	}
 
 	function answersLine(row: ReviewRow) {
-		return row.attributes
-			.filter((entry) => entry.reading.ids.length > 0)
-			.map((entry) => {
-				const attribute = attributes.find((candidate) => candidate.id === entry.attributeId);
-				const labels = entry.reading.ids.map((id) =>
-					attribute ? answerDisplayLabel(attribute.answers, id) : id
-				);
-				return `${attributeName(entry.attributeId)}: ${formatList(labels)}`;
-			});
+		return row.attributes.flatMap((entry) => {
+			if (entry.reading.text !== undefined) {
+				return [`${attributeName(entry.attributeId)}: ${entry.reading.text}`];
+			}
+			if (entry.reading.ids.length === 0) return [];
+			const attribute = attributes.find((candidate) => candidate.id === entry.attributeId);
+			const labels = entry.reading.ids.map((id) =>
+				attribute ? answerDisplayLabel(attribute.answers, id) : id
+			);
+			return [`${attributeName(entry.attributeId)}: ${formatList(labels)}`];
+		});
 	}
 
 	const phoneProblemRowNumbers = $derived(

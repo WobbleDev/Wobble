@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import CsvColumnSelect from './csv-column-select.svelte';
@@ -86,13 +85,13 @@
 		/>
 	</div>
 
-	{#if choiceAttributes(attributes).length > 0}
+	{#if attributes.length > 0}
 		<div
 			role="group"
 			aria-label={m.workers_import_attributes_group()}
 			class="grid grid-cols-1 gap-4 sm:grid-cols-3"
 		>
-			{#each choiceAttributes(attributes) as attribute (attribute.id)}
+			{#each attributes as attribute (attribute.id)}
 				<CsvColumnSelect
 					label={attribute.name}
 					{headers}

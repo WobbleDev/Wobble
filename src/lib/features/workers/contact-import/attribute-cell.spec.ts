@@ -220,3 +220,61 @@ describe('reading a cell against an Attribute', () => {
 		]);
 	});
 });
+
+const nickname: WorkerAttributeDefinition = {
+	id: 'nickname',
+	name: 'Nickname',
+	kind: 'text',
+	answers: []
+};
+
+describe('reading a cell against a text Attribute', () => {
+	it('takes the trimmed cell as written, with no splitting or escaping', () => {
+		expect(readAttributeCell('  "A, B"; C > D \\ café  ', nickname)).toEqual({
+			ids: [],
+			text: '"A, B"; C > D \\ café',
+			emptyPositions: [],
+			problems: []
+		});
+	});
+
+	it('turns runs of line breaks into a single space', () => {
+		expect(readAttributeCell('  Night\r\n\n shift \u2028lead \n', nickname)).toEqual({
+			ids: [],
+			text: 'Night  shift  lead',
+			emptyPositions: [],
+			problems: []
+		});
+		expect(readAttributeCell('Line one\nLine two', nickname).text).toBe('Line one Line two');
+	});
+
+	it('reads an empty or break-only cell as no answer', () => {
+		expect(readAttributeCell('', nickname)).toEqual({
+			ids: [],
+			emptyPositions: [],
+			problems: []
+		});
+		expect(readAttributeCell('  \r\n\t  ', nickname)).toEqual({
+			ids: [],
+			emptyPositions: [],
+			problems: []
+		});
+	});
+
+	it('accepts 200 Unicode characters and flags 201 without cutting silently', () => {
+		const exact = 'é'.repeat(200);
+		expect(readAttributeCell(exact, nickname)).toEqual({
+			ids: [],
+			text: exact,
+			emptyPositions: [],
+			problems: []
+		});
+
+		const over = 'é'.repeat(201);
+		expect(readAttributeCell(over, nickname)).toEqual({
+			ids: [],
+			emptyPositions: [],
+			problems: [{ code: 'text_too_long' }]
+		});
+	});
+});

@@ -65,6 +65,13 @@ describe('parseContactCsv', () => {
 		expect(parsed.rows).toEqual([['Shaw, Mary', 'mary@x.com']]);
 	});
 
+	it('keeps a quoted cell with commas, escaped quotes, a line break and accents', async () => {
+		const parsed = await parseContactCsv(
+			'Name,Nickname\nWorker 01,"Café, ""el jefe""\nsegunda línea"\n'
+		);
+		expect(parsed.rows).toEqual([['Worker 01', 'Café, "el jefe"\nsegunda línea']]);
+	});
+
 	it('rejects a file with only a header row', async () => {
 		await expect(parseContactCsv('Name,Email\n')).rejects.toThrow(
 			'The CSV must include a header row and at least one contact row.'

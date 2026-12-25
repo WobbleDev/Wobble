@@ -10,6 +10,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { getWorksiteDataset } from '#lib/client/dataset-api.ts';
 	import { core } from '#lib/client/generated/core.ts';
+	import { TEXT_ATTRIBUTE_MAX_CHARS } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getActiveWorksite } from '#lib/shared/app/active-worksite.ts';
 	import { filterParamsKey } from '../data-table/filters/url-filters.svelte.ts';
@@ -155,7 +156,9 @@
 					select_mode: m.workers_import_problem_select_mode(),
 					trailing_backslash: m.workers_import_problem_trailing_backslash(),
 					invalid_escape: m.workers_import_problem_invalid_escape(),
-					empty_path_segment: m.workers_import_problem_empty_path_segment()
+					empty_path_segment: m.workers_import_problem_empty_path_segment(),
+					text_too_long: (column) =>
+						m.workers_text_too_long({ field: column, max: TEXT_ATTRIBUTE_MAX_CHARS })
 				}
 			})
 		);
