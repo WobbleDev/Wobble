@@ -681,7 +681,7 @@ fn a_relationship_shown_through_a_merge_moves_when_another_device_merged_them_el
         panic!("two changes");
     };
     a.receive(first).unwrap();
-    assert_eq!(knows(&a, &one), [di.clone()]);
+    assert_eq!(knows(&a, &one), [di.as_str()]);
 
     a.receive(last).unwrap();
 
