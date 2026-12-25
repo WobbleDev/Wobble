@@ -14,9 +14,7 @@ use super::{
 use crate::{
     actions::{Answer, Ctx, Failure, Reply},
     db::Db,
-    handle::Response,
     request_worksite::resolve_named_worksite,
-    router::{coded_message_response, json_response},
     worksite_persistence::{create_worksite, list_worksites},
     Error, Result,
 };
@@ -210,12 +208,6 @@ impl SyncReply {
             ..Self::default()
         })
     }
-    pub fn response(self) -> Response {
-        json_response(200, serde_json::json!(self))
-    }
-}
-pub fn failure(code: &str) -> Response {
-    coded_message_response(409, code, "Sync request could not complete.")
 }
 pub fn sync_failure(code: &'static str) -> Failure {
     Failure::new(code, "Sync request could not complete.")

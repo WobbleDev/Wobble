@@ -1,36 +1,49 @@
-//! For tests that build their data through `router::dispatch`: the same request, with the
-//! moved addresses answered by their actions. It only translates: every refusal is an action's.
+//! How tests run actions and read what they answered. A test names an action, the record it is
+//! about ("" for none) and an input. The answer is the value under the key the tests call it,
+//! with a number that tells a refusal's kind. It only translates: every refusal is an action's.
 
 use serde_json::{json, Value};
 
 use super::{call, Call, Reply};
 use crate::db::Db;
-use crate::handle::{Request, Response};
 use crate::id::IdSource;
-use crate::request_worksite::{request_locale, ACTIVE_WORKSITE_HEADER_NAME};
-use crate::router;
 
-fn worksite_header(request: &Request) -> Option<String> {
-    request
-        .headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(ACTIVE_WORKSITE_HEADER_NAME))
-        .map(|(_, value)| value.clone())
+/// One action as a test asks for it.
+pub struct Request {
+    pub action: String,
+    pub id: String,
+    pub worksite: Option<String>,
+    pub locale: Option<String>,
+    /// JSON text. Text that is not JSON goes on as text, for the action to refuse.
+    pub body: Option<String>,
 }
 
-fn edit_headers(edit: Option<u64>) -> Vec<(String, String)> {
-    edit.map(|edit| ("x-wobble-edit".to_owned(), edit.to_string()))
-        .into_iter()
-        .collect()
+/// What it answered.
+pub struct Response {
+    pub status: u16,
+    /// The number Undo takes, if there is an Undo.
+    pub edit: Option<u64>,
+    pub body: Value,
 }
 
-/// An action's Reply as the old route answered it: `success` and `body` on success, otherwise
+/// A request in `worksite`, or in none.
+pub fn request(action: &str, id: &str, worksite: Option<&str>, body: Option<Value>) -> Request {
+    Request {
+        action: action.to_owned(),
+        id: id.to_owned(),
+        worksite: worksite.map(str::to_owned),
+        locale: None,
+        body: body.map(|body| body.to_string()),
+    }
+}
+
+/// An action's Reply as tests read it: `success` and `body` on success, otherwise
 /// the failure's status and words.
 fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Response {
     match reply {
         Reply::Done { value, edit } => Response {
             status: success,
-            headers: edit_headers(edit),
+            edit,
             body: body(value),
         },
         Reply::Failed(failure) => {
@@ -54,16 +67,19 @@ fn respond(reply: Reply, success: u16, body: impl FnOnce(Value) -> Value) -> Res
                     "database" | "stored_data_invalid" | "unexpected" => 500,
                     _ => 400,
                 },
-                headers: Vec::new(),
+                edit: None,
                 body,
             }
         }
     }
 }
 
-/// An old Worker patch as a `WorkerChange`. It refuses nothing: what has no translation, and
-/// whatever is missing, goes to the action as it is, for the core to refuse.
+/// A `{ field, action, value }` Worker patch as a `WorkerChange`. It refuses nothing: what has no
+/// translation, and whatever is missing, goes to the action as it is, for the core to refuse.
 fn translate_patch(patch: &Value) -> Value {
+    if patch.get("kind").is_some() {
+        return patch.clone();
+    }
     let value = &patch["value"];
     let id = &value["id"];
     let text = &value["text"];
@@ -98,30 +114,23 @@ fn translate_patch(patch: &Value) -> Value {
 }
 
 pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
-    let worksite = worksite_header(request);
-    let locale = Some(request_locale(request).to_owned());
     let run = |action: &str, input: Value| {
         call(
             db,
             Call {
                 action: action.to_owned(),
                 input,
-                worksite: worksite.clone(),
-                locale: locale.clone(),
+                worksite: request.worksite.clone(),
+                locale: request.locale.clone(),
             },
             ids,
         )
     };
-    // Text that is not JSON goes on as text, for the action to refuse.
     let mut body = match request.body.as_deref().map(str::trim) {
         None | Some("") => Value::Null,
         Some(text) => serde_json::from_str(text).unwrap_or_else(|_| text.into()),
     };
-    // An address with an id at its end, as the part before it and the id.
-    let (of, id) = match request.path.rsplit_once('/') {
-        Some((of, id)) if !id.is_empty() => (of, id),
-        _ => ("", ""),
-    };
+    let id = request.id.as_str();
     let with_id = |mut body: Value| {
         if let Some(fields) = body.as_object_mut() {
             fields.insert("id".to_owned(), id.into());
@@ -129,20 +138,13 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
         body
     };
     let wrap = |key: &'static str| move |value: Value| json!({ key: value });
+    let done =
+        |action: &str, input: Value, key: &'static str| respond(run(action, input), 200, wrap(key));
+    let whole = |action: &str, input: Value| respond(run(action, input), 200, |value| value);
 
-    match (request.method.as_str(), request.path.as_str(), of) {
-        ("POST", "/api/undo", _) => return respond(run("undo", body), 200, |value| value),
-        ("POST", "/api/workers", _) => {
-            if body.is_array() {
-                body = json!({ "contacts": body });
-            }
-            return if body["contacts"].is_array() {
-                respond(run("importWorkers", body), 200, |value| value)
-            } else {
-                respond(run("createWorker", body), 201, wrap("worker"))
-            };
-        }
-        ("POST", "/api/workers/batch", _) => {
+    let vocabulary = match request.action.as_str() {
+        "createWorker" => return respond(run("createWorker", body), 201, wrap("worker")),
+        "changeWorkers" => {
             if let Some(patches) = body["patches"].as_array() {
                 let changes: Vec<Value> = patches
                     .iter()
@@ -160,114 +162,67 @@ pub fn dispatch(db: &Db, request: &Request, ids: &impl IdSource) -> Response {
             }
             return respond(run("changeWorkers", body), 200, |_| json!({}));
         }
-        ("PUT", "/api/attributes", _) => {
-            let reply = if body.is_array() {
-                run("saveAttributes", json!({ "attributes": body }))
-            } else {
-                run("saveConfiguration", body)
-            };
-            return respond(reply, 200, wrap("attributes"));
-        }
-        ("POST", "/api/configuration/preview", _) => {
-            return respond(run("previewConfiguration", body), 200, |value| value);
-        }
-        ("POST", "/api/configuration/abbreviations", _) => {
-            let reply = run("suggestAbbreviations", body);
-            return respond(reply, 200, wrap("abbreviations"));
-        }
-        ("POST", "/api/worker-merge/preview", _) => {
-            return respond(run("previewMerge", body), 200, |value| value);
-        }
-        ("POST", "/api/worker-merge", _) => {
-            return respond(run("mergeWorkers", body), 200, |value| value);
-        }
-        ("PUT", _, "/api/workers") => {
-            return respond(run("saveWorker", with_id(body)), 200, wrap("worker"));
-        }
-        ("PATCH", _, "/api/workers") => {
+        "saveWorker" => return done("saveWorker", with_id(body), "worker"),
+        "editWorker" => {
             let input = json!({ "id": id, "change": translate_patch(&body) });
-            return respond(run("editWorker", input), 200, wrap("worker"));
+            return done("editWorker", input, "worker");
         }
-        ("DELETE", _, "/api/workers") => {
-            let reply = run("deleteWorker", json!({ "id": id }));
-            return respond(reply, 200, wrap("workerId"));
+        "deleteWorker" => return done("deleteWorker", json!({ "id": id }), "workerId"),
+        "saveAttributes" => {
+            let input = json!({ "attributes": body });
+            return done("saveAttributes", input, "attributes");
         }
-        ("GET", _, "/api/worker-drafts") => {
-            return respond(run("readDraft", json!({ "id": id })), 200, wrap("draft"));
-        }
-        ("PUT", _, "/api/worker-drafts") => {
-            return respond(run("saveDraft", with_id(body)), 200, wrap("draft"));
-        }
-        ("DELETE", _, "/api/worker-drafts") => {
-            let reply = run("deleteDraft", json!({ "id": id }));
-            return respond(reply, 200, wrap("workerId"));
-        }
-        ("GET", "/api/views", _) => {
-            return respond(run("listViews", Value::Null), 200, wrap("views"));
-        }
-        ("POST", "/api/views", _) => {
-            return respond(run("createView", body), 201, wrap("view"));
-        }
-        ("PUT", _, "/api/views") => {
-            return respond(run("changeView", with_id(body)), 200, wrap("view"));
-        }
-        ("DELETE", _, "/api/views") => {
-            let reply = run("deleteView", json!({ "id": id }));
-            return respond(reply, 200, wrap("viewId"));
-        }
-        ("GET", "/api/worksite/counts", _) => {
-            return respond(run("countWorkers", body), 200, wrap("counts"));
-        }
-        ("GET", "/api/worksite", _) => {
+        "saveConfiguration" => return done("saveConfiguration", body, "attributes"),
+        "suggestAbbreviations" => return done("suggestAbbreviations", body, "abbreviations"),
+        "readDraft" => return done("readDraft", json!({ "id": id }), "draft"),
+        "saveDraft" => return done("saveDraft", with_id(body), "draft"),
+        "deleteDraft" => return done("deleteDraft", json!({ "id": id }), "workerId"),
+        "listViews" => return done("listViews", Value::Null, "views"),
+        "createView" => return respond(run("createView", body), 201, wrap("view")),
+        "changeView" => return done("changeView", with_id(body), "view"),
+        "deleteView" => return done("deleteView", json!({ "id": id }), "viewId"),
+        "countWorkers" => return done("countWorkers", body, "counts"),
+        // The dataset's Worksite on its own.
+        "activeWorksite" => {
             return respond(
                 run("loadDataset", body),
                 200,
                 |mut value| json!({ "worksite": value["worksite"].take() }),
             );
         }
-        ("POST", "/api/worksite", _) => {
-            return respond(run("createWorksite", body), 201, wrap("worksite"));
+        "createWorksite" => return respond(run("createWorksite", body), 201, wrap("worksite")),
+        action @ ("changeWorksite" | "deleteWorksite" | "chooseWorksite") => {
+            return done(action, body, "worksite");
         }
-        ("PUT", "/api/worksite", _) => {
-            return respond(run("changeWorksite", body), 200, wrap("worksite"));
-        }
-        ("DELETE", "/api/worksite", _) => {
-            return respond(run("deleteWorksite", body), 200, wrap("worksite"));
-        }
-        ("PUT", "/api/worksite/active", _) => {
-            return respond(run("chooseWorksite", body), 200, wrap("worksite"));
-        }
-        ("GET", "/api/dataset", _) => return respond(run("loadDataset", body), 200, |value| value),
-        ("GET", "/api/runtime", _) => return respond(run("readRuntime", body), 200, |value| value),
-        _ => {}
-    }
-
-    let (list, one, add, save, get) = match request.path.as_str() {
-        "/api/agitations" => (
+        "addAgitation" | "saveAgitations" | "listAgitations" => (
             "agitations",
             "agitation",
             "addAgitation",
             "saveAgitations",
             "listAgitations",
         ),
-        "/api/languages" => (
+        "addLanguage" | "saveLanguages" | "listLanguages" => (
             "languages",
             "language",
             "addLanguage",
             "saveLanguages",
             "listLanguages",
         ),
-        _ => return router::not_implemented(),
+        action => return whole(action, body),
     };
+
+    let (list, one, add, save, get) = vocabulary;
     let count = || match run(get, Value::Null) {
         Reply::Done { value, .. } => value.as_array().map_or(0, Vec::len),
         Reply::Failed(_) => 0,
     };
     let before = count();
-    let (key, reply) = match request.method.as_str() {
-        "POST" => (one, run(add, body)),
-        "PUT" => (list, run(save, json!({ list: body }))),
-        _ => (list, run(get, Value::Null)),
+    let (key, reply) = if request.action == add {
+        (one, run(add, body))
+    } else if request.action == save {
+        (list, run(save, json!({ list: body })))
+    } else {
+        (list, run(get, Value::Null))
     };
     let mut response = respond(reply, 200, |value| {
         let mut body = json!({ key: value });

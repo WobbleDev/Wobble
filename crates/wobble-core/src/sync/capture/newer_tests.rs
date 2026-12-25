@@ -6,9 +6,9 @@ use serde_json::{json, Value};
 use super::*;
 use crate::actions::fixtures::dispatch;
 use crate::db::{open_seeded, Db};
-use crate::handle::Request;
 use crate::id::RandomId;
 use crate::sync::crypto::{SYNC_SCHEMA_VERSION, TEST_KNOWN_VERSION};
+use crate::test_support::request_for;
 
 const NEWER: u32 = SYNC_SCHEMA_VERSION + 1;
 
@@ -41,25 +41,15 @@ impl Device {
         }
     }
 
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Value {
-        let mut headers = vec![("x-wobble-worksite".to_owned(), self.ws.clone())];
-        if body.is_some() {
-            headers.push(("content-type".to_owned(), "application/json".to_owned()));
-        }
-        let request = Request {
-            method: method.to_owned(),
-            path: path.to_owned(),
-            query: String::new(),
-            headers,
-            body: body.map(|b| b.to_string()),
-        };
+    fn call(&self, action: &str, id: &str, body: Option<Value>) -> Value {
+        let request = request_for(action, id, &self.ws, body);
         let response = dispatch(&self.db, &request, &RandomId);
-        assert!(response.status < 300, "{path}: {}", response.body);
+        assert!(response.status < 300, "{action}: {}", response.body);
         response.body
     }
 
     fn add_worker(&self, name: &str) {
-        self.call("POST", "/api/workers", Some(json!({ "name": name })));
+        self.call("createWorker", "", Some(json!({ "name": name })));
     }
 
     fn has_worker(&self, name: &str) -> bool {

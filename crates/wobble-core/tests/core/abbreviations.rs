@@ -19,7 +19,7 @@ impl Site {
     fn new() -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("worksite id")
@@ -27,32 +27,35 @@ impl Site {
         Self { db, ids, worksite }
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> wobble_core::handle::Response {
+    fn send(
+        &self,
+        action: &str,
+        id: &str,
+        body: Option<Value>,
+    ) -> wobble_core::actions::fixtures::Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
 
-    fn save(&self, options: Value) -> wobble_core::handle::Response {
+    fn save(&self, options: Value) -> wobble_core::actions::fixtures::Response {
         self.send(
-            "PUT",
-            "/api/attributes",
+            "saveAttributes",
+            "",
             Some(json!([{ "id": "dept", "name": "Dept", "kind": "category", "options": options }])),
         )
     }
 
-    fn save_in(&self, locale: &str, options: Value) -> wobble_core::handle::Response {
+    fn save_in(&self, locale: &str, options: Value) -> wobble_core::actions::fixtures::Response {
         let mut request = request(
-            "PUT",
-            "/api/attributes",
+            "saveAttributes",
+            "",
             Some(&self.worksite),
             Some(json!([{ "id": "dept", "name": "Dept", "kind": "category", "options": options }])),
         );
-        request
-            .headers
-            .push(("x-wobble-locale".to_owned(), locale.to_owned()));
+        request.locale = Some(locale.to_owned());
         dispatch(&self.db, &request, &self.ids)
     }
 
@@ -66,7 +69,7 @@ impl Site {
     }
 
     fn options(&self) -> Value {
-        let read = self.send("GET", "/api/dataset", None);
+        let read = self.send("loadDataset", "", None);
         read.body["attributes"][0]["options"].clone()
     }
 }
@@ -279,8 +282,8 @@ fn a_preview_with_a_locale_header_writes_nothing() {
     site.save_in("es", json!([{ "id": "a", "value": "Administración" }]));
     for locale in ["en", "es-MX", "", "fr"] {
         let mut preview = request(
-            "POST",
-            "/api/configuration/preview",
+            "previewConfiguration",
+            "",
             Some(&site.worksite),
             Some(json!({
                 "attributes": [{ "id": "dept", "name": "Dept", "kind": "category",
@@ -289,9 +292,7 @@ fn a_preview_with_a_locale_header_writes_nothing() {
                 "languages": []
             })),
         );
-        preview
-            .headers
-            .push(("x-wobble-locale".to_owned(), locale.to_owned()));
+        preview.locale = Some(locale.to_owned());
         let reply = dispatch(&site.db, &preview, &site.ids);
         assert_eq!(reply.status, 200, "{locale:?}: {:?}", reply.body);
     }
@@ -334,18 +335,18 @@ impl Site {
     /// The suggested forms a preview of `options` reports for the `dept` Attribute, as
     /// `(answer id, form, origin)`, under the given locale header.
     fn suggestions(&self, locale: Option<&str>, options: Value) -> Vec<(String, String, String)> {
-        self.suggestions_from("/api/configuration/abbreviations", locale, options)
+        self.suggestions_from("suggestAbbreviations", locale, options)
     }
 
     fn suggestions_from(
         &self,
-        path: &str,
+        action: &str,
         locale: Option<&str>,
         options: Value,
     ) -> Vec<(String, String, String)> {
         let mut preview = request(
-            "POST",
-            path,
+            action,
+            "",
             Some(&self.worksite),
             Some(json!({
                 "attributes": [{ "id": "dept", "name": "Dept", "kind": "category", "options": options }],
@@ -354,9 +355,7 @@ impl Site {
             })),
         );
         if let Some(locale) = locale {
-            preview
-                .headers
-                .push(("x-wobble-locale".to_owned(), locale.to_owned()));
+            preview.locale = Some(locale.to_owned());
         }
         let reply = dispatch(&self.db, &preview, &self.ids);
         assert_eq!(reply.status, 200, "{:?}", reply.body);
@@ -516,7 +515,7 @@ fn the_configuration_preview_reports_the_same_suggestions_as_the_abbreviations_r
         { "id": "b", "value": "Maintenance Hub", "abbreviation": "MX", "abbreviationOrigin": "edited" }
     ]);
     assert_eq!(
-        site.suggestions_from("/api/configuration/preview", None, draft.clone()),
+        site.suggestions_from("previewConfiguration", None, draft.clone()),
         site.suggestions(None, draft)
     );
 }
@@ -526,14 +525,14 @@ fn the_abbreviations_route_refuses_an_invalid_draft_and_writes_nothing() {
     let site = Site::new();
     site.save(json!([{ "id": "a", "value": "Customer Service" }]));
     let refused = site.send(
-        "POST",
-        "/api/configuration/abbreviations",
+        "suggestAbbreviations",
+        "",
         Some(json!({ "attributes": [{ "id": "dept", "name": "Dept", "kind": "category",
             "options": [{ "id": "a", "value": "X", "abbreviation": "Eleven char", "abbreviationOrigin": "edited" }] }],
             "agitations": [], "languages": [] })),
     );
     assert_eq!(refused.status, 400);
-    let missing = site.send("POST", "/api/configuration/abbreviations", Some(json!({})));
+    let missing = site.send("suggestAbbreviations", "", Some(json!({})));
     assert_eq!(missing.status, 400);
     assert_eq!(site.forms(), ["Cust. Svc."]);
 }
@@ -542,8 +541,8 @@ fn the_abbreviations_route_refuses_an_invalid_draft_and_writes_nothing() {
 fn the_abbreviations_route_answers_only_the_suggestions() {
     let site = Site::new();
     let reply = site.send(
-        "POST",
-        "/api/configuration/abbreviations",
+        "suggestAbbreviations",
+        "",
         Some(
             json!({ "attributes": [{ "id": "dept", "name": "Dept", "kind": "category",
             "options": [{ "id": "a", "value": "Kitchen" }] }],
@@ -562,7 +561,7 @@ fn the_abbreviations_route_answers_only_the_suggestions() {
 impl Site {
     /// `(value, shortForm, shortFormOrigin)` of every option of Attribute `id`, in order.
     fn attribute_forms(&self, id: &str) -> Vec<(String, String, String)> {
-        let read = self.send("GET", "/api/dataset", None);
+        let read = self.send("loadDataset", "", None);
         read.body["attributes"]
             .as_array()
             .expect("attributes")
@@ -597,8 +596,8 @@ impl Site {
 fn adding_a_value_in_another_attribute_regenerates_a_generated_acronym_that_now_conflicts() {
     let site = Site::new();
     let first = site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category",
               "options": [{ "id": "pr", "value": "Public Relations" }] }
@@ -617,8 +616,8 @@ fn adding_a_value_in_another_attribute_regenerates_a_generated_acronym_that_now_
     // Adding "Payroll" in a different Attribute makes the stored "PR" ambiguous: the next
     // save regenerates it, even though "dept" itself did not change.
     let added = site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category",
               "options": [{ "id": "pr", "value": "Public Relations" }] },
@@ -637,8 +636,8 @@ fn adding_a_value_in_another_attribute_regenerates_a_generated_acronym_that_now_
 fn an_edited_acronym_is_never_regenerated_by_a_worksite_conflict() {
     let site = Site::new();
     site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category",
               "options": [{ "id": "pr", "value": "Public Relations",
@@ -646,8 +645,8 @@ fn an_edited_acronym_is_never_regenerated_by_a_worksite_conflict() {
         ])),
     );
     let added = site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category",
               "options": [{ "id": "pr", "value": "Public Relations",
@@ -671,8 +670,8 @@ fn an_edited_acronym_is_never_regenerated_by_a_worksite_conflict() {
 fn a_merge_that_removes_the_conflict_lets_the_next_regeneration_use_the_acronym() {
     let site = Site::new();
     site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category",
               "options": [{ "id": "pr", "value": "Public Relations" }] },
@@ -688,8 +687,8 @@ fn a_merge_that_removes_the_conflict_lets_the_next_regeneration_use_the_acronym(
 
     // Merging "Payroll" away removes the conflict.
     let merged = site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category",
               "options": [{ "id": "pr", "value": "Public Relations" }] },
@@ -788,8 +787,8 @@ fn a_list_revision_change_regenerates_a_stale_generated_form_and_leaves_an_edite
     forge_lists_revision(&site, "sf04-seed");
 
     let saved = site.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([
             { "id": "dept", "name": "Dept", "kind": "category", "options": [
                 { "id": "pr", "value": "Public Relations",
@@ -907,24 +906,24 @@ fn the_old_short_forms_route_is_gone_and_the_answers_carry_no_old_names() {
         "agitations": [],
         "languages": []
     });
-    let ask = |path: &str| {
+    let ask = |action: &str| {
         dispatch(
             &site.db,
-            &request("POST", path, Some(&site.worksite), Some(body.clone())),
+            &request(action, "", Some(&site.worksite), Some(body.clone())),
             &site.ids,
         )
     };
-    let old = ask("/api/configuration/short-forms");
-    assert_eq!(old.status, 501, "{:?}", old.body);
+    let old = ask("suggestShortForms");
+    assert_eq!(old.body["code"], "unknown_action", "{:?}", old.body);
 
-    let new = ask("/api/configuration/abbreviations");
+    let new = ask("suggestAbbreviations");
     assert_eq!(new.status, 200, "{:?}", new.body);
     assert!(new.body.get("shortForms").is_none());
     let first = &new.body["abbreviations"][0];
     assert!(first.get("shortForm").is_none());
     assert!(first.get("shortFormOrigin").is_none());
 
-    let preview = ask("/api/configuration/preview");
+    let preview = ask("previewConfiguration");
     assert_eq!(preview.status, 200, "{:?}", preview.body);
     assert!(preview.body.get("shortForms").is_none());
     assert_eq!(preview.body["abbreviations"], new.body["abbreviations"]);

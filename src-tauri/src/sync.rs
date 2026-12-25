@@ -10,7 +10,7 @@ use tauri::Emitter;
 use wobble_core::{
     actions::{action_effect, Call, Effect, Reply},
     db::Db,
-    handle::{App, Request, Response},
+    handle::App,
     id::RandomId,
 };
 use wobble_sync::{Host, SyncCoordinator};
@@ -132,21 +132,7 @@ impl Desktop {
     pub fn emit_to(&self, app: tauri::AppHandle) {
         let _ = self.core.handle.set(app);
     }
-    pub async fn dispatch(
-        &self,
-        request: Request,
-    ) -> Result<(Response, Option<bool>), &'static str> {
-        // No address is left that reads or changes anything.
-        self.with_app(
-            Effect::Read,
-            None,
-            move |app| app.handle(&request),
-            |_| false,
-        )
-        .await
-    }
-
-    /// Runs one action, with the same care for Sync as a route.
+    /// Runs one action, with the care for Sync that its effect asks.
     pub async fn call(&self, call: Call) -> Result<(Reply, Option<bool>), &'static str> {
         if matches!(call.action.as_str(), "syncAccount" | "syncStatus" | "sync") {
             return Ok((self.sync_call(call).await, None));

@@ -1,5 +1,5 @@
-//! The Tauri shell (E01): one `api_request` command that forwards a request to the Rust
-//! core's `handle()`, plus the window that loads the static SPA.
+//! The Tauri shell (E01): one `call` command that runs an action of the Rust core, plus the
+//! window that loads the static SPA.
 //!
 //! Prevents an additional console window on Windows in release, DO NOT REMOVE.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -21,7 +21,7 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 use wobble_core::actions::{Call, Reply};
-use wobble_core::handle::{App, Request, Response};
+use wobble_core::handle::App;
 
 struct WindowRestoration {
     applied: AtomicBool,
@@ -47,31 +47,8 @@ fn apply_window_restoration(window: &tauri::WebviewWindow, preference: Option<bo
     }
 }
 
-/// Keep blocking SQLite work off both the UI thread and async executor.
-#[tauri::command(async)]
-async fn api_request(
-    window: tauri::WebviewWindow,
-    method: String,
-    path: String,
-    query: String,
-    headers: Vec<(String, String)>,
-    body: Option<String>,
-) -> Result<Response, &'static str> {
-    let request = Request {
-        method,
-        path,
-        query,
-        headers,
-        body,
-    };
-
-    let desktop = window.state::<Arc<Desktop>>().inner().clone();
-    let (response, preference) = desktop.dispatch(request).await?;
-    apply_window_restoration(&window, preference);
-    Ok(response)
-}
-
-/// One action from the list in the core.
+/// One action from the list in the core. Its blocking SQLite work stays off both the UI thread and
+/// the async executor.
 #[tauri::command(async)]
 async fn call(window: tauri::WebviewWindow, request: Call) -> Result<Reply, &'static str> {
     let desktop = window.state::<Arc<Desktop>>().inner().clone();
@@ -388,7 +365,6 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            api_request,
             call,
             initialize_native_locale,
             exit_app,

@@ -29,22 +29,22 @@ fn snapshot(hidden: &[&str]) -> Value {
 /// The saved views and the Worksite as a device shows them.
 fn shown(peer: &Peer) -> Value {
     json!([
-        peer.call("GET", "/api/views", None)["views"],
-        peer.call("GET", "/api/worksite", None)["worksite"],
+        peer.call("listViews", "", None)["views"],
+        peer.call("activeWorksite", "", None)["worksite"],
     ])
 }
 
 fn save_view(peer: &Peer, name: &str) -> String {
     let body = json!({ "name": name, "snapshot": snapshot(&[]) });
-    let saved = peer.call("POST", "/api/views", Some(body));
-    format!("/api/views/{}", saved["view"]["id"].as_str().unwrap())
+    let saved = peer.call("createView", "", Some(body));
+    saved["view"]["id"].as_str().unwrap().to_owned()
 }
 
 /// Makes one edit on A, and checks that B gets it as one envelope and sends nothing back.
-fn reaches_b_once(a: &Peer, b: &Peer, method: &str, path: &str, body: Option<Value>) {
-    let what = format!("{method} {path} {body:?}");
+fn reaches_b_once(a: &Peer, b: &Peer, action: &str, id: &str, body: Option<Value>) {
+    let what = format!("{action} {id} {body:?}");
     let before = shown(a);
-    a.call(method, path, body);
+    a.call(action, id, body);
     assert_ne!(shown(a), before, "{what} changed nothing");
 
     let sent = a.drain();
@@ -58,34 +58,34 @@ fn reaches_b_once(a: &Peer, b: &Peer, method: &str, path: &str, body: Option<Val
 fn every_change_to_a_view_or_the_worksite_reaches_the_other_device_in_one_envelope() {
     let (a, b) = pair_after(|_| {});
     let edit =
-        |method: &str, path: &str, body: Option<Value>| reaches_b_once(&a, &b, method, path, body);
+        |action: &str, id: &str, body: Option<Value>| reaches_b_once(&a, &b, action, id, body);
 
     let body = json!({ "name": "Mornings", "snapshot": snapshot(&[]) });
-    edit("POST", "/api/views", Some(body));
+    edit("createView", "", Some(body));
     let id = shown(&a)[0][0]["id"].as_str().unwrap().to_owned();
-    let view = format!("/api/views/{id}");
-    edit("PUT", &view, Some(json!({ "name": "Evenings" })));
+    let view = id;
+    edit("changeView", &view, Some(json!({ "name": "Evenings" })));
     edit(
-        "PUT",
+        "changeView",
         &view,
         Some(json!({ "snapshot": snapshot(&["email"]) })),
     );
     let both = json!({ "name": "Nights", "snapshot": snapshot(&["phone"]) });
-    edit("PUT", &view, Some(both));
-    edit("DELETE", &view, None);
+    edit("changeView", &view, Some(both));
+    edit("deleteView", &view, None);
 
     edit(
-        "PUT",
-        "/api/worksite",
+        "changeWorksite",
+        "",
         Some(json!({ "name": "Example Works" })),
     );
-    edit("PUT", "/api/worksite", Some(json!({ "committeeGoal": 12 })));
+    edit("changeWorksite", "", Some(json!({ "committeeGoal": 12 })));
     let both = json!({ "name": "Example Depot", "committeeGoal": 20 });
-    edit("PUT", "/api/worksite", Some(both));
+    edit("changeWorksite", "", Some(both));
 
     a.call(
-        "PUT",
-        "/api/worksite",
+        "changeWorksite",
+        "",
         Some(json!({ "name": "Example Depot" })),
     );
     assert_eq!(a.drain().len(), 0, "the name it already has");
@@ -96,15 +96,15 @@ fn two_devices_that_change_different_parts_offline_both_keep_their_change() {
     for b_first in [false, true] {
         let mut view = String::new();
         let (a, b) = pair_after(|a| view = save_view(a, "Mornings"));
-        a.call("PUT", &view, Some(json!({ "name": "Evenings" })));
+        a.call("changeView", &view, Some(json!({ "name": "Evenings" })));
         a.call(
-            "PUT",
-            "/api/worksite",
+            "changeWorksite",
+            "",
             Some(json!({ "name": "Example Works" })),
         );
         let changed = json!({ "snapshot": snapshot(&["email"]) });
-        b.call("PUT", &view, Some(changed));
-        b.call("PUT", "/api/worksite", Some(json!({ "committeeGoal": 12 })));
+        b.call("changeView", &view, Some(changed));
+        b.call("changeWorksite", "", Some(json!({ "committeeGoal": 12 })));
 
         if b_first {
             let (from_a, from_b) = (a.drain(), b.drain());
@@ -140,19 +140,23 @@ fn a_change_that_cannot_be_sent_is_not_saved() {
         .unwrap();
 
     let new = json!({ "name": "Nights", "snapshot": snapshot(&[]) });
-    for (method, path, body) in [
-        ("POST", "/api/views", Some(new)),
-        ("PUT", view.as_str(), Some(json!({ "name": "Evenings" }))),
-        ("DELETE", view.as_str(), None),
+    for (action, id, body) in [
+        ("createView", "", Some(new)),
         (
-            "PUT",
-            "/api/worksite",
+            "changeView",
+            view.as_str(),
+            Some(json!({ "name": "Evenings" })),
+        ),
+        ("deleteView", view.as_str(), None),
+        (
+            "changeWorksite",
+            "",
             Some(json!({ "name": "Example Works", "committeeGoal": 12 })),
         ),
     ] {
-        let response = dispatch(&a.db, &request(method, path, &a.ws, body), &RandomId);
-        assert_eq!(response.status, 500, "{method} {path}");
-        assert_eq!(shown(&a), before, "{method} {path}");
-        assert_eq!(a.drain().len(), 0, "{method} {path}");
+        let response = dispatch(&a.db, &request(action, id, &a.ws, body), &RandomId);
+        assert_eq!(response.status, 500, "{action} {id}");
+        assert_eq!(shown(&a), before, "{action} {id}");
+        assert_eq!(a.drain().len(), 0, "{action} {id}");
     }
 }

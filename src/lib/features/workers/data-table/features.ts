@@ -13,7 +13,7 @@ import {
 	tableFeatures
 } from '@tanstack/svelte-table';
 import type { WorkerEdits } from '../worker-edits.ts';
-import type { EditNumber } from '#lib/client/request-json.ts';
+import type { EditNumber } from '#lib/client/call.ts';
 import type { WorkerAttributeValue } from '#lib/domain-vocabulary.ts';
 import type { WorkersSelection } from './selection/selection.svelte.ts';
 

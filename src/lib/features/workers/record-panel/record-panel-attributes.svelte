@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The record panel's ordinary Attributes: one row per configured Attribute, in
 	 * configured order, each reading and edited where it is shown. Single-Select holds

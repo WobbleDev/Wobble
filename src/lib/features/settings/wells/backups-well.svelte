@@ -11,7 +11,7 @@
 		pickRestorePath,
 		restoreBackup
 	} from '#lib/client/data-api.ts';
-	import { isTauriTransport } from '#lib/client/transport.ts';
+	import { isDesktopApp } from '#lib/client/call.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -94,7 +94,7 @@
 	title={m.settings_backups_title()}
 	description={m.settings_backups_description()}
 >
-	{#if isTauriTransport()}
+	{#if isDesktopApp()}
 		<SettingsRow
 			id="bak-export"
 			title={m.settings_export_title()}
@@ -187,7 +187,7 @@
 		title={m.settings_restore_title()}
 		description={m.settings_restore_description()}
 	>
-		{#if isTauriTransport()}
+		{#if isDesktopApp()}
 			<Button
 				type="button"
 				variant="outline"

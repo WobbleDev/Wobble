@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	/**
 	 * The permanent record panel: a glass rail beside the Workers table. It owns

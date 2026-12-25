@@ -4,31 +4,30 @@
 use serde_json::{json, Value};
 
 use wobble_core::actions::fixtures::dispatch;
-use wobble_core::handle::Response;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::id::RandomId;
 
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, patch, record, Fixture};
 
-fn post(peer: &Peer, path: &str, body: Value) -> Response {
-    let request = request("POST", path, &peer.ws, Some(body));
+fn post(peer: &Peer, action: &str, body: Value) -> Response {
+    let request = request(action, "", &peer.ws, Some(body));
     dispatch(&peer.db, &request, &RandomId)
 }
 
 fn batch(peer: &Peer, patches: &[Value]) -> Response {
-    post(peer, "/api/workers/batch", json!({ "patches": patches }))
+    post(peer, "changeWorkers", json!({ "patches": patches }))
 }
 
 /// Saves a bulk change and answers the edit's number.
 fn saved(peer: &Peer, patches: &[Value]) -> u64 {
     let response = batch(peer, patches);
     assert_eq!(response.status, 200, "{}", response.body);
-    let number = response.headers.iter().find(|(n, _)| n == "x-wobble-edit");
-    number.expect("the edit's number").1.parse().unwrap()
+    response.edit.expect("the edit's number")
 }
 
 fn undone(peer: &Peer, edit: u64) -> Value {
-    let response = post(peer, "/api/undo", json!({ "edit": edit }));
+    let response = post(peer, "undo", json!({ "edit": edit }));
     assert_eq!(response.status, 200, "{}", response.body);
     response.body
 }
@@ -129,8 +128,8 @@ fn a_worker_who_can_only_be_half_restored_is_left_alone() {
     let edit = saved(&f.a, &each(&f, &change));
     // Tagalog leaves the Worksite.
     f.a.call(
-        "PUT",
-        "/api/languages",
+        "saveLanguages",
+        "",
         Some(json!([{ "id": french, "name": "French" }])),
     );
     exchange(&f.a, &f.b);
@@ -168,7 +167,7 @@ fn one_refused_entry_saves_and_sends_nothing() {
             assert_eq!(f.a.drain().len(), 0, "{bad}");
         }
     }
-    assert_eq!(post(&f.a, "/api/workers/batch", json!({})).status, 400);
+    assert_eq!(post(&f.a, "changeWorkers", json!({})).status, 400);
 }
 
 #[test]
@@ -185,7 +184,7 @@ fn a_bulk_delete_is_one_envelope() {
     let edit = saved(&f.a, &each(&f, &json!({ "delete": true })));
     one_envelope(&f, "delete");
     for peer in [&f.a, &f.b] {
-        let dataset = peer.call("GET", "/api/dataset", None);
+        let dataset = peer.call("loadDataset", "", None);
         assert_eq!(dataset["workers"], json!([]));
     }
 
@@ -228,11 +227,12 @@ fn undo_of_a_delete_restores_everything_on_both_devices() {
     let f = fixture();
     fill(&f);
     let before = shows(&f, &f.a);
-
-    let path = format!("/api/workers/{}", f.worker);
-    let response = dispatch(&f.a.db, &request("DELETE", &path, &f.a.ws, None), &RandomId);
-    let number = response.headers.iter().find(|(n, _)| n == "x-wobble-edit");
-    let edit = number.expect("the edit's number").1.parse().unwrap();
+    let response = dispatch(
+        &f.a.db,
+        &request("deleteWorker", &f.worker, &f.a.ws, None),
+        &RandomId,
+    );
+    let edit = response.edit.expect("the edit's number");
     one_envelope(&f, "delete");
     assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 0 }));
     one_envelope(&f, "undo of a delete");
@@ -284,11 +284,11 @@ fn a_worker_tied_to_one_who_cannot_be_restored_still_comes_back() {
         let edit = saved(&f.a, &patches);
         exchange(&f.a, &f.b);
         // The Agitation that only the other Worker held leaves the Worksite.
-        let mut left = f.b.call("GET", "/api/dataset", None)["agitations"].clone();
+        let mut left = f.b.call("loadDataset", "", None)["agitations"].clone();
         left.as_array_mut()
             .unwrap()
             .retain(|entry| entry["id"] != json!(breaks));
-        f.b.call("PUT", "/api/agitations", Some(left));
+        f.b.call("saveAgitations", "", Some(left));
         exchange(&f.a, &f.b);
 
         assert_eq!(undone(&f.a, edit), json!({ "restored": 1, "kept": 1 }));
@@ -297,7 +297,7 @@ fn a_worker_tied_to_one_who_cannot_be_restored_still_comes_back() {
             let back = record(peer, &f.worker);
             assert_eq!(back["assessment"], "Leader");
             assert_eq!(back["relationships"], json!([]));
-            let dataset = peer.call("GET", "/api/dataset", None);
+            let dataset = peer.call("loadDataset", "", None);
             assert_eq!(dataset["workers"].as_array().unwrap().len(), 1);
         }
     }

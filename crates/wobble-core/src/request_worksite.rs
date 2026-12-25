@@ -1,48 +1,13 @@
-//! Active Worksite for a request: reads the x-wobble-worksite header.
+//! The Active Worksite of a call: the one it names, or the first.
 
 use rusqlite::Connection;
 
 use crate::error::Result;
-use crate::handle::Request;
 use crate::schema::Worksite;
 use crate::worksite_persistence::{find_worksite, resolve_active_worksite};
 
-/// `activeWorksiteHeaderName`: the request header that names the Active Worksite.
-pub const ACTIVE_WORKSITE_HEADER_NAME: &str = "x-wobble-worksite";
-
-/// The request header that carries the app locale the organizer is writing in.
-pub const LOCALE_HEADER_NAME: &str = "x-wobble-locale";
-
-/// The app locale a request carries, "en" when it carries none. It selects the word lists a
-/// generated Short form uses; nothing is stored from it.
-pub fn request_locale(request: &Request) -> &str {
-    request
-        .headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(LOCALE_HEADER_NAME))
-        .map(|(_, value)| value.trim())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("en")
-}
-
-/// The Active Worksite a request names, read from its explicit header. A request
-/// with no header — or one naming a Worksite that is gone — falls back to the first
-/// Worksite, exactly as an absent or stale cookie used to. Header names are matched
-/// case-insensitively, as HTTP requires.
-pub fn resolve_request_worksite(conn: &Connection, request: &Request) -> Result<Option<Worksite>> {
-    let preferred = request
-        .headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(ACTIVE_WORKSITE_HEADER_NAME))
-        .map(|(_, value)| value.as_str());
-
-    let is_read =
-        request.method.eq_ignore_ascii_case("GET") || request.method.eq_ignore_ascii_case("HEAD");
-    resolve_named_worksite(conn, preferred, is_read)
-}
-
 /// The Active Worksite for a caller that named `preferred`, for a read or for a write.
-pub(crate) fn resolve_named_worksite(
+pub fn resolve_named_worksite(
     conn: &Connection,
     preferred: Option<&str>,
     is_read: bool,
@@ -73,74 +38,30 @@ mod tests {
         (db, id_source)
     }
 
-    fn request_with(headers: &[(&str, &str)]) -> Request {
-        Request {
-            method: "GET".to_owned(),
-            path: "/api/worksite".to_owned(),
-            query: String::new(),
-            headers: headers
-                .iter()
-                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-                .collect(),
-            body: None,
-        }
+    fn read(db: &crate::db::Db, preferred: Option<&str>) -> Option<Worksite> {
+        resolve_named_worksite(db.conn(), preferred, true).unwrap()
     }
 
     #[test]
-    fn the_locale_header_is_read_case_insensitively_and_defaults_to_english() {
-        assert_eq!(request_locale(&request_with(&[])), "en");
-        assert_eq!(
-            request_locale(&request_with(&[("X-Wobble-Locale", "")])),
-            "en"
-        );
-        assert_eq!(
-            request_locale(&request_with(&[("x-wobble-locale", "  ")])),
-            "en"
-        );
-        assert_eq!(
-            request_locale(&request_with(&[("X-Wobble-Locale", " es-419 ")])),
-            "es-419"
-        );
-    }
-
-    #[test]
-    fn an_absent_empty_or_unknown_header_falls_back_to_the_first_worksite() {
+    fn an_absent_empty_or_unknown_name_falls_back_to_the_first_worksite() {
         let (db, _ids) = seeded();
         let first = list_worksites(db.conn()).unwrap().remove(0);
 
-        for headers in [
-            vec![],
-            vec![(ACTIVE_WORKSITE_HEADER_NAME, "")],
-            vec![(ACTIVE_WORKSITE_HEADER_NAME, "unknown-id")],
-        ] {
-            assert_eq!(
-                resolve_request_worksite(db.conn(), &request_with(&headers)).unwrap(),
-                Some(first.clone())
-            );
+        for preferred in [None, Some(""), Some("unknown-id")] {
+            assert_eq!(read(&db, preferred), Some(first.clone()));
+        }
+        for unnamed in [None, Some("")] {
+            let written = resolve_named_worksite(db.conn(), unnamed, false).unwrap();
+            assert_eq!(written, Some(first.clone()));
         }
     }
 
     #[test]
-    fn a_named_header_selects_that_worksite_and_matches_case_insensitively() {
+    fn a_name_selects_that_worksite() {
         let (db, ids) = seeded();
         let second = create_worksite(db.conn(), &ids).unwrap();
 
-        assert_eq!(
-            resolve_request_worksite(
-                db.conn(),
-                &request_with(&[(ACTIVE_WORKSITE_HEADER_NAME, &second.id)])
-            )
-            .unwrap(),
-            Some(second.clone())
-        );
-        assert_eq!(
-            resolve_request_worksite(
-                db.conn(),
-                &request_with(&[("X-Wobble-Worksite", &second.id)])
-            )
-            .unwrap(),
-            Some(second)
-        );
+        assert_eq!(read(&db, Some(&second.id)), Some(second));
     }
 
     #[test]
@@ -150,9 +71,10 @@ mod tests {
         crate::worksite_persistence::delete_worksite(db.conn(), &second.id).unwrap();
         let survivors = list_worksites(db.conn()).unwrap();
 
-        let mut request = request_with(&[(ACTIVE_WORKSITE_HEADER_NAME, &second.id)]);
-        request.method = "DELETE".to_owned();
-        assert_eq!(resolve_request_worksite(db.conn(), &request).unwrap(), None);
+        assert_eq!(
+            resolve_named_worksite(db.conn(), Some(&second.id), false).unwrap(),
+            None
+        );
 
         let reply = crate::actions::call(
             &db,

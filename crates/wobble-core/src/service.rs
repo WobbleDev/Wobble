@@ -25,7 +25,7 @@ use crate::serialization::is_worker_attribute_values;
 use crate::worker_draft_persistence::rekey_new_worker_drafts;
 use crate::worker_persistence::insert_worker_record_with_attributes;
 
-/// The editable fields of one worker, as the create and update routes decode them.
+/// The editable fields of one worker, as the create and save actions read them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WorkerUpdate {

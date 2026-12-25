@@ -1,11 +1,11 @@
-//! Two installations sharing one synced Worksite, edited through the real request path.
+//! Two installations sharing one synced Worksite, edited through the real actions.
 
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use wobble_core::actions::fixtures::Request;
 use wobble_core::actions::{self, fixtures::dispatch, Call, Reply};
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Request;
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::sync::capture::{
     apply_remote_data_envelope_on_db, bootstrap_joined_worksite, capture_worksite_mutation,
@@ -16,18 +16,8 @@ use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::DeviceIdentity;
 use wobble_core::sync::SyncMode;
 
-pub fn request(method: &str, path: &str, worksite_id: &str, body: Option<Value>) -> Request {
-    let mut headers = vec![("x-wobble-worksite".to_owned(), worksite_id.to_owned())];
-    if body.is_some() {
-        headers.push(("content-type".to_owned(), "application/json".to_owned()));
-    }
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|b| b.to_string()),
-    }
+pub fn request(action: &str, id: &str, worksite_id: &str, body: Option<Value>) -> Request {
+    wobble_core::actions::fixtures::request(action, id, Some(worksite_id), body)
 }
 
 /// One installation holding the shared Worksite.
@@ -38,11 +28,11 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn call(&self, method: &str, path: &str, body: Option<Value>) -> Value {
-        let response = dispatch(&self.db, &request(method, path, &self.ws, body), &RandomId);
+    pub fn call(&self, action: &str, id: &str, body: Option<Value>) -> Value {
+        let response = dispatch(&self.db, &request(action, id, &self.ws, body), &RandomId);
         assert!(
             response.status < 300,
-            "{method} {path}: {} {}",
+            "{action} {id}: {} {}",
             response.status,
             response.body
         );
@@ -69,7 +59,7 @@ impl Peer {
     }
 
     pub fn add_worker(&self, name: &str) -> String {
-        self.call("POST", "/api/workers", Some(json!({ "name": name })))["worker"]["id"]
+        self.call("createWorker", "", Some(json!({ "name": name })))["worker"]["id"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -77,8 +67,8 @@ impl Peer {
 
     pub fn patch(&self, worker: &str, field: &str, value: Value) {
         self.call(
-            "PATCH",
-            &format!("/api/workers/{worker}"),
+            "editWorker",
+            worker,
             Some(json!({ "field": field, "value": value })),
         );
     }

@@ -19,7 +19,7 @@ pub fn has_unique_values<T: Eq + Hash>(values: &[T]) -> bool {
 }
 
 /// `parseStoredJson`: parses a stored JSON column, blaming the caller's message.
-/// The TS `{ cause }` is never observable in an HTTP response, so it is dropped.
+/// The TS `{ cause }` is never observable in a reply, so it is dropped.
 pub fn parse_stored_json(value: &str, error_message: &str) -> Result<Value> {
     serde_json::from_str(value).map_err(|_| Error::Message(error_message.to_owned()))
 }

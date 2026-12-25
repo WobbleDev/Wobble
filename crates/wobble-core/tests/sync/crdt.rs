@@ -397,7 +397,7 @@ fn c1_offline_edits_to_different_fields_both_survive() {
 fn c1_an_offline_edit_does_not_resurrect_a_deleted_worker() {
     let mut id = String::new();
     let (a, b) = pair_after(|a| id = a.add_worker("Ada"));
-    a.call("DELETE", &format!("/api/workers/{id}"), None);
+    a.call("deleteWorker", &id, None);
     b.patch(&id, "name", json!("Ada King"));
     exchange(&a, &b);
     assert_eq!(a.worker(&id, "name"), None);
@@ -408,8 +408,8 @@ fn c1_an_offline_edit_does_not_resurrect_a_deleted_worker() {
 /// holds "Pay". Returns that agitation's id and the pair.
 fn pair_with_a_suffixed_agitation() -> (Peer, Peer, String) {
     let (a, b) = pair();
-    a.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
-    b.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
+    a.call("addAgitation", "", Some(json!({ "text": "Pay" })));
+    b.call("addAgitation", "", Some(json!({ "text": "Pay" })));
     exchange(&a, &b);
     let suffixed =
         a.db.conn()
@@ -423,7 +423,7 @@ fn pair_with_a_suffixed_agitation() -> (Peer, Peer, String) {
 }
 
 fn agitations(peer: &Peer) -> Vec<Value> {
-    peer.call("GET", "/api/agitations", None)["agitations"]
+    peer.call("listAgitations", "", None)["agitations"]
         .as_array()
         .unwrap()
         .clone()
@@ -438,7 +438,7 @@ fn c1_saving_a_list_does_not_overwrite_a_rename_made_elsewhere() {
     }
     let mut mine = agitations(&a);
     mine.push(json!({ "id": "added-by-a", "text": "Hours" }));
-    a.call("PUT", "/api/agitations", Some(json!(mine)));
+    a.call("saveAgitations", "", Some(json!(mine)));
 
     let renamed: Vec<Value> = agitations(&b)
         .into_iter()
@@ -449,7 +449,7 @@ fn c1_saving_a_list_does_not_overwrite_a_rename_made_elsewhere() {
             entry
         })
         .collect();
-    b.call("PUT", "/api/agitations", Some(json!(renamed)));
+    b.call("saveAgitations", "", Some(json!(renamed)));
     exchange(&a, &b);
     for peer in [&a, &b] {
         assert_eq!(
@@ -464,8 +464,8 @@ fn c1_saving_a_list_does_not_overwrite_a_rename_made_elsewhere() {
 
 fn department(a: &Peer) {
     a.call(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([{
             "id": "dept", "name": "Department", "kind": "category",
             "options": [ { "id": "d1", "value": "Front" }, { "id": "d2", "value": "Back" } ]
@@ -481,13 +481,13 @@ fn c2_the_fast_path_remaps_an_answer_folded_here() {
         id = a.add_worker("Ada");
     });
     b.call(
-        "PATCH",
-        &format!("/api/workers/{id}"),
+        "editWorker",
+        &id,
         Some(json!({ "attributeId": "dept", "value": "d2" })),
     );
     a.call(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!([{
             "id": "dept", "name": "Department", "kind": "category",
             "options": [
@@ -794,24 +794,24 @@ fn receipt_must_cover_the_latest_edit() {
 fn concurrent_new_holder_follows_vocabulary_merge() {
     let (a, b) = pair_after(|p| {
         for label in ["First", "Second"] {
-            p.call("POST", "/api/agitations", Some(json!({"text":label})));
-            p.call("POST", "/api/languages", Some(json!({"name":label})));
+            p.call("addAgitation", "", Some(json!({"text":label})));
+            p.call("addLanguage", "", Some(json!({"name":label})));
         }
     });
     let mut ag = agitations(&a);
-    let mut lang = a.call("GET", "/api/languages", None)["languages"]
+    let mut lang = a.call("listLanguages", "", None)["languages"]
         .as_array()
         .unwrap()
         .clone();
     for items in [&mut ag, &mut lang] {
         items[0]["mergedInto"] = items[1]["id"].clone();
     }
-    a.call("PUT", "/api/agitations", Some(json!(&ag)));
-    a.call("PUT", "/api/languages", Some(json!(&lang)));
+    a.call("saveAgitations", "", Some(json!(&ag)));
+    a.call("saveLanguages", "", Some(json!(&lang)));
     let id = b.add_worker("Offline");
     b.call(
-        "PATCH",
-        &format!("/api/workers/{id}"),
+        "editWorker",
+        &id,
         Some(json!({
             "field":"agitations","action":"assign","value":{"id":ag[0]["id"]}
         })),

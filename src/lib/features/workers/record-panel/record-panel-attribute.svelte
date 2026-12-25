@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
 	 * One ordinary Attribute in the record panel: its label, the current reading, and

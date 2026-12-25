@@ -342,7 +342,7 @@ fn abbreviation_pair_problem(form: Option<&Value>, origin: Option<&Value>) -> Op
 
 /// One diagnosable hierarchy problem: a stable code for the client and a diagnostic
 /// message naming the answers involved. Shape problems that are not about hierarchy stay
-/// `None`, so the routes keep their generic validation refusal for those.
+/// `None`, so actions keep their generic validation refusal for those.
 pub struct AttributeHierarchyDiagnosis {
     pub code: &'static str,
     pub message: String,

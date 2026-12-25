@@ -8,8 +8,8 @@ use crate::common::http::{request, NoIds};
 use crate::common::stored_rows;
 use serde_json::{json, Value};
 use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
 
 const JOB: &str = "job";
@@ -61,21 +61,21 @@ impl Fixture {
     fn new() -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(attributes()));
+        let configured = fixture.send("saveAttributes", "", Some(attributes()));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    fn send(&self, action: &str, id: &str, body: Option<Value>) -> Response {
         dispatch(
             &self.db,
-            &request(method, path, Some(&self.worksite), body),
+            &request(action, id, Some(&self.worksite), body),
             &self.ids,
         )
     }
@@ -84,8 +84,8 @@ impl Fixture {
         dispatch(
             &self.db,
             &request(
-                "POST",
-                "/api/configuration/preview",
+                "previewConfiguration",
+                "",
                 Some(&self.worksite),
                 Some(json!({
                     "attributes": definitions,
@@ -98,7 +98,7 @@ impl Fixture {
     }
 
     fn create_worker(&self, name: &str, job: Value) -> String {
-        let response = self.send("POST", "/api/workers", Some(worker_update(name, job, "")));
+        let response = self.send("createWorker", "", Some(worker_update(name, job, "")));
         assert_eq!(response.status, 201, "{:?}", response.body);
         response.body["worker"]["id"]
             .as_str()
@@ -108,8 +108,8 @@ impl Fixture {
 
     fn save_draft(&self, worker_id: &str, update: Value, base: Value, note: &str) {
         let response = self.send(
-            "PUT",
-            &format!("/api/worker-drafts/{worker_id}"),
+            "saveDraft",
+            worker_id,
             Some(json!({
                 "update": update,
                 "pendingNote": { "text": note },
@@ -120,13 +120,13 @@ impl Fixture {
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("GET", &format!("/api/worker-drafts/{worker_id}"), None);
+        let response = self.send("readDraft", worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -256,8 +256,8 @@ fn the_saved_value_and_both_draft_surfaces_follow_the_survivor() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(
             merged_attributes(),
             base,
@@ -305,8 +305,8 @@ fn a_merge_resolution_must_keep_the_chosen_survivor() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(
             merged_attributes(),
             base,
@@ -337,8 +337,8 @@ fn an_incomplete_merge_plan_is_refused_without_writing() {
     let base = preview.body["base"].as_str().expect("a preview base");
     let before = stored_rows(fixture.db.conn());
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(merged_attributes(), base, resolutions(&[(&alex, None)]))),
     );
     assert_eq!(refused.status, 409, "{:?}", refused.body);
@@ -356,15 +356,15 @@ fn a_stale_merge_preview_is_refused_before_any_write() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let updated = fixture.send(
-        "PUT",
-        &format!("/api/workers/{alex}"),
+        "saveWorker",
+        &alex,
         Some(worker_update("Alex", json!([STOCKER]), "")),
     );
     assert_eq!(updated.status, 200, "{:?}", updated.body);
 
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(
             merged_attributes(),
             base,
@@ -387,8 +387,8 @@ fn a_worker_holding_both_folded_answers_ends_with_the_survivor_once() {
     let preview = fixture.preview(merged_attributes());
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveConfiguration",
+        "",
         Some(fixture.save_body(merged_attributes(), base, resolutions(&[(&alex, None)]))),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);

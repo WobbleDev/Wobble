@@ -64,7 +64,7 @@ describe('restore review', () => {
 	it('separates a failed-operation recovery receipt from successful restoration', async () => {
 		const events = host();
 		events.restore.mockRejectedValue(
-			new ApiError(500, 'Restore failed', 'restore_failed', {
+			new ApiError('Restore failed', 'restore_failed', {
 				recoveryPath: '/owned/verified-recovery.sqlite'
 			})
 		);

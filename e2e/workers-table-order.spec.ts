@@ -566,7 +566,7 @@ const preview = (...args: string[]) =>
 		timeout: 120_000
 	});
 
-test('a request the core has no route for fails the test that made it', async ({ page }) => {
+test('an action the core does not have fails the test that made it', async ({ page }) => {
 	test.fail();
 	await page.goto('/workers');
 	await callInPage(page, 'noSuchAction');
@@ -582,7 +582,7 @@ test.describe('npm run preview:scenario', () => {
 			reached.push(request.url ?? '');
 			response.end();
 		});
-		// 4173 is where vite.config.ts proxies `/api`. If a running dev shim holds it, the
+		// 4173 is where vite.config.ts proxies `/call`. If a running dev shim holds it, the
 		// stand-in takes another port.
 		const port = await listen(other, 4173).catch(() => listen(other, 0));
 		const opened = await openScenario(scenario, { headless: true });

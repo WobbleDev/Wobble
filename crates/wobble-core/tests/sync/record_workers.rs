@@ -5,24 +5,20 @@
 use serde_json::{json, Value};
 
 use wobble_core::actions::fixtures::dispatch;
-use wobble_core::handle::Response;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::id::RandomId;
 
 use crate::peers::{exchange, request, Peer};
 use crate::record::{fixture, patch, record, Fixture};
 
-pub(crate) fn call(peer: &Peer, method: &str, path: &str, body: Option<Value>) -> Response {
-    let response = dispatch(&peer.db, &request(method, path, &peer.ws, body), &RandomId);
-    assert!(response.status < 300, "{path}: {}", response.body);
+pub(crate) fn call(peer: &Peer, action: &str, id: &str, body: Option<Value>) -> Response {
+    let response = dispatch(&peer.db, &request(action, id, &peer.ws, body), &RandomId);
+    assert!(response.status < 300, "{action} {id}: {}", response.body);
     response
 }
 
 pub(crate) fn number(response: &Response) -> u64 {
-    let found = response
-        .headers
-        .iter()
-        .find(|(name, _)| name == "x-wobble-edit");
-    found.expect("an edit number").1.parse().unwrap()
+    response.edit.expect("an edit number")
 }
 
 /// Adds a Worker with these answers, and answers their id and the edit's number.
@@ -31,7 +27,7 @@ fn create(peer: &Peer, name: &str, answers: Value) -> (String, u64) {
         "name": name, "email": "", "phone": "", "assessment": "Unassessed",
         "attributes": answers, "agitations": [], "languages": [], "relationships": [], "notes": [],
     });
-    let response = call(peer, "POST", "/api/workers", Some(body));
+    let response = call(peer, "createWorker", "", Some(body));
     let id = response.body["worker"]["id"].as_str().unwrap().to_owned();
     (id, number(&response))
 }
@@ -41,12 +37,11 @@ fn unanswered() -> Value {
 }
 
 fn delete(peer: &Peer, worker: &str) -> u64 {
-    let path = format!("/api/workers/{worker}");
-    number(&call(peer, "DELETE", &path, None))
+    number(&call(peer, "deleteWorker", worker, None))
 }
 
 pub(crate) fn undo(peer: &Peer, edit: u64) -> Value {
-    call(peer, "POST", "/api/undo", Some(json!({ "edit": edit }))).body
+    call(peer, "undo", "", Some(json!({ "edit": edit }))).body
 }
 
 pub(crate) fn restored() -> Value {
@@ -58,7 +53,7 @@ pub(crate) fn kept() -> Value {
 }
 
 fn names(peer: &Peer) -> Vec<String> {
-    let dataset = peer.call("GET", "/api/dataset", None);
+    let dataset = peer.call("loadDataset", "", None);
     let workers = dataset["workers"].as_array().unwrap().iter();
     let mut names: Vec<String> = workers
         .map(|worker| worker["name"].as_str().unwrap().to_owned())
@@ -99,8 +94,8 @@ fn a_new_a_deleted_and_an_imported_worker_each_reach_the_other_device_in_one_env
     let contacts = json!([{ "name": "Dee Example" }, { "name": "Eli Example" }]);
     call(
         &f.a,
-        "POST",
-        "/api/workers",
+        "importWorkers",
+        "",
         Some(json!({ "contacts": contacts })),
     );
     one_envelope(&f.a, &f.b, "an import");
@@ -139,7 +134,7 @@ fn a_change_to_someone_else_does_not_stop_the_undo_of_a_new_worker() {
     let (_, added) = create(&f.a, "Cam Example", answers);
     exchange(&f.a, &f.b);
 
-    f.b.call("POST", "/api/agitations", Some(json!({ "text": "Heat" })));
+    f.b.call("addAgitation", "", Some(json!({ "text": "Heat" })));
     f.b.add_worker("Dee Example");
     exchange(&f.a, &f.b);
 
@@ -299,13 +294,13 @@ fn undo_of_an_added_agitation_merged_on_the_other_device_says_it_was_kept() {
     let f = fixture();
     let [pay, _] = &f.agitations;
     let body = json!({ "text": "Heat" });
-    let response = call(&f.a, "POST", "/api/agitations", Some(body));
+    let response = call(&f.a, "addAgitation", "", Some(body));
     let added = number(&response);
     let heat = response.body["agitation"]["id"].clone();
     exchange(&f.a, &f.b);
     f.b.call(
-        "PUT",
-        "/api/agitations",
+        "saveAgitations",
+        "",
         Some(json!([
             { "id": pay, "text": "Pay" },
             { "id": f.agitations[1], "text": "Breaks" },
@@ -325,12 +320,12 @@ fn undo_of_a_new_worker_is_refused_once_the_other_device_merged_someone_into_the
     let (ada, added) = create(&f.a, "Ada Example", unanswered());
     exchange(&f.a, &f.b);
     let pair = json!({ "survivorId": ada, "absorbedId": f.worker });
-    let preview = f.b.call("POST", "/api/worker-merge/preview", Some(pair));
+    let preview = f.b.call("previewMerge", "", Some(pair));
     let merge = json!({
         "survivorId": ada, "absorbedId": f.worker, "readSet": preview["readSet"],
         "decisions": { "scalars": {}, "attributes": {} },
     });
-    f.b.call("POST", "/api/worker-merge", Some(merge));
+    f.b.call("mergeWorkers", "", Some(merge));
     exchange(&f.a, &f.b);
 
     assert_eq!(undo(&f.a, added), kept());

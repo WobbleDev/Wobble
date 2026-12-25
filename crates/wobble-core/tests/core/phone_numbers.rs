@@ -6,8 +6,8 @@ use crate::common::{remove_database, temp_db_path};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use wobble_core::db::open_seeded_keyed;
-use wobble_core::handle::{App, Request, Response};
 use wobble_core::id::CounterId;
+use wobble_core::{actions::fixtures::Response, handle::App};
 
 /// One app on a scratch seeded database, with the id source that seeded it.
 struct Harness {
@@ -32,14 +32,8 @@ impl Harness {
         }
     }
 
-    fn handle(&self, method: &str, path: &str, body: Option<Value>) -> Response {
-        let request = Request {
-            method: method.to_owned(),
-            path: path.to_owned(),
-            query: String::new(),
-            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-            body: body.map(|body| serde_json::to_string(&body).expect("a JSON body")),
-        };
+    fn handle(&self, action: &str, id: &str, body: Option<Value>) -> Response {
+        let request = wobble_core::actions::fixtures::request(action, id, None, body);
         self.app
             .with_sync_db(|db| {
                 Ok(wobble_core::actions::fixtures::dispatch(
@@ -49,9 +43,9 @@ impl Harness {
             .expect("open db")
     }
 
-    /// Creates one Worker through the route and answers its minted id.
+    /// Creates one Worker through an action and answers its minted id.
     fn create_worker(&self, name: &str) -> String {
-        let created = self.handle("POST", "/api/workers", Some(json!({ "name": name })));
+        let created = self.handle("createWorker", "", Some(json!({ "name": name })));
         assert_eq!(created.status, 201, "{}", created.body);
         created.body["worker"]["id"]
             .as_str()
@@ -122,8 +116,8 @@ fn the_phone_patch_stores_ten_digits_formatted() {
     let worker_id = harness.create_worker("Ada");
 
     let response = harness.handle(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
+        "editWorker",
+        &worker_id,
         Some(json!({ "field": "phone", "value": "5550100100" })),
     );
 
@@ -145,8 +139,8 @@ fn the_phone_patch_accepts_each_separator_style_a_prefix_and_empty() {
         ("1-555-010-0100", "(555) 010-0100"),
     ] {
         let response = harness.handle(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
+            "editWorker",
+            &worker_id,
             Some(json!({ "field": "phone", "value": value })),
         );
         assert_eq!(response.status, 200, "{value}: {}", response.body);
@@ -155,8 +149,8 @@ fn the_phone_patch_accepts_each_separator_style_a_prefix_and_empty() {
     }
 
     let cleared = harness.handle(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
+        "editWorker",
+        &worker_id,
         Some(json!({ "field": "phone", "value": "   " })),
     );
     assert_eq!(cleared.status, 200, "{}", cleared.body);
@@ -170,8 +164,8 @@ fn the_phone_patch_refuses_an_incomplete_or_unusable_value_and_writes_nothing() 
     let worker_id = harness.create_worker("Ada");
 
     let saved = harness.handle(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
+        "editWorker",
+        &worker_id,
         Some(json!({ "field": "phone", "value": "5550100100" })),
     );
     assert_eq!(saved.status, 200, "{}", saved.body);
@@ -186,8 +180,8 @@ fn the_phone_patch_refuses_an_incomplete_or_unusable_value_and_writes_nothing() 
         "555-010-0100 x12",
     ] {
         let response = harness.handle(
-            "PATCH",
-            &format!("/api/workers/{worker_id}"),
+            "editWorker",
+            &worker_id,
             Some(json!({ "field": "phone", "value": value })),
         );
         assert_eq!(response.status, 400, "{value}: {}", response.body);
@@ -213,8 +207,8 @@ fn the_whole_record_update_formats_a_clean_number_and_keeps_any_other_value_verb
     let worker_id = harness.create_worker("Ada");
 
     let created = harness.handle(
-        "POST",
-        "/api/workers",
+        "createWorker",
+        "",
         Some(harness.update_body("Grace", "5550100100")),
     );
     assert_eq!(created.status, 201, "{}", created.body);
@@ -229,8 +223,8 @@ fn the_whole_record_update_formats_a_clean_number_and_keeps_any_other_value_verb
         ("   ", ""),
     ] {
         let response = harness.handle(
-            "PUT",
-            &format!("/api/workers/{worker_id}"),
+            "saveWorker",
+            &worker_id,
             Some(harness.update_body("Ada", value)),
         );
         assert_eq!(response.status, 200, "{value}: {}", response.body);
@@ -244,9 +238,9 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
     let harness = Harness::new("import");
 
     let imported = harness.handle(
-        "POST",
-        "/api/workers",
-        Some(json!([
+        "importWorkers",
+        "",
+        Some(json!({ "contacts": [
             { "name": "Ada Lovelace", "email": "ada@example.test", "phone": "5550100100" },
             { "name": "Grace Hopper", "phone": "+1 555 010 0101" },
             { "name": "Katherine Johnson", "phone": "555-0101" },
@@ -254,7 +248,7 @@ fn the_contact_import_stores_a_clean_number_formatted_and_anything_else_blank() 
             { "name": "Annie Easley", "phone": "   " },
             { "name": "Hedy Lamarr", "phone": "call 555-010-0100" },
             { "name": "Dorothy Vaughan" }
-        ])),
+        ] })),
     );
     assert_eq!(imported.status, 200, "{}", imported.body);
     assert_eq!(imported.body["imported"], json!(7));
@@ -300,35 +294,30 @@ fn undo_restores_a_previous_phone_that_predates_the_format() {
     let worker_id = harness.create_worker("Ada");
     // The whole-record update keeps any other value as it is.
     let old = harness.handle(
-        "PUT",
-        &format!("/api/workers/{worker_id}"),
+        "saveWorker",
+        &worker_id,
         Some(harness.update_body("Ada", "555-0100")),
     );
     assert_eq!(old.status, 200, "{}", old.body);
 
     let saved = harness.handle(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
+        "editWorker",
+        &worker_id,
         Some(json!({ "field": "phone", "value": "5550100100" })),
     );
     assert_eq!(saved.status, 200, "{}", saved.body);
 
     // The previous value was not a clean number: no patch can write it, and Undo puts it back.
     let refused = harness.handle(
-        "PATCH",
-        &format!("/api/workers/{worker_id}"),
+        "editWorker",
+        &worker_id,
         Some(json!({ "field": "phone", "value": "555-0100" })),
     );
     assert_eq!(refused.status, 400, "{}", refused.body);
     assert_eq!(refused.body["code"], json!("invalid_worker"));
 
-    let edit = saved
-        .headers
-        .iter()
-        .find(|(name, _)| name == "x-wobble-edit")
-        .and_then(|(_, id)| id.parse::<u64>().ok())
-        .expect("the saved edit's number");
-    let undone = harness.handle("POST", "/api/undo", Some(json!({ "edit": edit })));
+    let edit = saved.edit.expect("the saved edit's number");
+    let undone = harness.handle("undo", "", Some(json!({ "edit": edit })));
     assert_eq!(undone.status, 200, "{}", undone.body);
     assert_eq!(undone.body, json!({ "restored": 1, "kept": 0 }));
     assert_eq!(harness.stored_phone(&worker_id), "555-0100");

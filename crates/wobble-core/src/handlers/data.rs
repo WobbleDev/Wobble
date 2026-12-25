@@ -1,4 +1,4 @@
-//! The data-control routes: where the database file is, and erasing every Worksite while
+//! The data-control actions: where the database file is, and erasing every Worksite while
 //! keeping the settings and the schema. Restore runs through the database lifecycle owner in
 //! `handle.rs`.
 

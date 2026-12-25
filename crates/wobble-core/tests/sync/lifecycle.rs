@@ -9,7 +9,6 @@ use serde_json::{json, Value};
 
 use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, open_seeded_keyed, open_seeded_legacy_fixture, Db};
-use wobble_core::handle::{App, Request};
 use wobble_core::id::{CounterId, RandomId};
 use wobble_core::key::{copy_db_keyed, open_keyed_readonly, settle_to_single_file, Secret};
 use wobble_core::open_database::OpenDatabase;
@@ -22,6 +21,7 @@ use wobble_core::sync::crdt::WorksiteCrdt;
 use wobble_core::sync::crypto::{DeviceIdentity, EpochKey, KeyRotationEnvelope, MemberRegistry};
 use wobble_core::sync::lifecycle::worksite_sync_status;
 use wobble_core::sync::{LifecycleState, SyncMode};
+use wobble_core::{actions::fixtures::Request, handle::App};
 
 pub(crate) const PASS: &str = "passphrase-lifecycle-test";
 
@@ -78,25 +78,12 @@ pub(crate) fn secret() -> Secret {
 }
 
 pub(crate) fn request(
-    method: &str,
-    path: &str,
+    action: &str,
+    id: &str,
     worksite_id: Option<&str>,
     body: Option<Value>,
 ) -> Request {
-    let mut headers = Vec::new();
-    if let Some(id) = worksite_id {
-        headers.push(("x-wobble-worksite".to_owned(), id.to_owned()));
-    }
-    if body.is_some() {
-        headers.push(("content-type".to_owned(), "application/json".to_owned()));
-    }
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|b| b.to_string()),
-    }
+    wobble_core::actions::fixtures::request(action, id, worksite_id, body)
 }
 
 fn first_worksite_id(conn: &Connection) -> String {
@@ -193,8 +180,7 @@ fn synced_live(dir: &TempDir) -> (PathBuf, String) {
     let open_db = OpenDatabase::create(&live, secret()).unwrap();
     let ids = CounterId::new();
     let db = open_db.db().unwrap();
-    let ws = dispatch(db, &request("POST", "/api/worksite", None, None), &ids).body["worksite"]
-        ["id"]
+    let ws = dispatch(db, &request("createWorksite", "", None, None), &ids).body["worksite"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -333,8 +319,8 @@ fn b5_restored_backup_rehydrates_when_sync_is_enabled_again() {
         let created = dispatch(
             open_db.db().unwrap(),
             &request(
-                "POST",
-                "/api/workers",
+                "createWorker",
+                "",
                 Some(&ws),
                 Some(json!({ "name": "Rehydrate Canary" })),
             ),
@@ -699,8 +685,8 @@ fn c5_erase_leaves_no_secret_or_worker_bytes_in_the_live_files() {
     let created = dispatch(
         &db,
         &request(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(&ws),
             Some(json!({ "name": "ERASE_WORKER_CANARY_NAME" })),
         ),

@@ -65,12 +65,7 @@ fn counts_agree_with_each_worksites_workers() {
         for name in names {
             let response = dispatch(
                 &db,
-                &request_for(
-                    "POST",
-                    "/api/workers",
-                    worksite,
-                    Some(json!({ "name": name })),
-                ),
+                &request_for("createWorker", "", worksite, Some(json!({ "name": name }))),
                 &ids,
             );
             assert_eq!(response.status, 201);
@@ -108,11 +103,7 @@ fn load_dataset_answers_everything_in_the_named_worksite_or_the_first_when_it_is
     save("addLanguage", json!({ "name": "Welsh" }));
     save("addAgitation", json!({ "text": "Unpaid breaks" }));
     let body = Some(json!({ "name": "Ada Lovelace" }));
-    let added = dispatch(
-        &db,
-        &request_for("POST", "/api/workers", &second, body),
-        &ids,
-    );
+    let added = dispatch(&db, &request_for("createWorker", "", &second, body), &ids);
     assert_eq!(added.status, 201);
 
     let load = |id: &str| done(send(&db, &ids, "loadDataset", Some(id), Value::Null)).0;

@@ -155,7 +155,7 @@ pub fn unassign_agitation(conn: &Connection, worker_id: &str, agitation_id: &str
 }
 
 /// `createAgitation`: an already-listed text wins and keeps its stored spelling,
-/// otherwise a new row is minted. No trim here — the route trims.
+/// otherwise a new row is minted. No trim here — the action trims.
 pub fn create_agitation(
     conn: &Connection,
     worksite: &Worksite,

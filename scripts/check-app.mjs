@@ -44,7 +44,6 @@ import { connect } from 'node:net';
 import { cpus, homedir, release, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { calls } from '../e2e/calls.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const buildDir = join(root, 'build');
@@ -70,26 +69,14 @@ const log = (message) => process.stderr.write(`check:app: ${message}\n`);
 /* Everything below that starts with `runtime` runs in the web view, not here. */
 
 /** Wraps a check's `page` function with what it needs to drive the app. */
-function runtime(config, page, calls) {
-	/** The action of `e2e/calls.ts` that a request of the app's is. */
-	const nameOf = (method, path) =>
-		Object.keys(calls).find((name) =>
-			new RegExp(`^${calls[name].replace(':id', '[^/]+')}$`).test(`${method} ${path}`)
-		);
+function runtime(config, page) {
 	const nativeFetch = window.fetch.bind(window);
 	const requests = [];
 	// The app's calls to the core go through `fetch`, with the command's arguments as the body.
 	window.fetch = async (input, init) => {
 		const url = String(input instanceof Request ? input.url : input);
-		let name;
-		if (url.startsWith('ipc://localhost/api_request')) {
-			const { method, path } = JSON.parse(init.body);
-			name = nameOf(method, path);
-		} else if (url.startsWith('ipc://localhost/call')) {
-			name = JSON.parse(init.body).request.action;
-		} else {
-			return nativeFetch(input, init);
-		}
+		if (!url.startsWith('ipc://localhost/call')) return nativeFetch(input, init);
+		const name = JSON.parse(init.body).request.action;
 		const entry = { name, sent: performance.now(), replied: 0 };
 		requests.push(entry);
 		const response = await nativeFetch(input, init);
@@ -168,26 +155,10 @@ function runtime(config, page, calls) {
 	}
 	/** One action through the app's own command, which must succeed. */
 	async function api(name, input, worksite) {
-		const [method, path] = calls[name].split(' ');
-		if (path === '/call') {
-			const request = { action: name, input: input ?? null, worksite: worksite ?? null };
-			const reply = await invoke('call', { request });
-			if (!('value' in reply)) throw new Error(`${name} answered ${JSON.stringify(reply)}`);
-			return reply.value;
-		}
-		const headers = [['content-type', 'application/json']];
-		if (worksite) headers.push(['x-wobble-worksite', worksite]);
-		const reply = await invoke('api_request', {
-			method,
-			path,
-			query: '',
-			headers,
-			body: input === undefined ? null : JSON.stringify(input)
-		});
-		if (reply.status >= 300) {
-			throw new Error(`${name} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
-		}
-		return reply.body;
+		const request = { action: name, input: input ?? null, worksite: worksite ?? null };
+		const reply = await invoke('call', { request });
+		if (!('value' in reply)) throw new Error(`${name} answered ${JSON.stringify(reply)}`);
+		return reply.value;
 	}
 
 	const check = { api, click, firstFrame, frame, requests, requireVisible, sleep, waitFor };
@@ -324,7 +295,7 @@ function createApp(runDir, check, options) {
 			return reply(
 				200,
 				'text/javascript',
-				`(${runtime})(${JSON.stringify(current?.config ?? null)}, ${check.page}, ${JSON.stringify(calls)});`
+				`(${runtime})(${JSON.stringify(current?.config ?? null)}, ${check.page});`
 			);
 		}
 		if (pathname === '/__check/report' && request.method === 'POST') {

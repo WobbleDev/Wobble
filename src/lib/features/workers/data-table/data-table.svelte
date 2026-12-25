@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The Workers table grid itself: the table, its filter bar, and the record panel (a rail on
 	 * desktop, a sheet below it) opened from a row.

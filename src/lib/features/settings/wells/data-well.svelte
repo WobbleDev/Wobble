@@ -5,7 +5,7 @@
 	import { core } from '#lib/client/generated/core.ts';
 	import type { DataFileInfo } from '#lib/client/generated/DataFileInfo.ts';
 	import { dataErrorCopy, revealDataFile, type DataErrorCopy } from '#lib/client/data-api.ts';
-	import { isTauriTransport } from '#lib/client/transport.ts';
+	import { isDesktopApp } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -142,7 +142,7 @@
 				>
 					<CopyLabel copied={pathCopy.copied} label={m.settings_copy_path()} />
 				</Button>
-				{#if isTauriTransport()}
+				{#if isDesktopApp()}
 					<Button
 						type="button"
 						variant="outline"

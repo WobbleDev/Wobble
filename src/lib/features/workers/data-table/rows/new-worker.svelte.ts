@@ -4,7 +4,7 @@
  * flow — when the placeholder may open, what a refused or unrefreshed create does, and what is
  * reported after it.
  */
-import type { EditNumber } from '#lib/client/request-json.ts';
+import type { EditNumber } from '#lib/client/call.ts';
 import type { Worker, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
 
 /** What the placeholder reads from the grid and asks it to do. */

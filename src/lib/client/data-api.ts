@@ -1,7 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import { ApiError } from './api-error.ts';
 import { storeActiveWorksiteId } from './active-worksite-storage.ts';
-import { isRecord } from './api-decode.ts';
+import { isRecord } from './call.ts';
 import { core } from './generated/core.ts';
 
 /** What Settings shows for a data-control failure: the UI copy and the core's detail. */

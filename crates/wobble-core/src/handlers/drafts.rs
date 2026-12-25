@@ -191,8 +191,8 @@ mod tests {
         let configured = dispatch(
             &db,
             &request_for(
-                "PUT",
-                "/api/attributes",
+                "saveAttributes",
+                "",
                 &worksite,
                 Some(json!([{
                     "id": "attr-role",

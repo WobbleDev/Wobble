@@ -3,7 +3,7 @@ import type { DatasetReply } from '../src/lib/client/generated/DatasetReply.ts';
 import { wireWorkerAttributes } from './answer-wire.ts';
 import { call, isRead, nameOf, onCall, type CallName } from './calls.ts';
 
-/** The request header that names the Active Worksite (mirrors `#lib/client/request-json.ts`). */
+/** The request header that names a Worksite for a call that names none, on the dev shim. */
 export const activeWorksiteHeaderName = 'x-wobble-worksite';
 
 /** The request header that picks the dev shim's in-memory database (`ui` suite). */
@@ -177,7 +177,7 @@ export function observeWrites(page: Page): string[] {
 	return writes;
 }
 
-/** Saves a Worker draft, failing on anything but the 200 the draft route returns. */
+/** Saves a Worker draft, and fails unless it was stored. */
 export async function saveDraft(
 	request: APIRequestContext,
 	id: string,

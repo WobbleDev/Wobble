@@ -1,18 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { isTauriTransport, listen } = vi.hoisted(() => ({
-	isTauriTransport: vi.fn(() => false),
+const { isDesktopApp, listen } = vi.hoisted(() => ({
+	isDesktopApp: vi.fn(() => false),
 	listen: vi.fn()
 }));
 
-vi.mock('#lib/client/transport.ts', () => ({ isTauriTransport }));
+vi.mock('#lib/client/call.ts', async (original) => ({
+	...(await original()),
+	isDesktopApp
+}));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 import { listenForSync } from './sync-events.ts';
 
 afterEach(() => {
 	vi.clearAllMocks();
-	isTauriTransport.mockReturnValue(false);
+	isDesktopApp.mockReturnValue(false);
 	vi.unstubAllGlobals();
 });
 
@@ -38,7 +41,7 @@ describe('listenForSync', () => {
 	});
 
 	it('subscribes to native update and delivery events and cleans up both', async () => {
-		isTauriTransport.mockReturnValue(true);
+		isDesktopApp.mockReturnValue(true);
 		const handlers = new Map<string, (event: { payload: unknown }) => void>();
 		const stopUpdated = vi.fn();
 		const stopDelivery = vi.fn();
@@ -64,7 +67,7 @@ describe('listenForSync', () => {
 	});
 
 	it('stops the first native listener if subscribing to delivery fails', async () => {
-		isTauriTransport.mockReturnValue(true);
+		isDesktopApp.mockReturnValue(true);
 		const stopUpdated = vi.fn();
 		listen.mockResolvedValueOnce(stopUpdated).mockRejectedValueOnce(new Error('listener failed'));
 

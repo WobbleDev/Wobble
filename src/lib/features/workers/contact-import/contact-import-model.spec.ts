@@ -209,7 +209,7 @@ describe('the contact import', () => {
 		const importRows = vi
 			.fn()
 			.mockRejectedValueOnce(
-				new ApiError(409, 'Changed.', 'import_stale_vocabulary', {
+				new ApiError('Changed.', 'import_stale_vocabulary', {
 					code: 'import_stale_vocabulary'
 				})
 			)
@@ -245,7 +245,7 @@ describe('the contact import', () => {
 
 	it('invalidates a removed mapped Attribute choice and returns to Map columns', async () => {
 		const importRows = vi.fn().mockRejectedValueOnce(
-			new ApiError(409, 'Changed.', 'import_stale_vocabulary', {
+			new ApiError('Changed.', 'import_stale_vocabulary', {
 				code: 'import_stale_vocabulary'
 			})
 		);
@@ -547,7 +547,7 @@ describe('the contact import', () => {
 
 		it('blocks the commit when an answer was removed between review and commit, then asks again', async () => {
 			const importRows = vi.fn().mockRejectedValueOnce(
-				new ApiError(409, 'Changed.', 'import_stale_vocabulary', {
+				new ApiError('Changed.', 'import_stale_vocabulary', {
 					code: 'import_stale_vocabulary'
 				})
 			);

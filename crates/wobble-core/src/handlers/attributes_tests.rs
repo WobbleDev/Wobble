@@ -112,13 +112,13 @@ fn save_configuration(db: &Db, ids: &CounterId, departments: Value, shifts: Valu
     save_attributes_call(db, ids, None, configuration(departments, shifts))
 }
 
-/// Adds a Worker holding the given answer ids through the create route.
+/// Adds a Worker holding the given answer ids through `createWorker`.
 fn add_worker(db: &Db, ids: &CounterId, name: &str, department: &str, shifts: Value) {
     let response = dispatch(
         db,
         &request(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": name,
                 "email": "",
@@ -361,8 +361,8 @@ fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
     let created = dispatch(
         &db,
         &request(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": "Ann", "email": "", "phone": "", "assessment": "Unassessed",
                 "attributes": { "role": "r-central", "location": "l-central" },
@@ -376,8 +376,8 @@ fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
     let draft = dispatch(
         &db,
         &request(
-            "PUT",
-            "/api/worker-drafts/new",
+            "saveDraft",
+            "new",
             Some(json!({
                 "update": {
                     "name": "Draft Worker", "email": "", "phone": "", "assessment": "Unassessed",
@@ -418,7 +418,7 @@ fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
         ])
     );
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(dataset.status, 200, "{:?}", dataset.body);
     let worker = &dataset.body["workers"][0];
     assert_eq!(
@@ -426,7 +426,7 @@ fn hierarchy_saves_parents_and_preserves_ids_order_holders_and_drafts() {
         json!({ "role": "r-central", "location": "l-central" })
     );
 
-    let restored = dispatch(&db, &request("GET", "/api/worker-drafts/new", None), &ids);
+    let restored = dispatch(&db, &request("readDraft", "new", None), &ids);
     assert_eq!(
         restored.body["draft"]["update"]["attributes"],
         json!({ "role": "r-store-a", "location": "" })
@@ -449,8 +449,8 @@ fn a_direct_parent_selection_saves_the_parent_without_inventing_a_child() {
     let created = dispatch(
         &db,
         &request(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": "Casey", "email": "", "phone": "", "assessment": "Unassessed",
                 "attributes": { "role": "r-central", "location": "l-central" },
@@ -461,7 +461,7 @@ fn a_direct_parent_selection_saves_the_parent_without_inventing_a_child() {
     );
     assert_eq!(created.status, 201, "{:?}", created.body);
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     let worker = &dataset.body["workers"][0];
     assert_eq!(
         worker["attributes"],
@@ -496,8 +496,8 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
     let created = dispatch(
         &db,
         &request(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": "Dana", "email": "", "phone": "", "assessment": "Unassessed",
                 "attributes": { "role": "", "location": "l-store-a" }, "agitations": [], "languages": [], "relationships": [], "notes": []
@@ -507,7 +507,7 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
     );
     assert_eq!(created.status, 201, "{:?}", created.body);
     let _worker_id = created.body["worker"]["id"].as_str().unwrap().to_owned();
-    let before = dispatch(&db, &request("GET", "/api/dataset", None), &ids).body;
+    let before = dispatch(&db, &request("loadDataset", "", None), &ids).body;
 
     // Removing the parent and its child in one array Save is a branch removal the
     // legacy shape cannot prove, so it is refused and nothing moves.
@@ -516,7 +516,7 @@ fn a_legacy_save_cannot_remove_a_branch_that_still_has_children() {
     let refused = expect_failed(save_attributes_call(&db, &ids, None, without_branch));
     assert_eq!(refused.code, "configuration_answer_has_children");
     assert_eq!(
-        dispatch(&db, &request("GET", "/api/dataset", None), &ids).body,
+        dispatch(&db, &request("loadDataset", "", None), &ids).body,
         before
     );
 }
@@ -530,7 +530,7 @@ fn invalid_hierarchies_are_refused_through_the_request_boundary_without_writes()
         None,
         hierarchy_configuration(Value::Null),
     ));
-    let before = dispatch(&db, &request("GET", "/api/dataset", None), &ids).body;
+    let before = dispatch(&db, &request("loadDataset", "", None), &ids).body;
 
     let mut cross_attribute = hierarchy_configuration(Value::Null);
     cross_attribute[0]["options"][1]["parentId"] = json!("l-central");
@@ -584,7 +584,7 @@ fn invalid_hierarchies_are_refused_through_the_request_boundary_without_writes()
     for body in invalid {
         expect_failed(save_attributes_call(&db, &ids, None, body.clone()));
         assert_eq!(
-            dispatch(&db, &request("GET", "/api/dataset", None), &ids).body,
+            dispatch(&db, &request("loadDataset", "", None), &ids).body,
             before,
             "{body} changed the dataset"
         );

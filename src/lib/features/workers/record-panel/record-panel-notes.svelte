@@ -12,7 +12,7 @@
 	import RecordPanelNoteComposer from './record-panel-note-composer.svelte';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import type { Worker, WorkerNoteEdit, WorkerNoteInput } from '#lib/domain-vocabulary.ts';
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { fade, fly } from 'svelte/transition';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';

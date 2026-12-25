@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import type { EditNumber } from '#lib/client/request-json.ts';
+	import type { EditNumber } from '#lib/client/call.ts';
 	import type { Worker } from '#lib/domain-vocabulary.ts';
 	import DeleteConfirmDialog from '../data-table/bulk-actions/delete-confirm-dialog.svelte';
 	import { createDataTableActionState } from '../data-table/bulk-actions/action-state.svelte.ts';

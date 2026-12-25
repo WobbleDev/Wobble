@@ -17,14 +17,12 @@ struct Fixture {
 
 impl Fixture {
     /// A response's edit number, where it has one, is answered as `edit` in its body.
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-        let request = request_for(method, path, &self.worksite, body);
+    fn call(&self, action: &str, id: &str, body: Option<Value>) -> (u16, Value) {
+        let request = request_for(action, id, &self.worksite, body);
         let response = dispatch(&self.db, &request, &self.ids);
         let mut body = response.body;
-        for (name, value) in response.headers {
-            if name == "x-wobble-edit" {
-                body["edit"] = json!(value.parse::<u64>().unwrap());
-            }
+        if let Some(edit) = response.edit {
+            body["edit"] = json!(edit);
         }
         (response.status, body)
     }
@@ -50,13 +48,13 @@ impl Fixture {
             all.insert(id.to_owned(), attributes.get(id).cloned().unwrap_or(empty));
         }
         worker["attributes"] = Value::Object(all);
-        let (status, reply) = self.call("POST", "/api/workers", Some(worker));
+        let (status, reply) = self.call("createWorker", "", Some(worker));
         assert_eq!(status, 201, "{reply}");
         reply["worker"]["id"].as_str().unwrap().to_owned()
     }
 
     fn dataset(&self) -> Value {
-        self.call("GET", "/api/dataset", None).1
+        self.call("loadDataset", "", None).1
     }
 
     fn workers(&self) -> Vec<Value> {
@@ -71,8 +69,8 @@ impl Fixture {
 
     fn preview(&self, a: &str, b: &str) -> (u16, Value) {
         self.call(
-            "POST",
-            "/api/worker-merge/preview",
+            "previewMerge",
+            "",
             Some(json!({ "survivorId": a, "absorbedId": b })),
         )
     }
@@ -85,8 +83,8 @@ impl Fixture {
 
     fn merge_with(&self, a: &str, b: &str, read_set: &Value, decisions: Value) -> (u16, Value) {
         self.call(
-            "POST",
-            "/api/worker-merge",
+            "mergeWorkers",
+            "",
             Some(json!({
                 "survivorId": a, "absorbedId": b,
                 "readSet": read_set, "decisions": decisions
@@ -95,7 +93,7 @@ impl Fixture {
     }
 
     fn undo(&self, edit: &Value) -> (u16, Value) {
-        self.call("POST", "/api/undo", Some(json!({ "edit": edit })))
+        self.call("undo", "", Some(json!({ "edit": edit })))
     }
 }
 
@@ -141,16 +139,16 @@ fn fixture() -> Fixture {
             _ => {}
         }
     }
-    let (status, body) = fixture.call("PUT", "/api/attributes", Some(json!(attributes)));
+    let (status, body) = fixture.call("saveAttributes", "", Some(json!(attributes)));
     assert_eq!(status, 200, "{body}");
     for text in ["Pay", "Safety"] {
-        let (_, body) = fixture.call("POST", "/api/agitations", Some(json!({ "text": text })));
+        let (_, body) = fixture.call("addAgitation", "", Some(json!({ "text": text })));
         fixture
             .agitations
             .push(body["agitation"]["id"].as_str().unwrap().to_owned());
     }
     for name in ["English", "Spanish"] {
-        let (_, body) = fixture.call("POST", "/api/languages", Some(json!({ "name": name })));
+        let (_, body) = fixture.call("addLanguage", "", Some(json!({ "name": name })));
         fixture
             .languages
             .push(body["language"]["id"].as_str().unwrap().to_owned());
@@ -271,8 +269,8 @@ fn an_unresolved_draft_blocks_the_merge() {
         "relationships": [], "notes": []
     });
     let (status, _) = f.call(
-        "PUT",
-        &format!("/api/worker-drafts/{b}"),
+        "saveDraft",
+        &b,
         Some(json!({ "update": update, "pendingNote": { "text": "x" }, "base": null })),
     );
     assert_eq!(status, 200);
@@ -296,8 +294,8 @@ fn commit_refuses_when_the_read_set_changed_after_the_preview() {
         match change {
             0 => assert_eq!(
                 f.call(
-                    "PATCH",
-                    &format!("/api/workers/{a}"),
+                    "editWorker",
+                    &a,
                     Some(json!({"field":"email","value":"new@example.org"}))
                 )
                 .0,
@@ -305,21 +303,21 @@ fn commit_refuses_when_the_read_set_changed_after_the_preview() {
             ),
             1 => assert_eq!(
                 f.call(
-                    "PATCH",
-                    &format!("/api/workers/{c}"),
+                    "editWorker",
+                    &c,
                     Some(json!({"field":"name","value":"Cyrus"}))
                 )
                 .0,
                 200
             ),
             2 => {
-                f.call("POST", "/api/agitations", Some(json!({ "text": "New" })));
-                f.call("PATCH", &format!("/api/workers/{b}"), Some(json!({"field":"agitations","action":"unassign","value":{"id": f.agitations[1]}})));
+                f.call("addAgitation", "", Some(json!({ "text": "New" })));
+                f.call("editWorker", &b, Some(json!({"field":"agitations","action":"unassign","value":{"id": f.agitations[1]}})));
             }
             _ => {
                 f.call(
-                    "PATCH",
-                    &format!("/api/workers/{a}"),
+                    "editWorker",
+                    &a,
                     Some(json!({"field":"relationships","action":"add","value":{"id": b}})),
                 );
             }
@@ -361,23 +359,27 @@ fn workers_of_another_worksite_or_the_same_worker_are_not_found() {
     let (a, b, ..) = pair(&f);
     assert_eq!(f.preview(&a, &a).0, 404);
     assert_eq!(f.preview(&a, "nobody").0, 404);
-    let (_, second) = f.call("POST", "/api/worksite", None);
+    let (_, second) = f.call("createWorksite", "", None);
     let other = second["worksite"]["id"].as_str().unwrap().to_owned();
-    let request = |path, body| request_for("POST", path, &other, Some(body));
+    let request = |action, body| request_for(action, "", &other, Some(body));
     let preview = json!({ "survivorId": a, "absorbedId": b });
-    let there = request("/api/worker-merge/preview", preview.clone());
+    let there = request("previewMerge", preview.clone());
     assert_eq!(dispatch(&f.db, &there, &f.ids).status, 404);
 
     // Once that Worksite is gone neither call falls back to the first one, where the pair is.
     let read_set = f.preview(&a, &b).1["readSet"].clone();
-    let delete = request_for("DELETE", "/api/worksite", &other, None);
+    let delete = request_for("deleteWorksite", "", &other, None);
     assert_eq!(dispatch(&f.db, &delete, &f.ids).status, 200);
     let merge = json!({
         "survivorId": a, "absorbedId": b, "readSet": read_set, "decisions": NONE()
     });
-    for gone in [there, request("/api/worker-merge", merge)] {
+    for gone in [there, request("mergeWorkers", merge)] {
         let refused = dispatch(&f.db, &gone, &f.ids);
-        assert_eq!(refused.body["code"], "no_active_worksite", "{}", gone.path);
+        assert_eq!(
+            refused.body["code"], "no_active_worksite",
+            "{}",
+            gone.action
+        );
     }
     assert!(f.find(&b).is_some());
 }
@@ -390,8 +392,8 @@ fn undo_restores_the_exact_pre_image_and_survives_unrelated_edits() {
     let (_, done) = f.merge(&a, &b, NONE());
     // An unrelated Worker's own edit does not stop the Undo.
     f.call(
-        "PATCH",
-        &format!("/api/workers/{c}"),
+        "editWorker",
+        &c,
         Some(json!({"field":"name","value":"Cyrus"})),
     );
     assert_eq!(f.undo(&done["edit"]), restored());
@@ -423,7 +425,7 @@ fn a_change_to_the_kept_worker_stops_undo_and_leaves_the_data() {
     ] {
         let (a, b, c, _) = pair(&f);
         let (_, done) = f.merge(&a, &b, NONE());
-        let patch = |body: Value| f.call("PATCH", &format!("/api/workers/{a}"), Some(body));
+        let patch = |body: Value| f.call("editWorker", &a, Some(body));
         let (status, body) = match change {
             "a name" => patch(json!({"field":"name","value":"Edited"})),
             "an email" => patch(json!({"field":"email","value":"edited@example.org"})),
@@ -436,7 +438,7 @@ fn a_change_to_the_kept_worker_stops_undo_and_leaves_the_data() {
             "a relationship" => {
                 patch(json!({"field":"relationships","action":"remove","value":{"id": c}}))
             }
-            "a deleted neighbour" => f.call("DELETE", &format!("/api/workers/{c}"), None),
+            "a deleted neighbour" => f.call("deleteWorker", &c, None),
             _ => {
                 let update = json!({
                     "name": "Ana", "email": "", "phone": "", "assessment": "Unassessed",
@@ -444,8 +446,8 @@ fn a_change_to_the_kept_worker_stops_undo_and_leaves_the_data() {
                     "languages": [], "relationships": [], "notes": []
                 });
                 f.call(
-                    "PUT",
-                    &format!("/api/worker-drafts/{a}"),
+                    "saveDraft",
+                    &a,
                     Some(json!({ "update": update, "pendingNote": { "text": "x" }, "base": null })),
                 )
             }
@@ -494,7 +496,7 @@ fn a_new_worker_who_took_someone_over_cannot_be_undone_until_the_merge_is() {
             "attributes": attributes, "agitations": [], "languages": [],
             "relationships": [], "notes": []
         });
-        let (status, reply) = f.call("POST", "/api/workers", Some(body));
+        let (status, reply) = f.call("createWorker", "", Some(body));
         assert_eq!(status, 201, "{reply}");
         let id = reply["worker"]["id"].as_str().unwrap().to_owned();
         (id, reply["edit"].clone())
@@ -521,13 +523,13 @@ fn switching_worksites_keeps_the_undo_and_deleting_a_worksite_ends_it() {
     let f = fixture();
     let (a, b, ..) = pair(&f);
     let (_, done) = f.merge(&a, &b, NONE());
-    let (_, second) = f.call("POST", "/api/worksite", None);
+    let (_, second) = f.call("createWorksite", "", None);
     let other = second["worksite"]["id"].as_str().unwrap().to_owned();
-    f.call("PUT", "/api/worksite/active", Some(json!({ "id": other })));
+    f.call("chooseWorksite", "", Some(json!({ "id": other })));
     assert_eq!(f.undo(&done["edit"]), restored());
 
     let (_, done) = f.merge(&a, &b, NONE());
-    let request = request_for("DELETE", "/api/worksite", &other, None);
+    let request = request_for("deleteWorksite", "", &other, None);
     assert_eq!(dispatch(&f.db, &request, &f.ids).status, 200);
     assert_eq!(f.undo(&done["edit"]).1["code"], "undo_expired");
 }
