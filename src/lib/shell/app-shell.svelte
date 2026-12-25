@@ -57,6 +57,7 @@
 	import { routeTitle } from '#lib/i18n/route-copy.ts';
 	import { setEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import type { Snippet } from 'svelte';
+	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import type { WorksiteDataset } from '#lib/shared/app/worksite-dataset.ts';
 	import { activeWorksite } from '#lib/shell/active-worksite.ts';
 	import { setActiveWorksiteContext } from '#lib/shared/app/active-worksite.ts';
@@ -328,7 +329,7 @@
 			{#if chartBackdropShown && data.worksite}
 				<BullseyeBase
 					workers={data.workers}
-					attributes={data.attributes}
+					attributes={choiceAttributes(data.attributes)}
 					zoom={chartBackdrop.zoom}
 					entranceAnimationState={isOverview ? overviewEntranceAnimation.state : 'idle'}
 					entranceAnimationElapsed={overviewEntranceAnimation.elapsed}

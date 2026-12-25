@@ -1487,7 +1487,7 @@ mod hardening {
     fn deep_tree_is_iterative_and_bounded_and_uses_spanish_forms() {
         let doc = WorksiteCrdt::new().unwrap();
         doc.set_locale("es-419").unwrap();
-        doc.upsert_attribute("a", "Área", "select", 0).unwrap();
+        doc.upsert_attribute("a", "Área", "category", 0).unwrap();
         let tree = doc.doc.get_tree(ROOT_ANSWER_TREE);
         let mut parent = TreeParentId::Root;
         for i in 0..1024 {
@@ -1506,7 +1506,7 @@ mod hardening {
             .unwrap();
             parent = TreeParentId::Node(id);
         }
-        let state = canonicalize(&doc.extract_raw_state().unwrap());
+        let state = canonicalize(&doc.extract_raw_state().unwrap()).unwrap();
         let options = &state.attributes[0].options;
         assert_eq!(options.len(), 1024);
         assert_eq!(options[0].abbreviation.as_deref(), Some("Mant."));
@@ -1544,16 +1544,47 @@ mod hardening {
             (vec![copy(&edited), copy(&worker("dup"))], 1),
         ] {
             raw.workers[1].merged_as = copies;
-            assert_eq!(canonicalize(&raw).workers.len(), shown, "{raw:?}");
+            assert_eq!(canonicalize(&raw).unwrap().workers.len(), shown, "{raw:?}");
         }
+    }
+
+    fn raw_text_attribute(kind: &str) -> RawAttribute {
+        RawAttribute {
+            id: "nick".into(),
+            name: "Nickname".into(),
+            kind: kind.into(),
+            position: 0,
+            deleted: false,
+        }
+    }
+
+    #[test]
+    fn an_unknown_kind_is_an_error_and_a_text_has_no_answers() {
+        let doc = WorksiteCrdt::new().unwrap();
+        doc.upsert_attribute("nick", "Nickname", "category", 0)
+            .unwrap();
+        let answer = serde_json::from_value(serde_json::json!({ "id": "one", "value": "One" }));
+        doc.insert_attribute_answers("nick", &[answer.unwrap()])
+            .unwrap();
+        let mut raw = doc.extract_raw_state().unwrap();
+        assert_eq!(canonicalize(&raw).unwrap().attributes[0].options.len(), 1);
+        raw.attributes = vec![raw_text_attribute("text")];
+        assert!(canonicalize(&raw).unwrap().attributes[0].options.is_empty());
+        raw.attributes = vec![raw_text_attribute("later")];
+        assert_eq!(
+            canonicalize(&raw).unwrap_err().code(),
+            Some("sync_malformed_envelope")
+        );
     }
 
     #[test]
     fn worker_cycles_fold_and_deleted_targets_stay_deleted() {
         for size in [2, 3] {
             let mut raw = RawCrdtState::default();
+            raw.attributes.push(raw_text_attribute("text"));
             for n in 0..size {
                 let id = n.to_string();
+                let text = if n == 1 { r#""Filled""# } else { r#""""# };
                 raw.agitations.push(RawAgitation {
                     id: id.clone(),
                     text: id.clone(),
@@ -1573,7 +1604,7 @@ mod hardening {
                     deleted: false,
                     merged_into: Some(((n + 1) % size).to_string()),
                     merged_as: Vec::new(),
-                    attributes: Default::default(),
+                    attributes: [("nick".to_owned(), text.to_owned())].into(),
                     agitations: [id.clone()].into(),
                     languages: [id.clone()].into(),
                     notes: vec![RawWorkerNote {
@@ -1585,16 +1616,17 @@ mod hardening {
                     }],
                 });
             }
-            let state = canonicalize(&raw);
+            let state = canonicalize(&raw).unwrap();
             assert_eq!(state.workers.len(), 1);
             let w = &state.workers[0];
             assert_eq!(w.id, "0");
             assert_eq!(w.phone, "123");
+            assert_eq!(w.attributes["nick"], "Filled");
             assert_eq!(w.notes.as_array().unwrap().len(), size);
             assert_eq!(w.agitations.len(), size);
             assert_eq!(w.languages.len(), size);
             raw.workers[0].deleted = true;
-            assert!(canonicalize(&raw).workers.is_empty());
+            assert!(canonicalize(&raw).unwrap().workers.is_empty());
         }
     }
 }

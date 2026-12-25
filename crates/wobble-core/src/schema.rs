@@ -7,13 +7,14 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::id::IdSource;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 31;
+pub const CURRENT_SCHEMA_VERSION: i64 = 32;
 /// The versions this app upgrades from. v28 is the last version without the sync tables. v29
 /// and the two v30 layouts were experimental sync versions. Migrations from v12 through v27
 /// were squashed into the bootstrap, so databases at those versions are refused.
-/// Whoever raises `CURRENT_SCHEMA_VERSION` must add 31 here, which also brings it under the
+/// v31 is the last version without text Attributes.
+/// Whoever raises `CURRENT_SCHEMA_VERSION` must add 32 here, which also brings it under the
 /// pre-upgrade backup.
-const UPGRADABLE_SCHEMA_VERSIONS: [i64; 3] = [28, 29, 30];
+const UPGRADABLE_SCHEMA_VERSIONS: [i64; 4] = [28, 29, 30, 31];
 
 /// Whether an existing database at this version is upgraded in place. The upgrade entry point
 /// backs a file-backed database up before handing it to `apply_migrations`; adding a version
@@ -93,6 +94,20 @@ impl Worksite {
     }
 }
 
+/// Kept apart so that the v32 upgrade recreates the table with exactly this text. `kind` has no
+/// CHECK: `WorkerAttributeKind` is the one list of kinds, so a new one needs no rebuild.
+const ATTRIBUTES_DDL: &str = r#"
+CREATE TABLE worker_attributes (
+  id TEXT PRIMARY KEY NOT NULL,
+  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE,
+  kind TEXT NOT NULL,
+  options TEXT NOT NULL CHECK (json_valid(options)),
+  position INTEGER NOT NULL,
+  UNIQUE (worksite_id, name)
+);
+"#;
+
 const DDL: &str = r#"
 CREATE TABLE worksites (
   id TEXT PRIMARY KEY NOT NULL,
@@ -116,15 +131,6 @@ CREATE TABLE worker_relationships (
   PRIMARY KEY (worker_a_id, worker_b_id)
 );
 CREATE INDEX IF NOT EXISTS idx_worker_relationships_worker_b_id ON worker_relationships(worker_b_id, worker_a_id);
-CREATE TABLE worker_attributes (
-  id TEXT PRIMARY KEY NOT NULL,
-  worksite_id TEXT NOT NULL REFERENCES worksites(id) ON DELETE CASCADE,
-  name TEXT NOT NULL COLLATE NOCASE,
-  kind TEXT NOT NULL CHECK (kind IN ('category', 'tag')),
-  options TEXT NOT NULL CHECK (json_valid(options)),
-  position INTEGER NOT NULL,
-  UNIQUE (worksite_id, name)
-);
 CREATE TABLE worker_attribute_values (
   worker_id TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
   attribute_id TEXT NOT NULL REFERENCES worker_attributes(id) ON DELETE CASCADE,
@@ -237,6 +243,7 @@ fn record_migration(conn: &Connection, version: i64, name: &str) -> Result<()> {
 
 fn bootstrap(conn: &Connection) -> Result<()> {
     conn.execute_batch(DDL)?;
+    conn.execute_batch(ATTRIBUTES_DDL)?;
     conn.execute_batch(APP_SETTINGS_DDL)?;
     conn.execute_batch(DRAFT_DDL)?;
     conn.execute_batch(SAVED_VIEW_DDL)?;
@@ -255,7 +262,7 @@ struct Migration {
 }
 
 /// The upgrade steps, oldest first. A step runs only on a database older than its version.
-const MIGRATIONS: [Migration; 3] = [
+const MIGRATIONS: [Migration; 4] = [
     Migration {
         version: 29,
         name: "worksite-sync-tables",
@@ -278,7 +285,39 @@ const MIGRATIONS: [Migration; 3] = [
             Ok(())
         },
     },
+    Migration {
+        version: 32,
+        name: "text-attributes",
+        apply: |conn, _| {
+            allow_text_attributes(conn)?;
+            // An older build may have skipped newer changes and moved past them, so read the
+            // whole folder again. A change already applied does nothing.
+            conn.execute("UPDATE sync_worksite_state SET dropbox_cursor = NULL", [])?;
+            Ok(())
+        },
+    },
 ];
+
+/// SQLite can only drop a CHECK by recreating the table. Dropping it would cascade into the
+/// values, so both are set aside and put back.
+fn allow_text_attributes(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TEMP TABLE kept_attributes AS SELECT * FROM worker_attributes;
+         CREATE TEMP TABLE kept_values AS SELECT * FROM worker_attribute_values;
+         DELETE FROM worker_attribute_values;
+         DROP TABLE worker_attributes;",
+    )?;
+    conn.execute_batch(ATTRIBUTES_DDL)?;
+    conn.execute_batch(
+        "INSERT INTO worker_attributes (id, worksite_id, name, kind, options, position)
+           SELECT id, worksite_id, name, kind, options, position FROM kept_attributes;
+         INSERT INTO worker_attribute_values (worker_id, attribute_id, value)
+           SELECT worker_id, attribute_id, value FROM kept_values;
+         DROP TABLE temp.kept_attributes;
+         DROP TABLE temp.kept_values;",
+    )?;
+    Ok(())
+}
 
 /// Runs and records every step newer than `source`, all in one transaction.
 fn upgrade(conn: &Connection, source: i64, migrations: &[Migration]) -> Result<()> {
@@ -332,7 +371,7 @@ pub(crate) fn refuse_unsupported(conn: &Connection) -> Result<()> {
     Err(Error::coded(
         code,
         format!(
-            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29 and version 30 databases."
+            "Worker database schema version {version_text} is unsupported. This app supports schema version {CURRENT_SCHEMA_VERSION} and upgrades version 28, version 29, version 30 and version 31 databases."
         ),
     ))
 }

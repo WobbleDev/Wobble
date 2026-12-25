@@ -22,8 +22,9 @@ use crate::service::{
     WorkerUpdate, WorkerUpdateResult,
 };
 use crate::worker_request::{
-    normalize_worker_update, validate_agitation_ids, validate_attribute_value,
-    validate_language_ids, validate_non_empty_id, validate_note_text, validate_text_field,
+    normalize_worker_update, tidy_attribute_text, tidy_attribute_texts, validate_agitation_ids,
+    validate_attribute_value, validate_language_ids, validate_non_empty_id, validate_note_text,
+    validate_text_field,
 };
 
 const CONTACT_NAME_REQUIRED_MESSAGE: &str = "Contact name is required.";
@@ -268,10 +269,11 @@ pub(crate) fn create_worker(ctx: &Ctx, input: CreateWorker) -> Answer<Worker> {
     let worksite = ctx.active()?;
     let attributes = get_worker_attributes(ctx.db.conn(), &Some(worksite.clone()))?;
     let definition_values = attribute_definition_values(&attributes)?;
-    let attributes_value = match input.attributes {
+    let mut attributes_value = match input.attributes {
         Some(map) => Value::Object(map),
         None => default_attribute_values(&attributes),
     };
+    tidy_attribute_texts(&mut attributes_value, &attributes)?;
     let notes =
         serde_json::to_value(input.notes.unwrap_or_default()).map_err(crate::Error::from)?;
     let update = WorkerUpdate {
@@ -308,12 +310,14 @@ pub(crate) fn save_worker(ctx: &Ctx, input: SaveWorker) -> Answer<Worker> {
     let attributes = get_worker_attributes(ctx.db.conn(), &Some(worksite.clone()))?;
     let definition_values = attribute_definition_values(&attributes)?;
     let notes = serde_json::to_value(input.notes).map_err(crate::Error::from)?;
+    let mut attributes_value = Value::Object(input.attributes);
+    tidy_attribute_texts(&mut attributes_value, &attributes)?;
     let update = WorkerUpdate {
         name: input.name,
         email: input.email,
         phone: input.phone,
         assessment: input.assessment.as_str().to_owned(),
-        attributes: Value::Object(input.attributes),
+        attributes: attributes_value,
         agitations: input.agitations,
         languages: input.languages,
         relationships: input.relationships,
@@ -399,10 +403,11 @@ fn apply_change(
         }
         WorkerChange::Attribute {
             attribute_id,
-            value,
+            mut value,
         } => {
             let attributes = get_worker_attributes(conn, &Some(worksite.clone()))?;
             let definition_values = attribute_definition_values(&attributes)?;
+            tidy_attribute_text(&attribute_id, &mut value, &attributes)?;
             validate_attribute_value(&attribute_id, &value, &definition_values)
                 .map_err(|message| invalid_worker(&message))?;
             service::update_worker_attribute(

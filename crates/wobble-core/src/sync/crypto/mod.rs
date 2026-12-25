@@ -19,7 +19,8 @@ use zeroize::Zeroizing;
 use crate::error::{Error, Result};
 
 pub const ENVELOPE_FORMAT_VERSION: u8 = 2;
-pub const SYNC_SCHEMA_VERSION: u32 = 1;
+/// Version 2 added text Attributes. Version 1 is still read.
+pub const SYNC_SCHEMA_VERSION: u32 = 2;
 
 /// Whether only a later Wobble than this one can read data of `version`.
 pub(crate) fn is_newer(version: u32) -> bool {

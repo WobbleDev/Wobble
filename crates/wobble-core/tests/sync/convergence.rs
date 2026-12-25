@@ -1571,7 +1571,7 @@ fn benchmark_2000_workers_projection_and_snapshot() {
     // (b) Measure full canonicalization + SQLite commit latency across all 2,000 workers.
     let t_full_start = Instant::now();
     let raw = crdt_b.extract_raw_state().unwrap();
-    let canonical = canonicalize(&raw);
+    let canonical = canonicalize(&raw).unwrap();
     let tx = Transaction::new_unchecked(db_b.conn(), TransactionBehavior::Immediate).unwrap();
     project_to_sqlite(&tx, &ws, &canonical).unwrap();
     tx.commit().unwrap();

@@ -33,6 +33,8 @@ mod record_worksite;
 mod rotation;
 #[path = "sync/storage_operations.rs"]
 mod storage_operations;
+#[path = "sync/text.rs"]
+mod text;
 #[path = "sync/transport.rs"]
 mod transport;
 #[path = "sync/undo.rs"]

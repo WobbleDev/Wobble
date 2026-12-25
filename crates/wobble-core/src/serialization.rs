@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value};
 
 use crate::attribute_migration::StoredAnswer;
+use crate::attribute_migration::WorkerAttributeKind;
 use crate::domain::assessment::AssessmentOption;
 use crate::domain::worker_text::WorkerTextField;
 use crate::utils::has_unique_values;
@@ -138,16 +139,20 @@ pub fn is_worker_attribute_definition(value: &Value) -> bool {
         return false;
     }
 
-    if !matches!(
-        definition.get("kind").and_then(Value::as_str),
-        Some("category" | "tag")
-    ) {
+    let Some(kind) = definition
+        .get("kind")
+        .and_then(Value::as_str)
+        .and_then(WorkerAttributeKind::parse)
+    else {
         return false;
-    }
+    };
 
     let Some(options) = definition.get("options").and_then(Value::as_array) else {
         return false;
     };
+    if kind == WorkerAttributeKind::Text && !options.is_empty() {
+        return false;
+    }
     let Some(answers) = options
         .iter()
         .map(answer_fields)
@@ -547,6 +552,11 @@ impl AttributeRule {
     /// Whether this Attribute can store `assigned`.
     fn accepts(&self, assigned: &Value) -> bool {
         let kind = self.kind.as_str();
+
+        // Only the shape: a draft holds text as typed. Saves tidy it and Sync cuts it.
+        if kind == WorkerAttributeKind::Text.as_str() {
+            return assigned.is_string();
+        }
 
         // A Single-Select Attribute stores one id as a string. While one of its values is
         // Multi-Select it may also store a list of distinct ids, which is how it holds several

@@ -46,7 +46,7 @@ fn rename_state(ws_name: &str, workers: &[(&str, &str)]) -> WorksiteCrdt {
 }
 
 fn project(db: &Db, ws: &str, crdt: &WorksiteCrdt) {
-    let canonical = canonicalize(&crdt.extract_raw_state().unwrap());
+    let canonical = canonicalize(&crdt.extract_raw_state().unwrap()).unwrap();
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate).unwrap();
     project_to_sqlite(&tx, ws, &canonical).unwrap();
     tx.commit().unwrap();
@@ -137,7 +137,7 @@ fn b6_deleting_a_worker_spares_other_worksites_drafts() {
 #[test]
 fn b6_reserved_and_untrimmed_ids_are_never_projected() {
     let crdt = rename_state("W", &[("new", "A"), (" padded ", "B"), ("fine", "C")]);
-    let canonical = canonicalize(&crdt.extract_raw_state().unwrap());
+    let canonical = canonicalize(&crdt.extract_raw_state().unwrap()).unwrap();
     let ids: Vec<&str> = canonical.workers.iter().map(|w| w.id.as_str()).collect();
     assert_eq!(ids, ["fine"]);
 }
@@ -212,7 +212,7 @@ fn b6_joining_a_worksite_that_reuses_a_local_id_is_refused() {
 #[test]
 fn b6_a_worker_without_a_name_yet_is_not_projected() {
     let crdt = rename_state("W", &[("named", "A"), ("pending", "")]);
-    let canonical = canonicalize(&crdt.extract_raw_state().unwrap());
+    let canonical = canonicalize(&crdt.extract_raw_state().unwrap()).unwrap();
     let ids: Vec<&str> = canonical.workers.iter().map(|w| w.id.as_str()).collect();
     assert_eq!(ids, ["named"]);
 }
