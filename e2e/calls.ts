@@ -52,6 +52,7 @@ export const calls = {
 	resetSettings: 'DELETE /api/settings',
 	backUp: 'POST /api/backup',
 	readDataFile: 'GET /api/data-file',
+	readLogs: 'GET /api/logs',
 
 	bootStatus: 'POST /call',
 	createData: 'POST /call',

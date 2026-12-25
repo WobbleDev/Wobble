@@ -899,3 +899,28 @@ fn turning_sync_on_for_a_restored_copy_moves_its_records_to_a_new_worksite() {
     let names = "SELECT group_concat(name) FROM workers WHERE worksite_id=?1";
     assert_eq!(a.text(names, moved).as_deref(), Some("Ada Example"));
 }
+
+/// A window can still name a Worksite that is gone. Its Sync command must not reach another one.
+#[test]
+fn a_sync_command_for_a_missing_worksite_changes_no_other_worksite() {
+    let (a, _) = pair();
+    let disable = json!({"action":"disable"});
+
+    let gone = Peer {
+        ws: "gone".to_owned(),
+        ..a
+    };
+    let reply = gone.act("sync", disable.clone());
+    assert!(
+        matches!(&reply, Reply::Failed(failure) if failure.code == "sync_invalid"),
+        "{reply:?}"
+    );
+    let command = serde_json::from_value(disable).unwrap();
+    let parsed = wobble_core::sync::api::parse(&gone.db, Some("gone"), command);
+    assert_eq!(
+        parsed.err().and_then(|error| error.code()),
+        Some("sync_invalid")
+    );
+    let synced = wobble_core::sync::capture::list_synced_worksites(gone.db.conn()).unwrap();
+    assert_eq!(synced.len(), 1);
+}

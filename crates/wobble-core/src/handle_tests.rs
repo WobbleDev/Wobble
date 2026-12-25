@@ -911,3 +911,65 @@ fn an_unlocked_app_whose_data_is_closed_refuses_restore_and_can_still_change_the
     assert!(is_done(&changed), "{changed}");
     assert!(matches!(app.boot_state(), crate::key::BootState::Open));
 }
+
+/// Every refusal of a new passphrase leaves the file that is already there as it was.
+#[test]
+fn a_refused_create_or_conversion_leaves_the_existing_file_alone() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    let hash = || crate::key::file_hash_hex(std::path::Path::new(&path)).unwrap();
+
+    drop(App::open_keyed(&path, Some(&key)));
+    let before = hash();
+    let app = App::locked(&path);
+    let other = json!({ "passphrase": "other", "confirm": "other" });
+    let created = call_app(&app, "createData", other, &ids);
+    assert_eq!(created["code"], json!("boot_state_conflict"), "{created}");
+    assert_eq!(hash(), before);
+
+    std::fs::remove_file(&path).unwrap();
+    drop(crate::db::open_seeded_legacy_fixture(&path, &ids).unwrap());
+    let before = hash();
+    let app = App::locked(&path);
+    for input in [
+        json!({ "passphrase": "new", "confirm": "different" }),
+        json!({ "passphrase": "new" }),
+    ] {
+        let converted = call_app(&app, "unlock", input, &ids);
+        assert_eq!(
+            converted["code"],
+            json!("boot_invalid_request"),
+            "{converted}"
+        );
+        assert_eq!(hash(), before);
+    }
+}
+
+#[test]
+fn an_unlock_that_needs_recovery_says_so_from_then_on() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let key = crate::key::Secret::from_passphrase("installation").unwrap();
+    drop(App::open_keyed(&path, Some(&key)));
+    let app = App::locked(&path);
+    let marker = crate::key::marker_path(std::path::Path::new(&path));
+    std::fs::write(
+        &marker,
+        r#"{"version":999,"op":"unknown","phase":"unknown"}"#,
+    )
+    .unwrap();
+
+    let unlock = call_app(
+        &app,
+        "unlock",
+        json!({ "passphrase": "installation" }),
+        &ids,
+    );
+    assert!(!is_done(&unlock), "{unlock}");
+    let status = call_app(&app, "bootStatus", Value::Null, &ids);
+    assert_eq!(status["value"]["state"], json!("failed"), "{status}");
+    assert_eq!(status["value"]["recoveryPath"], json!(marker), "{status}");
+}
