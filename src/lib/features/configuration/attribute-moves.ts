@@ -82,6 +82,8 @@ function refusalAcross(
 	const destination = findAttribute(attributes, target.attributeId);
 	if (!destination) return m.configuration_move_refused_target_missing();
 
+	if (destination.type === 'text') return m.configuration_move_refused_text();
+
 	const parent = target.parentId || undefined;
 	if (parent && !visibleAnswer(destination, parent)) {
 		return m.configuration_move_refused_target_missing();

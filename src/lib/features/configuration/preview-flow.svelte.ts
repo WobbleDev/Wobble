@@ -81,17 +81,20 @@ export class PreviewFlow {
 		});
 	});
 	totals = $derived(this.preview?.totals ?? null);
-	summary = $derived(
-		this.preview
-			? previewSummarySentence(
-					this.preview.totals,
-					this.preview.changes,
-					this.preview.removedAnswers,
-					this.preview.removedAttributes,
-					this.preview.cardinality
-				)
-			: ''
-	);
+	summary = $derived.by(() => {
+		if (!this.preview) return '';
+		const texts = this.host
+			.view()
+			.savedConfiguration.filter((attribute) => attribute.kind === 'text');
+		return previewSummarySentence(
+			this.preview.totals,
+			this.preview.changes,
+			this.preview.removedAnswers,
+			this.preview.removedAttributes,
+			this.preview.cardinality,
+			texts.map((attribute) => attribute.id)
+		);
+	});
 	resolutionGroups = $derived.by(() => {
 		if (!this.preview) return [];
 		const view = this.host.view();

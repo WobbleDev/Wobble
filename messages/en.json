@@ -84,6 +84,7 @@
 	"domain_attributes": "Attributes",
 	"domain_category": "Single-Select",
 	"domain_tag": "Multi-Select",
+	"domain_text": "Text",
 	"domain_committee": "Organizing Committee",
 	"domain_committee_coverage": "Committee",
 	"common_save": "Save",

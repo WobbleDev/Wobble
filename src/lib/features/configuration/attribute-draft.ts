@@ -8,8 +8,9 @@ import type { MergeMark } from './configuration-draft.ts';
 
 export type AttributeType = WorkerAttributeDefinition['kind'];
 
-/** The visible name of an Attribute kind; the stored kind stays `category` or `tag`. */
+/** The visible name of an Attribute kind: Single-Select, Multi-Select or Text. */
 export function attributeTypeLabel(type: AttributeType): string {
+	if (type === 'text') return m.domain_text();
 	return type === 'category' ? m.domain_category() : m.domain_tag();
 }
 
@@ -32,6 +33,27 @@ export type AttributeDraft = {
 	/** Why a move was refused or needs a different name, until the next edit. */
 	moveError: string;
 };
+
+/** What an Attribute kind holds, in one line. */
+export function attributeTypeHelp(type: AttributeType): string {
+	if (type === 'text') return m.configuration_text_help();
+	return type === 'category'
+		? m.configuration_single_select_help()
+		: m.configuration_multi_select_help();
+}
+
+/**
+ * The Types an Attribute may take. A saved text stays text and a saved choice stays a
+ * choice; until the first Save it can be either, as long as it has no values.
+ */
+export function attributeTypeChoices(
+	attribute: Pick<AttributeDraft, 'type' | 'answers' | 'newOption'>,
+	saved: boolean
+): AttributeType[] {
+	if (saved) return attribute.type === 'text' ? ['text'] : ['category', 'tag'];
+	const hasValues = attribute.answers.length > 0 || Boolean(attribute.newOption.trim());
+	return hasValues ? ['category', 'tag'] : ['category', 'tag', 'text'];
+}
 
 export function createAttribute(
 	id: string,

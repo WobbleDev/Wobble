@@ -6,7 +6,8 @@
 
 	const attributeTypeItems = $derived([
 		{ value: 'category', label: m.domain_category(), help: m.configuration_single_select_help() },
-		{ value: 'tag', label: m.domain_tag(), help: m.configuration_multi_select_help() }
+		{ value: 'tag', label: m.domain_tag(), help: m.configuration_multi_select_help() },
+		{ value: 'text', label: m.domain_text(), help: m.configuration_text_help() }
 	] satisfies { value: AttributeType; label: string; help: string }[]);
 
 	type Props = {
@@ -23,9 +24,11 @@
 	);
 	const helpId = $derived(`${id}-help`);
 	const helpText = $derived(
-		selected.value === 'tag'
-			? m.configuration_type_help_tag()
-			: m.configuration_type_help_category()
+		selected.value === 'text'
+			? m.configuration_text_help()
+			: selected.value === 'tag'
+				? m.configuration_type_help_tag()
+				: m.configuration_type_help_category()
 	);
 	const accessibleName = $derived(`${label}: ${selected.label}. ${selected.help}`);
 </script>
