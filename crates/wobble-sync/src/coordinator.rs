@@ -360,19 +360,21 @@ impl<H: Host> Worker<H> {
         ticks: &mut tokio::time::Interval,
     ) -> Result<()> {
         let mut listener = self.transport.subscribe(site).await?;
-        let catchup = self.catch_up(site, progress);
-        tokio::pin!(catchup);
-        // Poll the live listener first. If it fires during catch-up, remember
-        // one wakeup and finish applying the current page before listing again.
-        tokio::select! {
-            biased;
-            event=&mut listener=>{
-                    event?;
-                    catchup.await?;
-                    tokio::select! { biased; _=ticks.tick()=>self.flush(false).await?, _=std::future::ready(())=>{} }
-                    return Ok(())
-                }
-            result=&mut catchup=>{result?;}
+        {
+            let catchup = self.catch_up(site, progress);
+            tokio::pin!(catchup);
+            // Poll the live listener first. If it fires during catch-up, remember
+            // one wakeup and finish applying the current page before listing again.
+            tokio::select! {
+                biased;
+                event=&mut listener=>{
+                        event?;
+                        catchup.await?;
+                        tokio::select! { biased; _=ticks.tick()=>self.flush(false).await?, _=std::future::ready(())=>{} }
+                        return Ok(())
+                    }
+                result=&mut catchup=>{result?;}
+            }
         }
         let current = self.site()?;
         if current.epoch != site.epoch
