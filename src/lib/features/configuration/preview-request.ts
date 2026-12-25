@@ -4,10 +4,8 @@
  */
 import { kindMode } from '#lib/shared/workers/select-mode.ts';
 import type { ConfigurationPreview } from '#lib/domain-vocabulary.ts';
-import {
-	attributeWrites,
-	type ConfigurationPreviewRequest
-} from '#lib/client/configuration-api.ts';
+import type { ConfigurationProposal } from '#lib/client/generated/ConfigurationProposal.ts';
+import { attributeWrites } from '#lib/client/configuration-api.ts';
 import { toWorkerAttributeDefinitions } from './attribute-draft.ts';
 import {
 	planConfigurationSave,
@@ -16,7 +14,7 @@ import {
 } from './configuration-draft.ts';
 
 /** The request's all three proposed sets, built from the same snapshots a save sends. */
-export function previewRequest(draft: ConfigurationDraft): ConfigurationPreviewRequest {
+export function previewRequest(draft: ConfigurationDraft): ConfigurationProposal {
 	const plan = planConfigurationSave(draft);
 
 	return {
@@ -38,7 +36,7 @@ export function previewRequest(draft: ConfigurationDraft): ConfigurationPreviewR
  * The request that asks the core for the Abbreviations of the draft's values. It proposes the
  * draft's Attributes against the saved shared values, so edits elsewhere do not repeat it.
  */
-export function suggestionRequest(draft: ConfigurationDraft): ConfigurationPreviewRequest {
+export function suggestionRequest(draft: ConfigurationDraft): ConfigurationProposal {
 	return {
 		attributes: attributeWrites(toWorkerAttributeDefinitions(draft.draftAttributes)),
 		agitations: draft.savedAgitations.map(({ id, text }) => ({ id, text })),
@@ -47,7 +45,7 @@ export function suggestionRequest(draft: ConfigurationDraft): ConfigurationPrevi
 }
 
 /** Identifies one proposed state, so a late reply for an older draft can be dropped. */
-export function previewRequestKey(request: ConfigurationPreviewRequest): string {
+export function previewRequestKey(request: ConfigurationProposal): string {
 	return JSON.stringify(request);
 }
 

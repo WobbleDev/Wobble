@@ -129,7 +129,7 @@ pub(crate) fn delete_worker_draft_route(
 
 #[cfg(test)]
 mod tests {
-    use crate::router::dispatch;
+    use crate::actions::fixtures::dispatch;
     use crate::test_support::{first_worksite, request_for, seeded};
     use serde_json::{json, Value};
 

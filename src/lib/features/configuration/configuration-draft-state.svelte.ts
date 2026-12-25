@@ -15,8 +15,6 @@ import type {
 } from '#lib/domain-vocabulary.ts';
 import {
 	attributeWrites,
-	saveAttributes,
-	saveConfigurationAttributes,
 	saveWorksiteCommitteeGoal,
 	saveWorksiteName
 } from '#lib/client/configuration-api.ts';
@@ -362,12 +360,12 @@ export class ConfigurationDraftState {
 				const nextConfiguration = plan.attributes.snapshot;
 				const pending = this.previewFlow.pendingSave;
 				const save = pending
-					? saveConfigurationAttributes({
+					? core.saveConfiguration({
 							attributes: attributeWrites(nextConfiguration),
 							base: pending.base,
 							resolutions: pending.resolutions
 						})
-					: saveAttributes(nextConfiguration);
+					: core.saveAttributes({ attributes: attributeWrites(nextConfiguration) });
 				saves.push(
 					save.then(() => {
 						savedAny = true;

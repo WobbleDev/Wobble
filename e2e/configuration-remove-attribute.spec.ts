@@ -646,7 +646,7 @@ test('[folded from product-gap-12] removing Department previews 3/3/3 and saves 
 	await saveAll(page).click();
 
 	// Every preview carries all three proposed sets, in their Save shapes.
-	const proposed = (await previewRequest).postDataJSON() as Record<string, unknown>;
+	const proposed = (await previewRequest).postDataJSON().input as Record<string, unknown>;
 	expect(Object.keys(proposed).sort()).toEqual(['agitations', 'attributes', 'languages']);
 	const attributes = proposed.attributes as { options: unknown[] }[];
 	expect(attributes[0].options).toEqual([
@@ -696,7 +696,7 @@ test('[folded from product-gap-12] removing Department previews 3/3/3 and saves 
 
 	const after = await readDataset(request);
 	expect(after.attributes.map((attribute) => attribute.id)).not.toContain(fixture.department);
-	expect(writes).toContain('saveAttributes');
+	expect(writes).toContain('saveConfiguration');
 	expect(held(after, 'Alex', fixture.department)).toBeUndefined();
 });
 
@@ -711,7 +711,10 @@ test('[folded from product-gap-12] a failed preview preserves the draft and bloc
 	await closeAttributeEditor(page);
 
 	await onCall(page, 'previewConfiguration', async (route) => {
-		await route.fulfill({ status: 500, json: { message: 'Synthetic preview failure.' } });
+		await route.fulfill({
+			status: 200,
+			json: { code: 'unexpected', message: 'Synthetic preview failure.' }
+		});
 	});
 	const writes = observeWrites(page);
 	await saveAll(page).click();
@@ -867,7 +870,10 @@ test('[folded from product-gap-13] a failed shared preview keeps the draft and b
 	await page.getByRole('button', { name: 'Remove Equipment' }).click();
 
 	await onCall(page, 'previewConfiguration', async (route) => {
-		await route.fulfill({ status: 500, json: { message: 'Synthetic preview failure.' } });
+		await route.fulfill({
+			status: 200,
+			json: { code: 'unexpected', message: 'Synthetic preview failure.' }
+		});
 	});
 	const writes = observeWrites(page);
 	await saveAll(page).click();

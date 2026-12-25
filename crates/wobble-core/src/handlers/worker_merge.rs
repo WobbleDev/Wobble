@@ -1,110 +1,109 @@
-//! The Worker merge routes: preview and commit. Undo is the shared `POST /api/undo`.
+//! The Worker merge actions: preview and commit. Undo is the shared `POST /api/undo`.
 
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::db::Db;
-use crate::error::Result;
-use crate::handle::{Request, Response};
-use crate::id::IdSource;
-use crate::request_worksite::{no_active_worksite_response, resolve_request_worksite};
-use crate::router::{coded_message_response, json_response, read_payload};
-use crate::worker_merge::{commit_merge, preview_merge, MergeDecisions, MergeOutcome};
+use crate::actions::{Answer, Ctx, Failure};
+use crate::schema::Worksite;
+use crate::worker_merge::{
+    commit_merge, preview_merge, MergeCommitted, MergeDecisions, MergeOutcome, MergePreview,
+};
 
-fn text<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
-    payload
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct PreviewMerge {
+    pub survivor_id: String,
+    pub absorbed_id: String,
 }
 
-fn invalid(message: &str) -> Response {
-    coded_message_response(400, "invalid_merge", message)
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct MergeWorkers {
+    pub survivor_id: String,
+    pub absorbed_id: String,
+    pub read_set: String,
+    #[cfg_attr(feature = "ts", ts(as = "crate::worker_merge::MergeDecisions"))]
+    pub decisions: Value,
 }
 
-/// The answer each refusal shares between the routes.
-fn refusal<T>(outcome: MergeOutcome<T>) -> std::result::Result<T, Response> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct MergeDraftsUnresolvedDetails {
+    pub worker_ids: Vec<String>,
+}
+
+fn active<'a>(ctx: &'a Ctx) -> Answer<&'a Worksite> {
+    ctx.worksite
+        .as_ref()
+        .ok_or_else(|| Failure::new("no_active_worksite", "There is no Active Worksite."))
+}
+
+fn invalid_merge(message: &str) -> Failure {
+    Failure::new("invalid_merge", message)
+}
+
+/// The answer each refusal shares between preview and commit.
+fn refusal<T>(outcome: MergeOutcome<T>) -> Answer<T> {
     Err(match outcome {
         MergeOutcome::Done(value) => return Ok(value),
-        MergeOutcome::NotFound => coded_message_response(
-            404,
+        MergeOutcome::NotFound => Failure::new(
             "worker_not_found",
             "Both Workers must be different Workers of this Worksite.",
         ),
-        MergeOutcome::DraftsUnresolved(worker_ids) => json_response(
-            409,
-            json!({
-                "message": "A Worker has an unsaved draft.",
-                "code": "merge_drafts_unresolved",
-                "workerIds": worker_ids,
-            }),
+        MergeOutcome::DraftsUnresolved(worker_ids) => Failure::with_details(
+            "merge_drafts_unresolved",
+            "A Worker has an unsaved draft.",
+            serde_json::to_value(MergeDraftsUnresolvedDetails { worker_ids })
+                .map_err(crate::Error::from)?,
         ),
         MergeOutcome::Stale => {
-            coded_message_response(409, "merge_stale", "The Workers changed after the preview.")
+            Failure::new("merge_stale", "The Workers changed after the preview.")
         }
-        MergeOutcome::DecisionsRequired => coded_message_response(
-            400,
+        MergeOutcome::DecisionsRequired => Failure::new(
             "merge_decisions_required",
             "Every conflict needs one decision.",
         ),
     })
 }
 
-/// `POST /api/worker-merge/preview` with `{survivorId, absorbedId}`.
-pub(crate) fn post_preview(db: &Db, request: &Request) -> Result<Response> {
-    let Some(active) = resolve_request_worksite(db.conn(), request)? else {
-        return Ok(no_active_worksite_response());
-    };
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    let (Some(survivor), Some(absorbed)) =
-        (text(&payload, "survivorId"), text(&payload, "absorbedId"))
-    else {
-        return Ok(invalid("survivorId and absorbedId are required."));
-    };
-    Ok(
-        match refusal(preview_merge(db.conn(), &active, survivor, absorbed)?) {
-            Ok(preview) => json_response(200, serde_json::to_value(preview)?),
-            Err(response) => response,
-        },
-    )
+/// Previews merging `absorbed_id` into `survivor_id`. Runs as a `change` action so a
+/// stale/gone Worksite is refused instead of falling back.
+pub(crate) fn preview_merge_action(ctx: &Ctx, input: PreviewMerge) -> Answer<MergePreview> {
+    let active = active(ctx)?;
+    if input.survivor_id.is_empty() || input.absorbed_id.is_empty() {
+        return Err(invalid_merge("survivorId and absorbedId are required."));
+    }
+    refusal(preview_merge(
+        ctx.db.conn(),
+        active,
+        &input.survivor_id,
+        &input.absorbed_id,
+    )?)
 }
 
-/// `POST /api/worker-merge` with `{survivorId, absorbedId, readSet, decisions}`.
-pub(crate) fn post_merge(
-    db: &Db,
-    request: &Request,
-    id_source: &impl IdSource,
-) -> Result<Response> {
-    let Some(active) = resolve_request_worksite(db.conn(), request)? else {
-        return Ok(no_active_worksite_response());
-    };
-    let payload = match read_payload(request) {
-        Ok(payload) => payload,
-        Err(response) => return Ok(response),
-    };
-    let (Some(survivor), Some(absorbed), Some(read_set), Some(decisions)) = (
-        text(&payload, "survivorId"),
-        text(&payload, "absorbedId"),
-        text(&payload, "readSet"),
-        payload.get("decisions").and_then(MergeDecisions::parse),
-    ) else {
-        return Ok(invalid(
+/// Commits merging `absorbed_id` into `survivor_id` against a preview `read_set`.
+pub(crate) fn merge_workers(ctx: &Ctx, input: MergeWorkers) -> Answer<MergeCommitted> {
+    let active = active(ctx)?;
+    if input.survivor_id.is_empty() || input.absorbed_id.is_empty() || input.read_set.is_empty() {
+        return Err(invalid_merge(
+            "survivorId, absorbedId, readSet and decisions are required.",
+        ));
+    }
+    let Some(decisions) = MergeDecisions::parse(&input.decisions) else {
+        return Err(invalid_merge(
             "survivorId, absorbedId, readSet and decisions are required.",
         ));
     };
-    let outcome = commit_merge(
-        db.conn(),
-        &active,
-        survivor,
-        absorbed,
-        read_set,
+    refusal(commit_merge(
+        ctx.db.conn(),
+        active,
+        &input.survivor_id,
+        &input.absorbed_id,
+        &input.read_set,
         &decisions,
-        id_source,
-    )?;
-    Ok(match refusal(outcome) {
-        Ok(committed) => json_response(200, serde_json::to_value(committed)?),
-        Err(response) => response,
-    })
+        &ctx.ids,
+    )?)
 }

@@ -7,10 +7,10 @@
 //! stale base are refused, and the reverse conversion stays lossless.
 
 use serde_json::{json, Value};
+use wobble_core::actions::fixtures::dispatch;
 use wobble_core::db::{open_seeded, Db};
 use wobble_core::handle::{Request, Response};
 use wobble_core::id::{CounterId, IdSource};
-use wobble_core::router::dispatch;
 
 const HEADER: &str = "x-wobble-worksite";
 

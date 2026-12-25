@@ -6,7 +6,7 @@
  */
 import { SvelteMap, type SvelteSet } from 'svelte/reactivity';
 import { m } from '#lib/paraglide/messages.js';
-import { suggestAbbreviations } from '#lib/client/configuration-api.ts';
+import { core } from '#lib/client/generated/core.ts';
 import { newId } from '#lib/shared/text/new-id.ts';
 import {
 	abbreviationTooLong,
@@ -176,7 +176,7 @@ export class AnswerEditing {
 			return;
 		const token = ++this.suggestionToken;
 		try {
-			const forms = await suggestAbbreviations(request);
+			const forms = await core.suggestAbbreviations(request);
 			if (token !== this.suggestionToken) return;
 			this.suggestedAbbreviations.clear();
 			for (const form of forms) {

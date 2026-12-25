@@ -8,12 +8,10 @@
  * drops the decisions made against the old one.
  */
 import { ApiError } from '#lib/client/api-error.ts';
-import type {
-	MergeChoice,
-	MergeCommitted,
-	MergeDecisions,
-	MergePreview
-} from '#lib/client/worker-merge-api.ts';
+import type { MergeChoice } from '#lib/client/generated/MergeChoice.ts';
+import type { MergeCommitted } from '#lib/client/generated/MergeCommitted.ts';
+import type { MergeDecisions } from '#lib/client/generated/MergeDecisions.ts';
+import type { MergePreview } from '#lib/client/generated/MergePreview.ts';
 import type { EditNumber } from '#lib/client/request-json.ts';
 import type { Worker } from '#lib/domain-vocabulary.ts';
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '#lib/testing/http.ts';
-import { saveConfigurationAttributes, saveWorksiteCommitteeGoal } from './configuration-api.ts';
+import { saveWorksiteCommitteeGoal } from './configuration-api.ts';
 import {
 	addWorkerNote,
 	addWorkerRelationship,
@@ -122,35 +122,6 @@ describe('creating a Worker with its Attributes', () => {
 				})
 			})
 		);
-	});
-});
-
-describe('saving the Configuration with its attribute move resolutions', () => {
-	it('sends each acknowledged attribute move in the resolutions of the Save body', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
-		vi.stubGlobal('fetch', fetchMock);
-
-		await saveConfigurationAttributes({
-			attributes: [],
-			base: 'base-1',
-			resolutions: {
-				removedAnswers: [],
-				removedAttributes: [],
-				cardinality: [],
-				attributeMoves: [{ sourceAttributeId: 'dept', answerId: 'packing' }],
-				modeChanges: []
-			}
-		});
-
-		const [path, init] = fetchMock.mock.calls[0];
-		expect(path).toBe('/api/attributes');
-		expect(JSON.parse(init.body).resolutions).toEqual({
-			removedAnswers: [],
-			removedAttributes: [],
-			cardinality: [],
-			attributeMoves: [{ sourceAttributeId: 'dept', answerId: 'packing' }],
-			modeChanges: []
-		});
 	});
 });
 

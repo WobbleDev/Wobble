@@ -643,7 +643,7 @@ fn product_gap_12_requires_all_three_proposed_sets() {
         let response = fixture.preview(body.clone());
         assert_eq!(response.status, 400, "{body}: {:?}", response.body);
         assert_eq!(
-            response.body["code"], "invalid_configuration_preview",
+            response.body["code"], "invalid_input",
             "{body}: {:?}",
             response.body
         );
