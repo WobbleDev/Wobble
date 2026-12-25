@@ -1,7 +1,6 @@
 use super::*;
 use crate::actions::fixtures::dispatch;
 use crate::db::{open_seeded, Db};
-use crate::handle::Request;
 use crate::id::{CounterId, RandomId};
 use crate::sync::capture::{
     apply_remote_data_envelope_on_db, bootstrap_joined_worksite, enable_worksite_sync,
@@ -316,16 +315,12 @@ fn pair_with_a_queued_edit() -> (Db, Db, String) {
 
     let response = dispatch(
         &a,
-        &Request {
-            method: "POST".to_owned(),
-            path: "/api/workers".to_owned(),
-            query: String::new(),
-            headers: vec![
-                ("x-wobble-worksite".to_owned(), ws.clone()),
-                ("content-type".to_owned(), "application/json".to_owned()),
-            ],
-            body: Some(r#"{"name":"Queued Worker"}"#.to_owned()),
-        },
+        &crate::test_support::request_for(
+            "createWorker",
+            "",
+            &ws,
+            Some(serde_json::json!({ "name": "Queued Worker" })),
+        ),
         &RandomId,
     );
     assert!(response.status < 300, "{}", response.body);

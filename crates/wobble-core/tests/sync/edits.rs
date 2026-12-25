@@ -60,7 +60,7 @@ fn every_text_field_of_a_worker_reaches_the_other_device() {
             };
         }
     }
-    a.call("PUT", &format!("/api/workers/{id}"), Some(edited.clone()));
+    a.call("saveWorker", &id, Some(edited.clone()));
     exchange(&a, &b);
 
     assert_eq!(record(&a, &id), edited, "A after the edit");
@@ -84,7 +84,7 @@ cases! {
         // Imported, so that only the edit below goes through `create_worker`.
         setup: |a| {
             let contacts = json!([{ "name": "Ada Example" }]);
-            let imported = a.call("POST", "/api/workers", Some(json!({ "contacts": contacts })));
+            let imported = a.call("createWorker", "", Some(json!({ "contacts": contacts })));
             vec![imported["created"][0]["id"].as_str().unwrap().to_owned()]
         },
         request: |a, ids| {
@@ -94,7 +94,7 @@ cases! {
             record["phone"] = json!("(555) 010-0104");
             record["assessment"] = json!("Supporter");
             record["relationships"] = json!([ids[0]]);
-            ("POST", "/api/workers".to_owned(), record)
+            ("createWorker", "".to_owned(), record)
         },
         // The core chooses the id, so the new Worker is found by name.
         check: |peer, ids| {
@@ -123,7 +123,7 @@ cases! {
             record["email"] = json!("ada@example.test");
             record["phone"] = json!("(555) 010-0101");
             record["assessment"] = json!("Supporter");
-            ("PUT", format!("/api/workers/{}", ids[0]), record)
+            ("saveWorker", ids[0].clone(), record)
         },
         check: |peer, ids| {
             json!(["name", "email", "phone", "assessment"]
@@ -134,7 +134,7 @@ cases! {
     },
     delete_worker: Case {
         setup: |a| vec![a.add_worker("Ada Example"), a.add_worker("Bea Example")],
-        request: |_, ids| ("DELETE", format!("/api/workers/{}", ids[0]), Value::Null),
+        request: |_, ids| ("deleteWorker", ids[0].clone(), Value::Null),
         check: |peer, ids| json!([peer.worker(&ids[0], "name"), peer.worker(&ids[1], "name")]),
         before: json!(["Ada Example", "Bea Example"]),
         after: json!([null, "Bea Example"]),
@@ -210,7 +210,7 @@ cases! {
     update_worker_languages: Case {
         setup: |a| {
             let worker = a.add_worker("Ada Example");
-            let language = a.call("POST", "/api/languages", Some(json!({ "name": "Tagalog" })));
+            let language = a.call("addLanguage", "", Some(json!({ "name": "Tagalog" })));
             let language = language["language"]["id"].as_str().unwrap().to_owned();
             vec![worker, language]
         },
@@ -252,7 +252,7 @@ cases! {
             let department = json!([
                 { "id": "dept", "name": "Department", "kind": "category", "options": answers }
             ]);
-            a.call("PUT", "/api/attributes", Some(department));
+            a.call("saveAttributes", "", Some(department));
             vec![a.add_worker("Ada Example")]
         },
         request: |_, ids| patch(&ids[0], json!({ "attributeId": "dept", "value": "d-foh" })),
@@ -274,7 +274,7 @@ cases! {
                 { "name": "Cam Example", "email": "cam@example.test", "phone": "555-010-0102" },
                 { "name": "Dee Example", "email": "dee@example.test", "phone": "555-010-0103" },
             ]);
-            ("POST", "/api/workers".to_owned(), json!({ "contacts": contacts }))
+            ("createWorker", "".to_owned(), json!({ "contacts": contacts }))
         },
         // The import chooses the ids, so the two Workers are found by name.
         check: |peer, _| {
@@ -325,12 +325,7 @@ fn an_edit_whose_capture_fails_is_not_saved() {
     let body = json!({ "field": "assessment", "value": "Leader" });
     let response = dispatch(
         &a.db,
-        &request(
-            "PATCH",
-            &format!("/api/workers/{worker}"),
-            &a.ws,
-            Some(body),
-        ),
+        &request("editWorker", &worker, &a.ws, Some(body)),
         &RandomId,
     );
 
@@ -363,7 +358,7 @@ fn an_unknown_assessment_from_a_peer_is_stored_as_unassessed() {
     exchange(&a, &b);
 
     assert_eq!(b.worker(&worker, "assessment").unwrap(), "Unassessed");
-    b.call("GET", "/api/dataset", None);
+    b.call("loadDataset", "", None);
 }
 
 /// A Worker the other peer has never held takes the whole-document projection, which has a
@@ -394,7 +389,7 @@ fn rows(peer: &Peer, table: &str) -> i64 {
 /// One Worker's whole record as the peer holds it, without its id: the body of a create or
 /// a replace.
 fn record(peer: &Peer, id: &str) -> Value {
-    let mut record = peer.call("GET", "/api/dataset", None)["workers"]
+    let mut record = peer.call("loadDataset", "", None)["workers"]
         .as_array()
         .unwrap()
         .iter()
@@ -408,7 +403,7 @@ fn record(peer: &Peer, id: &str) -> Value {
 /// A Worker and an Agitation not yet linked to them.
 fn worker_and_agitation(a: &Peer) -> Vec<String> {
     let worker = a.add_worker("Ada Example");
-    let agitation = a.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
+    let agitation = a.call("addAgitation", "", Some(json!({ "text": "Pay" })));
     let agitation = agitation["agitation"]["id"].as_str().unwrap().to_owned();
     vec![worker, agitation]
 }
@@ -423,7 +418,7 @@ fn agitations(peer: &Peer, worker: &str) -> Value {
 }
 
 fn patch(worker: &str, body: Value) -> (&'static str, String, Value) {
-    ("PATCH", format!("/api/workers/{worker}"), body)
+    ("editWorker", worker.to_owned(), body)
 }
 
 fn relationship(worker: &str, action: &str, other: &str) -> (&'static str, String, Value) {

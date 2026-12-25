@@ -932,7 +932,7 @@ fn import_rejects_a_blank_name_and_rolls_the_batch_back() {
     let (db, ids, worksite) = seeded();
     let import = |second: &str| {
         let body = json!([{ "name": "Ada Lovelace" }, { "name": second }]);
-        let request = request("POST", "/api/workers", Some(body));
+        let request = request("createWorker", "", Some(body));
         dispatch(&db, &request, &ids).status
     };
     // Stands in for a row that only the database finds fault with, after the first is in.

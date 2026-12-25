@@ -26,8 +26,8 @@ pub(crate) fn fixture() -> Fixture {
         let skills =
             json!([{ "id": "s-bar", "value": "Bar" }, { "id": "s-grill", "value": "Grill" }]);
         a.call(
-            "PUT",
-            "/api/attributes",
+            "saveAttributes",
+            "",
             Some(json!([
                 { "id": "dept", "name": "Department", "kind": "category", "options": answers },
                 { "id": "skills", "name": "Skills", "kind": "tag", "options": skills },
@@ -36,11 +36,11 @@ pub(crate) fn fixture() -> Fixture {
         worker = a.add_worker("Ada Example");
         other = a.add_worker("Bea Example");
         agitations = ["Pay", "Breaks"].map(|text| {
-            let made = a.call("POST", "/api/agitations", Some(json!({ "text": text })));
+            let made = a.call("addAgitation", "", Some(json!({ "text": text })));
             made["agitation"]["id"].as_str().unwrap().to_owned()
         });
         languages = ["Tagalog", "French"].map(|name| {
-            let made = a.call("POST", "/api/languages", Some(json!({ "name": name })));
+            let made = a.call("addLanguage", "", Some(json!({ "name": name })));
             made["language"]["id"].as_str().unwrap().to_owned()
         });
     });
@@ -57,7 +57,7 @@ pub(crate) fn fixture() -> Fixture {
 /// One Worker as a device shows them, with every list in an order that does not depend on the
 /// device.
 pub(crate) fn record(peer: &Peer, id: &str) -> Value {
-    let dataset = peer.call("GET", "/api/dataset", None);
+    let dataset = peer.call("loadDataset", "", None);
     let mut worker = dataset["workers"]
         .as_array()
         .unwrap()
@@ -76,17 +76,20 @@ pub(crate) fn record(peer: &Peer, id: &str) -> Value {
 }
 
 pub(crate) fn send(peer: &Peer, method: &str, worker: &str, body: Value) -> u16 {
-    let path = format!("/api/workers/{worker}");
     dispatch(
         &peer.db,
-        &request(method, &path, &peer.ws, Some(body)),
+        &request(method, worker, &peer.ws, Some(body)),
         &RandomId,
     )
     .status
 }
 
 pub(crate) fn patch(peer: &Peer, worker: &str, body: Value) {
-    assert_eq!(send(peer, "PATCH", worker, body.clone()), 200, "{body}");
+    assert_eq!(
+        send(peer, "editWorker", worker, body.clone()),
+        200,
+        "{body}"
+    );
 }
 
 /// Makes one edit on A, and checks that B gets it as one envelope and sends nothing back.
@@ -114,7 +117,7 @@ fn every_kind_of_change_reaches_the_other_device_in_one_envelope() {
     let field = |field: &str, value: Value| json!({ "field": field, "value": value });
     let action = |field: &str, action: &str, value: Value| json!({ "field": field, "action": action, "value": value });
 
-    let patch = |what: &str, body: Value| reaches_b_once(&f, what, "PATCH", body);
+    let patch = |what: &str, body: Value| reaches_b_once(&f, what, "editWorker", body);
     patch("name", field("name", json!("Ada Renamed")));
     patch("email", field("email", json!("ada@example.test")));
     patch("phone", field("phone", json!("555-010-0101")));
@@ -167,7 +170,7 @@ fn every_kind_of_change_reaches_the_other_device_in_one_envelope() {
     replaced["languages"] = json!([tagalog]);
     replaced["relationships"] = json!([f.other]);
     replaced["notes"] = json!([]);
-    reaches_b_once(&f, "a replaced record", "PUT", replaced);
+    reaches_b_once(&f, "a replaced record", "saveWorker", replaced);
 }
 
 #[test]
@@ -194,7 +197,7 @@ fn only_what_changed_is_sent() {
         let mut replaced = record(&f.a, &f.worker);
         replaced["name"] = json!("Ada Renamed");
         replaced["phone"] = json!("555-010-0102");
-        assert_eq!(send(&f.a, "PUT", &f.worker, replaced), 200);
+        assert_eq!(send(&f.a, "saveWorker", &f.worker, replaced), 200);
         patch(&f.a, &f.worker, assign(pay));
         patch(&f.a, &f.worker, note("From A"));
         patch(
@@ -245,23 +248,23 @@ fn a_refused_change_saves_and_sends_nothing() {
     for (status, method, worker, body) in [
         (
             400,
-            "PATCH",
+            "editWorker",
             &f.worker,
             json!({ "field": "name", "value": "" }),
         ),
         (
             404,
-            "PATCH",
+            "editWorker",
             &"nobody".to_owned(),
             json!({ "field": "name", "value": "New" }),
         ),
         (
             400,
-            "PATCH",
+            "editWorker",
             &f.worker,
             json!({ "field": "relationships", "action": "add", "value": { "id": f.other } }),
         ),
-        (400, "PUT", &f.worker, unknown_language),
+        (400, "saveWorker", &f.worker, unknown_language),
     ] {
         assert_eq!(send(&f.a, method, worker, body.clone()), status, "{body}");
         assert_eq!(everything(&f), before, "{body}");
@@ -287,7 +290,11 @@ fn a_change_that_fails_part_way_saves_and_sends_nothing() {
         replaced["name"] = json!("Ada Renamed");
         replaced["languages"] = json!([f.languages[0]]);
 
-        assert_eq!(send(&f.a, "PUT", &f.worker, replaced), 500, "{refused}");
+        assert_eq!(
+            send(&f.a, "saveWorker", &f.worker, replaced),
+            500,
+            "{refused}"
+        );
         assert_eq!(everything(&f), before, "{refused}");
         assert_eq!(f.a.drain().len(), 0, "{refused}");
 
@@ -296,7 +303,7 @@ fn a_change_that_fails_part_way_saves_and_sends_nothing() {
         reaches_b_once(
             &f,
             refused,
-            "PATCH",
+            "editWorker",
             json!({ "field": "email", "value": "ada@example.test" }),
         );
     }
@@ -331,7 +338,7 @@ fn a_save_that_changes_nothing_sends_nothing() {
         json!({ "field": "name", "value": "Ada Example" }),
     );
     let unchanged = record(&f.a, &f.worker);
-    assert_eq!(send(&f.a, "PUT", &f.worker, unchanged), 200);
+    assert_eq!(send(&f.a, "saveWorker", &f.worker, unchanged), 200);
 
     assert_eq!(f.a.drain().len(), 0);
 }

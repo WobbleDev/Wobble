@@ -44,7 +44,6 @@ fn run(file: &str, between: Between) {
     exchange(&a, &b);
 
     // B is in the middle of editing a Worker whom A changes but does not delete.
-    let draft_path = format!("/api/worker-drafts/{ada}");
     let mut update = dataset(&b)["workers"]
         .as_array()
         .unwrap()
@@ -56,8 +55,8 @@ fn run(file: &str, between: Between) {
     update["phone"] = json!("(555) 010-0105");
     let typed =
         json!({ "update": update, "pendingNote": { "text": "Not sent yet" }, "base": null });
-    b.call("PUT", &draft_path, Some(typed));
-    let draft = b.call("GET", &draft_path, None);
+    b.call("saveDraft", &ada, Some(typed));
+    let draft = b.call("readDraft", &ada, None);
     assert_eq!(draft["draft"]["update"]["phone"], "(555) 010-0105");
 
     make_edits(&a, &ada, &bea, &cam);
@@ -90,7 +89,7 @@ fn run(file: &str, between: Between) {
         }
 
         assert_eq!(dataset(&peer), want, "{context}");
-        assert_eq!(peer.call("GET", &draft_path, None), draft, "{context}");
+        assert_eq!(peer.call("readDraft", &ada, None), draft, "{context}");
         let waiting: i64 = peer
             .db
             .conn()
@@ -130,7 +129,7 @@ fn open(path: &str, worksite_id: &str) -> Peer {
 }
 
 fn dataset(peer: &Peer) -> Value {
-    peer.call("GET", "/api/dataset", None)
+    peer.call("loadDataset", "", None)
 }
 
 /// What both peers hold before the edits: three Workers, two of them related, and a
@@ -140,7 +139,7 @@ fn shared_workers(a: &Peer) -> [String; 3] {
     let department = json!([
         { "id": "dept", "name": "Department", "kind": "category", "options": answers }
     ]);
-    a.call("PUT", "/api/attributes", Some(department));
+    a.call("saveAttributes", "", Some(department));
     let workers = ["Ada Example", "Bea Example", "Cam Example"].map(|name| a.add_worker(name));
     relationship(a, &workers[0], "add", &workers[1]);
     workers
@@ -153,25 +152,25 @@ fn make_edits(a: &Peer, ada: &str, bea: &str, cam: &str) {
     a.patch(ada, "assessment", json!("Supporter"));
     let dee = a.add_worker("Dee Example");
     a.patch(&dee, "email", json!("dee@example.test"));
-    let agitation = a.call("POST", "/api/agitations", Some(json!({ "text": "Pay" })));
+    let agitation = a.call("addAgitation", "", Some(json!({ "text": "Pay" })));
     let agitation = json!({ "id": agitation["agitation"]["id"] });
     let assign = json!({ "field": "agitations", "action": "assign", "value": agitation });
-    a.call("PATCH", &format!("/api/workers/{ada}"), Some(assign));
-    let language = a.call("POST", "/api/languages", Some(json!({ "name": "Tagalog" })));
+    a.call("editWorker", &ada, Some(assign));
+    let language = a.call("addLanguage", "", Some(json!({ "name": "Tagalog" })));
     a.patch(&dee, "languages", json!([language["language"]["id"]]));
     let answer = json!({ "attributeId": "dept", "value": "d-foh" });
-    a.call("PATCH", &format!("/api/workers/{ada}"), Some(answer));
+    a.call("editWorker", &ada, Some(answer));
     let note = json!({ "text": "Asked about the schedule" });
     let add_note = json!({ "field": "notes", "action": "add", "value": note });
-    a.call("PATCH", &format!("/api/workers/{dee}"), Some(add_note));
-    a.call("DELETE", &format!("/api/workers/{cam}"), None);
+    a.call("editWorker", &dee, Some(add_note));
+    a.call("deleteWorker", &cam, None);
     relationship(a, ada, "remove", bea);
 }
 
 fn relationship(peer: &Peer, worker: &str, action: &str, other: &str) {
     let value = json!({ "id": other });
     let body = json!({ "field": "relationships", "action": action, "value": value });
-    peer.call("PATCH", &format!("/api/workers/{worker}"), Some(body));
+    peer.call("editWorker", &worker, Some(body));
 }
 
 /// Every edit number `REPEATS` times, shuffled by `seed` (Fisher-Yates over SplitMix64,

@@ -283,7 +283,7 @@ mod tests {
     fn views_belong_to_their_worksite() {
         let (db, ids) = seeded();
         let first = first_worksite(&db);
-        let created = dispatch(&db, &request("POST", "/api/worksite", None), &ids);
+        let created = dispatch(&db, &request("createWorksite", "", None), &ids);
         let second = created.body["worksite"]["id"].as_str().unwrap().to_owned();
 
         let saved = send(
@@ -300,11 +300,7 @@ mod tests {
         let foreign = send(&db, &ids, &second, "deleteView", json!({ "id": id }));
         assert_eq!(foreign["code"], "view_not_found");
 
-        let removed = dispatch(
-            &db,
-            &request_for("DELETE", "/api/worksite", &first, None),
-            &ids,
-        );
+        let removed = dispatch(&db, &request_for("deleteWorksite", "", &first, None), &ids);
         assert_eq!(removed.status, 200);
         let rows: i64 = db
             .conn()

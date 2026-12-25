@@ -1,8 +1,7 @@
-//! The D1 entry point handle(method, path, query, headers, body) -> (status, json).
-//! Route matching lives in router.rs; until a route is ported it answers 501.
+//! The app: the database's lifecycle, and the one way in, [`App::call`].
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::actions;
 use crate::db::Db;
@@ -18,37 +17,8 @@ pub struct RecentLogs {
     pub lines: Vec<String>,
 }
 
-/// A request as the dev shim forwards it. body is the raw JSON text (None when absent).
-pub struct Request {
-    pub method: String,
-    pub path: String,
-    pub query: String,
-    pub headers: Vec<(String, String)>,
-    pub body: Option<String>,
-}
-
-impl Drop for Request {
-    fn drop(&mut self) {
-        use zeroize::Zeroize;
-        if let Some(body) = &mut self.body {
-            body.zeroize();
-        }
-    }
-}
-
-/// A response: an HTTP status, its headers, and a canonical JSON body.
-///
-/// `Serialize` exists for the Tauri shell, whose `api_request` command returns this type
-/// over IPC; it changes nothing about how the routes build or compare responses.
-#[derive(serde::Serialize)]
-pub struct Response {
-    pub status: u16,
-    pub headers: Vec<(String, String)>,
-    pub body: Value,
-}
-
 /// One mutable lifecycle, serialized by the host request mutex. Interior mutability
-/// preserves the existing request API without adding a second mutex or split state.
+/// preserves the app's `&self` API without adding a second mutex or split state.
 pub(crate) enum AppState {
     Unavailable(crate::key::BootState),
     /// Explicit compatibility constructor for ephemeral tests and intentional legacy
@@ -537,15 +507,6 @@ impl App {
             crate::handlers::diagnostics::log_action(log, name, saves, &reply);
         }
         reply
-    }
-
-    /// Answers a web-style request. No address is left, so it only says so.
-    pub fn handle(&self, request: &Request) -> Response {
-        let response = crate::router::not_implemented();
-        if let Some(log) = &self.log {
-            crate::handlers::diagnostics::log_exchange(log, request, &response);
-        }
-        response
     }
 }
 

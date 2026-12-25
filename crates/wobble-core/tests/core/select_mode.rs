@@ -8,8 +8,8 @@
 use crate::common::http::{request, NoIds};
 use serde_json::{json, Value};
 use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
 
 const DEPT: &str = "dept";
@@ -56,13 +56,13 @@ impl Fixture {
     fn new(attributes: Value) -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(attributes));
+        let configured = fixture.send("saveAttributes", "", Some(attributes));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
@@ -79,8 +79,8 @@ impl Fixture {
         dispatch(
             &self.db,
             &request(
-                "POST",
-                "/api/configuration/preview",
+                "previewConfiguration",
+                "",
                 Some(&self.worksite),
                 Some(json!({
                     "attributes": definitions,
@@ -93,11 +93,7 @@ impl Fixture {
     }
 
     fn create_worker(&self, name: &str, attributes: Value) -> String {
-        let response = self.send(
-            "POST",
-            "/api/workers",
-            Some(worker_update(name, attributes)),
-        );
+        let response = self.send("createWorker", "", Some(worker_update(name, attributes)));
         assert_eq!(response.status, 201, "{:?}", response.body);
         response.body["worker"]["id"]
             .as_str()
@@ -107,8 +103,8 @@ impl Fixture {
 
     fn save_draft(&self, worker_id: &str, update: Value, base: Option<Value>) {
         let response = self.send(
-            "PUT",
-            &format!("/api/worker-drafts/{worker_id}"),
+            "saveDraft",
+            &worker_id,
             Some(json!({
                 "update": update,
                 "pendingNote": { "text": "keep me" },
@@ -119,13 +115,13 @@ impl Fixture {
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("GET", &format!("/api/worker-drafts/{worker_id}"), None);
+        let response = self.send("readDraft", &worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -148,8 +144,8 @@ impl Fixture {
 
     fn save(&self, attributes: Value, base: &str, resolutions: Value) -> Response {
         self.send(
-            "PUT",
-            "/api/attributes",
+            "saveAttributes",
+            "",
             Some(json!({
                 "attributes": attributes,
                 "base": base,
@@ -160,11 +156,7 @@ impl Fixture {
 }
 
 fn create_failure(fixture: &Fixture, attributes: Value) -> Response {
-    fixture.send(
-        "POST",
-        "/api/workers",
-        Some(worker_update("Bad", attributes)),
-    )
+    fixture.send("createWorker", "", Some(worker_update("Bad", attributes)))
 }
 
 fn extra_attributes(fixture: &Fixture, mut attributes: Value) -> Value {
@@ -187,7 +179,7 @@ fn extra_attributes(fixture: &Fixture, mut attributes: Value) -> Value {
 fn a_multi_group_in_a_single_select_attribute_holds_several_sub_values_as_a_list() {
     let fixture = Fixture::new(json!([department(Some("multi"), "category")]));
     let body = extra_attributes(&fixture, json!({ DEPT: [SERVER, HOST] }));
-    let created = fixture.send("POST", "/api/workers", Some(worker_update("Alex", body)));
+    let created = fixture.send("createWorker", "", Some(worker_update("Alex", body)));
     assert_eq!(created.status, 201, "{:?}", created.body);
 
     let dataset = fixture.dataset();
@@ -221,7 +213,7 @@ fn a_single_group_refuses_two_branches_and_a_list_needs_a_multi_group() {
     let two = extra_attributes(&fixture, json!({ DEPT: [SERVER, HOST] }));
     assert_eq!(create_failure(&fixture, two).status, 400);
     let one = extra_attributes(&fixture, json!({ DEPT: [FOH, SERVER, COOK] }));
-    let created = fixture.send("POST", "/api/workers", Some(worker_update("Ok", one)));
+    let created = fixture.send("createWorker", "", Some(worker_update("Ok", one)));
     assert_eq!(created.status, 201, "{:?}", created.body);
 
     let plain = Fixture::new(json!([department(None, "category")]));
@@ -237,7 +229,7 @@ fn a_single_group_refuses_two_branches_and_a_list_needs_a_multi_group() {
 fn switching_a_value_to_single_select_previews_and_needs_acknowledgement_then_keeps_the_first() {
     let fixture = Fixture::new(json!([department(Some("multi"), "category")]));
     let body = extra_attributes(&fixture, json!({ DEPT: [HOST, SERVER, BUSSER] }));
-    let created = fixture.send("POST", "/api/workers", Some(worker_update("Alex", body)));
+    let created = fixture.send("createWorker", "", Some(worker_update("Alex", body)));
     assert_eq!(created.status, 201, "{:?}", created.body);
     let target = json!([department(Some("single"), "category")]);
 
@@ -274,7 +266,7 @@ fn switching_a_value_to_single_select_previews_and_needs_acknowledgement_then_ke
     let refused = fixture.save(target.clone(), &base, resolutions(vec![]));
     assert_eq!(refused.status, 409, "{:?}", refused.body);
     assert_eq!(refused.body["code"], "configuration_resolution_required");
-    let legacy = fixture.send("PUT", "/api/attributes", Some(target.clone()));
+    let legacy = fixture.send("saveAttributes", "", Some(target.clone()));
     assert_eq!(
         legacy.status, 409,
         "the array Save cannot trim silently: {:?}",
@@ -299,7 +291,7 @@ fn switching_a_value_to_single_select_previews_and_needs_acknowledgement_then_ke
 fn switching_to_multi_select_is_lossless_and_converts_the_stored_shape() {
     let fixture = Fixture::new(json!([department(None, "category")]));
     let body = extra_attributes(&fixture, json!({ DEPT: SERVER }));
-    let created = fixture.send("POST", "/api/workers", Some(worker_update("Alex", body)));
+    let created = fixture.send("createWorker", "", Some(worker_update("Alex", body)));
     assert_eq!(created.status, 201, "{:?}", created.body);
     let target = json!([department(Some("multi"), "category")]);
 
@@ -319,7 +311,7 @@ fn switching_to_multi_select_is_lossless_and_converts_the_stored_shape() {
 fn an_unmoded_value_follows_the_attribute_and_a_childless_mode_is_not_kept() {
     let fixture = Fixture::new(json!([department(None, "tag")]));
     let body = extra_attributes(&fixture, json!({ DEPT: [SERVER, HOST, COOK] }));
-    let created = fixture.send("POST", "/api/workers", Some(worker_update("Alex", body)));
+    let created = fixture.send("createWorker", "", Some(worker_update("Alex", body)));
     assert_eq!(created.status, 201, "{:?}", created.body);
 
     let mut childless = department(None, "tag");

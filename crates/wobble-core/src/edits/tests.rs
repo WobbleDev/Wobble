@@ -2,8 +2,8 @@ use serde_json::json;
 
 use super::*;
 use crate::actions::fixtures::dispatch;
+use crate::actions::fixtures::Response;
 use crate::db::open_seeded;
-use crate::handle::Response;
 use crate::id::CounterId;
 use crate::test_support::request;
 
@@ -61,12 +61,7 @@ fn save_worker(db: &Db, id: &str) -> u64 {
 }
 
 fn number(response: &Response) -> u64 {
-    let (_, id) = response
-        .headers
-        .iter()
-        .find(|(name, _)| name == "x-wobble-edit")
-        .unwrap();
-    id.parse().unwrap()
+    response.edit.unwrap()
 }
 
 /// Removing the Worker the edit added would take the link with it, which the edit never touched.
@@ -167,7 +162,7 @@ fn a_change_sync_cannot_send_is_refused() {
 /// Attribute.
 fn new_worker(db: &Db, ids: &CounterId) -> (String, u64) {
     let body = json!({ "name": "Ada Example" });
-    let response = dispatch(db, &request("POST", "/api/workers", Some(body)), ids);
+    let response = dispatch(db, &request("createWorker", "", Some(body)), ids);
     assert_eq!(response.status, 201, "{}", response.body);
     let id = response.body["worker"]["id"].as_str().unwrap().to_owned();
     (id, number(&response))
@@ -200,8 +195,7 @@ fn an_undo_of_a_delete_puts_the_worker_back_before_their_answers() {
     let db = open_seeded(":memory:", &ids).unwrap();
     let (worker, _) = new_worker(&db, &ids);
     let answers = rows(&db, "SELECT count(*) FROM worker_attribute_values");
-    let path = format!("/api/workers/{worker}");
-    let deleted = dispatch(&db, &request("DELETE", &path, None), &ids);
+    let deleted = dispatch(&db, &request("deleteWorker", &worker, None), &ids);
 
     assert_eq!(undo(&db, "en", number(&deleted)).unwrap(), PUT_BACK);
     assert_eq!(rows(&db, "SELECT count(*) FROM workers"), 1);
@@ -222,39 +216,35 @@ fn an_undo_of_a_delete_puts_every_link_back_with_sync_off() {
         response
     };
     let made = |path: &str, kind: &str, body: serde_json::Value| {
-        let id = call("POST", path, Some(body)).body[kind]["id"].clone();
+        let id = call(path, "", Some(body)).body[kind]["id"].clone();
         id.as_str().unwrap().to_owned()
     };
-    let pay = made("/api/agitations", "agitation", json!({ "text": "Pay" }));
-    let french = made("/api/languages", "language", json!({ "name": "French" }));
+    let pay = made("addAgitation", "agitation", json!({ "text": "Pay" }));
+    let french = made("addLanguage", "language", json!({ "name": "French" }));
     let [ada, bea] = ["Ada Example", "Bea Example"]
-        .map(|name| made("/api/workers", "worker", json!({ "name": name })));
+        .map(|name| made("createWorker", "worker", json!({ "name": name })));
     for change in [
         json!({ "field": "agitations", "value": [pay] }),
         json!({ "field": "languages", "value": [french] }),
         json!({ "field": "relationships", "action": "add", "value": { "id": bea } }),
         json!({ "field": "notes", "action": "add", "value": { "text": "Asked about the rota" } }),
     ] {
-        call("PATCH", &format!("/api/workers/{ada}"), Some(change));
+        call("editWorker", &ada, Some(change));
     }
     let shown = || {
-        let mut workers = call("GET", "/api/dataset", None).body["workers"].clone();
+        let mut workers = call("loadDataset", "", None).body["workers"].clone();
         let list = workers.as_array_mut().unwrap();
         list.sort_by_key(|worker| worker["id"].to_string());
         workers
     };
     let before = shown();
 
-    let one = call("DELETE", &format!("/api/workers/{ada}"), None);
+    let one = call("deleteWorker", &ada, None);
     assert_eq!(undo(&db, "en", number(&one)).unwrap(), PUT_BACK);
     assert_eq!(shown(), before);
 
     let both = json!([{ "id": ada, "delete": true }, { "id": bea, "delete": true }]);
-    let both = call(
-        "POST",
-        "/api/workers/batch",
-        Some(json!({ "patches": both })),
-    );
+    let both = call("changeWorkers", "", Some(json!({ "patches": both })));
     let undone = undo(&db, "en", number(&both)).unwrap().unwrap();
     assert_eq!((undone.restored, undone.kept), (2, 0));
     assert_eq!(shown(), before);

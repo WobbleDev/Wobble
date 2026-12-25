@@ -6,13 +6,11 @@
 //! consumed ids, and the same reconciliation the Save applies.
 
 use serde_json::{json, Value};
-use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::{dispatch, request};
+use wobble_core::actions::fixtures::{Request, Response};
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::{Request, Response};
 use wobble_core::id::{CounterId, IdSource};
 use wobble_core::worksite_persistence::resolve_active_worksite;
-
-const HEADER: &str = "x-wobble-worksite";
 
 const DEPARTMENT: &str = "pg13-department";
 const ROLES: &str = "pg13-roles";
@@ -37,21 +35,6 @@ impl IdSource for NoIds {
     }
 }
 
-fn request(method: &str, path: &str, worksite: Option<&str>, body: Option<Value>) -> Request {
-    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-    if let Some(worksite) = worksite {
-        headers.push((HEADER.to_owned(), worksite.to_owned()));
-    }
-
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|body| body.to_string()),
-    }
-}
-
 struct Fixture {
     db: Db,
     ids: CounterId,
@@ -72,12 +55,12 @@ impl Fixture {
             worksite: worksite.id,
         };
 
-        let configured = fixture.send("PUT", "/api/attributes", Some(baseline_attributes()));
+        let configured = fixture.send("saveAttributes", "", Some(baseline_attributes()));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
 
-        let agitations = fixture.send("PUT", "/api/agitations", Some(baseline_agitations()));
+        let agitations = fixture.send("saveAgitations", "", Some(baseline_agitations()));
         assert_eq!(agitations.status, 200, "{:?}", agitations.body);
-        let languages = fixture.send("PUT", "/api/languages", Some(baseline_languages()));
+        let languages = fixture.send("saveLanguages", "", Some(baseline_languages()));
         assert_eq!(languages.status, 200, "{:?}", languages.body);
 
         fixture.add_worker(
@@ -128,12 +111,7 @@ impl Fixture {
     fn preview(&self, body: Value) -> Response {
         dispatch(
             &self.db,
-            &request(
-                "POST",
-                "/api/configuration/preview",
-                Some(&self.worksite),
-                Some(body),
-            ),
+            &request("previewConfiguration", "", Some(&self.worksite), Some(body)),
             &NoIds,
         )
     }
@@ -148,8 +126,8 @@ impl Fixture {
         agitations: Value,
     ) {
         let response = self.send(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": name,
                 "email": "",
@@ -170,7 +148,7 @@ impl Fixture {
     }
 
     fn dataset(&self) -> Response {
-        self.send("GET", "/api/dataset", None)
+        self.send("loadDataset", "", None)
     }
 }
 
@@ -344,13 +322,9 @@ fn product_gap_13_shared_renames_produce_no_change_and_keep_ids_and_holders() {
     assert_eq!(response.body["changes"], json!([]));
     assert_totals(&response.body, 0, 0, 0);
 
-    let saved = fixture.send(
-        "PUT",
-        "/api/agitations",
-        Some(renamed["agitations"].clone()),
-    );
+    let saved = fixture.send("saveAgitations", "", Some(renamed["agitations"].clone()));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
-    let saved = fixture.send("PUT", "/api/languages", Some(renamed["languages"].clone()));
+    let saved = fixture.send("saveLanguages", "", Some(renamed["languages"].clone()));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
 
     let after = fixture.dataset();
@@ -400,7 +374,7 @@ fn product_gap_13_merging_english_into_spanish_preserves_holders_and_deduplicate
     assert_eq!(response.body["changes"].as_array().unwrap().len(), 1);
     assert_totals(&response.body, 2, 0, 0);
 
-    let saved = fixture.send("PUT", "/api/languages", Some(merge["languages"].clone()));
+    let saved = fixture.send("saveLanguages", "", Some(merge["languages"].clone()));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
     let after = fixture.dataset();
     assert_eq!(
@@ -563,8 +537,8 @@ fn product_gap_13_removing_an_unused_shared_value_reports_the_definition_removal
     let fixture = Fixture::new();
     let unused = "pg13-unused";
     let saved = fixture.send(
-        "PUT",
-        "/api/agitations",
+        "saveAgitations",
+        "",
         Some(json!([
             agitation(EQUIPMENT, "Equipment"),
             agitation(SCHEDULE, "Schedule"),

@@ -8,8 +8,8 @@
 use crate::common::http::{request, NoIds};
 use serde_json::{json, Value};
 use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::Response;
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::Response;
 use wobble_core::id::CounterId;
 
 const JOB: &str = "job";
@@ -78,13 +78,13 @@ impl Fixture {
     fn new() -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(attributes()));
+        let configured = fixture.send("saveAttributes", "", Some(attributes()));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
@@ -101,8 +101,8 @@ impl Fixture {
         dispatch(
             &self.db,
             &request(
-                "POST",
-                "/api/configuration/preview",
+                "previewConfiguration",
+                "",
                 Some(&self.worksite),
                 Some(json!({
                     "attributes": definitions,
@@ -115,11 +115,7 @@ impl Fixture {
     }
 
     fn create_worker(&self, name: &str, job: &str, location: Value) -> String {
-        let response = self.send(
-            "POST",
-            "/api/workers",
-            Some(worker_update(name, job, location)),
-        );
+        let response = self.send("createWorker", "", Some(worker_update(name, job, location)));
         assert_eq!(response.status, 201, "{:?}", response.body);
         response.body["worker"]["id"]
             .as_str()
@@ -129,8 +125,8 @@ impl Fixture {
 
     fn save_draft(&self, worker_id: &str, update: Value, base: Option<Value>, note: &str) {
         let response = self.send(
-            "PUT",
-            &format!("/api/worker-drafts/{worker_id}"),
+            "saveDraft",
+            &worker_id,
             Some(json!({
                 "update": update,
                 "pendingNote": { "text": note },
@@ -141,13 +137,13 @@ impl Fixture {
     }
 
     fn draft(&self, worker_id: &str) -> Value {
-        let response = self.send("GET", &format!("/api/worker-drafts/{worker_id}"), None);
+        let response = self.send("readDraft", &worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -233,8 +229,8 @@ fn an_acknowledged_removal_deletes_the_values_and_prunes_the_drafts() {
     let preview = fixture.preview(without_job());
     let base = preview.body["base"].as_str().expect("a preview base");
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(fixture.save_body(
             without_job(),
             base,
@@ -278,8 +274,8 @@ fn an_unacknowledged_removal_is_refused_without_writing() {
     let base = preview.body["base"].as_str().expect("a preview base");
 
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(fixture.save_body(
             without_job(),
             base,
@@ -312,8 +308,8 @@ fn acknowledging_an_attribute_that_is_not_removed_is_refused() {
     let preview = fixture.preview(renamed.clone());
     let base = preview.body["base"].as_str().expect("a preview base");
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(fixture.save_body(
             renamed,
             base,
@@ -335,15 +331,15 @@ fn a_stale_preview_refuses_the_removal() {
     let preview = fixture.preview(without_job());
     let base = preview.body["base"].as_str().expect("a preview base");
     let updated = fixture.send(
-        "PUT",
-        &format!("/api/workers/{alex}"),
+        "saveWorker",
+        &alex,
         Some(worker_update("Alex", SALES, json!([STORE_A]))),
     );
     assert_eq!(updated.status, 200, "{:?}", updated.body);
 
     let refused = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(fixture.save_body(
             without_job(),
             base,

@@ -6,13 +6,11 @@
 //! shared sets.
 
 use serde_json::{json, Value};
-use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::{dispatch, request};
+use wobble_core::actions::fixtures::{Request, Response};
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::{Request, Response};
 use wobble_core::id::{CounterId, IdSource};
 use wobble_core::worksite_persistence::resolve_active_worksite;
-
-const HEADER: &str = "x-wobble-worksite";
 
 const DEPARTMENT: &str = "pg12-department";
 const ROLES: &str = "pg12-roles";
@@ -37,21 +35,6 @@ impl IdSource for NoIds {
     }
 }
 
-fn request(method: &str, path: &str, worksite: Option<&str>, body: Option<Value>) -> Request {
-    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-    if let Some(worksite) = worksite {
-        headers.push((HEADER.to_owned(), worksite.to_owned()));
-    }
-
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|body| body.to_string()),
-    }
-}
-
 struct Fixture {
     db: Db,
     ids: CounterId,
@@ -72,12 +55,12 @@ impl Fixture {
             worksite: worksite.id,
         };
 
-        let configured = fixture.send("PUT", "/api/attributes", Some(baseline_attributes()));
+        let configured = fixture.send("saveAttributes", "", Some(baseline_attributes()));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
 
-        let agitations = fixture.send("PUT", "/api/agitations", Some(baseline_agitations()));
+        let agitations = fixture.send("saveAgitations", "", Some(baseline_agitations()));
         assert_eq!(agitations.status, 200, "{:?}", agitations.body);
-        let languages = fixture.send("PUT", "/api/languages", Some(baseline_languages()));
+        let languages = fixture.send("saveLanguages", "", Some(baseline_languages()));
         assert_eq!(languages.status, 200, "{:?}", languages.body);
 
         fixture.add_worker(
@@ -128,12 +111,7 @@ impl Fixture {
     fn preview(&self, body: Value) -> Response {
         dispatch(
             &self.db,
-            &request(
-                "POST",
-                "/api/configuration/preview",
-                Some(&self.worksite),
-                Some(body),
-            ),
+            &request("previewConfiguration", "", Some(&self.worksite), Some(body)),
             &NoIds,
         )
     }
@@ -141,12 +119,7 @@ impl Fixture {
     fn preview_as(&self, worksite: &str, body: Value) -> Response {
         dispatch(
             &self.db,
-            &request(
-                "POST",
-                "/api/configuration/preview",
-                Some(worksite),
-                Some(body),
-            ),
+            &request("previewConfiguration", "", Some(worksite), Some(body)),
             &NoIds,
         )
     }
@@ -161,8 +134,8 @@ impl Fixture {
         agitations: Value,
     ) {
         let response = self.send(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": name,
                 "email": "",
@@ -183,7 +156,7 @@ impl Fixture {
     }
 
     fn dataset(&self) -> Response {
-        self.send("GET", "/api/dataset", None)
+        self.send("loadDataset", "", None)
     }
 }
 
@@ -278,8 +251,8 @@ fn cardinality_resolutions(preview: &Value) -> Value {
 /// The resolution-aware Save that carries the preview's base and its retained choices.
 fn save_previewed(fixture: &Fixture, conversion: Value, preview: &Value) -> Response {
     fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(json!({
             "attributes": conversion,
             "base": preview["base"],
@@ -499,7 +472,7 @@ fn product_gap_12_merging_trainer_into_steward_preserves_assignments_and_dedupli
     assert_eq!(count(change, "discardedValues"), 0);
     assert_totals(&response.body, 2, 0, 0);
 
-    let saved = fixture.send("PUT", "/api/attributes", Some(merge));
+    let saved = fixture.send("saveAttributes", "", Some(merge));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
     let dataset = fixture.dataset();
     assert_eq!(
@@ -731,7 +704,7 @@ fn product_gap_12_rejects_invalid_proposed_sets() {
 #[test]
 fn product_gap_12_preview_is_scoped_to_the_named_active_worksite() {
     let fixture = Fixture::new();
-    let created = fixture.send("POST", "/api/worksite", None);
+    let created = fixture.send("createWorksite", "", None);
     assert_eq!(created.status, 201, "{:?}", created.body);
     let second = created.body["worksite"]["id"]
         .as_str()

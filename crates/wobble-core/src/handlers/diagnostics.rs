@@ -1,10 +1,9 @@
-//! What the app writes to the diagnostics log about a request or action: its method/name, the
-//! route it matched, the status it got and the error code, and nothing else. See
-//! [`crate::event_log`]. Also implements `readLogs`.
+//! What the app writes to the diagnostics log about an action: its name and the error code, and
+//! nothing else. See [`crate::event_log`]. Also implements `readLogs`.
 
 use crate::actions::{Answer, AppCtx, Reply};
-use crate::event_log::{method_word, EventLog, Field, Level};
-use crate::handle::{RecentLogs, Request, Response};
+use crate::event_log::{EventLog, Field, Level};
+use crate::handle::RecentLogs;
 
 /// How many lines Copy recent logs takes.
 const RECENT_LINES: usize = 200;
@@ -19,24 +18,6 @@ pub(crate) fn read_logs(ctx: &mut AppCtx, _: ()) -> Answer<RecentLogs> {
             .map(|log| log.recent(RECENT_LINES))
             .unwrap_or_default(),
     })
-}
-
-/// Logs one refused request. The locked answer is not a failure.
-pub(crate) fn log_exchange(log: &EventLog, request: &Request, response: &Response) {
-    let level = match response.status {
-        423 => return,
-        500.. => Level::Error,
-        400..=499 => Level::Warn,
-        _ => return,
-    };
-    let mut fields = vec![
-        Field::word("method", method_word(&request.method)),
-        Field::number("status", u64::from(response.status)),
-    ];
-    if let Some(code) = response.body.get("code").and_then(|code| code.as_str()) {
-        fields.push(Field::code("code", code));
-    }
-    log.record(level, "request", &fields);
 }
 
 /// Logs one action: every save, and anything else only when it failed. A stored draft is not

@@ -67,7 +67,7 @@ fn create_worker_id(db: &Db, ids: &impl IdSource, name: &str) -> String {
 }
 
 fn empty_attributes(db: &Db, ids: &impl IdSource) -> Value {
-    let dataset = dispatch(db, &request("GET", "/api/dataset", None), ids);
+    let dataset = dispatch(db, &request("loadDataset", "", None), ids);
     let mut attributes = serde_json::Map::new();
     for attribute in dataset.body["attributes"]
         .as_array()
@@ -147,7 +147,7 @@ fn create_worker_with_only_a_name_creates_an_unassessed_worker_with_empty_answer
     assert_eq!(worker["email"], json!(""));
     assert_eq!(worker["phone"], json!(""));
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     for attribute in dataset.body["attributes"]
         .as_array()
         .expect("the Worksite's attributes")
@@ -252,7 +252,7 @@ fn edit_worker_text_field_writes_that_field_alone_and_trims_it() {
     assert_eq!(worker["name"], json!("Ada King"));
     assert_eq!(worker["phone"], json!("(555) 010-0100"));
 
-    let response = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let response = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(response.body["workers"][0]["name"], json!("Ada King"));
     assert_eq!(
         response.body["workers"][0]["email"],
@@ -291,7 +291,7 @@ fn edit_worker_text_field_refuses_an_empty_name_and_a_malformed_email() {
         assert_eq!(failure.message, message, "{field}");
     }
 
-    let response = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let response = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(response.body["workers"][0]["name"], json!("Ada Lovelace"));
     assert_eq!(response.body["workers"][0]["email"], json!(""));
 }
@@ -300,7 +300,7 @@ fn edit_worker_text_field_refuses_an_empty_name_and_a_malformed_email() {
 fn edit_worker_text_field_is_not_found_for_an_unknown_worker_and_another_worksite() {
     let (db, ids) = seeded();
     let worker_id = create_worker_id(&db, &ids, "Ada Lovelace");
-    let other = dispatch(&db, &request("POST", "/api/worksite", None), &ids);
+    let other = dispatch(&db, &request("createWorksite", "", None), &ids);
     let other_id = other.body["worksite"]["id"]
         .as_str()
         .expect("the second worksite's id")
@@ -422,7 +422,7 @@ fn edit_worker_note_add_refuses_empty_text_and_an_unknown_worker() {
     assert_eq!(failure.code, "invalid_worker");
     assert_eq!(failure.message, "A note needs text.");
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(dataset.body["workers"][0]["notes"], json!([]));
 
     let ghost = err(run(
@@ -502,8 +502,7 @@ fn edit_worker_note_delete_takes_one_note_off_and_leaves_the_rest() {
         ));
     }
 
-    let kept = dispatch(&db, &request("GET", "/api/dataset", None), &ids).body["workers"][0]
-        ["notes"]
+    let kept = dispatch(&db, &request("loadDataset", "", None), &ids).body["workers"][0]["notes"]
         .as_array()
         .cloned()
         .unwrap_or_default();
@@ -697,7 +696,7 @@ fn edit_worker_agitation_unassigns_one_worker_and_keeps_the_shared_agitation() {
     ));
     assert_eq!(agitations_of(&removed), Vec::<String>::new());
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(dataset.body["agitations"].as_array().map(Vec::len), Some(1));
     let grace_row = dataset.body["workers"]
         .as_array()
@@ -778,7 +777,7 @@ fn change_workers_rolls_back_all_entries_on_first_failure() {
     ));
     assert_eq!(failure.code, "worker_not_found");
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(
         dataset.body["workers"][0]["assessment"],
         json!("Unassessed")
@@ -805,7 +804,7 @@ fn undo_restores_an_edit_and_reports_undo_expired_when_unknown() {
     let (undone, _) = ok(run(&db, &ids, None, "undo", json!({ "edit": edit_id })));
     assert_eq!(undone, json!({ "restored": 1, "kept": 0 }));
 
-    let dataset = dispatch(&db, &request("GET", "/api/dataset", None), &ids);
+    let dataset = dispatch(&db, &request("loadDataset", "", None), &ids);
     assert_eq!(dataset.body["workers"][0]["name"], json!("Ada Lovelace"));
 
     let expired = err(run(&db, &ids, None, "undo", json!({ "edit": edit_id })));
@@ -814,7 +813,7 @@ fn undo_restores_an_edit_and_reports_undo_expired_when_unknown() {
 }
 
 fn workers_of(db: &Db, ids: &impl IdSource) -> Value {
-    dispatch(db, &request("GET", "/api/dataset", None), ids).body["workers"].clone()
+    dispatch(db, &request("loadDataset", "", None), ids).body["workers"].clone()
 }
 
 #[test]
@@ -1034,7 +1033,7 @@ fn delete_worker_answers_the_id_once_and_then_that_the_worker_is_gone() {
 fn import_workers_stores_the_reviewed_answers_and_refuses_a_review_of_other_attributes() {
     let (db, ids) = seeded();
     let mut attributes =
-        dispatch(&db, &request("GET", "/api/dataset", None), &ids).body["attributes"].take();
+        dispatch(&db, &request("loadDataset", "", None), &ids).body["attributes"].take();
     let at = attributes
         .as_array()
         .and_then(|all| all.iter().position(|attribute| attribute["kind"] != "tag"))
@@ -1042,7 +1041,7 @@ fn import_workers_stores_the_reviewed_answers_and_refuses_a_review_of_other_attr
     attributes[at]["options"] = json!([{ "id": "nursing", "value": "Nursing" }]);
     let saved = dispatch(
         &db,
-        &request("PUT", "/api/attributes", Some(attributes.clone())),
+        &request("saveAttributes", "", Some(attributes.clone())),
         &ids,
     );
     assert_eq!(saved.status, 200, "{}", saved.body);

@@ -1,6 +1,6 @@
 use crate::actions::fixtures::dispatch;
+use crate::actions::fixtures::{Request, Response};
 use crate::db::Db;
-use crate::handle::{Request, Response};
 use crate::id::CounterId;
 use crate::test_support::{first_worksite, request, seeded};
 use crate::worker_persistence::insert_bare_worker;
@@ -14,18 +14,13 @@ fn agitation_and_language_posts_resolve_the_active_worksite_before_the_body() {
     let id = first_worksite(&db);
     delete_worksite(db.conn(), &id).unwrap();
 
-    for path in ["/api/agitations", "/api/languages"] {
-        let malformed = Request {
-            method: "POST".to_owned(),
-            path: path.to_owned(),
-            query: String::new(),
-            headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-            body: Some("{not json".to_owned()),
-        };
+    for action in ["addAgitation", "addLanguage"] {
+        let mut malformed = request(action, "", None);
+        malformed.body = Some("{not json".to_owned());
 
         // No Active Worksite wins over the malformed body: the resolve comes first.
         let response = dispatch(&db, &malformed, &ids);
-        assert_eq!(response.status, 409, "{path}");
+        assert_eq!(response.status, 409, "{action}");
         assert_eq!(
             response.body,
             json!({ "code": "no_active_worksite", "message": "There is no Active Worksite." })
@@ -39,11 +34,7 @@ fn agitation_and_language_writes_trim_and_match_case_insensitively() {
 
     let response = dispatch(
         &db,
-        &request(
-            "POST",
-            "/api/agitations",
-            Some(json!({ "text": "  Pay  " })),
-        ),
+        &request("addAgitation", "", Some(json!({ "text": "  Pay  " }))),
         &ids,
     );
     assert_eq!(response.status, 200);
@@ -54,7 +45,7 @@ fn agitation_and_language_writes_trim_and_match_case_insensitively() {
     // stored spelling, reporting `created: false` — still a 200.
     let response = dispatch(
         &db,
-        &request("POST", "/api/agitations", Some(json!({ "text": "PAY" }))),
+        &request("addAgitation", "", Some(json!({ "text": "PAY" }))),
         &ids,
     );
     assert_eq!(response.status, 200);
@@ -64,8 +55,8 @@ fn agitation_and_language_writes_trim_and_match_case_insensitively() {
     let response = dispatch(
         &db,
         &request(
-            "PUT",
-            "/api/languages",
+            "saveLanguages",
+            "",
             Some(json!([{ "id": "l", "name": "  Polish  " }])),
         ),
         &ids,
@@ -105,10 +96,10 @@ fn assign(db: &Db, table: &str, column: &str, worker: &str, value: &str) {
         .unwrap();
 }
 
-fn create_value(db: &Db, ids: &CounterId, path: &str, key: &str, text: &str) -> String {
-    let response = dispatch(db, &request("POST", path, Some(json!({ key: text }))), ids);
+fn create_value(db: &Db, ids: &CounterId, action: &str, key: &str, text: &str) -> String {
+    let response = dispatch(db, &request(action, "", Some(json!({ key: text }))), ids);
     assert_eq!(response.status, 200);
-    let value = if path.ends_with("agitations") {
+    let value = if action == "addAgitation" {
         &response.body["agitation"]
     } else {
         &response.body["language"]
@@ -117,21 +108,21 @@ fn create_value(db: &Db, ids: &CounterId, path: &str, key: &str, text: &str) -> 
 }
 
 fn put_list(db: &Db, ids: &CounterId, path: &str, body: Value) -> Response {
-    dispatch(db, &request("PUT", path, Some(body)), ids)
+    dispatch(db, &request(path, "", Some(body)), ids)
 }
 
 #[test]
 fn agitation_rename_keeps_its_id_and_holders() {
     let (db, ids) = seeded();
     let worksite = first_worksite(&db);
-    let pay = create_value(&db, &ids, "/api/agitations", "text", "Unpaid overtime");
+    let pay = create_value(&db, &ids, "addAgitation", "text", "Unpaid overtime");
     seed_worker(&db, &worksite, "w1");
     assign(&db, "worker_agitations", "agitation_id", "w1", &pay);
 
     let response = put_list(
         &db,
         &ids,
-        "/api/agitations",
+        "saveAgitations",
         json!([{ "id": pay, "text": "Overtime is unpaid" }]),
     );
 
@@ -147,8 +138,8 @@ fn agitation_rename_keeps_its_id_and_holders() {
 fn agitation_merge_remaps_holders_and_holds_a_shared_worker_once() {
     let (db, ids) = seeded();
     let worksite = first_worksite(&db);
-    let pay = create_value(&db, &ids, "/api/agitations", "text", "Pay");
-    let wages = create_value(&db, &ids, "/api/agitations", "text", "Wages");
+    let pay = create_value(&db, &ids, "addAgitation", "text", "Pay");
+    let wages = create_value(&db, &ids, "addAgitation", "text", "Wages");
     for worker in ["w1", "w2", "w3"] {
         seed_worker(&db, &worksite, worker);
     }
@@ -160,7 +151,7 @@ fn agitation_merge_remaps_holders_and_holds_a_shared_worker_once() {
     let response = put_list(
         &db,
         &ids,
-        "/api/agitations",
+        "saveAgitations",
         json!([
             { "id": pay, "text": "Pay" },
             { "id": wages, "text": "Wages", "mergedInto": pay }
@@ -187,15 +178,15 @@ fn agitation_merge_remaps_holders_and_holds_a_shared_worker_once() {
 fn agitation_swap_and_chained_rename_resolve_by_id() {
     let (db, ids) = seeded();
     let worksite = first_worksite(&db);
-    let alpha = create_value(&db, &ids, "/api/agitations", "text", "Alpha");
-    let beta = create_value(&db, &ids, "/api/agitations", "text", "Beta");
+    let alpha = create_value(&db, &ids, "addAgitation", "text", "Alpha");
+    let beta = create_value(&db, &ids, "addAgitation", "text", "Beta");
     seed_worker(&db, &worksite, "w1");
     assign(&db, "worker_agitations", "agitation_id", "w1", &alpha);
 
     let swapped = put_list(
         &db,
         &ids,
-        "/api/agitations",
+        "saveAgitations",
         json!([
             { "id": alpha, "text": "Beta" },
             { "id": beta, "text": "Alpha" }
@@ -206,7 +197,7 @@ fn agitation_swap_and_chained_rename_resolve_by_id() {
         held(&db, "worker_agitations", "agitation_id", "w1"),
         std::slice::from_ref(&alpha)
     );
-    let listed = dispatch(&db, &request("GET", "/api/agitations", None), &ids);
+    let listed = dispatch(&db, &request("listAgitations", "", None), &ids);
     assert_eq!(
         listed.body["agitations"],
         json!([
@@ -218,7 +209,7 @@ fn agitation_swap_and_chained_rename_resolve_by_id() {
     let chained = put_list(
         &db,
         &ids,
-        "/api/agitations",
+        "saveAgitations",
         json!([
             { "id": alpha, "text": "Gamma" },
             { "id": beta, "text": "Alpha" }
@@ -232,15 +223,15 @@ fn agitation_swap_and_chained_rename_resolve_by_id() {
 fn agitation_merge_into_a_missing_survivor_is_refused_and_changes_nothing() {
     let (db, ids) = seeded();
     let worksite = first_worksite(&db);
-    let pay = create_value(&db, &ids, "/api/agitations", "text", "Pay");
-    let wages = create_value(&db, &ids, "/api/agitations", "text", "Wages");
+    let pay = create_value(&db, &ids, "addAgitation", "text", "Pay");
+    let wages = create_value(&db, &ids, "addAgitation", "text", "Wages");
     seed_worker(&db, &worksite, "w1");
     assign(&db, "worker_agitations", "agitation_id", "w1", &wages);
 
     let response = put_list(
         &db,
         &ids,
-        "/api/agitations",
+        "saveAgitations",
         json!([
             { "id": pay, "text": "Pay" },
             { "id": wages, "text": "Wages", "mergedInto": "ghost" }
@@ -258,8 +249,8 @@ fn agitation_merge_into_a_missing_survivor_is_refused_and_changes_nothing() {
 fn agitation_merge_with_a_foreign_folded_row_rolls_back_the_whole_save() {
     let (db, ids) = seeded();
     let worksite = first_worksite(&db);
-    let pay = create_value(&db, &ids, "/api/agitations", "text", "Pay");
-    let wages = create_value(&db, &ids, "/api/agitations", "text", "Wages");
+    let pay = create_value(&db, &ids, "addAgitation", "text", "Pay");
+    let wages = create_value(&db, &ids, "addAgitation", "text", "Wages");
     seed_worker(&db, &worksite, "w1");
     assign(&db, "worker_agitations", "agitation_id", "w1", &wages);
     db.conn()
@@ -278,7 +269,7 @@ fn agitation_merge_with_a_foreign_folded_row_rolls_back_the_whole_save() {
     let response = put_list(
         &db,
         &ids,
-        "/api/agitations",
+        "saveAgitations",
         json!([
             { "id": pay, "text": "Renamed pay" },
             { "id": wages, "text": "Wages", "mergedInto": pay },
@@ -291,10 +282,7 @@ fn agitation_merge_with_a_foreign_folded_row_rolls_back_the_whole_save() {
         held(&db, "worker_agitations", "agitation_id", "w1"),
         std::slice::from_ref(&wages)
     );
-    assert_eq!(
-        create_value(&db, &ids, "/api/agitations", "text", "Pay"),
-        pay
-    );
+    assert_eq!(create_value(&db, &ids, "addAgitation", "text", "Pay"), pay);
     let stored: i64 = db
         .conn()
         .query_row(
@@ -310,8 +298,8 @@ fn agitation_merge_with_a_foreign_folded_row_rolls_back_the_whole_save() {
 fn language_rename_swap_and_merge_follow_the_same_rules() {
     let (db, ids) = seeded();
     let worksite = first_worksite(&db);
-    let polish = create_value(&db, &ids, "/api/languages", "name", "Polish");
-    let urdu = create_value(&db, &ids, "/api/languages", "name", "Urdu");
+    let polish = create_value(&db, &ids, "addLanguage", "name", "Polish");
+    let urdu = create_value(&db, &ids, "addLanguage", "name", "Urdu");
     seed_worker(&db, &worksite, "w1");
     seed_worker(&db, &worksite, "w2");
     assign(&db, "worker_languages", "language_id", "w1", &urdu);
@@ -321,7 +309,7 @@ fn language_rename_swap_and_merge_follow_the_same_rules() {
     let merged = put_list(
         &db,
         &ids,
-        "/api/languages",
+        "saveLanguages",
         json!([
             { "id": polish, "name": "Polski" },
             { "id": urdu, "name": "polski", "mergedInto": polish }

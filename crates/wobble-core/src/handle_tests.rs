@@ -1,5 +1,7 @@
 use super::*;
+use crate::actions::fixtures::{Request, Response};
 use crate::id::CounterId;
+use serde_json::Value;
 
 fn call_action(
     app: &App,
@@ -81,15 +83,6 @@ impl Files {
 impl Drop for Files {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn post(path: &str, body: Value) -> Request {
-    Request {
-        method: "POST".to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers: vec![],
-        body: Some(body.to_string()),
     }
 }
 #[test]
@@ -466,7 +459,13 @@ fn the_diagnostics_log_never_holds_names_emails_phone_numbers_notes_or_paths() {
         )
     });
     let backup_path = files.0.join("zed-testname-folder").join("backup.sqlite");
-    app.handle(&post("/api/zed.testname@example.test", person.clone()));
+    call_action(
+        &app,
+        "zed.testname@example.test",
+        person.clone(),
+        None,
+        &ids,
+    );
 
     call_action(&app, "createWorksite", Value::Null, None, &ids);
     let enabled = call_app(
@@ -614,8 +613,8 @@ impl Assessed {
         let created = assessed_dispatch(
             &app,
             &in_worksite(
-                "POST",
-                "/api/workers",
+                "createWorker",
+                "",
                 &worksite,
                 json!({ "name": "Ada Example" }),
             ),
@@ -655,10 +654,9 @@ impl Assessed {
     }
 
     fn patch(&self, worksite: &str, worker: &str, body: Value) -> Response {
-        let path = format!("/api/workers/{worker}");
         assessed_dispatch(
             &self.app,
-            &in_worksite("PATCH", &path, worksite, body),
+            &in_worksite("editWorker", worker, worksite, body),
             &self.ids,
         )
     }
@@ -706,14 +704,8 @@ fn new_worksite(app: &App, ids: &CounterId) -> String {
     }
 }
 
-fn in_worksite(method: &str, path: &str, worksite: &str, body: Value) -> Request {
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers: vec![("x-wobble-worksite".to_owned(), worksite.to_owned())],
-        body: Some(body.to_string()),
-    }
+fn in_worksite(action: &str, id: &str, worksite: &str, body: Value) -> Request {
+    crate::actions::fixtures::request(action, id, Some(worksite), Some(body))
 }
 
 #[test]
@@ -854,17 +846,12 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .with_sync_db(|db| {
             Ok(crate::actions::fixtures::dispatch(
                 db,
-                &in_worksite("POST", "/api/workers", &worksite, body),
+                &in_worksite("createWorker", "", &worksite, body),
                 &ids,
             ))
         })
         .unwrap();
-    let (_, edit) = added
-        .headers
-        .iter()
-        .find(|(name, _)| name == "x-wobble-edit")
-        .unwrap();
-    let edit: u64 = edit.parse().unwrap();
+    let edit = added.edit.unwrap();
     run(&app, "backUp", json!({ "path": backup }), &ids);
     let restored = call_app(
         &app,
@@ -879,7 +866,7 @@ fn a_restore_forgets_the_edits_made_before_it() {
         .with_sync_db(|db| {
             Ok(crate::actions::fixtures::dispatch(
                 db,
-                &in_worksite("POST", "/api/undo", &worksite, body),
+                &in_worksite("undo", "", &worksite, body),
                 &ids,
             ))
         })

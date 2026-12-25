@@ -7,12 +7,10 @@
 //! stale base are refused, and the reverse conversion stays lossless.
 
 use serde_json::{json, Value};
-use wobble_core::actions::fixtures::dispatch;
+use wobble_core::actions::fixtures::{dispatch, request};
+use wobble_core::actions::fixtures::{Request, Response};
 use wobble_core::db::{open_seeded, Db};
-use wobble_core::handle::{Request, Response};
 use wobble_core::id::{CounterId, IdSource};
-
-const HEADER: &str = "x-wobble-worksite";
 
 const SHIFT: &str = "shift";
 const DEPARTMENT: &str = "department";
@@ -28,20 +26,6 @@ struct NoIds;
 impl IdSource for NoIds {
     fn next_id(&self) -> String {
         panic!("the preview consumed an id");
-    }
-}
-
-fn request(method: &str, path: &str, worksite: Option<&str>, body: Option<Value>) -> Request {
-    let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-    if let Some(worksite) = worksite {
-        headers.push((HEADER.to_owned(), worksite.to_owned()));
-    }
-    Request {
-        method: method.to_owned(),
-        path: path.to_owned(),
-        query: String::new(),
-        headers,
-        body: body.map(|body| body.to_string()),
     }
 }
 
@@ -145,13 +129,13 @@ impl Fixture {
     fn new(configuration: Value) -> Self {
         let ids = CounterId::new();
         let db = open_seeded(":memory:", &ids).expect("a seeded database");
-        let worksite = dispatch(&db, &request("GET", "/api/worksite", None, None), &ids).body
+        let worksite = dispatch(&db, &request("activeWorksite", "", None, None), &ids).body
             ["worksite"]["id"]
             .as_str()
             .expect("the seeded worksite id")
             .to_owned();
         let fixture = Self { db, ids, worksite };
-        let configured = fixture.send("PUT", "/api/attributes", Some(configuration));
+        let configured = fixture.send("saveAttributes", "", Some(configuration));
         assert_eq!(configured.status, 200, "{:?}", configured.body);
         fixture
     }
@@ -167,12 +151,7 @@ impl Fixture {
     fn preview(&self, body: Value) -> Response {
         dispatch(
             &self.db,
-            &request(
-                "POST",
-                "/api/configuration/preview",
-                Some(&self.worksite),
-                Some(body),
-            ),
+            &request("previewConfiguration", "", Some(&self.worksite), Some(body)),
             &NoIds,
         )
     }
@@ -183,8 +162,8 @@ impl Fixture {
 
     fn create_worker(&self, name: &str, attributes: Value) -> String {
         let response = self.send(
-            "POST",
-            "/api/workers",
+            "createWorker",
+            "",
             Some(json!({
                 "name": name,
                 "email": "",
@@ -205,22 +184,18 @@ impl Fixture {
     }
 
     fn save_worker_draft(&self, worker_id: &str, body: Value) {
-        let response = self.send(
-            "PUT",
-            &format!("/api/worker-drafts/{worker_id}"),
-            Some(body),
-        );
+        let response = self.send("saveDraft", &worker_id, Some(body));
         assert_eq!(response.status, 200, "{:?}", response.body);
     }
 
     fn worker_draft(&self, worker_id: &str) -> Value {
-        let response = self.send("GET", &format!("/api/worker-drafts/{worker_id}"), None);
+        let response = self.send("readDraft", &worker_id, None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body["draft"].clone()
     }
 
     fn dataset(&self) -> Value {
-        let response = self.send("GET", "/api/dataset", None);
+        let response = self.send("loadDataset", "", None);
         assert_eq!(response.status, 200, "{:?}", response.body);
         response.body
     }
@@ -393,8 +368,8 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
 
     // No resolution at all: the plan is incomplete.
     let missing = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, json!([]))),
     );
     assert_eq!(missing.status, 409, "{:?}", missing.body);
@@ -410,8 +385,8 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
         ])
     )]);
     let missing_draft = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, partial)),
     );
     assert_eq!(missing_draft.status, 409, "{:?}", missing_draft.body);
@@ -431,8 +406,8 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
         ])
     )]);
     let invalid = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, foreign)),
     );
     assert_eq!(invalid.status, 400, "{:?}", invalid.body);
@@ -444,8 +419,8 @@ fn an_incomplete_or_invalid_choice_is_refused_without_writing() {
         json!([{ "workerId": alex, "surface": "value", "retained": STEWARD }])
     )]);
     let unknown_surface = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(
             single_select_attributes(),
             &base,
@@ -487,8 +462,8 @@ fn the_chosen_answers_are_saved_atomically_and_unrelated_data_is_preserved() {
         ])
     )]);
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);
@@ -562,8 +537,8 @@ fn a_no_answer_choice_is_explicit_without_touching_other_answers() {
         ])
     )]);
     let saved = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
     assert_eq!(saved.status, 200, "{:?}", saved.body);
@@ -601,7 +576,7 @@ fn single_select_to_multi_select_is_lossless_and_needs_no_resolution() {
     assert_eq!(preview.body["totals"]["discardedValues"], json!(0));
 
     // The legacy array Save is lossless here, so it needs no resolutions.
-    let saved = fixture.send("PUT", "/api/attributes", Some(tagged_attributes()));
+    let saved = fixture.send("saveAttributes", "", Some(tagged_attributes()));
     assert_eq!(saved.status, 200, "{:?}", saved.body);
 
     let dataset = fixture.dataset();
@@ -625,7 +600,7 @@ fn the_legacy_array_save_refuses_a_lossy_conversion() {
     let LossyFixture { fixture, .. } = lossy_fixture();
     let before = fixture.dataset();
 
-    let refused = fixture.send("PUT", "/api/attributes", Some(single_select_attributes()));
+    let refused = fixture.send("saveAttributes", "", Some(single_select_attributes()));
     assert_eq!(refused.status, 409, "{:?}", refused.body);
     assert_eq!(refused.body["code"], "configuration_resolution_required");
     assert_eq!(fixture.dataset(), before);
@@ -650,16 +625,16 @@ fn a_worker_value_change_after_the_preview_is_refused_as_stale() {
 
     // A Worker value edit lands between the preview and the confirmation.
     let changed = fixture.send(
-        "PATCH",
-        &format!("/api/workers/{alex}"),
+        "editWorker",
+        &alex,
         Some(json!({ "attributeId": SHIFT, "value": [TRAINER] })),
     );
     assert_eq!(changed.status, 200, "{:?}", changed.body);
     let before = fixture.dataset();
 
     let stale = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
     assert_eq!(stale.status, 409, "{:?}", stale.body);
@@ -698,8 +673,8 @@ fn a_worker_draft_change_after_the_preview_is_refused_as_stale() {
     let before_draft = fixture.worker_draft(&alex);
 
     let stale = fixture.send(
-        "PUT",
-        "/api/attributes",
+        "saveAttributes",
+        "",
         Some(save_body(single_select_attributes(), &base, choices)),
     );
     assert_eq!(stale.status, 409, "{:?}", stale.body);

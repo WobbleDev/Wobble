@@ -25,7 +25,6 @@ pub mod persistence;
 pub mod phone;
 pub mod replacement;
 pub mod request_worksite;
-pub mod router;
 pub mod safety_copies;
 pub mod schema;
 pub mod select_mode;

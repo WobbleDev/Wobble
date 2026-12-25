@@ -57,7 +57,7 @@ impl Field {
         }
     }
 
-    /// A number such as an HTTP status.
+    /// A number.
     pub fn number(key: &'static str, value: u64) -> Self {
         Self {
             key,
@@ -102,7 +102,7 @@ impl EventLog {
         }
     }
 
-    /// Appends one event. `name` is a fixed snake_case word such as `request_failed`.
+    /// Appends one event. `name` is a fixed snake_case word such as `action`.
     pub fn record(&self, level: Level, name: &'static str, fields: &[Field]) {
         let mut line = format!("{} {} {name}", iso_utc_now(), level.word());
         for field in fields {
@@ -150,18 +150,6 @@ impl EventLog {
             }
         }
         lines
-    }
-}
-
-/// A request method as a fixed word.
-pub fn method_word(method: &str) -> &'static str {
-    match method {
-        "GET" => "GET",
-        "POST" => "POST",
-        "PUT" => "PUT",
-        "PATCH" => "PATCH",
-        "DELETE" => "DELETE",
-        _ => "OTHER",
     }
 }
 
@@ -243,7 +231,7 @@ mod tests {
             Level::Warn,
             "request_failed",
             &[
-                Field::word("method", "GET"),
+                Field::word("name", "saveWorker"),
                 Field::number("status", 400),
                 Field::code("code", "worker_invalid"),
             ],
@@ -251,7 +239,8 @@ mod tests {
         log.record(Level::Info, "app_started", &[]);
         let lines = log.recent(10);
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].ends_with("WARN request_failed method=GET status=400 code=worker_invalid"));
+        assert!(lines[0]
+            .ends_with("WARN request_failed name=saveWorker status=400 code=worker_invalid"));
         assert!(lines[1].ends_with("INFO app_started"));
         assert_eq!(log.recent(1), vec![lines[1].clone()]);
     }

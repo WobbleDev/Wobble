@@ -9,7 +9,9 @@ use wobble_core::id::RandomId;
 use crate::peers::{exchange, pair_after, request, Peer};
 
 struct List {
-    path: &'static str,
+    part: &'static str,
+    add: &'static str,
+    save: &'static str,
     /// The field an entry's words are in.
     words: &'static str,
     /// The field of the answer to adding one entry.
@@ -18,12 +20,16 @@ struct List {
 
 const LISTS: [List; 2] = [
     List {
-        path: "/api/agitations",
+        part: "agitations",
+        add: "addAgitation",
+        save: "saveAgitations",
         words: "text",
         made: "agitation",
     },
     List {
-        path: "/api/languages",
+        part: "languages",
+        add: "addLanguage",
+        save: "saveLanguages",
         words: "name",
         made: "language",
     },
@@ -32,11 +38,11 @@ const LISTS: [List; 2] = [
 impl List {
     /// The part of a Worker, and of the dataset, that holds this list.
     fn part(&self) -> &'static str {
-        self.path.trim_start_matches("/api/")
+        self.part
     }
 
     fn add(&self, peer: &Peer, words: &str) -> String {
-        let made = peer.call("POST", self.path, Some(json!({ self.words: words })));
+        let made = peer.call(self.add, "", Some(json!({ self.words: words })));
         made[self.made]["id"].as_str().unwrap().to_owned()
     }
 
@@ -49,7 +55,7 @@ impl List {
     }
 
     fn save(&self, peer: &Peer, entries: &[Value]) {
-        peer.call("PUT", self.path, Some(json!(entries)));
+        peer.call(self.save, "", Some(json!(entries)));
     }
 
     /// Sets all the Worker holds of this list.
@@ -60,7 +66,7 @@ impl List {
 
 /// The list and what each Worker holds of it, in an order that does not depend on the device.
 fn shown(peer: &Peer, list: &List) -> Value {
-    let dataset = peer.call("GET", "/api/dataset", None);
+    let dataset = peer.call("loadDataset", "", None);
     let sorted = |values: &Value| {
         let mut values = values.as_array().unwrap().clone();
         values.sort_by_key(Value::to_string);
@@ -204,7 +210,7 @@ fn a_list_save_that_fails_leaves_everything_and_sends_nothing() {
                 list.entry(pay, "Hourly pay"),
                 list.merged(wages, "Wages", pay)
             ]);
-            let save = request("PUT", list.path, &f.a.ws, Some(entries));
+            let save = request(list.save, "", &f.a.ws, Some(entries));
 
             assert_eq!(dispatch(&f.a.db, &save, &RandomId).status, 500, "{at}");
             assert_eq!(shown(&f.a, list), before, "{at}");

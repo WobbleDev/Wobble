@@ -65,8 +65,8 @@ fn a_failed_insert_keeps_the_workers_existing_agitations() {
     let response = dispatch(
         &db,
         &request(
-            "PATCH",
-            &format!("/api/workers/{WORKER}"),
+            "editWorker",
+            &WORKER,
             Some(json!({ "field": "agitations", "value": [hours.id] })),
         ),
         &ids,

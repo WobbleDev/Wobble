@@ -64,7 +64,7 @@ fn merge(peer: &Peer, keep: &str, fold: &str) -> u64 {
 /// The same, taking the duplicate's side of the `absorbed` field.
 fn merge_taking(peer: &Peer, keep: &str, fold: &str, absorbed: &str) -> u64 {
     let pair = json!({ "survivorId": keep, "absorbedId": fold });
-    let preview = peer.call("POST", "/api/worker-merge/preview", Some(pair));
+    let preview = peer.call("previewMerge", "", Some(pair));
     let sides = |conflicts: &Value, key: &str| -> Value {
         let conflicts = conflicts.as_array().unwrap().iter();
         conflicts
@@ -87,12 +87,12 @@ fn merge_taking(peer: &Peer, keep: &str, fold: &str, absorbed: &str) -> u64 {
             "attributes": sides(&preview["attributeConflicts"], "attributeId"),
         },
     });
-    number(&call(peer, "POST", "/api/worker-merge", Some(body)))
+    number(&call(peer, "mergeWorkers", "", Some(body)))
 }
 
 /// Every Worker a device shows, by id.
 fn shown(peer: &Peer) -> Vec<(String, Value)> {
-    let dataset = peer.call("GET", "/api/dataset", None);
+    let dataset = peer.call("loadDataset", "", None);
     let mut ids: Vec<String> = dataset["workers"]
         .as_array()
         .unwrap()
@@ -190,7 +190,7 @@ fn an_edit_to_the_duplicate_that_the_merging_device_never_saw_brings_it_back() {
 /// One edit to the duplicate, on the device that has not merged it.
 fn edit_duplicate(d: &Duplicates, change: &str) {
     let (b, fold) = (&d.b, d.fold.as_str());
-    let dataset = b.call("GET", "/api/dataset", None);
+    let dataset = b.call("loadDataset", "", None);
     let other = |list: &str| -> Value {
         let held = record(b, fold)[list].clone();
         let mut entries = dataset[list].as_array().unwrap().iter();
@@ -260,7 +260,7 @@ fn undo_is_refused_once_the_other_device_changed_either_worker() {
                 json!({ "field": "relationships", "action": "add", "value": { "id": fourth } }),
             ),
             "the duplicate is deleted" => {
-                d.b.call("DELETE", &format!("/api/workers/{}", d.fold), None);
+                d.b.call("deleteWorker", &d.fold, None);
             }
             _ => {
                 merge(&d.b, &fourth, &d.fold);
@@ -326,7 +326,7 @@ fn merging_a_duplicate_that_came_back_keeps_the_picked_edits_on_both_devices() {
 
 /// Saves the Agitation or Language list with `change` made to the first entry.
 fn change_list(peer: &Peer, list: &str, ids: &[String; 2], change: &str) {
-    let mut entries = peer.call("GET", "/api/dataset", None)[list]
+    let mut entries = peer.call("loadDataset", "", None)[list]
         .as_array()
         .unwrap()
         .clone();
@@ -339,12 +339,17 @@ fn change_list(peer: &Peer, list: &str, ids: &[String; 2], change: &str) {
             entries.remove(at);
         }
     }
-    peer.call("PUT", &format!("/api/{list}"), Some(json!(entries)));
+    let action = if list == "agitations" {
+        "saveAgitations"
+    } else {
+        "saveLanguages"
+    };
+    peer.call(action, "", Some(json!(entries)));
 }
 
 /// Saves the Attributes with `change` made to the answer the duplicate holds.
 fn change_answer(peer: &Peer, change: &str) {
-    let mut attributes = peer.call("GET", "/api/dataset", None)["attributes"].clone();
+    let mut attributes = peer.call("loadDataset", "", None)["attributes"].clone();
     let skills = attributes.as_array_mut().unwrap().iter_mut();
     let skills = skills
         .into_iter()
@@ -362,7 +367,7 @@ fn change_answer(peer: &Peer, change: &str) {
             answers.remove(at);
         }
     }
-    peer.call("PUT", "/api/attributes", Some(attributes));
+    peer.call("saveAttributes", "", Some(attributes));
 }
 
 #[test]
@@ -371,7 +376,7 @@ fn a_duplicate_nobody_edited_stays_merged_when_what_they_held_changes() {
         let d = duplicates();
         merge(&d.a, &d.keep, &d.fold);
         for list in ["agitations", "languages"] {
-            let dataset = d.b.call("GET", "/api/dataset", None);
+            let dataset = d.b.call("loadDataset", "", None);
             let held = record(&d.b, &d.fold)[list][0].as_str().unwrap().to_owned();
             let mut all = dataset[list].as_array().unwrap().iter();
             let other = all.find(|one| one["id"] != held.as_str()).unwrap();
@@ -466,8 +471,7 @@ fn two_workers_merged_into_each_other_stay_one_when_the_one_shown_goes() {
 
         let gone = |peer: &Peer| {
             if deleted {
-                let path = format!("/api/workers/{one}");
-                number(&call(peer, "DELETE", &path, None))
+                number(&call(peer, "deleteWorker", one, None))
             } else {
                 merge(peer, &d.third, one)
             }
