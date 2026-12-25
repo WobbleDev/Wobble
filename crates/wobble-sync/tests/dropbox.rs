@@ -1290,9 +1290,15 @@ async fn a_read_gets_through_while_a_large_hold_is_applied() {
         cb.start_after_unlock().await.unwrap();
         // One thread: this reads only when the retry has let go of the database.
         let mut between = false;
+        let calls = s.state().calls.len();
         until(|| {
             let held = b.held();
             between |= held > 0 && held < all;
+            // Else a change it fetched would retry everything held in one go.
+            assert!(
+                held == 0 || s.state().calls.len() == calls,
+                "the worker did not wait"
+            );
             held == 0
         })
         .await;
@@ -1320,9 +1326,11 @@ async fn a_retry_stopped_halfway_carries_on_later() {
         let cb = b.coordinator(&s);
         cb.start_after_unlock().await.unwrap();
         until(|| b.held() < all).await;
+        b.set_goal(23);
         cb.shutdown().await.unwrap();
         let left = b.held();
         assert!(left > 0 && left < all, "{left} left");
+        assert!(b.pending().is_empty(), "its own change went out");
         let cb = b.coordinator(&s);
         cb.start_after_unlock().await.unwrap();
         until(|| b.held() == 0).await;
