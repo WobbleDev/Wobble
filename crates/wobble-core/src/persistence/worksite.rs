@@ -96,6 +96,7 @@ pub fn create_worksite_with_template(
     id_source: &impl IdSource,
     locale: WorksiteTemplateLocale,
 ) -> Result<Worksite> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::CreateWorksite);
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
 
     let used_names = {
@@ -124,6 +125,7 @@ pub fn create_worksite_with_template(
 /// `deleteWorksite`: removes the Worksite and everything it owns through the
 /// schema's cascading foreign keys. True when a row was removed.
 pub fn delete_worksite(conn: &Connection, id: &str) -> Result<bool> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::DeleteWorksite);
     let removed = conn.execute("DELETE FROM worksites WHERE id = ?1", params![id])?;
     Ok(removed > 0)
 }
