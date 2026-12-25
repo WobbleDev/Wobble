@@ -298,7 +298,7 @@ impl HeldRetry {
                 }
                 let retried = atomically(conn, |conn| {
                     if snapshot {
-                        apply_snapshot(conn, worksite_id, &bytes, true)
+                        apply_snapshot(conn, worksite_id, &bytes)
                     } else {
                         apply_delta(conn, worksite_id, &bytes, doc)
                     }
@@ -547,24 +547,6 @@ pub fn apply_remote_data_envelope_on_db(
     let outcome = apply_remote_data_envelope(&tx, worksite_id, serialized)?;
     tx.commit()?;
     Ok(outcome)
-}
-
-/// Exports a zstd-compressed shallow snapshot strictly for **initial joiner bootstrap**
-/// (never used for active-peer local compaction without `F_ack`).
-pub fn export_joiner_bootstrap_snapshot(
-    conn: &Connection,
-    worksite_id: &str,
-) -> Result<(Vec<u8>, Vec<u8>)> {
-    let crdt_blob: Vec<u8> = conn.query_row(
-        "SELECT crdt_doc_blob FROM sync_worksite_state WHERE worksite_id = ?1",
-        params![worksite_id],
-        |r| r.get(0),
-    )?;
-    let crdt = WorksiteCrdt::from_bytes(&crdt_blob)?;
-    let shallow_raw = crdt.export_shallow_bootstrap_snapshot()?;
-    let shallow_zstd = zstd::bulk::compress(&shallow_raw, 3)
-        .map_err(|e| Error::Message(format!("Failed to zstd-compress shallow snapshot: {e}")))?;
-    Ok((shallow_raw, shallow_zstd))
 }
 
 /// This device's signed, encrypted statement of the version it holds, for its peers.
@@ -830,7 +812,7 @@ pub(super) fn covers_vv(a: &VersionVector, b: &VersionVector) -> bool {
 }
 pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<ApplyDataOutcome> {
     let outcome = atomically(db.conn(), |conn| {
-        let outcome = apply_snapshot(conn, ws, bytes, false)?;
+        let outcome = apply_snapshot(conn, ws, bytes)?;
         if matches!(outcome, ApplyDataOutcome::AppliedFull { .. }) {
             drain_pending(conn, ws)?;
         }
@@ -839,13 +821,8 @@ pub fn apply_remote_snapshot_on_db(db: &Db, ws: &str, bytes: &[u8]) -> Result<Ap
     Ok(outcome)
 }
 
-/// Merges one snapshot. A `held` one may have been overtaken by a rotation while it waited.
-fn apply_snapshot(
-    conn: &Connection,
-    ws: &str,
-    bytes: &[u8],
-    held: bool,
-) -> Result<ApplyDataOutcome> {
+/// Merges one snapshot. A rotation may have overtaken it, in the folder or while it was held.
+fn apply_snapshot(conn: &Connection, ws: &str, bytes: &[u8]) -> Result<ApplyDataOutcome> {
     require_active(conn, ws)?;
     let hash = *blake3::hash(bytes).as_bytes();
     if envelope_seen(conn, ws, &hash)? {
@@ -854,7 +831,7 @@ fn apply_snapshot(
     }
     let (epoch, id, key, registry) = load_current_epoch_material(conn, ws)?;
     let claimed = DataEnvelope::decode(bytes)?.header;
-    let (header, body, _) = if held && claimed.epoch < epoch {
+    let (header, body, _) = if claimed.epoch < epoch {
         open_earlier(conn, ws, bytes, &claimed, &registry)?
     } else {
         DataEnvelope::open_any_version(bytes, ws, epoch, &id, &key, &registry)?
@@ -867,7 +844,8 @@ fn apply_snapshot(
     let local = load_crdt(conn, ws)?;
     let ours = local.oplog_vv();
     let theirs = incoming.oplog_vv();
-    if !covers_vv(&ours, &theirs) {
+    let news = !covers_vv(&ours, &theirs);
+    if news {
         // Preserve concurrent offline edits. Refuse replacement if shallow history
         // makes it impossible to prove the result covers both replicas.
         if !covers_vv(&theirs, &ours) {
@@ -888,7 +866,7 @@ fn apply_snapshot(
     // One sealed at this epoch with all we have already gives a new member what we owed it.
     if header.epoch == epoch && covers_vv(&theirs, &ours) {
         snapshot_published(conn, ws)?;
-    } else if header.epoch < epoch {
+    } else if news && header.epoch < epoch {
         owe_snapshot(conn, ws, &hash, header.epoch)?;
     }
     Ok(ApplyDataOutcome::AppliedFull { envelope_id: hash })

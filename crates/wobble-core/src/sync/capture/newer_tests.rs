@@ -509,3 +509,18 @@ fn a_held_snapshot_keeps_what_was_applied_before_it_in_the_same_batch() {
         }
     }
 }
+
+/// Direct sends whatever the other side lacks, so only Dropbox needs the extra snapshot.
+#[test]
+fn a_change_from_before_a_join_owes_a_snapshot_over_dropbox_only() {
+    for mode in [SyncMode::AlwaysAvailableDropbox, SyncMode::DirectArti] {
+        let (a, b) = pair(mode);
+        a.add_worker("Test Nia");
+        let late = a.drain().remove(0);
+        join(&b, "dev-c", mode);
+        b.receive(&late).unwrap();
+        assert!(b.has_worker("Test Nia"));
+        let owes = owes_snapshot(b.db.conn(), &b.ws).unwrap();
+        assert_eq!(owes, mode == SyncMode::AlwaysAvailableDropbox);
+    }
+}
