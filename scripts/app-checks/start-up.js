@@ -53,18 +53,7 @@ export async function page(check, config) {
 		return find('#boot-error')?.textContent.trim() ?? '';
 	}
 	const names = async () => (await api('loadDataset')).workers.map((worker) => worker.name).sort();
-	const addWorker = (name) =>
-		api('createWorker', {
-			name,
-			email: '',
-			phone: '',
-			assessment: 'Unassessed',
-			attributes: {},
-			agitations: [],
-			languages: [],
-			relationships: [],
-			notes: []
-		});
+	const addWorker = (name) => api('createWorker', { name, attributes: {} });
 	const restore = (sourcePassphrase) => api('restore', { path: backup, sourcePassphrase });
 
 	const boot = await api('bootStatus');
@@ -75,9 +64,9 @@ export async function page(check, config) {
 		must(boot.firstRun, 'the database already exists');
 		must(await start(first, 'something else'), 'a wrong confirmation was accepted');
 		must((await start(first, first)) === '', 'the database was not created');
-		await api('createWorksite', {});
+		await api('createWorksite');
 		// So a Worker needs no answers.
-		await api('saveAttributes', []);
+		await api('saveAttributes', { attributes: [] });
 		await addWorker('Synthetic Before');
 		await api('backUp', { path: backup });
 		return { workers: await names() };
