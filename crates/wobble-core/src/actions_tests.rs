@@ -329,3 +329,21 @@ fn an_action_gets_the_language_of_the_call_or_english() {
         assert!(matches!(reply, Reply::Done { value, .. } if value == json!(expected)));
     }
 }
+
+#[test]
+fn a_change_that_writes_to_a_recorded_table_fails_and_names_it() {
+    let (db, ids) = seeded();
+    let before = languages(&db, &ids);
+    let reply = dispatch(
+        |a| a.change("unrecordedLanguage", vocabulary::add_language),
+        &db,
+        named("unrecordedLanguage", json!({ "name": "Welsh" }), None),
+        &ids,
+    );
+    assert!(
+        matches!(&reply, Reply::Failed(failure)
+            if failure.message.contains("Table languages changed outside edits::save")),
+        "{reply:?}"
+    );
+    assert_eq!(languages(&db, &ids), before);
+}

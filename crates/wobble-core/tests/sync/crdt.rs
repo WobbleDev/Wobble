@@ -909,3 +909,25 @@ fn paused_review_cannot_send_later_edits_and_detach_preserves_drafts() {
     }
     assert!(a.drain().is_empty());
 }
+
+/// A restored copy keeps its rows under a new Worksite, so this request changes every recorded
+/// table on purpose.
+#[test]
+fn turning_sync_on_for_a_restored_copy_moves_its_records_to_a_new_worksite() {
+    let (a, _) = pair();
+    a.add_worker("Ada Example");
+    a.db.conn()
+        .execute(
+            "UPDATE sync_worksite_state SET lifecycle_state='disconnected_after_restore'",
+            [],
+        )
+        .unwrap();
+
+    let enable = json!({"action":"enable","mode":"direct_arti"});
+    let copy = a.call("POST", "/api/sync", Some(enable));
+
+    let moved = copy["worksiteId"].as_str().unwrap();
+    assert_ne!(moved, a.ws);
+    let names = "SELECT group_concat(name) FROM workers WHERE worksite_id=?1";
+    assert_eq!(a.text(names, moved).as_deref(), Some("Ada Example"));
+}
