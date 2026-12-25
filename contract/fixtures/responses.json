@@ -294,32 +294,6 @@
   },
   {
     "method": "POST",
-    "path": "/api/workers",
-    "requestBody": {
-      "name": "Ada Lovelace"
-    },
-    "status": 201,
-    "body": {
-      "worker": {
-        "agitations": [],
-        "assessment": "Unassessed",
-        "attributes": {
-          "00000000-0000-4000-8000-000000000002": "",
-          "00000000-0000-4000-8000-000000000003": "",
-          "00000000-0000-4000-8000-000000000004": []
-        },
-        "email": "",
-        "id": "00000000-0000-4000-8000-000000000009",
-        "languages": [],
-        "name": "Ada Lovelace",
-        "notes": [],
-        "phone": "",
-        "relationships": []
-      }
-    }
-  },
-  {
-    "method": "POST",
     "path": "/api/configuration/preview",
     "requestBody": {
       "agitations": [],
@@ -330,7 +304,7 @@
     "body": {
       "abbreviations": [],
       "attributeMoves": [],
-      "base": "00d98e9b15eb98e2",
+      "base": "6f60057e578100e4",
       "cardinality": [],
       "changes": [
         {
@@ -361,7 +335,7 @@
           "affectedWorkers": 0,
           "discardedValues": 0,
           "entity": "agitation",
-          "id": "00000000-0000-4000-8000-00000000000a",
+          "id": "00000000-0000-4000-8000-000000000009",
           "lossyWorkers": 0,
           "operation": "remove"
         },
@@ -369,7 +343,7 @@
           "affectedWorkers": 0,
           "discardedValues": 0,
           "entity": "language",
-          "id": "00000000-0000-4000-8000-00000000000b",
+          "id": "00000000-0000-4000-8000-00000000000a",
           "lossyWorkers": 0,
           "operation": "remove"
         }
@@ -425,87 +399,6 @@
     }
   },
   {
-    "method": "PATCH",
-    "path": "/api/workers/00000000-0000-4000-8000-000000000009",
-    "requestBody": {
-      "attributeId": "00000000-0000-4000-8000-000000000002",
-      "value": "department-nursing"
-    },
-    "status": 200,
-    "body": {
-      "worker": {
-        "agitations": [],
-        "assessment": "Unassessed",
-        "attributes": {
-          "00000000-0000-4000-8000-000000000002": "department-nursing",
-          "00000000-0000-4000-8000-000000000003": "",
-          "00000000-0000-4000-8000-000000000004": []
-        },
-        "email": "",
-        "id": "00000000-0000-4000-8000-000000000009",
-        "languages": [],
-        "name": "Ada Lovelace",
-        "notes": [],
-        "phone": "",
-        "relationships": []
-      }
-    }
-  },
-  {
-    "method": "PATCH",
-    "path": "/api/workers/00000000-0000-4000-8000-000000000009",
-    "requestBody": {
-      "field": "assessment",
-      "value": "Supporter"
-    },
-    "status": 200,
-    "body": {
-      "worker": {
-        "agitations": [],
-        "assessment": "Supporter",
-        "attributes": {
-          "00000000-0000-4000-8000-000000000002": "department-nursing",
-          "00000000-0000-4000-8000-000000000003": "",
-          "00000000-0000-4000-8000-000000000004": []
-        },
-        "email": "",
-        "id": "00000000-0000-4000-8000-000000000009",
-        "languages": [],
-        "name": "Ada Lovelace",
-        "notes": [],
-        "phone": "",
-        "relationships": []
-      }
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/undo",
-    "requestBody": {
-      "edit": 1
-    },
-    "status": 200,
-    "body": {
-      "kept": 0,
-      "restored": 1
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/workers/batch",
-    "requestBody": {
-      "patches": [
-        {
-          "field": "assessment",
-          "id": "00000000-0000-4000-8000-000000000009",
-          "value": "Leader"
-        }
-      ]
-    },
-    "status": 200,
-    "body": {}
-  },
-  {
     "method": "POST",
     "path": "/api/erase",
     "requestBody": {
@@ -514,45 +407,6 @@
     "status": 200,
     "body": {
       "safetyCopyPath": "/fixture/workers.sqlite.pre-erase.sqlite"
-    }
-  },
-  {
-    "method": "PATCH",
-    "path": "/api/workers/00000000-0000-4000-8000-000000000005",
-    "requestBody": {
-      "attributeId": "department",
-      "field": "attribute",
-      "value": ""
-    },
-    "status": 400,
-    "body": {
-      "code": "invalid_worker",
-      "message": "Request must include an attribute ID and value."
-    }
-  },
-  {
-    "method": "POST",
-    "path": "/api/undo",
-    "requestBody": {
-      "edit": 0
-    },
-    "status": 409,
-    "body": {
-      "code": "undo_expired",
-      "message": "This edit can no longer be undone."
-    }
-  },
-  {
-    "method": "PATCH",
-    "path": "/api/workers/no-such-worker",
-    "requestBody": {
-      "field": "assessment",
-      "value": "Supporter"
-    },
-    "status": 404,
-    "body": {
-      "code": "worker_not_found",
-      "message": "Worker not found."
     }
   },
   {

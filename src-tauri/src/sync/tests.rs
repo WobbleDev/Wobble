@@ -598,10 +598,19 @@ async fn synced() -> Synced {
         mock.count("/2/files/upload") == 1 && mock.count("/2/files/list_folder/longpoll") == 1
     })
     .await;
-    let mut add = post("/api/workers", json!({"name":"Synthetic Queued"}));
-    add.headers.push(("x-wobble-worksite".into(), ws.clone()));
-    let (reply, _) = desktop.dispatch(add).await.unwrap();
-    assert!(reply.status < 300, "{:?}", reply.body);
+    let reply = desktop
+        .call(wobble_core::actions::Call {
+            action: "createWorker".to_owned(),
+            input: json!({"name":"Synthetic Queued"}),
+            worksite: Some(ws.clone()),
+            locale: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Done { .. }),
+        "{reply:?}"
+    );
     let queued = outbox(&desktop, &ws);
     assert!(queued.len() > 1, "the Worker is not queued");
     Synced {

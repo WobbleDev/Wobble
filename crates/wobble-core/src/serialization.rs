@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::attribute_migration::StoredAnswer;
 use crate::domain::assessment::AssessmentOption;
-use crate::domain::worker_text::{is_worker_name, WorkerTextField};
+use crate::domain::worker_text::WorkerTextField;
 use crate::utils::has_unique_values;
 
 /// `committeeGoalMinimum`.
@@ -774,37 +774,6 @@ pub fn is_committee_goal(value: &Value) -> bool {
                 && target <= COMMITTEE_GOAL_MAXIMUM as f64
         }),
     }
-}
-
-/// `isWorkerImportContacts`: a non-empty batch of named contacts, with a string
-/// email and phone when present. Extra keys are allowed — TS checks no key set.
-pub fn is_worker_import_contacts(value: &Value) -> bool {
-    let Some(contacts) = value.as_array() else {
-        return false;
-    };
-
-    !contacts.is_empty()
-        && contacts.iter().all(|contact| {
-            let Some(record) = contact.as_object() else {
-                return false;
-            };
-
-            if !record
-                .get("name")
-                .and_then(Value::as_str)
-                .is_some_and(is_worker_name)
-            {
-                return false;
-            }
-
-            WorkerTextField::ALL
-                .iter()
-                .filter(|field| **field != WorkerTextField::Name)
-                .all(|field| match record.get(field.key()) {
-                    Some(detail) => detail.is_string(),
-                    None => true,
-                })
-        })
 }
 
 /// `isWorkerEmail`: an address-shaped string, so an obvious non-address never reaches

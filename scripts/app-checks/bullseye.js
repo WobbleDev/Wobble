@@ -20,7 +20,7 @@ export async function page(check, config) {
 		// One Worker per ring, in the chart's inside-out focus order.
 		const ids = [];
 		for (const assessment of ['Leader', 'Activist', 'Supporter']) {
-			const { worker } = await api(
+			const worker = await api(
 				'createWorker',
 				{
 					name: `Synthetic Worker ${ids.length + 1}`,

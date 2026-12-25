@@ -229,7 +229,8 @@
 
 	/** The UI's words for a refused write, by the core's code (ADR-0024). */
 	function failureCopy(code: string | undefined): string {
-		if (code === 'worker_not_found') {
+		// `no_active_worksite`: the Worker's whole Worksite is gone, and the Worker with it.
+		if (code === 'worker_not_found' || code === 'no_active_worksite') {
 			return m.workers_save_worker_deleted();
 		}
 		if (code === 'invalid_worker') {

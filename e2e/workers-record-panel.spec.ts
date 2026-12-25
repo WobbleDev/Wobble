@@ -556,7 +556,7 @@ test.describe('Attribute Undo after selecting another Worker', () => {
 				await expect(attributeReading(ada, field)).toHaveText(before);
 				await attributeRow(ada, field).getByRole('button').click();
 				await editor(page).getByLabel(pick).check();
-				const sent = page.waitForRequest((sending) => sending.method() === 'PATCH');
+				const sent = page.waitForRequest((sending) => isCall(sending, 'editWorker'));
 				await editor(page).getByRole('button', { name: 'Save' }).click();
 				await sent;
 
@@ -935,7 +935,7 @@ test.describe('Phone entry (ticket 01)', () => {
 		const phonePatches: string[] = [];
 		page.on('request', (sent) => {
 			const body = sent.postData() ?? '';
-			if (sent.method() === 'PATCH' && body.includes('"field":"phone"')) {
+			if (isCall(sent, 'editWorker') && body.includes('"field":"phone"')) {
 				phonePatches.push(body);
 			}
 		});
@@ -1471,9 +1471,9 @@ test.describe('ordinary Attribute editing in the record panel (ticket 05)', () =
 
 		await onCall(page, 'editWorker', async (route) => {
 			return route.fulfill({
-				status: 500,
+				status: 200,
 				contentType: 'application/json',
-				body: JSON.stringify({ message: 'Injected attribute failure' })
+				body: JSON.stringify({ code: 'unexpected', message: 'Injected attribute failure' })
 			});
 		});
 
@@ -2786,30 +2786,32 @@ test('the Email row highlights as one box, icon included, and its copy button ke
 	expect(Math.abs(icon!.y + icon!.height / 2 - (box!.y + box!.height / 2))).toBeLessThanOrEqual(1);
 });
 
-test('saving for a Worker deleted elsewhere says so and keeps the typing', async ({
-	page,
-	request
-}) => {
-	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
-	await selectWorker(page, 'Ada Lovelace');
-	const ada = inspector(page, 'Ada Lovelace');
-	await onCall(page, 'editWorker', (route) =>
-		route.fulfill({
-			status: 404,
-			contentType: 'application/json',
-			body: JSON.stringify({ message: 'Worker not found.', code: 'worker_not_found' })
-		})
-	);
-	await ada.getByRole('button', { name: 'Edit email' }).click();
-	await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
-	await inlineField(page).getByLabel('Email', { exact: true }).press('Enter');
-	await expect(inlineField(page).getByRole('alert')).toHaveText(
-		'This worker was deleted, so the change could not be saved.'
-	);
-	await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
-		'new@example.test'
-	);
-});
+for (const code of ['worker_not_found', 'no_active_worksite']) {
+	test(`saving for a Worker deleted elsewhere (${code}) says so and keeps the typing`, async ({
+		page,
+		request
+	}) => {
+		await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+		await selectWorker(page, 'Ada Lovelace');
+		const ada = inspector(page, 'Ada Lovelace');
+		await onCall(page, 'editWorker', (route) =>
+			route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({ code, message: 'Refused.' })
+			})
+		);
+		await ada.getByRole('button', { name: 'Edit email' }).click();
+		await inlineField(page).getByLabel('Email', { exact: true }).fill('new@example.test');
+		await inlineField(page).getByLabel('Email', { exact: true }).press('Enter');
+		await expect(inlineField(page).getByRole('alert')).toHaveText(
+			'This worker was deleted, so the change could not be saved.'
+		);
+		await expect(inlineField(page).getByLabel('Email', { exact: true })).toHaveValue(
+			'new@example.test'
+		);
+	});
+}
 
 test('a legacy worker id in the URL is ignored and stripped; the open record survives in-app return and clears on reload', async ({
 	page,

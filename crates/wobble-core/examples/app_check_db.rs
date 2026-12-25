@@ -10,6 +10,7 @@
 use std::time::Instant;
 
 use serde_json::{json, Value};
+use wobble_core::actions::{Call, Reply};
 use wobble_core::handle::{App, Request, Response};
 use wobble_core::id::RandomId;
 use wobble_core::sync::capture::enable_worksite_sync_on_db;
@@ -72,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("time", [runs, reply_file]) => {
             let dataset = call(&app, "GET", "/api/dataset", None, Value::Null).body;
             let worksite = text(&dataset["worksite"]["id"]).to_owned();
-            let worker = format!("/api/workers/{}", text(&dataset["workers"][0]["id"]));
+            let worker_id = text(&dataset["workers"][0]["id"]).to_owned();
             let queued = || {
                 app.with_sync_db(|db| {
                     Ok(db
@@ -89,9 +90,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut reply = None;
             for run in 0..runs.parse::<u32>()? {
                 let assessment = if run % 2 == 0 { "Leader" } else { "Supporter" };
-                let body = json!({ "field": "assessment", "value": assessment });
+                let edit = Call {
+                    action: "editWorker".to_owned(),
+                    input: json!({
+                        "id": worker_id,
+                        "change": { "kind": "assessment", "value": assessment }
+                    }),
+                    worksite: Some(worksite.clone()),
+                    locale: None,
+                };
                 let start = Instant::now();
-                call(&app, "PATCH", &worker, Some(&worksite), body);
+                match app.call(edit, &RandomId) {
+                    Reply::Done { .. } => {}
+                    Reply::Failed(failure) => {
+                        panic!("editWorker failed ({}): {}", failure.code, failure.message)
+                    }
+                }
                 edit_ms.push(start.elapsed().as_secs_f64() * 1000.0);
 
                 let start = Instant::now();

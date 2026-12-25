@@ -196,7 +196,8 @@ pub(crate) fn part(conn: &Connection) -> Result<()> {
 }
 
 /// What [`undo`] did with an edit, by part.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct Undone {
     pub(crate) restored: u32,
     /// Parts left alone: something newer is stored, or what was replaced no longer fits.

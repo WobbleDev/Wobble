@@ -31,7 +31,7 @@ describe('sendApiRequest', () => {
 			body: { worker: { id: 'w1' } }
 		});
 
-		const response = await sendApiRequest('/api/workers?scope=roster', {
+		const response = await sendApiRequest('/api/dataset?scope=roster', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', 'x-wobble-worksite': 'w1' },
 			body: '{"name":"Rosalind Franklin"}'
@@ -39,7 +39,7 @@ describe('sendApiRequest', () => {
 
 		expect(invoke).toHaveBeenCalledWith('api_request', {
 			method: 'POST',
-			path: '/api/workers',
+			path: '/api/dataset',
 			query: 'scope=roster',
 			headers: [
 				['content-type', 'application/json'],

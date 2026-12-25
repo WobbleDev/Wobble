@@ -13,14 +13,13 @@ export const calls = {
 	addAgitation: 'POST /call',
 	saveAgitations: 'POST /call',
 
-	createWorker: 'POST /api/workers',
-	// The same address as `createWorker`, sent a list.
-	importWorkers: 'POST /api/workers',
-	saveWorker: 'PUT /api/workers/:id',
-	editWorker: 'PATCH /api/workers/:id',
-	deleteWorker: 'DELETE /api/workers/:id',
-	changeWorkers: 'POST /api/workers/batch',
-	undo: 'POST /api/undo',
+	createWorker: 'POST /call',
+	importWorkers: 'POST /call',
+	saveWorker: 'POST /call',
+	editWorker: 'POST /call',
+	deleteWorker: 'POST /call',
+	changeWorkers: 'POST /call',
+	undo: 'POST /call',
 
 	readDraft: 'POST /call',
 	saveDraft: 'POST /call',
@@ -71,47 +70,137 @@ export const calls = {
 
 export type CallName = keyof typeof calls;
 
-/** What the tests call the list or the record that a moved action takes and answers. */
-const moved: Partial<Record<CallName, string>> = {
+/** What the tests call the list or the record that a moved vocabulary action takes and answers. */
+const movedVocabulary: Partial<Record<CallName, string>> = {
 	listLanguages: 'languages',
 	addLanguage: 'language',
 	saveLanguages: 'languages',
 	listAgitations: 'agitations',
 	addAgitation: 'agitation',
-	saveAgitations: 'agitations',
-	readDraft: 'draft',
-	saveDraft: 'draft',
-	deleteDraft: 'workerId',
-	listViews: 'views',
-	createView: 'view',
-	changeView: 'view',
-	deleteView: 'viewId'
+	saveAgitations: 'agitations'
 };
+
+/** Every action served by `POST /call`. */
+const movedActions = new Set<CallName>([
+	...(Object.keys(movedVocabulary) as CallName[]),
+	'createWorker',
+	'importWorkers',
+	'saveWorker',
+	'editWorker',
+	'deleteWorker',
+	'changeWorkers',
+	'undo',
+	'readDraft',
+	'saveDraft',
+	'deleteDraft',
+	'listViews',
+	'createView',
+	'changeView',
+	'deleteView'
+]);
+
+/** Converts a legacy patch payload into a tagged `WorkerChange`, passing tagged ones through. */
+function toWorkerChange(input: unknown): unknown {
+	if (typeof input !== 'object' || input === null || 'kind' in input) return input;
+	const patch = input as Record<string, unknown>;
+	if ('attributeId' in patch) {
+		return { kind: 'attribute', attributeId: patch.attributeId, value: patch.value };
+	}
+	const { field, action, value } = patch;
+	const target =
+		typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+	if (field === 'assessment') return { kind: 'assessment', value };
+	if (field === 'languages') return { kind: 'languages', value };
+	if (field === 'agitations') {
+		if (action === 'assign') return { kind: 'assignAgitation', agitationId: target.id };
+		if (action === 'unassign') return { kind: 'unassignAgitation', agitationId: target.id };
+		return { kind: 'agitations', value };
+	}
+	if (field === 'notes') {
+		if (action === 'add') return { kind: 'addNote', text: target.text };
+		if (action === 'edit') return { kind: 'editNote', noteId: target.id, text: target.text };
+		if (action === 'delete') return { kind: 'deleteNote', noteId: target.id };
+	}
+	if (field === 'relationships') {
+		if (action === 'add') return { kind: 'addRelationship', otherWorkerId: target.id };
+		if (action === 'remove') return { kind: 'removeRelationship', otherWorkerId: target.id };
+	}
+	if (field === 'name' || field === 'email' || field === 'phone') {
+		return { kind: 'text', field, value };
+	}
+	return input;
+}
+
+/** Converts a legacy `{ patches }` batch payload into `{ changes }`, passing `{ changes }` through. */
+function toChangeWorkers(input: unknown): unknown {
+	if (typeof input !== 'object' || input === null || 'changes' in input) return input;
+	const body = input as { patches?: unknown };
+	if (!Array.isArray(body.patches)) return input;
+	return {
+		changes: body.patches.map((entry) => {
+			const patch = entry as Record<string, unknown>;
+			if (patch.delete === true) return { kind: 'delete', id: patch.id };
+			const { id, ...rest } = patch;
+			return { kind: 'edit', id, change: toWorkerChange(rest) };
+		})
+	};
+}
+
+/** The HTTP status a moved action's error code maps to for existing test assertions. */
+function errorStatusFor(code?: string): number {
+	if (
+		code === 'no_active_worksite' ||
+		code === 'undo_expired' ||
+		code === 'import_stale_vocabulary' ||
+		code === 'view_name_taken'
+	) {
+		return 409;
+	}
+	if (code === 'worker_not_found' || code === 'view_not_found') return 404;
+	if (code === 'database' || code === 'stored_data_invalid' || code === 'unexpected') return 500;
+	return 400;
+}
 
 /** The body of a request for this action. */
 function bodyOf(name: CallName, input: unknown, params?: CallOptions): unknown {
-	const key = moved[name];
+	switch (name) {
+		case 'createWorker':
+			return { action: 'createWorker', input: input ?? {} };
+		case 'importWorkers':
+			return {
+				action: 'importWorkers',
+				input: Array.isArray(input) ? { contacts: input } : (input ?? {})
+			};
+		case 'saveWorker':
+		case 'saveDraft':
+		case 'changeView':
+			return {
+				action: name,
+				input:
+					typeof input === 'object' && input !== null
+						? { id: params?.id, ...(input as Record<string, unknown>) }
+						: input
+			};
+		case 'editWorker':
+			return {
+				action: 'editWorker',
+				input: { id: params?.id, change: toWorkerChange(input) }
+			};
+		case 'deleteWorker':
+		case 'readDraft':
+		case 'deleteDraft':
+		case 'deleteView':
+			return { action: name, input: { id: params?.id } };
+		case 'changeWorkers':
+			return { action: 'changeWorkers', input: toChangeWorkers(input) };
+		case 'undo':
+		case 'listViews':
+		case 'createView':
+			return { action: name, input: input ?? null };
+	}
+	const key = movedVocabulary[name];
 	if (!key) return input;
-	if (name === 'readDraft' || name === 'deleteDraft' || name === 'deleteView') {
-		return { action: name, input: { id: params?.id } };
-	}
-	if (name === 'saveDraft' || name === 'changeView') {
-		return { action: name, input: { id: params?.id, ...(input as Record<string, unknown>) } };
-	}
-	if (name === 'listViews') {
-		return { action: name, input: null };
-	}
-	if (name === 'createView') {
-		return { action: name, input: input ?? {} };
-	}
 	return { action: name, input: Array.isArray(input) ? { [key]: input } : (input ?? null) };
-}
-
-function failureStatus(code?: string): number {
-	if (code === 'no_active_worksite' || code === 'view_name_taken') return 409;
-	if (code === 'view_not_found') return 404;
-	if (code === 'database' || code === 'stored_data_invalid' || code === 'unexpected') return 500;
-	return 400;
 }
 
 /** A moved action's answer as the tests read it: a status, and the value under its key. */
@@ -120,14 +209,40 @@ function answerOf(
 	status: number,
 	body: unknown
 ): { status: number; body: unknown } {
+	if (!movedActions.has(name) || status !== 200) return { status, body };
 	const reply = body as { value?: unknown; code?: string; message?: string };
-	const key = moved[name];
-	if (!key || status !== 200) return { status, body };
 	if ('value' in reply) {
-		return { status: name === 'createView' ? 201 : 200, body: { [key]: reply.value } };
+		switch (name) {
+			case 'createWorker':
+				return { status: 201, body: { worker: reply.value } };
+			case 'saveWorker':
+			case 'editWorker':
+				return { status: 200, body: { worker: reply.value } };
+			case 'deleteWorker':
+			case 'deleteDraft':
+				return { status: 200, body: { workerId: reply.value } };
+			case 'readDraft':
+			case 'saveDraft':
+				return { status: 200, body: { draft: reply.value } };
+			case 'listViews':
+				return { status: 200, body: { views: reply.value } };
+			case 'createView':
+				return { status: 201, body: { view: reply.value } };
+			case 'changeView':
+				return { status: 200, body: { view: reply.value } };
+			case 'deleteView':
+				return { status: 200, body: { viewId: reply.value } };
+			case 'changeWorkers':
+				return { status: 200, body: {} };
+			case 'importWorkers':
+			case 'undo':
+				return { status: 200, body: reply.value };
+		}
+		const key = movedVocabulary[name]!;
+		return { status: 200, body: { [key]: reply.value } };
 	}
 	return {
-		status: failureStatus(reply.code),
+		status: errorStatusFor(reply.code),
 		body: { message: reply.message }
 	};
 }
@@ -161,8 +276,8 @@ type Sent = { method(): string; url(): string; postData(): string | null };
 export function isCall(request: Sent, name: CallName, id?: string): boolean {
 	if (!calls[name].startsWith(`${request.method()} `)) return false;
 	if (!pattern([name], id).test(request.url())) return false;
-	if (!(name in moved)) return true;
-	const parsed = JSON.parse(request.postData() ?? '{}') as { action?: string; input?: unknown };
+	if (!movedActions.has(name)) return true;
+	const parsed = JSON.parse(request.postData() ?? '{}') as { action?: unknown; input?: unknown };
 	if (parsed?.action !== name) return false;
 	if (!id) return true;
 	return (
@@ -197,7 +312,7 @@ export async function call(
 		data: bodyOf(name, input, options),
 		headers: options.headers
 	});
-	if (!(name in moved)) return response;
+	if (!movedActions.has(name)) return response;
 	const { status, body } = answerOf(name, response.status(), await response.json());
 	return Object.assign(Object.create(response), {
 		status: () => status,
@@ -275,7 +390,7 @@ export function failNext(
 	return onCall(page, name, (route) => {
 		if (failed) return route.fallback();
 		failed = true;
-		if (name in moved) {
+		if (movedActions.has(name)) {
 			return route.fulfill({
 				status: 200,
 				json: { code: code ?? 'unexpected', message: message ?? 'Injected failure' }
