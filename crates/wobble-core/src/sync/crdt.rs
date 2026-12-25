@@ -94,6 +94,8 @@ pub struct ImportedDelta {
     pub pending: bool,
     /// The Workers whose fields, notes or attribute values changed, when nothing else did.
     pub touched_workers: Option<Vec<String>>,
+    /// Only the Worksite's name or committee goal changed (and not its locale).
+    pub worksite_meta_only: bool,
 }
 
 fn map_err(e: impl std::fmt::Display) -> Error {
@@ -477,70 +479,142 @@ impl WorksiteCrdt {
 
     /// Imports remote CRDT bytes and reports what they changed. `touched_workers` is `Some`
     /// only when every change is inside Workers that already existed: their scalar fields,
-    /// notes or attribute values. Anything else needs full canonicalization.
+    /// notes or attribute values. `worksite_meta_only` is `true` only when every change is in
+    /// the Worksite's metadata and `locale` did not change. Anything else needs full
+    /// canonicalization.
     pub fn import_delta(&self, bytes: &[u8]) -> Result<ImportedDelta> {
         if bytes.is_empty() {
             return Ok(ImportedDelta {
                 pending: false,
                 touched_workers: Some(Vec::new()),
+                worksite_meta_only: false,
             });
         }
         let before = self.doc.oplog_frontiers();
+        let locale_before = get_str(&self.doc.get_map(ROOT_META), "locale");
         let status = self.doc.import(bytes).map_err(import_error)?;
         if status.pending.is_some() {
             return Ok(ImportedDelta {
                 pending: true,
                 touched_workers: None,
+                worksite_meta_only: false,
             });
         }
         let after = self.doc.oplog_frontiers();
+        let locale_after = get_str(&self.doc.get_map(ROOT_META), "locale");
+        let (touched_workers, worksite_meta_only) =
+            self.classify_delta(&before, &after, locale_before == locale_after)?;
         Ok(ImportedDelta {
             pending: false,
-            touched_workers: self.workers_only_change(&before, &after)?,
+            touched_workers,
+            worksite_meta_only,
         })
     }
 
-    fn workers_only_change(
+    fn classify_delta(
         &self,
         before: &Frontiers,
         after: &Frontiers,
-    ) -> Result<Option<Vec<String>>> {
+        locale_unchanged: bool,
+    ) -> Result<(Option<Vec<String>>, bool)> {
         let batch = self.doc.diff(before, after).map_err(map_err)?;
         let mut touched: BTreeSet<String> = BTreeSet::new();
+        let mut saw_meta = false;
+        let mut saw_other = false;
         for (cid, _) in batch.iter() {
+            if matches!(cid, loro::ContainerID::Root { name, .. } if name.as_str() == ROOT_META) {
+                saw_meta = true;
+                continue;
+            }
             // A change to the Workers root itself adds or removes a Worker.
             if !cid.is_mergeable() {
-                return Ok(None);
+                saw_other = true;
+                break;
             }
             let Some(path) = self.doc.get_path_to_container(cid) else {
-                return Ok(None);
+                saw_other = true;
+                break;
             };
             let Some((loro::ContainerID::Root { name, .. }, _)) = path.first() else {
-                return Ok(None);
+                saw_other = true;
+                break;
             };
             if name.as_str() != ROOT_WORKERS {
-                return Ok(None);
+                saw_other = true;
+                break;
             }
             let Some((_, loro::Index::Key(worker_id))) = path.get(1) else {
-                return Ok(None);
+                saw_other = true;
+                break;
             };
             match path.get(2) {
                 None => {}
                 Some((_, loro::Index::Key(part)))
                     if matches!(part.as_str(), "attributes" | "notes") => {}
-                Some(_) => return Ok(None),
+                Some(_) => {
+                    saw_other = true;
+                    break;
+                }
             }
             touched.insert(worker_id.to_string());
         }
+        if saw_other {
+            return Ok((None, false));
+        }
+        if saw_meta {
+            if touched.is_empty() && locale_unchanged {
+                return Ok((None, true));
+            }
+            return Ok((None, false));
+        }
+        if touched.is_empty() {
+            return Ok((Some(Vec::new()), false));
+        }
         for worker_id in &touched {
             let Some(raw) = self.extract_raw_worker(worker_id) else {
-                return Ok(None);
+                return Ok((None, false));
             };
             if raw.deleted || raw.merged_into.is_some() {
-                return Ok(None);
+                return Ok((None, false));
             }
         }
-        Ok((!touched.is_empty()).then(|| touched.into_iter().collect()))
+        Ok((Some(touched.into_iter().collect()), false))
+    }
+
+    /// Extracts the raw Worksite `(name, committee_goal)` without scanning the rest of the doc.
+    pub(crate) fn extract_worksite_meta(&self) -> (String, i64) {
+        let meta = self.doc.get_map(ROOT_META);
+        let name = get_str(&meta, "name")
+            .unwrap_or_else(|| crate::schema::DEFAULT_WORKSITE_NAME.to_owned());
+        let committee_goal = get_i64(&meta, "committee_goal").unwrap_or(5);
+        (name, committee_goal)
+    }
+
+    /// Validates surviving Attribute kinds without scanning Workers, so a malformed delta is
+    /// rejected inside its own savepoint even when full projection is deferred to batch end.
+    pub(crate) fn validate_attribute_kinds(&self) -> Result<()> {
+        let attrs_map = self.doc.get_map(ROOT_ATTRIBUTES);
+        for key in attrs_map.keys() {
+            let id = key.to_string();
+            if crate::sync::canonicalize::is_reserved_id(&id) {
+                continue;
+            }
+            if let Some(loro::ValueOrContainer::Container(c)) = attrs_map.get(&id) {
+                if let Ok(entry) = c.into_map() {
+                    if get_bool(&entry, "deleted").unwrap_or(false) {
+                        continue;
+                    }
+                    let kind = get_str(&entry, "kind").unwrap_or_else(|| "category".to_owned());
+                    if crate::attribute_migration::WorkerAttributeKind::parse(&kind).is_none() {
+                        return Err(Error::coded(
+                            "sync_malformed_envelope",
+                            "Unknown Worker Attribute kind.",
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The raw `folded answer -> target` pointers.

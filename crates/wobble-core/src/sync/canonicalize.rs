@@ -600,6 +600,17 @@ pub(crate) fn answer_remap(
     resolve_merge_chains(raw_merges, &valid)
 }
 
+fn canonical_worksite_meta(raw_name: &str, raw_committee_goal: i64) -> (String, i64) {
+    let trimmed = raw_name.trim();
+    let name = if trimmed.is_empty() {
+        DEFAULT_WORKSITE_NAME.to_owned()
+    } else {
+        trimmed.to_owned()
+    };
+    let committee_goal = raw_committee_goal.clamp(COMMITTEE_GOAL_MINIMUM, COMMITTEE_GOAL_MAXIMUM);
+    (name, committee_goal)
+}
+
 pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
     let mut raw = raw.clone();
     raw.attributes.retain(|a| !is_reserved_id(&a.id));
@@ -609,15 +620,7 @@ pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
     raw.saved_views.retain(|v| !is_reserved_id(&v.id));
     let raw = &raw;
     // 1. Worksite metadata.
-    let trimmed_ws_name = raw.name.trim();
-    let name = if trimmed_ws_name.is_empty() {
-        DEFAULT_WORKSITE_NAME.to_owned()
-    } else {
-        trimmed_ws_name.to_owned()
-    };
-    let committee_goal = raw
-        .committee_goal
-        .clamp(COMMITTEE_GOAL_MINIMUM, COMMITTEE_GOAL_MAXIMUM);
+    let (name, committee_goal) = canonical_worksite_meta(&raw.name, raw.committee_goal);
 
     // 2. Attributes: filter surviving, assign deterministic unique names by stable AttrId order,
     //    and re-number positions strictly 0..N.
@@ -1575,6 +1578,23 @@ pub fn project_to_sqlite(
     // 8. Reconcile local worker_drafts non-destructively.
     reconcile_worker_drafts(conn, worksite_id, canonical)?;
 
+    Ok(())
+}
+
+/// Fast incremental projection when a remote delta changed only the Worksite's name or
+/// committee goal (and not its locale, which affects answer abbreviations).
+pub(crate) fn project_worksite_meta(
+    conn: &Connection,
+    worksite_id: &str,
+    raw_name: &str,
+    raw_committee_goal: i64,
+) -> Result<()> {
+    let _exempt = crate::edits::exempt(conn, crate::edits::Exempt::SyncApply);
+    let (name, committee_goal) = canonical_worksite_meta(raw_name, raw_committee_goal);
+    conn.execute(
+        "UPDATE worksites SET name = ?1, committee_goal = ?2 WHERE id = ?3",
+        params![name, committee_goal, worksite_id],
+    )?;
     Ok(())
 }
 

@@ -176,13 +176,15 @@ pub(super) fn drain_pending(conn: &Connection, worksite_id: &str) -> Result<bool
 }
 
 /// The Sync document, kept open while several deltas apply in one transaction, so that it is
-/// loaded once. `save` stores what was applied.
+/// loaded once. `save` projects any deferred full rewrite and stores what was applied.
 #[derive(Default)]
 struct OpenDoc {
     /// None until needed, and again after an import that did not end in an applied delta.
     crdt: Option<WorksiteCrdt>,
     /// The deltas applied since the document was last written.
     unsaved: Vec<Vec<u8>>,
+    /// Whether a delta in this batch needs full canonicalization and projection in `save`.
+    needs_full_projection: bool,
 }
 
 impl OpenDoc {
@@ -199,16 +201,23 @@ impl OpenDoc {
     }
 
     fn save(&mut self, conn: &Connection, worksite_id: &str) -> Result<()> {
-        if !self.unsaved.is_empty() {
+        if self.needs_full_projection || !self.unsaved.is_empty() {
             // It holds them all already, unless it was dropped.
             let crdt = self.take(conn, worksite_id)?;
-            for delta in &self.unsaved {
-                add_change(conn, worksite_id, delta)?;
+            if self.needs_full_projection {
+                let raw = crdt.extract_raw_state()?;
+                project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)?;
+                self.needs_full_projection = false;
             }
-            if changes_reach(conn, worksite_id, FOLD_AT_ONCE)? {
-                store_crdt(conn, worksite_id, &crdt)?;
+            if !self.unsaved.is_empty() {
+                for delta in &self.unsaved {
+                    add_change(conn, worksite_id, delta)?;
+                }
+                if changes_reach(conn, worksite_id, FOLD_AT_ONCE)? {
+                    store_crdt(conn, worksite_id, &crdt)?;
+                }
+                self.unsaved.clear();
             }
-            self.unsaved.clear();
         }
         // Whatever comes next may write it too.
         self.crdt = None;
@@ -501,24 +510,34 @@ fn apply_delta(
         return hold_envelope(conn, worksite_id, envelope_id, header.epoch, serialized);
     }
 
+    let mut needs_full = doc.needs_full_projection;
     let mut outcome = None;
-    if let Some(worker_ids) = imported.touched_workers {
-        let workers: Vec<_> = worker_ids
-            .iter()
-            .filter_map(|id| crdt.extract_raw_worker(id))
-            .collect();
-        if project_workers_incremental(conn, worksite_id, &workers, &crdt.answer_merges())? {
+    if !needs_full {
+        if let Some(worker_ids) = imported.touched_workers {
+            let workers: Vec<_> = worker_ids
+                .iter()
+                .filter_map(|id| crdt.extract_raw_worker(id))
+                .collect();
+            if project_workers_incremental(conn, worksite_id, &workers, &crdt.answer_merges())? {
+                outcome = Some(ApplyDataOutcome::AppliedIncremental {
+                    envelope_id: verified_id,
+                    workers_updated: workers.len(),
+                });
+            }
+        } else if imported.worksite_meta_only {
+            let (name, committee_goal) = crdt.extract_worksite_meta();
+            project_worksite_meta(conn, worksite_id, &name, committee_goal)?;
             outcome = Some(ApplyDataOutcome::AppliedIncremental {
                 envelope_id: verified_id,
-                workers_updated: workers.len(),
+                workers_updated: 0,
             });
         }
     }
     let outcome = match outcome {
         Some(outcome) => outcome,
         None => {
-            let raw = crdt.extract_raw_state()?;
-            project_to_sqlite(conn, worksite_id, &canonicalize(&raw)?)?;
+            crdt.validate_attribute_kinds()?;
+            needs_full = true;
             ApplyDataOutcome::AppliedFull {
                 envelope_id: verified_id,
             }
@@ -539,6 +558,7 @@ fn apply_delta(
     if crdt.oplog_vv() != before {
         doc.unsaved.push(body.crdt_bytes);
     }
+    doc.needs_full_projection = needs_full;
     doc.crdt = Some(crdt);
     Ok(outcome)
 }
