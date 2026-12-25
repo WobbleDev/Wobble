@@ -15,11 +15,11 @@ use crate::serialization::{diagnose_attribute_hierarchy, is_worker_attribute_con
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct SaveAttributes {
     attributes: Vec<WorkerAttributeDefinition>,
-    /// The ids of the Attributes and answers the page started from. One stored since then, by
-    /// another device, is refused as stale instead of being removed because the list lacks it.
+    /// The stored Attributes the page last read. If another device has changed them since, the
+    /// save is refused as stale instead of undoing that change.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional))]
-    known: Option<Vec<String>>,
+    known: Option<Vec<WorkerAttributeDefinition>>,
 }
 
 /// A save with the preview's base and one resolution per affected holder.
@@ -30,6 +30,11 @@ pub(crate) struct SaveConfiguration {
     attributes: Vec<WorkerAttributeDefinition>,
     base: String,
     resolutions: ConfigurationResolutions,
+    /// As in [`SaveAttributes`]. The preview's base cannot tell that the page had not yet read
+    /// what the preview was computed against.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    known: Option<Vec<WorkerAttributeDefinition>>,
 }
 
 /// Saves ordinary Configuration edits (renames, reorders, added answers) without a preview.
@@ -39,28 +44,7 @@ pub(crate) fn save_attributes(
 ) -> Answer<Vec<WorkerAttributeDefinition>> {
     let definitions = checked_definitions(input.attributes, invalid_definitions)?;
     let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
-    if let Some(known) = input.known {
-        let stored = get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
-        let has_attribute = |id: &str| definitions.iter().any(|d| d.id == id);
-        let has_option = |id: &str| {
-            definitions
-                .iter()
-                .any(|d| d.options.iter().any(|option| option.id == id))
-        };
-        let unseen = stored.iter().any(|attribute| {
-            (!known.contains(&attribute.id) && !has_attribute(&attribute.id))
-                || attribute
-                    .options
-                    .iter()
-                    .any(|option| !known.contains(&option.id) && !has_option(&option.id))
-        });
-        if unseen {
-            return Err(Failure::new(
-                "stale_configuration_preview",
-                "The Attributes changed since they were opened; nothing was saved.",
-            ));
-        }
-    }
+    refuse_unread_changes(ctx, input.known)?;
     Ok(replace_worker_attributes_in(
         &ctx.locale,
         conn,
@@ -77,6 +61,7 @@ pub(crate) fn save_configuration(
     input: SaveConfiguration,
 ) -> Answer<Vec<WorkerAttributeDefinition>> {
     let definitions = checked_definitions(input.attributes, invalid_definitions)?;
+    refuse_unread_changes(ctx, input.known)?;
     Ok(save_attributes_with_resolutions(
         &ctx.locale,
         ctx.db.conn(),
@@ -86,6 +71,32 @@ pub(crate) fn save_configuration(
         &input.base,
         &ctx.ids,
     )?)
+}
+
+fn refuse_unread_changes(ctx: &Ctx, known: Option<Vec<WorkerAttributeDefinition>>) -> Answer<()> {
+    let stored = get_stored_worker_attributes(ctx.db.conn(), &ctx.worksite)?;
+    let stored = stored
+        .into_iter()
+        .map(|attribute| WorkerAttributeDefinition {
+            id: attribute.id,
+            name: attribute.name,
+            kind: attribute.kind,
+            options: attribute.options,
+        })
+        .collect::<Vec<_>>();
+    refuse_stale(known, &stored)
+}
+
+/// Refuses a whole-list save when `known`, the list the page last read, is not the stored one.
+/// The page then reads the list again, and the person's edits are kept for the next save.
+pub(crate) fn refuse_stale<T: PartialEq>(known: Option<Vec<T>>, stored: &[T]) -> Answer<()> {
+    if known.is_none_or(|known| known == stored) {
+        return Ok(());
+    }
+    Err(Failure::new(
+        "stale_configuration_preview",
+        "The list changed since it was opened; nothing was saved.",
+    ))
 }
 
 fn invalid_definitions() -> Failure {

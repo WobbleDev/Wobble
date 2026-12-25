@@ -38,6 +38,11 @@ export function configurationSaveFailureMessage(error: unknown): string {
 	switch (code) {
 		case 'attribute_answers_in_use':
 			return m.configuration_answers_in_use();
+		// The lists refuse a repeated name as it is typed; one can still arrive from another device.
+		case 'agitation_list_invalid':
+			return m.configuration_error_same_agitation();
+		case 'language_list_invalid':
+			return m.configuration_error_same_language();
 		case 'stale_configuration_preview':
 			return m.configuration_error_stale_preview();
 		case 'configuration_resolution_required':

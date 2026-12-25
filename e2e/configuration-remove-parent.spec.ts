@@ -215,9 +215,7 @@ test('a stale parent-removal plan leaves the current hierarchy and answers intac
 
 	await preview.getByRole('button', { name: 'Save and discard values' }).click();
 	await expect(preview).toHaveCount(0);
-	await expect(
-		page.getByText(/The Worksite changed since these effects were checked/)
-	).toBeVisible();
+	await expect(page.getByText(/The Worksite changed while you were editing/)).toBeVisible();
 	const after = await worksiteDataset(request);
 	expect(after).toEqual(beforeConfirmation);
 	const job = after.attributes.find((attribute: { id: string }) => attribute.id === ids.job)!;

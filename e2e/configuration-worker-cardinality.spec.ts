@@ -533,9 +533,7 @@ test('@ticket-15 a Worker value change after the preview is refused as stale', a
 
 	await confirmButton(page).click();
 	await expect(preview).toHaveCount(0);
-	await expect(
-		page.getByText(/The Worksite changed since these effects were checked/)
-	).toBeVisible();
+	await expect(page.getByText(/The Worksite changed while you were editing/)).toBeVisible();
 
 	// The stale plan changed nothing: the definition and every saved value stay as they were.
 	expect(await dataset(request)).toEqual(before);

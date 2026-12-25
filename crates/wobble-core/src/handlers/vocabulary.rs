@@ -7,6 +7,7 @@ use crate::actions::{Answer, Ctx, Failure};
 use crate::agitation_persistence::{
     create_agitation, get_agitations, replace_agitations_with_merges, Agitation, AgitationMerge,
 };
+use crate::handlers::attributes::refuse_stale;
 use crate::language_persistence::{
     create_language, get_languages, replace_languages_with_merges, Language, LanguageMerge,
 };
@@ -55,6 +56,11 @@ pub(crate) struct LanguageWrite {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct SaveAgitations {
     agitations: Vec<AgitationWrite>,
+    /// The stored Agitations the page last read. If another device has changed them since, the
+    /// save is refused as stale instead of undoing that change.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    known: Option<Vec<Agitation>>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +68,11 @@ pub(crate) struct SaveAgitations {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct SaveLanguages {
     languages: Vec<LanguageWrite>,
+    /// The stored Languages the page last read. If another device has changed them since, the
+    /// save is refused as stale instead of undoing that change.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    known: Option<Vec<Language>>,
 }
 
 pub(crate) fn list_agitations(ctx: &Ctx, _: ()) -> Answer<Vec<Agitation>> {
@@ -119,6 +130,7 @@ pub(crate) fn save_agitations(ctx: &Ctx, input: SaveAgitations) -> Answer<Vec<Ag
         }
     }
     let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    refuse_stale(input.known, &get_agitations(conn, &ctx.worksite)?)?;
     Ok(replace_agitations_with_merges(
         conn,
         worksite,
@@ -151,6 +163,7 @@ pub(crate) fn save_languages(ctx: &Ctx, input: SaveLanguages) -> Answer<Vec<Lang
         }
     }
     let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    refuse_stale(input.known, &get_languages(conn, &ctx.worksite)?)?;
     Ok(replace_languages_with_merges(
         conn, worksite, &languages, &merges, &ctx.ids,
     )?)

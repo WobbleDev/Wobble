@@ -9,4 +9,9 @@ export type SaveConfiguration = {
 	attributes: Array<WorkerAttributeDefinition>;
 	base: string;
 	resolutions: ConfigurationResolutions;
+	/**
+	 * As in [`SaveAttributes`]. The preview's base cannot tell that the page had not yet read
+	 * what the preview was computed against.
+	 */
+	known?: Array<WorkerAttributeDefinition>;
 };

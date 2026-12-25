@@ -7,8 +7,8 @@ import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition';
 export type SaveAttributes = {
 	attributes: Array<WorkerAttributeDefinition>;
 	/**
-	 * The ids of the Attributes the page started from. One stored since then, by another
-	 * device, is refused as stale instead of being removed because the list lacks it.
+	 * The stored Attributes the page last read. If another device has changed them since, the
+	 * save is refused as stale instead of undoing that change.
 	 */
-	known?: Array<string>;
+	known?: Array<WorkerAttributeDefinition>;
 };

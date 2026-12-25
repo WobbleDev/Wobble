@@ -1,5 +1,6 @@
 use crate::actions::fixtures::dispatch;
 use crate::actions::fixtures::Response;
+use crate::actions::{Call, Reply};
 use crate::db::Db;
 use crate::id::CounterId;
 use crate::test_support::{first_worksite, request, seeded};
@@ -109,6 +110,50 @@ fn create_value(db: &Db, ids: &CounterId, action: &str, key: &str, text: &str) -
 
 fn put_list(db: &Db, ids: &CounterId, action: &str, body: Value) -> Response {
     dispatch(db, &request(action, "", Some(body)), ids)
+}
+
+#[test]
+fn a_save_from_an_outdated_list_is_refused_and_undoes_nothing() {
+    let (db, ids) = seeded();
+    for (action, list, field) in [
+        ("saveAgitations", "agitations", "text"),
+        ("saveLanguages", "languages", "name"),
+    ] {
+        let entry = |id: &str, label: &str| json!({ "id": format!("{list}-{id}"), field: label });
+        let save = |entries: &Value, known: Option<&Value>| {
+            let mut input = json!({ list: entries });
+            if let Some(known) = known {
+                input["known"] = known.clone();
+            }
+            let call = Call {
+                action: action.to_owned(),
+                input,
+                worksite: None,
+                locale: None,
+            };
+            match crate::actions::call(&db, call, &ids) {
+                Reply::Done { value, .. } => Ok(value),
+                Reply::Failed(failure) => Err(failure.code),
+            }
+        };
+        let first = json!([entry("b", "Beta"), entry("a", "Alpha")]);
+        for changed in [
+            json!([entry("a", "Alpha")]),
+            json!([entry("a", "Alpha"), entry("b", "Beta"), entry("c", "Gamma")]),
+            json!([entry("a", "Alpha"), entry("b", "Bee")]),
+        ] {
+            // What a save answers is what the page knows, whatever order it sent.
+            let known = save(&first, None).unwrap();
+            assert_eq!(save(&first, Some(&known)).unwrap(), known);
+
+            let after = save(&changed, None).unwrap();
+            let refused = save(&first, Some(&known)).unwrap_err();
+            assert_eq!(refused, "stale_configuration_preview");
+            let stored = dispatch(&db, &request("loadDataset", "", None), &ids).body[list].clone();
+            assert_eq!(stored, after);
+            save(&first, Some(&stored)).unwrap();
+        }
+    }
 }
 
 #[test]

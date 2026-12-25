@@ -14,7 +14,7 @@ import type {
 	WorkerAttributeDefinition,
 	Worksite
 } from '#lib/domain-vocabulary.ts';
-import { attributeWrites } from '#lib/client/configuration-api.ts';
+import { attributeWrites, type AttributeWrite } from '#lib/client/configuration-api.ts';
 import { configurationSaveFailureMessage } from './preview-failures.ts';
 import {
 	hasPreviewableConfigurationChanges,
@@ -30,8 +30,6 @@ import {
 	hasUnsavedDraft as computeHasUnsavedDraft,
 	attributeSaveBlockReason as computeAttributeSaveBlockReason,
 	canPersistAttributes as computeCanPersistAttributes,
-	mergeStoredAttributes,
-	mergeStoredValueList,
 	moveValue,
 	planConfigurationSave,
 	visibleValues,
@@ -45,6 +43,7 @@ import {
 	type AttributeType
 } from './attribute-draft.ts';
 import { getAttributeNameError } from './attribute-validation.ts';
+import { takeStoredAttributes, takeStoredValues } from './stored-changes.ts';
 
 import { AnswerEditing } from './answer-editing.svelte.ts';
 import { PreviewFlow } from './preview-flow.svelte.ts';
@@ -170,6 +169,12 @@ export class ConfigurationDraftState {
 	);
 
 	private readonly refresh: () => Promise<void>;
+	/** The stored lists this page last read or saved; a Save is refused if they have changed since. */
+	private readonly known: {
+		attributes: AttributeWrite[];
+		agitations: Agitation[];
+		languages: Language[];
+	};
 
 	constructor(options: {
 		/** Read again whenever the stored Attributes, Agitations or Languages change. */
@@ -183,6 +188,11 @@ export class ConfigurationDraftState {
 	}) {
 		this.refresh = options.refresh;
 		const { attributes, agitations, languages, worksite, configurationDraft } = options;
+		this.known = {
+			attributes: attributeWrites(attributes),
+			agitations: [...agitations],
+			languages: [...languages]
+		};
 
 		this.worksiteName = untrack(() => worksite.name);
 		this.savedWorksiteName = untrack(() => worksite.name);
@@ -256,36 +266,39 @@ export class ConfigurationDraftState {
 	}
 
 	/**
-	 * Takes Attribute changes that arrived from another device since the page opened, and
-	 * keeps every unsaved edit. Without this a Save would undo renames, Type changes,
-	 * reorders and new values, or bring removed ones back.
+	 * Takes the stored lists each time they change, by a Save here or on another device, and
+	 * keeps every unsaved edit. Without this a Save would undo what the other device changed.
 	 */
 	takeStoredAttributes(stored: readonly WorkerAttributeDefinition[]) {
-		const merged = mergeStoredAttributes(this.savedConfiguration, this.draftAttributes, stored);
-		if (!merged) return;
-		this.savedConfiguration = merged.saved;
-		this.draftAttributes = merged.draft;
+		this.known.attributes = attributeWrites(stored);
+		this.draftAttributes = takeStoredAttributes(
+			this.savedConfiguration,
+			this.draftAttributes,
+			stored
+		);
+		this.savedConfiguration = toWorkerAttributeDefinitions(fromWorkerAttributeDefinitions(stored));
 	}
 
-	/** Takes Agitation changes that arrived from another device, keeping every unsaved edit. */
 	takeStoredAgitations(stored: readonly Agitation[]) {
-		const merged = mergeStoredValueList(
+		this.known.agitations = [...stored];
+		this.agitations.draft = takeStoredValues(
 			this.savedAgitations,
 			this.agitations.draft,
 			stored,
 			'text'
 		);
-		if (!merged) return;
-		this.savedAgitations = merged.saved;
-		this.agitations.draft = merged.draft;
+		this.savedAgitations = stored.map((agitation) => ({ ...agitation }));
 	}
 
-	/** Takes Language changes that arrived from another device, keeping every unsaved edit. */
 	takeStoredLanguages(stored: readonly Language[]) {
-		const merged = mergeStoredValueList(this.savedLanguages, this.languages.draft, stored, 'name');
-		if (!merged) return;
-		this.savedLanguages = merged.saved;
-		this.languages.draft = merged.draft;
+		this.known.languages = [...stored];
+		this.languages.draft = takeStoredValues(
+			this.savedLanguages,
+			this.languages.draft,
+			stored,
+			'name'
+		);
+		this.savedLanguages = stored.map((language) => ({ ...language }));
 	}
 
 	toggleExpanded(id: string) {
@@ -413,22 +426,22 @@ export class ConfigurationDraftState {
 			if (plan.attributes.dirty) {
 				const nextConfiguration = plan.attributes.snapshot;
 				const pending = this.previewFlow.pendingSave;
+				const known = this.known.attributes;
 				const save = pending
 					? core.saveConfiguration({
 							attributes: attributeWrites(nextConfiguration),
 							base: pending.base,
-							resolutions: pending.resolutions
+							resolutions: pending.resolutions,
+							known
 						})
 					: core.saveAttributes({
 							attributes: attributeWrites(nextConfiguration),
-							known: this.savedConfiguration.flatMap((attribute) => [
-								attribute.id,
-								...attribute.answers.map((answer) => answer.id)
-							])
+							known
 						});
 				saves.push(
-					save.then(() => {
+					save.then(({ value }) => {
 						savedAny = true;
+						this.known.attributes = value;
 						this.savedConfiguration = nextConfiguration.map((attribute) => ({
 							...attribute,
 							answers: visibleValues(attribute.answers).map(
@@ -454,27 +467,33 @@ export class ConfigurationDraftState {
 			if (plan.agitations.dirty) {
 				const nextAgitations = plan.agitations.snapshot;
 				saves.push(
-					core.saveAgitations({ agitations: nextAgitations }).then(() => {
-						savedAny = true;
-						this.savedAgitations = visibleValues(nextAgitations).map(({ id, text }) => ({
-							id,
-							text
-						}));
-						this.agitations.draft = visibleValues(this.agitations.draft);
-					})
+					core
+						.saveAgitations({ agitations: nextAgitations, known: this.known.agitations })
+						.then(({ value }) => {
+							savedAny = true;
+							this.known.agitations = value;
+							this.savedAgitations = visibleValues(nextAgitations).map(({ id, text }) => ({
+								id,
+								text
+							}));
+							this.agitations.draft = visibleValues(this.agitations.draft);
+						})
 				);
 			}
 			if (plan.languages.dirty) {
 				const nextLanguages = plan.languages.snapshot;
 				saves.push(
-					core.saveLanguages({ languages: nextLanguages }).then(() => {
-						savedAny = true;
-						this.savedLanguages = visibleValues(nextLanguages).map(({ id, name }) => ({
-							id,
-							name
-						}));
-						this.languages.draft = visibleValues(this.languages.draft);
-					})
+					core
+						.saveLanguages({ languages: nextLanguages, known: this.known.languages })
+						.then(({ value }) => {
+							savedAny = true;
+							this.known.languages = value;
+							this.savedLanguages = visibleValues(nextLanguages).map(({ id, name }) => ({
+								id,
+								name
+							}));
+							this.languages.draft = visibleValues(this.languages.draft);
+						})
 				);
 			}
 

@@ -8,6 +8,7 @@ vi.mock('svelte', async (importOriginal) => ({
 	onDestroy: vi.fn()
 }));
 
+import { attributeWrites } from '#lib/client/configuration-api.ts';
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { UnsavedChanges } from '#lib/shared/app/unsaved-changes.svelte.ts';
@@ -92,7 +93,7 @@ describe('ConfigurationDraftState', () => {
 		draft.takeStoredAttributes([b, late]);
 
 		expect(draft.draftAttributes.map(({ name }) => name)).toEqual(['Renamed', 'New', 'LATE']);
-		expect(draft.savedConfiguration.map(({ id }) => id)).toEqual(['a', 'b', 'late']);
+		expect(draft.savedConfiguration.map(({ id }) => id)).toEqual(['b', 'late']);
 
 		// A field this page is still saving is not added twice, and a half-typed value is kept.
 		draft.draftAttributes[2].newOption = 'Half typed';
@@ -182,7 +183,8 @@ describe('ConfigurationDraftState', () => {
 			agitations: [
 				{ id: 'ag-1', text: 'Parking fees' },
 				{ id: expect.any(String), text: 'Short breaks' }
-			]
+			],
+			known: [{ id: 'ag-1', text: 'Parking fees' }]
 		});
 		expect(draft.hasUnsavedDraft).toBe(false);
 	});
@@ -634,7 +636,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 							]
 						}
 					],
-					known: ['dept', 'a', 'b']
+					known: [{ id: 'dept', name: 'Department', kind: 'category', options: [...stored] }]
 				}
 			}
 		]);
@@ -724,6 +726,52 @@ describe('ConfigurationDraftState refresh after a save', () => {
 });
 
 describe('ConfigurationDraftState changes arriving from another device', () => {
+	it('knows what it saved itself, so a failed refresh does not make the next Save outdated', async () => {
+		const role = { id: 'role', name: 'Role', kind: 'text', options: [] };
+		const pay = { id: 'pay', text: 'Pay' };
+		const polish = { id: 'pl', name: 'Polish' };
+		const { calls } = scriptFetch({
+			'CALL saveAttributes': () => ({ body: [role] }),
+			'CALL saveAgitations': () => ({ body: [pay] }),
+			'CALL saveLanguages': () => ({ body: [polish] })
+		});
+		const draft = openDraft(async () => {
+			throw new Error('offline');
+		});
+		const edit = (text: string) => {
+			draft.draftAttributes = [...draft.draftAttributes, createAttribute(text, text, 'text')];
+			draft.agitations.input = text;
+			draft.agitations.add();
+			draft.languages.input = text;
+			draft.languages.add();
+		};
+		edit('One');
+		await draft.saveAll();
+		edit('Two');
+		await draft.saveAll();
+
+		expect(calls.slice(3).map((call) => (call.body as { known: unknown }).known)).toEqual([
+			[role],
+			[pay],
+			[polish]
+		]);
+	});
+
+	it.each([
+		['saveAgitations', 'agitation_list_invalid', m.configuration_error_same_agitation()],
+		['saveLanguages', 'language_list_invalid', m.configuration_error_same_language()]
+	])('says what to do when %s refuses two of the same name', async (action, code, message) => {
+		scriptFetch({ [`CALL ${action}`]: () => ({ status: 400, body: { code, message: 'No.' } }) });
+		const draft = openDraft();
+		const list = action === 'saveAgitations' ? draft.agitations : draft.languages;
+		list.input = 'Twice';
+		list.add();
+
+		await draft.saveAll();
+
+		expect(draft.errorMessage).toBe(message);
+	});
+
 	it('takes an Attribute rename, Type change, new value and reorder, and keeps them on an unrelated Save', async () => {
 		const { calls } = scriptFetch({ 'CALL saveAttributes': () => ({ body: [] }) });
 		const draft = new ConfigurationDraftState({
@@ -749,7 +797,7 @@ describe('ConfigurationDraftState changes arriving from another device', () => {
 		});
 
 		// Another device renames Department, changes its Type, adds a value and puts Shifts first.
-		draft.takeStoredAttributes([
+		const arrived: WorkerAttributeDefinition[] = [
 			{
 				id: 'shifts',
 				name: 'Shifts',
@@ -765,7 +813,8 @@ describe('ConfigurationDraftState changes arriving from another device', () => {
 					{ id: 'night', value: 'Night' }
 				]
 			}
-		]);
+		];
+		draft.takeStoredAttributes(arrived);
 
 		expect(draft.draftAttributes.map((a) => [a.id, a.name, a.type])).toEqual([
 			['shifts', 'Shifts', 'tag'],
@@ -797,7 +846,7 @@ describe('ConfigurationDraftState changes arriving from another device', () => {
 					]
 				}
 			],
-			known: ['shifts', 'day', 'dept', 'front', 'night']
+			known: attributeWrites(arrived)
 		});
 	});
 
@@ -900,6 +949,10 @@ describe('ConfigurationDraftState changes arriving from another device', () => {
 				{ id: 'ag-1', text: 'Parking costs' },
 				{ id: 'ag-3', text: 'Cold rooms' },
 				{ id: expect.any(String), text: 'Late schedules' }
+			],
+			known: [
+				{ id: 'ag-1', text: 'Parking costs' },
+				{ id: 'ag-3', text: 'Cold rooms' }
 			]
 		});
 	});
@@ -970,6 +1023,10 @@ describe('ConfigurationDraftState changes arriving from another device', () => {
 				{ id: 'lang-1', name: 'Español' },
 				{ id: 'lang-3', name: 'Vietnamese' },
 				{ id: expect.any(String), name: 'Tagalog' }
+			],
+			known: [
+				{ id: 'lang-1', name: 'Español' },
+				{ id: 'lang-3', name: 'Vietnamese' }
 			]
 		});
 	});
