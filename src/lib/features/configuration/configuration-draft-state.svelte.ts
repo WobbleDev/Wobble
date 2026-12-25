@@ -30,6 +30,8 @@ import {
 	hasUnsavedDraft as computeHasUnsavedDraft,
 	attributeSaveBlockReason as computeAttributeSaveBlockReason,
 	canPersistAttributes as computeCanPersistAttributes,
+	mergeStoredAttributes,
+	mergeStoredValueList,
 	moveValue,
 	planConfigurationSave,
 	visibleValues,
@@ -38,7 +40,6 @@ import {
 import {
 	createAttribute,
 	fromWorkerAttributeDefinitions,
-	toWorkerAttributeDefinition,
 	toWorkerAttributeDefinitions,
 	type AttributeDraft,
 	type AttributeType
@@ -171,7 +172,7 @@ export class ConfigurationDraftState {
 	private readonly refresh: () => Promise<void>;
 
 	constructor(options: {
-		/** Read again whenever the stored Attributes change. */
+		/** Read again whenever the stored Attributes, Agitations or Languages change. */
 		attributes: readonly WorkerAttributeDefinition[];
 		agitations: readonly Agitation[];
 		languages: readonly Language[];
@@ -203,10 +204,18 @@ export class ConfigurationDraftState {
 			if (unsaved) this.saveAnnouncement = '';
 		});
 
-		// Another device can add or remove an Attribute while this page is open.
+		// Another device can change Attributes, Agitations or Languages while this page is open.
 		$effect(() => {
 			const stored = options.attributes;
 			untrack(() => this.takeStoredAttributes(stored));
+		});
+		$effect(() => {
+			const stored = options.agitations;
+			untrack(() => this.takeStoredAgitations(stored));
+		});
+		$effect(() => {
+			const stored = options.languages;
+			untrack(() => this.takeStoredLanguages(stored));
 		});
 
 		// Any draft edit makes a pending preview obsolete: the organizer confirmed a
@@ -247,34 +256,36 @@ export class ConfigurationDraftState {
 	}
 
 	/**
-	 * Takes the Attributes added or removed elsewhere since the page opened, and keeps every
-	 * unsaved edit. Without this a Save would delete the added ones, with their values, and
-	 * bring the removed ones back.
+	 * Takes Attribute changes that arrived from another device since the page opened, and
+	 * keeps every unsaved edit. Without this a Save would undo renames, Type changes,
+	 * reorders and new values, or bring removed ones back.
 	 */
 	takeStoredAttributes(stored: readonly WorkerAttributeDefinition[]) {
-		const has = (list: readonly { id: string }[], id: string) =>
-			list.some((attribute) => attribute.id === id);
-		const added = fromWorkerAttributeDefinitions(
-			stored.filter(({ id }) => !has(this.savedConfiguration, id) && !has(this.draftAttributes, id))
+		const merged = mergeStoredAttributes(this.savedConfiguration, this.draftAttributes, stored);
+		if (!merged) return;
+		this.savedConfiguration = merged.saved;
+		this.draftAttributes = merged.draft;
+	}
+
+	/** Takes Agitation changes that arrived from another device, keeping every unsaved edit. */
+	takeStoredAgitations(stored: readonly Agitation[]) {
+		const merged = mergeStoredValueList(
+			this.savedAgitations,
+			this.agitations.draft,
+			stored,
+			'text'
 		);
-		const removed = this.savedConfiguration.filter((saved) => {
-			if (has(stored, saved.id)) return false;
-			const draft = this.draftAttributes.find(({ id }) => id === saved.id);
-			return (
-				!draft ||
-				(!draft.newOption.trim() &&
-					JSON.stringify(toWorkerAttributeDefinition(draft)) === JSON.stringify(saved))
-			);
-		});
-		if (!added.length && !removed.length) return;
-		this.savedConfiguration = [
-			...this.savedConfiguration.filter(({ id }) => !has(removed, id)),
-			...toWorkerAttributeDefinitions(added)
-		];
-		this.draftAttributes = [
-			...this.draftAttributes.filter(({ id }) => !has(removed, id)),
-			...added
-		];
+		if (!merged) return;
+		this.savedAgitations = merged.saved;
+		this.agitations.draft = merged.draft;
+	}
+
+	/** Takes Language changes that arrived from another device, keeping every unsaved edit. */
+	takeStoredLanguages(stored: readonly Language[]) {
+		const merged = mergeStoredValueList(this.savedLanguages, this.languages.draft, stored, 'name');
+		if (!merged) return;
+		this.savedLanguages = merged.saved;
+		this.languages.draft = merged.draft;
 	}
 
 	toggleExpanded(id: string) {
@@ -410,7 +421,10 @@ export class ConfigurationDraftState {
 						})
 					: core.saveAttributes({
 							attributes: attributeWrites(nextConfiguration),
-							known: this.savedConfiguration.map((attribute) => attribute.id)
+							known: this.savedConfiguration.flatMap((attribute) => [
+								attribute.id,
+								...attribute.answers.map((answer) => answer.id)
+							])
 						});
 				saves.push(
 					save.then(() => {

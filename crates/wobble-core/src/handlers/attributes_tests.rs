@@ -554,6 +554,44 @@ fn a_save_that_never_saw_a_stored_attribute_is_refused_instead_of_deleting_it() 
 }
 
 #[test]
+fn a_save_that_never_saw_a_stored_answer_is_refused_instead_of_deleting_it() {
+    let (db, ids) = seeded();
+    let day = json!({ "id": "day", "value": "Day" });
+    let night = json!({ "id": "night", "value": "Night" });
+    let with_night = json!([
+        { "id": "shifts", "name": "Shifts", "kind": "tag", "options": [day, night] }
+    ]);
+    let without_night = json!([
+        { "id": "shifts", "name": "Shifts", "kind": "tag", "options": [day] }
+    ]);
+    expect_done(save_attributes_call(&db, &ids, None, with_night.clone()));
+    let save = |attributes: Value, known: Value| {
+        call(
+            &db,
+            Call {
+                action: "saveAttributes".to_owned(),
+                input: json!({ "attributes": attributes, "known": known }),
+                worksite: None,
+                locale: None,
+            },
+            &ids,
+        )
+    };
+    let stored =
+        || dispatch(&db, &request("loadDataset", "", None), &ids).body["attributes"].clone();
+    let before = stored();
+
+    let refused = expect_failed(save(without_night.clone(), json!(["shifts", "day"])));
+    assert_eq!(refused.code, "stale_configuration_preview");
+    assert_eq!(stored(), before);
+
+    // The page that knows the answer may keep it, or remove it.
+    expect_done(save(with_night, json!(["shifts", "day"])));
+    expect_done(save(without_night, json!(["shifts", "day", "night"])));
+    assert_eq!(stored()[0]["options"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn invalid_hierarchies_are_refused_through_the_request_boundary_without_writes() {
     let (db, ids) = seeded();
     expect_done(save_attributes_call(

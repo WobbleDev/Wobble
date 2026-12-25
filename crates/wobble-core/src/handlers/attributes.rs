@@ -15,8 +15,8 @@ use crate::serialization::{diagnose_attribute_hierarchy, is_worker_attribute_con
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct SaveAttributes {
     attributes: Vec<WorkerAttributeDefinition>,
-    /// The ids of the Attributes the page started from. One stored since then, by another
-    /// device, is refused as stale instead of being removed because the list lacks it.
+    /// The ids of the Attributes and answers the page started from. One stored since then, by
+    /// another device, is refused as stale instead of being removed because the list lacks it.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional))]
     known: Option<Vec<String>>,
@@ -41,9 +41,20 @@ pub(crate) fn save_attributes(
     let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
     if let Some(known) = input.known {
         let stored = get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
-        if stored.iter().any(|attribute| {
-            !known.contains(&attribute.id) && !definitions.iter().any(|d| d.id == attribute.id)
-        }) {
+        let has_attribute = |id: &str| definitions.iter().any(|d| d.id == id);
+        let has_option = |id: &str| {
+            definitions
+                .iter()
+                .any(|d| d.options.iter().any(|option| option.id == id))
+        };
+        let unseen = stored.iter().any(|attribute| {
+            (!known.contains(&attribute.id) && !has_attribute(&attribute.id))
+                || attribute
+                    .options
+                    .iter()
+                    .any(|option| !known.contains(&option.id) && !has_option(&option.id))
+        });
+        if unseen {
             return Err(Failure::new(
                 "stale_configuration_preview",
                 "The Attributes changed since they were opened; nothing was saved.",

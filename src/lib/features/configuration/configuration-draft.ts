@@ -4,7 +4,12 @@
  */
 import { committeeGoalMaximum, committeeGoalMinimum } from '#lib/domain-vocabulary.ts';
 import type { Agitation, Language, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-import { toWorkerAttributeDefinitions, type AttributeDraft } from './attribute-draft.ts';
+import {
+	fromWorkerAttributeDefinitions,
+	toWorkerAttributeDefinition,
+	toWorkerAttributeDefinitions,
+	type AttributeDraft
+} from './attribute-draft.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { normalizeForMatch } from '#lib/shared/text/text.ts';
 import { isAttributeValid } from './attribute-validation.ts';
@@ -328,4 +333,271 @@ export function planConfigurationSave(draft: ConfigurationDraft): ConfigurationS
 			snapshot: draft.draftLanguages.map((language) => ({ ...language }))
 		}
 	};
+}
+
+/**
+ * Merges stored Attributes that arrived from another device into the current draft,
+ * taking additions, removals, renames, Type changes, new values and reorders while
+ * keeping every unsaved edit. Returns null when nothing changed.
+ */
+export function mergeStoredAttributes(
+	savedConfiguration: readonly WorkerAttributeDefinition[],
+	draftAttributes: readonly AttributeDraft[],
+	stored: readonly WorkerAttributeDefinition[]
+): { saved: WorkerAttributeDefinition[]; draft: AttributeDraft[] } | null {
+	const incomingDrafts = fromWorkerAttributeDefinitions(stored);
+	const incomingSaved = toWorkerAttributeDefinitions(incomingDrafts);
+	const incomingDraftById = new Map(incomingDrafts.map((attribute) => [attribute.id, attribute]));
+	const incomingSavedById = new Map(incomingSaved.map((attribute) => [attribute.id, attribute]));
+	const savedById = new Map(savedConfiguration.map((attribute) => [attribute.id, attribute]));
+	const draftById = new Map(draftAttributes.map((attribute) => [attribute.id, attribute]));
+	const allDraftAnswerIds = new Set(
+		draftAttributes.flatMap((attribute) => attribute.answers.map((answer) => answer.id))
+	);
+
+	const removed = new Set(
+		savedConfiguration
+			.filter((saved) => {
+				if (incomingSavedById.has(saved.id)) return false;
+				const draft = draftById.get(saved.id);
+				return (
+					!draft ||
+					(!draft.newOption.trim() &&
+						JSON.stringify(toWorkerAttributeDefinition(draft)) === JSON.stringify(saved))
+				);
+			})
+			.map((saved) => saved.id)
+	);
+
+	const added = incomingDrafts.filter(({ id }) => !savedById.has(id) && !draftById.has(id));
+
+	const keptRemovedSaved = savedConfiguration.filter(
+		({ id }) => !incomingSavedById.has(id) && !removed.has(id)
+	);
+	const nextSaved = [...keptRemovedSaved, ...incomingSaved];
+
+	const mergedDrafts: AttributeDraft[] = [];
+	for (const draft of draftAttributes) {
+		if (removed.has(draft.id)) continue;
+		const saved = savedById.get(draft.id);
+		const incoming = incomingDraftById.get(draft.id);
+		const incomingNorm = incomingSavedById.get(draft.id);
+		if (saved && incoming && incomingNorm) {
+			mergedDrafts.push(
+				mergeStoredAttribute(saved, draft, incoming, incomingNorm, allDraftAnswerIds)
+			);
+		} else {
+			mergedDrafts.push(draft);
+		}
+	}
+
+	const survivingStoredIds = new Set(
+		mergedDrafts
+			.filter(({ id }) => savedById.has(id) && incomingSavedById.has(id))
+			.map(({ id }) => id)
+	);
+	const savedOrder = savedConfiguration
+		.filter(({ id }) => survivingStoredIds.has(id))
+		.map(({ id }) => id);
+	const draftOrder = mergedDrafts
+		.filter(({ id }) => survivingStoredIds.has(id))
+		.map(({ id }) => id);
+	const userReordered = JSON.stringify(draftOrder) !== JSON.stringify(savedOrder);
+	const hasNonStored = mergedDrafts.some(({ id }) => !incomingSavedById.has(id));
+
+	let nextDraft: AttributeDraft[];
+	if (!userReordered && !hasNonStored) {
+		const byId = new Map([...mergedDrafts, ...added].map((attribute) => [attribute.id, attribute]));
+		nextDraft = incomingDrafts
+			.map(({ id }) => byId.get(id))
+			.filter((attribute): attribute is AttributeDraft => attribute !== undefined);
+	} else if (!userReordered) {
+		const byId = new Map(mergedDrafts.map((attribute) => [attribute.id, attribute]));
+		const orderedSurviving = incomingDrafts
+			.filter(({ id }) => survivingStoredIds.has(id))
+			.map(({ id }) => byId.get(id)!);
+		let cursor = 0;
+		nextDraft = [
+			...mergedDrafts.map((attribute) =>
+				survivingStoredIds.has(attribute.id) ? orderedSurviving[cursor++] : attribute
+			),
+			...added
+		];
+	} else {
+		nextDraft = [...mergedDrafts, ...added];
+	}
+
+	if (
+		JSON.stringify(nextSaved) === JSON.stringify(savedConfiguration) &&
+		JSON.stringify(nextDraft) === JSON.stringify(draftAttributes)
+	) {
+		return null;
+	}
+	return { saved: nextSaved, draft: nextDraft };
+}
+
+function mergeStoredAttribute(
+	saved: WorkerAttributeDefinition,
+	draft: AttributeDraft,
+	incoming: AttributeDraft,
+	incomingSaved: WorkerAttributeDefinition,
+	allDraftAnswerIds: ReadonlySet<string>
+): AttributeDraft {
+	if (JSON.stringify(incomingSaved) === JSON.stringify(saved)) return draft;
+	const draftSaved = toWorkerAttributeDefinition(draft);
+	if (JSON.stringify(draftSaved) === JSON.stringify(saved)) {
+		return {
+			...incoming,
+			newOption: draft.newOption,
+			newOptionError: draft.newOptionError,
+			removalError: draft.removalError,
+			moveError: draft.moveError
+		};
+	}
+
+	const name = draft.name.trim() === saved.name ? incoming.name : draft.name;
+	const type = draft.type === saved.kind ? incoming.type : draft.type;
+	let answers = draft.answers;
+
+	if (JSON.stringify(draftSaved.answers) === JSON.stringify(saved.answers)) {
+		answers = incoming.answers;
+	} else if (JSON.stringify(incomingSaved.answers) !== JSON.stringify(saved.answers)) {
+		const savedById = new Map(saved.answers.map((answer) => [answer.id, answer]));
+		const draftSavedById = new Map(draftSaved.answers.map((answer) => [answer.id, answer]));
+		const incomingById = new Map(incoming.answers.map((answer) => [answer.id, answer]));
+
+		const merged = draft.answers.flatMap((answer) => {
+			const prev = savedById.get(answer.id);
+			if (!prev) return [answer];
+			const normalized = draftSavedById.get(answer.id);
+			const unedited = JSON.stringify(normalized) === JSON.stringify(prev);
+			const next = incomingById.get(answer.id);
+			if (!next) {
+				const referenced = draft.answers.some(
+					(other) => other.parentId === answer.id || other.mergedInto === answer.id
+				);
+				return unedited && !referenced ? [] : [answer];
+			}
+			return [unedited ? { ...next } : answer];
+		});
+
+		for (const next of incoming.answers) {
+			if (savedById.has(next.id) || allDraftAnswerIds.has(next.id)) continue;
+			if (!next.parentId || merged.some((a) => a.id === next.parentId && !a.mergedInto)) {
+				merged.push({ ...next });
+			}
+		}
+
+		const survivingIds = new Set(
+			merged
+				.filter((answer) => savedById.has(answer.id) && incomingById.has(answer.id))
+				.map((answer) => answer.id)
+		);
+		const savedOrder = saved.answers
+			.filter((answer) => survivingIds.has(answer.id))
+			.map((answer) => answer.id);
+		const draftOrder = merged
+			.filter((answer) => survivingIds.has(answer.id))
+			.map((answer) => answer.id);
+		if (JSON.stringify(draftOrder) === JSON.stringify(savedOrder)) {
+			const byId = new Map(merged.map((answer) => [answer.id, answer]));
+			const ordered = incoming.answers
+				.filter((answer) => survivingIds.has(answer.id))
+				.map((answer) => byId.get(answer.id)!);
+			let cursor = 0;
+			answers = merged.map((answer) => (survivingIds.has(answer.id) ? ordered[cursor++] : answer));
+		} else {
+			answers = merged;
+		}
+	}
+
+	return { ...draft, name, type, answers };
+}
+
+/**
+ * Merges stored Agitations or Languages that arrived from another device into the current
+ * draft list, taking remote additions, removals and renames while keeping unsaved edits.
+ * Returns null when nothing changed.
+ */
+export function mergeStoredValueList<K extends 'text' | 'name'>(
+	saved: readonly ({ id: string } & Record<K, string>)[],
+	draft: readonly ValueEntry<K>[],
+	stored: readonly ({ id: string } & Record<K, string>)[],
+	field: K
+): { saved: ({ id: string } & Record<K, string>)[]; draft: ValueEntry<K>[] } | null {
+	const storedById = new Map(stored.map((entry) => [entry.id, entry]));
+	const savedById = new Map(saved.map((entry) => [entry.id, entry]));
+	const draftById = new Map(draft.map((entry) => [entry.id, entry]));
+
+	const removed = new Set(
+		saved
+			.filter((entry) => {
+				if (storedById.has(entry.id)) return false;
+				const current = draftById.get(entry.id);
+				return (
+					!current ||
+					(!current.mergedInto &&
+						current[field].trim() === entry[field] &&
+						!draft.some((other) => other.mergedInto === entry.id))
+				);
+			})
+			.map((entry) => entry.id)
+	);
+
+	const keptRemovedSaved = saved.filter(
+		(entry) => !storedById.has(entry.id) && !removed.has(entry.id)
+	);
+	const nextSaved = [
+		...keptRemovedSaved,
+		...stored.map(
+			(entry) =>
+				({ id: entry.id, [field]: entry[field].trim() }) as { id: string } & Record<K, string>
+		)
+	];
+
+	const unifiedLocalIds = new Map<string, { id: string } & Record<K, string>>();
+	const added: ValueEntry<K>[] = [];
+	for (const entry of stored) {
+		if (savedById.has(entry.id) || draftById.has(entry.id)) continue;
+		const localSame = draft.find(
+			(current) =>
+				!savedById.has(current.id) &&
+				!current.mergedInto &&
+				!unifiedLocalIds.has(current.id) &&
+				normalizeForMatch(current[field]) === normalizeForMatch(entry[field])
+		);
+		if (localSame) {
+			unifiedLocalIds.set(localSame.id, { id: entry.id, [field]: entry[field] } as {
+				id: string;
+			} & Record<K, string>);
+		} else {
+			added.push({ id: entry.id, [field]: entry[field] } as ValueEntry<K>);
+		}
+	}
+
+	const nextDraft: ValueEntry<K>[] = [];
+	for (const current of draft) {
+		if (removed.has(current.id)) continue;
+		const unified = unifiedLocalIds.get(current.id);
+		if (unified) {
+			nextDraft.push(unified);
+			continue;
+		}
+		const prev = savedById.get(current.id);
+		const incoming = storedById.get(current.id);
+		if (prev && incoming && !current.mergedInto && current[field].trim() === prev[field]) {
+			nextDraft.push({ ...current, [field]: incoming[field] });
+		} else {
+			nextDraft.push(current);
+		}
+	}
+	nextDraft.push(...added);
+
+	if (
+		JSON.stringify(nextSaved) === JSON.stringify(saved) &&
+		JSON.stringify(nextDraft) === JSON.stringify(draft)
+	) {
+		return null;
+	}
+	return { saved: nextSaved, draft: nextDraft };
 }

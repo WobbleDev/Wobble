@@ -62,8 +62,12 @@
 			get attributes() {
 				return attributes;
 			},
-			agitations,
-			languages,
+			get agitations() {
+				return agitations;
+			},
+			get languages() {
+				return languages;
+			},
 			worksite,
 			configurationDraft,
 			refresh: () => activeWorksite.refresh()

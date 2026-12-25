@@ -634,7 +634,7 @@ describe('ConfigurationDraftState Abbreviations (ADR 0046)', () => {
 							]
 						}
 					],
-					known: ['dept']
+					known: ['dept', 'a', 'b']
 				}
 			}
 		]);
@@ -720,5 +720,286 @@ describe('ConfigurationDraftState refresh after a save', () => {
 
 		expect(refresh).toHaveBeenCalledTimes(2);
 		expect(draft.refreshErrorMessage).toBe('');
+	});
+});
+
+describe('ConfigurationDraftState changes arriving from another device', () => {
+	it('takes an Attribute rename, Type change, new value and reorder, and keeps them on an unrelated Save', async () => {
+		const { calls } = scriptFetch({ 'CALL saveAttributes': () => ({ body: [] }) });
+		const draft = new ConfigurationDraftState({
+			refresh: async () => {},
+			attributes: [
+				{
+					id: 'dept',
+					name: 'Department',
+					kind: 'category',
+					answers: [{ id: 'front', value: 'Front' }]
+				},
+				{
+					id: 'shifts',
+					name: 'Shifts',
+					kind: 'tag',
+					answers: [{ id: 'day', value: 'Day' }]
+				}
+			],
+			agitations: [],
+			languages: [],
+			worksite: { id: 'ws-1', name: 'Depot', committeeGoal: 10 },
+			configurationDraft: { hasUnsavedChanges: false }
+		});
+
+		// Another device renames Department, changes its Type, adds a value and puts Shifts first.
+		draft.takeStoredAttributes([
+			{
+				id: 'shifts',
+				name: 'Shifts',
+				kind: 'tag',
+				answers: [{ id: 'day', value: 'Day' }]
+			},
+			{
+				id: 'dept',
+				name: 'Division',
+				kind: 'tag',
+				answers: [
+					{ id: 'front', value: 'Front' },
+					{ id: 'night', value: 'Night' }
+				]
+			}
+		]);
+
+		expect(draft.draftAttributes.map((a) => [a.id, a.name, a.type])).toEqual([
+			['shifts', 'Shifts', 'tag'],
+			['dept', 'Division', 'tag']
+		]);
+		expect(draft.draftAttributes[1].answers.map((a) => a.value)).toEqual(['Front', 'Night']);
+		expect(draft.hasUnsavedDraft).toBe(false);
+
+		// An unrelated edit on this device saves without undoing what arrived from the other device.
+		draft.answers.addAttributeOption(draft.draftAttributes[0], undefined, 'Swing');
+		await draft.saveAll();
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0].body).toMatchObject({
+			attributes: [
+				{
+					id: 'shifts',
+					name: 'Shifts',
+					kind: 'tag',
+					options: [{ id: 'day', value: 'Day' }, { value: 'Swing' }]
+				},
+				{
+					id: 'dept',
+					name: 'Division',
+					kind: 'tag',
+					options: [
+						{ id: 'front', value: 'Front' },
+						{ id: 'night', value: 'Night' }
+					]
+				}
+			],
+			known: ['shifts', 'day', 'dept', 'front', 'night']
+		});
+	});
+
+	it('keeps unsaved local Attribute edits when another device edits the same Attribute', async () => {
+		const draft = new ConfigurationDraftState({
+			refresh: async () => {},
+			attributes: [
+				{
+					id: 'dept',
+					name: 'Department',
+					kind: 'category',
+					answers: [{ id: 'front', value: 'Front' }]
+				},
+				{
+					id: 'shifts',
+					name: 'Shifts',
+					kind: 'tag',
+					answers: [{ id: 'day', value: 'Day' }]
+				}
+			],
+			agitations: [],
+			languages: [],
+			worksite: { id: 'ws-1', name: 'Depot', committeeGoal: 10 },
+			configurationDraft: { hasUnsavedChanges: false }
+		});
+
+		// Local user renames Department, adds an answer, and reorders Shifts first.
+		draft.draftAttributes[0].name = 'Team';
+		draft.answers.addAttributeOption(draft.draftAttributes[0], undefined, 'Evening');
+		draft.moveAttribute('shifts', -1);
+
+		// Another device renames Department to Division, renames Front to Lobby, and adds Back > Loading.
+		draft.takeStoredAttributes([
+			{
+				id: 'dept',
+				name: 'Division',
+				kind: 'category',
+				answers: [
+					{ id: 'front', value: 'Lobby' },
+					{ id: 'back', value: 'Back' },
+					{ id: 'loading', value: 'Loading', parentId: 'back' }
+				]
+			},
+			{
+				id: 'shifts',
+				name: 'Rota',
+				kind: 'tag',
+				answers: [{ id: 'day', value: 'Day' }]
+			}
+		]);
+
+		// Local order, local rename and local new value are kept; untouched fields and remote branch arrive.
+		expect(draft.draftAttributes.map((a) => [a.id, a.name])).toEqual([
+			['shifts', 'Rota'],
+			['dept', 'Team']
+		]);
+		expect(draft.draftAttributes[1].answers.map((a) => [a.value, a.parentId ?? null])).toEqual([
+			['Lobby', null],
+			['Evening', null],
+			['Back', null],
+			['Loading', 'back']
+		]);
+		expect(draft.dirtyAttributes).toBe(true);
+	});
+
+	it('takes Agitation renames, additions and removals from another device, and keeps them on Save', async () => {
+		const { calls } = scriptFetch({ 'CALL saveAgitations': () => ({}) });
+		const draft = new ConfigurationDraftState({
+			refresh: async () => {},
+			attributes: [],
+			agitations: [
+				{ id: 'ag-1', text: 'Parking fees' },
+				{ id: 'ag-2', text: 'Short breaks' }
+			],
+			languages: [],
+			worksite: { id: 'ws-1', name: 'Depot', committeeGoal: 10 },
+			configurationDraft: { hasUnsavedChanges: false }
+		});
+
+		// Another device renames Parking fees, removes Short breaks, and adds Cold rooms.
+		draft.takeStoredAgitations([
+			{ id: 'ag-1', text: 'Parking costs' },
+			{ id: 'ag-3', text: 'Cold rooms' }
+		]);
+
+		expect(draft.agitations.visible.map((a) => [a.id, a.text])).toEqual([
+			['ag-3', 'Cold rooms'],
+			['ag-1', 'Parking costs']
+		]);
+		expect(draft.hasUnsavedDraft).toBe(false);
+
+		// Local user adds an unrelated Agitation; Save keeps what arrived from the other device.
+		draft.agitations.input = 'Late schedules';
+		draft.agitations.add();
+		await draft.saveAll();
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0].body).toEqual({
+			agitations: [
+				{ id: 'ag-1', text: 'Parking costs' },
+				{ id: 'ag-3', text: 'Cold rooms' },
+				{ id: expect.any(String), text: 'Late schedules' }
+			]
+		});
+	});
+
+	it('keeps unsaved local Agitation edits when another device changes Agitations', () => {
+		const draft = new ConfigurationDraftState({
+			refresh: async () => {},
+			attributes: [],
+			agitations: [
+				{ id: 'ag-1', text: 'Parking fees' },
+				{ id: 'ag-2', text: 'Short breaks' }
+			],
+			languages: [],
+			worksite: { id: 'ws-1', name: 'Depot', committeeGoal: 10 },
+			configurationDraft: { hasUnsavedChanges: false }
+		});
+
+		// Local user renames ag-1; another device also renames ag-1 and ag-2, and adds ag-3.
+		draft.agitations.rename('ag-1', 'Parking passes');
+		draft.takeStoredAgitations([
+			{ id: 'ag-1', text: 'Parking costs' },
+			{ id: 'ag-2', text: 'Break length' },
+			{ id: 'ag-3', text: 'Cold rooms' }
+		]);
+
+		expect(draft.agitations.visible.map((a) => [a.id, a.text])).toEqual([
+			['ag-2', 'Break length'],
+			['ag-3', 'Cold rooms'],
+			['ag-1', 'Parking passes']
+		]);
+		expect(draft.dirtyAgitations).toBe(true);
+	});
+
+	it('takes Language renames, additions and removals from another device, and keeps them on Save', async () => {
+		const { calls } = scriptFetch({ 'CALL saveLanguages': () => ({}) });
+		const draft = new ConfigurationDraftState({
+			refresh: async () => {},
+			attributes: [],
+			agitations: [],
+			languages: [
+				{ id: 'lang-1', name: 'Spanish' },
+				{ id: 'lang-2', name: 'French' }
+			],
+			worksite: { id: 'ws-1', name: 'Depot', committeeGoal: 10 },
+			configurationDraft: { hasUnsavedChanges: false }
+		});
+
+		// Another device renames Spanish, removes French, and adds Vietnamese.
+		draft.takeStoredLanguages([
+			{ id: 'lang-1', name: 'Español' },
+			{ id: 'lang-3', name: 'Vietnamese' }
+		]);
+
+		expect(draft.languages.visible.map((l) => [l.id, l.name])).toEqual([
+			['lang-1', 'Español'],
+			['lang-3', 'Vietnamese']
+		]);
+		expect(draft.hasUnsavedDraft).toBe(false);
+
+		// Local user adds an unrelated Language; Save keeps what arrived from the other device.
+		draft.languages.input = 'Tagalog';
+		draft.languages.add();
+		await draft.saveAll();
+
+		expect(calls).toHaveLength(1);
+		expect(calls[0].body).toEqual({
+			languages: [
+				{ id: 'lang-1', name: 'Español' },
+				{ id: 'lang-3', name: 'Vietnamese' },
+				{ id: expect.any(String), name: 'Tagalog' }
+			]
+		});
+	});
+
+	it('keeps unsaved local Language edits when another device changes Languages', () => {
+		const draft = new ConfigurationDraftState({
+			refresh: async () => {},
+			attributes: [],
+			agitations: [],
+			languages: [
+				{ id: 'lang-1', name: 'Spanish' },
+				{ id: 'lang-2', name: 'French' }
+			],
+			worksite: { id: 'ws-1', name: 'Depot', committeeGoal: 10 },
+			configurationDraft: { hasUnsavedChanges: false }
+		});
+
+		// Local user renames lang-1; another device renames lang-1 and lang-2, and adds lang-3.
+		draft.languages.rename('lang-1', 'Castilian');
+		draft.takeStoredLanguages([
+			{ id: 'lang-1', name: 'Español' },
+			{ id: 'lang-2', name: 'Français' },
+			{ id: 'lang-3', name: 'Vietnamese' }
+		]);
+
+		expect(draft.languages.visible.map((l) => [l.id, l.name])).toEqual([
+			['lang-1', 'Castilian'],
+			['lang-2', 'Français'],
+			['lang-3', 'Vietnamese']
+		]);
+		expect(draft.dirtyLanguages).toBe(true);
 	});
 });
