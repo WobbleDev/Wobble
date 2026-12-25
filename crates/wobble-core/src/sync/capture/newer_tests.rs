@@ -524,3 +524,57 @@ fn a_change_from_before_a_join_owes_a_snapshot_over_dropbox_only() {
         assert_eq!(owes, mode == SyncMode::AlwaysAvailableDropbox);
     }
 }
+
+#[test]
+fn a_text_is_given_to_a_new_device_held_in_order_and_applied_after_the_update() {
+    let a = Device::new("dev-a");
+    let field = json!([{ "id": "nick", "name": "Nickname", "kind": "text", "options": [] }]);
+    a.call("saveAttributes", "", Some(field));
+    a.add_worker("Ada Example");
+    let ada: String =
+        a.db.conn()
+            .query_row(
+                "SELECT id FROM workers WHERE name = 'Ada Example'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+    let write = |value: &str| {
+        a.call(
+            "editWorker",
+            &ada,
+            Some(json!({ "attributeId": "nick", "value": value })),
+        );
+    };
+    let text = |d: &Device| -> String {
+        d.db.conn()
+            .query_row(
+                "SELECT value FROM worker_attribute_values WHERE worker_id = ?1 AND attribute_id = 'nick'",
+                [&ada],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    write("Shared");
+    enable_worksite_sync_on_db(&a.db, &a.ws, SyncMode::AlwaysAvailableDropbox, None).unwrap();
+    let b = join(&a, "dev-b", SyncMode::AlwaysAvailableDropbox);
+    a.drain();
+    assert_eq!(text(&b), "\"Shared\"");
+
+    // The second change arrives first and waits for the one it builds on.
+    write("First");
+    write("Second");
+    let sent = a.drain();
+    b.receive(&sent[1]).unwrap();
+    assert_eq!(text(&b), "\"Shared\"");
+    b.receive(&sent[0]).unwrap();
+    assert_eq!(text(&b), "\"Second\"");
+
+    write("Newer");
+    let newer = a.reseal(&a.drain()[0], NEWER);
+    b.receive(&newer).unwrap();
+    assert!(b.status().0, "needs an update");
+    assert_eq!(text(&b), "\"Second\"");
+    as_build(NEWER, || b.retry());
+    assert_eq!(text(&b), "\"Newer\"");
+}
