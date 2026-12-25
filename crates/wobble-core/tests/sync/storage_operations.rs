@@ -50,7 +50,7 @@ enum Operation {
 /// One row per table: after Export, after restoring a full copy, after a passphrase change,
 /// after deleting one Worksite, and after Erase.
 #[rustfmt::skip]
-const EXPECTED: [(&str, [After; 5]); 25] = [
+const EXPECTED: [(&str, [After; 5]); 26] = [
     ("worksites",               [Kept,  FromTheCopy, Kept, ThatWorksiteGone, Empty]),
     ("workers",                 [Kept,  FromTheCopy, Kept, ThatWorksiteGone, Empty]),
     ("worker_relationships",    [Kept,  FromTheCopy, Kept, ThatWorksiteGone, Empty]),
@@ -69,6 +69,7 @@ const EXPECTED: [(&str, [After; 5]); 25] = [
     ("sync_join_attempts",      [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
     ("sync_delivery",           [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
     ("sync_outbox",             [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
+    ("sync_doc_changes",        [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
     ("sync_key_rotations",      [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
     ("sync_envelopes_seen",     [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
     ("sync_pending_approvals",  [Empty, Empty,       Kept, ThatWorksiteGone, Empty]),
@@ -364,6 +365,11 @@ fn add_private_rows(conn: &Connection, ws: &str, tag: &str, secrets: &mut Vec<St
         "INSERT OR REPLACE INTO sync_delivery (worksite_id, confirmed_at, uploaded_at) \
          VALUES (?1, 1700000000, 1700000001)",
         [ws],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO sync_doc_changes (worksite_id, change_bytes) VALUES (?1, ?2)",
+        params![ws, planted("doc-change").as_bytes()],
     )
     .unwrap();
     conn.execute(
