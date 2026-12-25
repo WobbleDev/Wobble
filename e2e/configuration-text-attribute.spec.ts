@@ -195,6 +195,8 @@ test('grouping, Overview and import leave a text Attribute out', async ({ page, 
 test('a Worksite with only a text field has the usual empty states', async ({ page, request }) => {
 	await clearAttributes(request);
 	await createAda(request, {});
+	// The Overview's numbers count up, so read them without motion.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	const emptyStates = async () => {
 		await openOverview(page);
 		const overview = await page.locator('#main-content').innerText();
