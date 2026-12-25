@@ -151,8 +151,11 @@ test('the Type can change until the first Save, and moves like any other row', a
 		team.getByRole('button', { name: 'Switch from Text to Single-Select' })
 	).toBeVisible();
 
-	// It has nothing to unfold.
+	// In the narrow tree, it has nothing to unfold.
+	await page.setViewportSize({ width: 500, height: 900 });
+	await expect(team.getByTitle(/^Text: /)).toHaveCount(1);
 	await expect(team).not.toContainText('One short text per Worker.');
+	await page.setViewportSize({ width: 800, height: 900 });
 
 	await team.getByRole('button', { name: /^Reorder Team/ }).press('ArrowUp');
 	await expect(page.getByTestId('attribute-row').first()).toContainText('Team');
