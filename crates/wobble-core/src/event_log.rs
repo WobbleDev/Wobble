@@ -57,14 +57,6 @@ impl Field {
         }
     }
 
-    /// A number.
-    pub fn number(key: &'static str, value: u64) -> Self {
-        Self {
-            key,
-            value: value.to_string(),
-        }
-    }
-
     /// An error code: lowercase letters, digits, `_` and `.`, up to 64 long. Anything else is
     /// written as `invalid`.
     pub fn code(key: &'static str, value: &str) -> Self {
@@ -229,18 +221,16 @@ mod tests {
         assert!(log.recent(10).is_empty());
         log.record(
             Level::Warn,
-            "request_failed",
+            "action",
             &[
                 Field::word("name", "saveWorker"),
-                Field::number("status", 400),
                 Field::code("code", "worker_invalid"),
             ],
         );
         log.record(Level::Info, "app_started", &[]);
         let lines = log.recent(10);
         assert_eq!(lines.len(), 2);
-        assert!(lines[0]
-            .ends_with("WARN request_failed name=saveWorker status=400 code=worker_invalid"));
+        assert!(lines[0].ends_with("WARN action name=saveWorker code=worker_invalid"));
         assert!(lines[1].ends_with("INFO app_started"));
         assert_eq!(log.recent(1), vec![lines[1].clone()]);
     }
