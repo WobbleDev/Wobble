@@ -20,7 +20,6 @@
 import { spawnSync } from 'node:child_process';
 import {
 	appendFileSync,
-	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -103,6 +102,14 @@ const alive = (pid) => {
 		return error.code === 'EPERM';
 	}
 };
+/** 0 when the lock names nobody. It can be let go at any moment, so only reading it tells. */
+const lockHolder = () => {
+	try {
+		return Number(readFileSync(join(heavyLock, 'pid'), 'utf8'));
+	} catch {
+		return 0;
+	}
+};
 // Taken before the changed paths are read, so a wait cannot leave the selection behind the files.
 for (let waited = false; !dryRun;) {
 	try {
@@ -111,9 +118,7 @@ for (let waited = false; !dryRun;) {
 	} catch (error) {
 		if (error.code !== 'EEXIST') throw error;
 	}
-	const pid = Number(
-		existsSync(join(heavyLock, 'pid')) ? readFileSync(join(heavyLock, 'pid'), 'utf8') : 0
-	);
+	const pid = lockHolder();
 	if (pid && !alive(pid)) {
 		rmSync(heavyLock, { recursive: true, force: true });
 		continue;

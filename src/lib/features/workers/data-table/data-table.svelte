@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The Workers table grid itself: the table, its filter bar, and the record panel (a rail on
@@ -189,8 +188,6 @@
 	 * through the filter state below, while sort, columns and order are set here directly
 	 * and so reset to the table's defaults on reload. The Name search is never part of one.
 	 */
-	// What the filters offer. Everything else takes the whole list.
-	const filterAttributes = $derived(choiceAttributes(attributes));
 	const savedViews = createSavedViews({
 		kind: 'workers',
 		api: storedViews,
@@ -501,7 +498,7 @@
 	/** The filters as the address encodes them, and what the table is filtered by in words. */
 	const urlFilters = createWorkersUrlFilters({
 		filterValue: (columnId) => table.getColumn(columnId)?.getFilterValue(),
-		attributes: () => filterAttributes,
+		attributes: () => attributes,
 		agitations: () => agitations
 	});
 
@@ -558,7 +555,7 @@
 			</p>
 			<DataTableFilterBar
 				{table}
-				attributes={filterAttributes}
+				{attributes}
 				{agitations}
 				{languages}
 				{savedViews}

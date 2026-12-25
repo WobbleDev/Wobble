@@ -5,7 +5,10 @@
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Table from '#lib/components/ui/table/index.ts';
-	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
+	import {
+		TEXT_ATTRIBUTE_MAX_CHARS,
+		type WorkerAttributeDefinition
+	} from '#lib/domain-vocabulary.ts';
 	import { answerDisplayLabel } from '#lib/shared/workers/answer-path.ts';
 	import type {
 		AttributeDecision,
@@ -97,7 +100,8 @@
 		select_mode: () => m.workers_import_problem_select_mode(),
 		trailing_backslash: () => m.workers_import_problem_trailing_backslash(),
 		invalid_escape: () => m.workers_import_problem_invalid_escape(),
-		empty_path_segment: () => m.workers_import_problem_empty_path_segment()
+		empty_path_segment: () => m.workers_import_problem_empty_path_segment(),
+		text_too_long: () => m.workers_import_problem_text_too_long({ max: TEXT_ATTRIBUTE_MAX_CHARS })
 	};
 	const reasonLabels: Record<DuplicateReason, () => string> = {
 		phone: () => m.workers_import_reason_phone(),
@@ -113,15 +117,16 @@
 			: m.workers_import_cell_problem({ attribute, problem: label });
 	}
 
-	function answersLine(row: ReviewRow) {
+	function answerLines(row: ReviewRow) {
 		return row.attributes
-			.filter((entry) => entry.reading.ids.length > 0)
-			.map((entry) => {
-				const attribute = attributes.find((candidate) => candidate.id === entry.attributeId);
-				const labels = entry.reading.ids.map((id) =>
+			.filter(({ reading }) => reading.text !== undefined || reading.ids.length > 0)
+			.map(({ attributeId, reading }) => {
+				const attribute = attributes.find((candidate) => candidate.id === attributeId);
+				const labels = reading.ids.map((id) =>
 					attribute ? answerDisplayLabel(attribute.answers, id) : id
 				);
-				return `${attributeName(entry.attributeId)}: ${formatList(labels)}`;
+				const held = reading.text ?? formatList(labels);
+				return { attributeId, line: `${attributeName(attributeId)}: ${held}` };
 			});
 	}
 
@@ -335,8 +340,9 @@
 						<Table.Cell>{row.email || '—'}</Table.Cell>
 						{#if showAttributes}
 							<Table.Cell>
-								{#each answersLine(row) as line (line)}
-									<p>{line}</p>
+								{#each answerLines(row) as { attributeId, line } (attributeId)}
+									<!-- A long text wraps, so the row's status stays in reach. -->
+									<p class="max-w-80 wrap-anywhere whitespace-normal">{line}</p>
 								{:else}
 									—
 								{/each}

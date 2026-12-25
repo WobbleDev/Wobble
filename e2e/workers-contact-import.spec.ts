@@ -232,3 +232,75 @@ test('a vocabulary edit between review and commit blocks the import and creates 
 		'Imported 1 contact.'
 	);
 });
+
+test('a text Attribute imports commas, quotes, line breaks and accents, and flags an over-long cell in review', async ({
+	page,
+	request
+}) => {
+	const textId = `text-${randomUUID().slice(0, 8)}`;
+	const saved = await call(request, 'saveAttributes', [
+		{ id: textId, name: 'Nickname', kind: 'text', options: [] }
+	]);
+	expect(saved.ok(), await saved.text()).toBeTruthy();
+
+	const overLong = 'x'.repeat(201);
+	const longest = 'é'.repeat(200);
+	const importer = await openImporter(page);
+	await importer.getByLabel('CSV file').setInputFiles({
+		name: 'text-attribute.csv',
+		mimeType: 'text/csv',
+		buffer: Buffer.from(
+			'Name,Nickname\n' +
+				'Worker Alpha,"Café, ""el jefe""\nsegunda línea"\n' +
+				`Worker Beta,${overLong}\n` +
+				'Worker Gamma,\n' +
+				`Worker Delta,${longest}\n`
+		)
+	});
+
+	// A column whose title matches the text field's name is matched by itself.
+	await expect(importer.getByRole('heading', { name: 'Map columns' })).toBeVisible();
+	await expect(importer.getByText('2 of 2 columns mapped')).toBeVisible();
+	await expect(
+		importer.getByRole('group', { name: 'Attributes' }).getByLabel('Nickname', { exact: true })
+	).toHaveText('Nickname');
+
+	await importer.getByRole('button', { name: 'Review rows' }).click();
+	await expect(importer.getByRole('heading', { name: 'Review' })).toBeVisible();
+
+	const row2 = importer.locator('tr[data-csv-row="2"]');
+	await expect(row2).toContainText('Nickname: Café, "el jefe" segunda línea');
+	await expect(row2).toContainText('Ready');
+	// The longest text wraps, so nothing pushes the status out of the dialog.
+	await expect(importer.locator('tr[data-csv-row="5"]')).toContainText(longest);
+	const table = importer.locator('[data-slot="table"]');
+	expect(
+		await table.evaluate((node) => node.scrollWidth - node.parentElement!.clientWidth)
+	).toBeLessThanOrEqual(0);
+
+	// An over-long cell goes to review with the 200-character message and is never cut silently.
+	const row3 = importer.locator('tr[data-csv-row="3"]');
+	await expect(row3).toContainText('Needs a decision');
+	await expect(row3).toContainText('Nickname: Longer than 200 characters');
+	await expect(importer.getByRole('button', { name: /Import \d+ contacts?/ })).toBeDisabled();
+
+	await row3.getByRole('button', { name: 'Leave out, CSV row 3' }).click();
+	await expect(row3).toContainText('Ready, some answers left out');
+	await importer.getByRole('button', { name: 'Import 4 contacts' }).click();
+	await expect(importer.getByRole('status').filter({ hasText: 'Imported' })).toContainText(
+		'Imported 4 contacts.'
+	);
+
+	const { body: dataset } = await callInPage<{
+		workers: { name: string; attributes: Record<string, string> }[];
+	}>(page, 'loadDataset');
+	const stored = Object.fromEntries(
+		dataset.workers.map((worker) => [worker.name, worker.attributes[textId]])
+	);
+	expect(stored).toEqual({
+		'Worker Alpha': 'Café, "el jefe" segunda línea',
+		'Worker Beta': '',
+		'Worker Gamma': '',
+		'Worker Delta': longest
+	});
+});
