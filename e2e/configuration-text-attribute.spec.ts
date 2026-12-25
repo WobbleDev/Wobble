@@ -26,6 +26,12 @@ const role = {
 	options: [{ id: 'cook', value: 'Cook' }]
 };
 
+type Stored = {
+	worksite: { id: string };
+	attributes: { name: string }[];
+	workers: { attributes: Record<string, string> }[];
+};
+
 async function createAda(request: APIRequestContext, attributes: Record<string, string>) {
 	const created = await call(request, 'createWorker', {
 		name: 'Ada Example',
@@ -95,6 +101,7 @@ test('a text field is added, filled in, renamed and deleted', async ({ page, req
 	// The only Attribute, so list and detail opens it.
 	const detail = page.getByTestId('attribute-detail');
 	await expect(detail).toContainText('One short text per Worker.');
+	await expect(attributeRowByName(page, FIELD)).toContainText('1 Worker');
 	// A saved text keeps its Type, and has no values to add.
 	await expect(detail.getByRole('button', { name: /^Switch from/ })).toHaveCount(0);
 	await expect(detail.getByRole('textbox')).toHaveCount(0);
@@ -143,6 +150,9 @@ test('the Type can change until the first Save, and moves like any other row', a
 	await expect(
 		team.getByRole('button', { name: 'Switch from Text to Single-Select' })
 	).toBeVisible();
+
+	// It has nothing to unfold.
+	await expect(team).not.toContainText('One short text per Worker.');
 
 	await team.getByRole('button', { name: /^Reorder Team/ }).press('ArrowUp');
 	await expect(page.getByTestId('attribute-row').first()).toContainText('Team');
@@ -207,4 +217,84 @@ test('a Worksite with only a text field has the usual empty states', async ({ pa
 	const saved = await call(request, 'saveAttributes', [nickname]);
 	expect(saved.ok(), await saved.text()).toBeTruthy();
 	expect(await emptyStates()).toEqual(without);
+});
+
+for (const field of [
+	{ id: 'late', name: 'Late field', kind: 'text', options: [] },
+	{ id: 'late', name: 'Late field', kind: 'category', options: [{ id: 'one', value: 'One' }] }
+]) {
+	test(`a ${field.kind} field another device adds while Configuration is open survives a save`, async ({
+		page,
+		request
+	}) => {
+		const stored = async () => (await (await call(request, 'loadDataset')).json()) as Stored;
+		const arrive = async () => {
+			const { worksite } = await stored();
+			await page.evaluate((worksiteId) => {
+				window.dispatchEvent(new CustomEvent('wobble://sync-updated', { detail: { worksiteId } }));
+			}, worksite.id);
+		};
+		expect((await call(request, 'saveAttributes', [nickname, role])).ok()).toBeTruthy();
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await openConfiguration(page);
+		const detail = page.getByTestId('attribute-detail');
+		const rename = async (from: string, to: string) => {
+			const toggle = page.getByRole('button', { name: `Toggle values for ${from}` });
+			if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+			await detail.getByRole('button', { name: `Rename ${from}` }).click();
+			await detail.getByRole('textbox', { name: 'Name' }).fill(to);
+			await page.keyboard.press('Enter');
+		};
+		await rename('Role', 'Job');
+
+		// The other device adds a field, fills it in, and removes the Nickname.
+		const value = field.kind === 'text' ? 'Important' : 'one';
+		expect((await call(request, 'saveAttributes', [role, field])).ok()).toBeTruthy();
+		await createAda(request, { role: 'cook', late: value });
+
+		// Saved before the page has heard of it: refused, and the edit stays.
+		await page.getByRole('button', { name: 'Save all', exact: true }).click();
+		await expect(page.getByText(/Your draft is still here/)).toBeVisible();
+		await expect(attributeRowByName(page, 'Late field')).toBeVisible();
+		await expect(attributeRowByName(page, 'Nickname')).toHaveCount(0);
+		await expect(attributeRowByName(page, 'Job')).toBeVisible();
+
+		await saveAll(page);
+		let after = await stored();
+		expect(after.attributes.map(({ name }) => name)).toEqual(['Job', 'Late field']);
+		expect(after.workers[0].attributes).toEqual({ role: 'cook', late: value });
+
+		// With nothing unsaved, it appears and goes as Sync brings it, and nothing needs saving.
+		const more = { id: 'more', name: 'One more', kind: 'text', options: [] };
+		const job = { ...role, name: 'Job' };
+		expect((await call(request, 'saveAttributes', [job, field, more])).ok()).toBeTruthy();
+		await arrive();
+		await expect(attributeRowByName(page, 'One more')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Save all', exact: true })).toHaveCount(0);
+		expect((await call(request, 'saveAttributes', [job, field])).ok()).toBeTruthy();
+		await arrive();
+		await expect(attributeRowByName(page, 'One more')).toHaveCount(0);
+		await rename('Job', 'Post');
+		await saveAll(page);
+		after = await stored();
+		expect(after.attributes.map(({ name }) => name)).toEqual(['Post', 'Late field']);
+	});
+}
+
+test('dragging a value onto a text field says why it cannot go there', async ({
+	page,
+	request
+}) => {
+	expect((await call(request, 'saveAttributes', [nickname, role])).ok()).toBeTruthy();
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await openConfiguration(page);
+	await page.getByRole('button', { name: 'Toggle values for Role' }).click();
+	const handle = (await page.locator('[data-placement-handle="cook"]').boundingBox())!;
+	const text = (await page.getByTitle('Nickname', { exact: true }).boundingBox())!;
+	await page.mouse.move(handle.x + 5, handle.y + 5);
+	await page.mouse.down();
+	await page.mouse.move(text.x + 10, text.y + 8, { steps: 8 });
+	await expect(page.getByTestId('placement-refusal')).toHaveText('A text field has no values.');
+	await page.mouse.up();
+	await expect(page.getByRole('button', { name: 'Save all', exact: true })).toHaveCount(0);
 });

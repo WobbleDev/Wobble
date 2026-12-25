@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::actions::{Answer, Ctx, Failure};
 use crate::attribute_migration::WorkerAttributeDefinition;
-use crate::attribute_persistence::replace_worker_attributes_in;
+use crate::attribute_persistence::{get_stored_worker_attributes, replace_worker_attributes_in};
 use crate::configuration_resolution::{save_attributes_with_resolutions, ConfigurationResolutions};
 use crate::serialization::{diagnose_attribute_hierarchy, is_worker_attribute_configuration};
 
@@ -15,6 +15,11 @@ use crate::serialization::{diagnose_attribute_hierarchy, is_worker_attribute_con
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct SaveAttributes {
     attributes: Vec<WorkerAttributeDefinition>,
+    /// The ids of the Attributes the page started from. One stored since then, by another
+    /// device, is refused as stale instead of being removed because the list lacks it.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    known: Option<Vec<String>>,
 }
 
 /// A save with the preview's base and one resolution per affected holder.
@@ -34,6 +39,17 @@ pub(crate) fn save_attributes(
 ) -> Answer<Vec<WorkerAttributeDefinition>> {
     let definitions = checked_definitions(input.attributes, invalid_definitions)?;
     let (conn, worksite) = (ctx.db.conn(), ctx.active()?);
+    if let Some(known) = input.known {
+        let stored = get_stored_worker_attributes(conn, &Some(worksite.clone()))?;
+        if stored.iter().any(|attribute| {
+            !known.contains(&attribute.id) && !definitions.iter().any(|d| d.id == attribute.id)
+        }) {
+            return Err(Failure::new(
+                "stale_configuration_preview",
+                "The Attributes changed since they were opened; nothing was saved.",
+            ));
+        }
+    }
     Ok(replace_worker_attributes_in(
         &ctx.locale,
         conn,
