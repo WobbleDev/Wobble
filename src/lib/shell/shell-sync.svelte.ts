@@ -31,7 +31,10 @@ export function createShellSync(worksiteId: () => string | undefined) {
 		void tick().then(() => {
 			if (joinHost.current !== null) return;
 			const active = document.activeElement;
-			if (active && active !== document.body && active.isConnected) return;
+			// Without a focus of its own the page is on `body`, or on the main area where a mouse press
+			// on a button puts it in WebKit.
+			const unfocused = !active || active === document.body || active.id === 'main-content';
+			if (!unfocused && active.isConnected) return;
 			if (
 				trigger &&
 				trigger.isConnected &&
