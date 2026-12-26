@@ -188,12 +188,6 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.e2e_parts || '[1]') }}
-    # Dependabot opens several PRs at once; share one group per part so only one of their
-    # runs of it goes at a time. Other PRs keep the workflow's per-ref group (the job group is
-    # per ref and never cancels, so it cannot cut a run short).
-    concurrency:
-      group: e2e-${{ github.actor == 'dependabot[bot]' && 'dependabot' || github.ref }}-${{ matrix.part }}
-      cancel-in-progress: false
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
