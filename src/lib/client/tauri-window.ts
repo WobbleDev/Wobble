@@ -19,18 +19,29 @@ export async function showWindowAfterFirstPaint(): Promise<void> {
 	await getCurrentWindow().show();
 }
 
+/** Browser stand-ins for the shell's close and quit requests, so e2e can drive the guard. */
+const CLOSE_REQUESTED_BROWSER_EVENT = 'wobble:close-requested';
+const QUIT_REQUESTED_BROWSER_EVENT = 'wobble:quit-requested';
+
+function onBrowserEvent(name: string, onRequest: () => void): () => void {
+	const listener = () => onRequest();
+	window.addEventListener(name, listener);
+	return () => window.removeEventListener(name, listener);
+}
+
 /**
- * Calls `onRequest` when the user asks to close the window. The handler is handed a
- * `keepOpen` call; otherwise the window closes as usual. Returns a function that removes
- * the listener.
+ * Calls `onRequest` when the user asks to close the window (its red button). The window stays
+ * open: closing it ends the app, so the handler calls `exitApp`, or does nothing to stay.
+ * Returns a function that removes the listener.
  */
-export function onWindowCloseRequested(onRequest: (keepOpen: () => void) => void): () => void {
-	if (!isDesktopApp()) return () => {};
+export function onWindowCloseRequested(onRequest: () => void): () => void {
+	if (!isDesktopApp()) return onBrowserEvent(CLOSE_REQUESTED_BROWSER_EVENT, onRequest);
 	let unlisten: (() => void) | undefined;
 	let removed = false;
 	void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
 		const off = await getCurrentWindow().onCloseRequested((event) => {
-			onRequest(() => event.preventDefault());
+			event.preventDefault();
+			onRequest();
 		});
 		if (removed) off();
 		else unlisten = off;
@@ -41,15 +52,6 @@ export function onWindowCloseRequested(onRequest: (keepOpen: () => void) => void
 	};
 }
 
-/** Closes the window without asking `onCloseRequested` again. */
-export async function destroyWindow(): Promise<void> {
-	if (!isDesktopApp()) return;
-	const { getCurrentWindow } = await import('@tauri-apps/api/window');
-	await getCurrentWindow().destroy();
-}
-
-/** Browser stand-in for the native quit request, so e2e can drive the guard. */
-const QUIT_REQUESTED_BROWSER_EVENT = 'wobble:quit-requested';
 /** Fired in the browser where the desktop shell would exit; e2e listens for it. */
 const EXIT_REQUESTED_BROWSER_EVENT = 'wobble:exit-requested';
 
@@ -61,11 +63,7 @@ const EXIT_REQUESTED_BROWSER_EVENT = 'wobble:exit-requested';
  * Returns a function that removes the listener.
  */
 export function onQuitRequested(onRequest: () => void): () => void {
-	if (!isDesktopApp()) {
-		const listener = () => onRequest();
-		window.addEventListener(QUIT_REQUESTED_BROWSER_EVENT, listener);
-		return () => window.removeEventListener(QUIT_REQUESTED_BROWSER_EVENT, listener);
-	}
+	if (!isDesktopApp()) return onBrowserEvent(QUIT_REQUESTED_BROWSER_EVENT, onRequest);
 	let unlisten: (() => void) | undefined;
 	let removed = false;
 	void Promise.all([import('@tauri-apps/api/event'), import('@tauri-apps/api/core')]).then(

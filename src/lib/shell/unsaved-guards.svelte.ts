@@ -1,11 +1,6 @@
 import { beforeNavigate, goto } from '$app/navigation';
 import { page } from '$app/state';
-import {
-	destroyWindow,
-	exitApp,
-	onQuitRequested,
-	onWindowCloseRequested
-} from '#lib/client/tauri-window.ts';
+import { exitApp, onQuitRequested, onWindowCloseRequested } from '#lib/client/tauri-window.ts';
 import { settleDraftWrites } from '#lib/client/worker-drafts-api.ts';
 import { destinationLabel } from '#lib/i18n/route-copy.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -17,18 +12,10 @@ function leave(unsaved: UnsavedChanges, intent: Omit<UnsavedIntent, 'title'>): v
 	void unsaved.request({ title: m.unsaved_title(), ...intent });
 }
 
-/* WKWebView ignores beforeunload on window close, so under Tauri the close request
-   itself is held and put to the same prompt. Cmd+Q on macOS quits the app without
-   a close request, so it still bypasses this. */
-export function holdWindowClose(unsaved: UnsavedChanges): () => void {
-	return onWindowCloseRequested((keepOpen) => {
-		keepOpen();
-		leave(unsaved, {
-			description: m.unsaved_close(),
-			confirmLabel: m.unsaved_discard_and_close(),
-			run: () => destroyWindow()
-		});
-	});
+/** Quits once the typing and the draft writes on the way have landed. */
+async function quit(): Promise<void> {
+	await settleDraftWrites();
+	await exitApp();
 }
 
 /**
@@ -83,24 +70,25 @@ export function guardUnsavedChanges(unsaved: UnsavedChanges, isDirty: () => bool
 		return () => window.removeEventListener('beforeunload', warn);
 	});
 
-	$effect(() => {
-		if (!isDirty()) return;
-
-		return holdWindowClose(unsaved);
-	});
-
-	/* Cmd+Q, the app menu's Quit and the Dock all arrive as one quit request. Clean, it
-	   quits once any draft write on the way has landed; dirty, it asks first. Stay leaves
-	   the app running. */
+	/* Cmd+Q, the app menu's Quit and the Dock all arrive as one quit request, and the red
+	   button as a close request (WKWebView sends no beforeunload then). Clean, both quit once
+	   any draft write on the way has landed; dirty, they ask first. Stay leaves the app running. */
 	$effect(() =>
 		onQuitRequested(() => {
 			leave(unsaved, {
 				description: m.unsaved_quit(),
 				confirmLabel: m.unsaved_discard_and_quit(),
-				run: async () => {
-					await settleDraftWrites();
-					await exitApp();
-				}
+				run: quit
+			});
+		})
+	);
+
+	$effect(() =>
+		onWindowCloseRequested(() => {
+			leave(unsaved, {
+				description: m.unsaved_close(),
+				confirmLabel: m.unsaved_discard_and_close(),
+				run: quit
 			});
 		})
 	);

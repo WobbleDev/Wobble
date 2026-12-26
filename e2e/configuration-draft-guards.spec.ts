@@ -199,3 +199,21 @@ test('a dirty quit request asks, Stay keeps the draft, Discard exits', async ({ 
 	await prompt(page).getByRole('button', { name: 'Discard and quit' }).click();
 	await expect.poll(exits).toBe(1);
 });
+
+test('closing the window with a dirty draft asks, and Discard exits', async ({ page }) => {
+	await openConfiguration(page);
+	await makeDirty(page);
+	const exits = await countExits(page);
+	const requestClose = () =>
+		page.evaluate(() => window.dispatchEvent(new Event('wobble:close-requested')));
+
+	await requestClose();
+	await expect(prompt(page)).toContainText('Close Wobble?');
+	await prompt(page).getByRole('button', { name: 'Keep editing' }).click();
+	await expect(prompt(page)).toHaveCount(0);
+	expect(await exits()).toBe(0);
+
+	await requestClose();
+	await prompt(page).getByRole('button', { name: 'Discard and close' }).click();
+	await expect.poll(exits).toBe(1);
+});

@@ -39,7 +39,7 @@
 	import { relativeTime } from '#lib/shared/text/format.ts';
 	import { buildPanelDraft, hasUnsavedInput } from './panel-draft.ts';
 	import { panelMode } from './panel-mode.ts';
-	import { hurryDraftWrites } from '#lib/client/worker-drafts-api.ts';
+	import { beforeSettling, hurryDraftWrites } from '#lib/client/worker-drafts-api.ts';
 	import { PanelDraftState, setPanelDraft } from './panel-draft-state.svelte.ts';
 	import { recordOriginOffsetY, type RecordOrigin } from './record-origin.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -290,6 +290,9 @@
 		flushDraft();
 		panelDraft.leave();
 	});
+
+	// Quitting inside the autosave window stores the pending draft first.
+	$effect(() => beforeSettling(() => flushDraft()));
 
 	// Hiding or unloading the page stores a pending draft immediately (best effort).
 	$effect(() => {

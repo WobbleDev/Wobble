@@ -109,11 +109,21 @@ export function hurryDraftWrites(): Promise<unknown> {
 	return Promise.allSettled(hurried);
 }
 
+/** Each stores typing that no draft write holds yet. */
+const typing = new Set<() => void>();
+
+/** Runs `store` before the app waits for its draft writes to quit. Returns its removal. */
+export function beforeSettling(store: () => void): () => void {
+	typing.add(store);
+	return () => typing.delete(store);
+}
+
 /**
- * Waits for the draft writes on the way, but never long enough to trap a quit. Past the
- * limit, what still waits is sent rather than dropped.
+ * Stores open typing, then waits for the draft writes on the way, but never long enough to
+ * trap a quit. Past the limit, what still waits is sent rather than dropped.
  */
 export async function settleDraftWrites(limitMs = 2000): Promise<void> {
+	for (const store of typing) store();
 	const within = (work: Promise<unknown>, ms: number) =>
 		Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))]);
 	await within(Promise.allSettled([...queues.values()].map((queue) => queue.done)), limitMs);
