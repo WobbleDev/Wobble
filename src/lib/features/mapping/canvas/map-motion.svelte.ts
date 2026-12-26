@@ -14,7 +14,8 @@ import { SvelteMap } from 'svelte/reactivity';
 import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
 import type { WorkerGraphNode } from '../engine/graph.ts';
 import type { Point } from '../layout/graph-layout.ts';
-import type { FrozenName } from '../map-frozen-names.ts';
+import type { PlacedName } from '../labels/map-name-placement.ts';
+import { freezeName, type FrozenName } from '../map-frozen-names.ts';
 import { linkOpacity, nodeOpacity, showsLabel } from '../map-style.ts';
 import type { MapViewModel } from '../map-view-model.ts';
 import { isolateGlideMs } from './map-camera.svelte.ts';
@@ -25,7 +26,7 @@ type Names = ReadonlyMap<string, FrozenName>;
 
 /** What the motion reads from the canvas and tells it. */
 export type MapMotionHost = {
-	panZoom: () => Pick<PanZoom, 'animating' | 'glideProgress' | 'prepareGlide'>;
+	panZoom: () => Pick<PanZoom, 'animating' | 'glideProgress' | 'prepareGlide' | 'zoom'>;
 	reducedMotion: () => boolean;
 	/** The first reveal plays once for each. */
 	worksiteId: () => string;
@@ -44,6 +45,8 @@ export type MapMotionHost = {
 	regionKeys: (nodes: readonly WorkerGraphNode[], ids: ReadonlySet<string>) => Set<string>;
 	/** The names standing now, which an Isolate move starts from. */
 	names: () => Names | undefined;
+	/** The names the next view will have, once an Isolate move knows where the camera goes. */
+	nextNames: () => Names | undefined;
 
 	/** The camera is still checking its first framing against the names. */
 	fittingNames: () => boolean;
@@ -59,10 +62,10 @@ const noOpacities: ReadonlyMap<string, number> = new Map();
 const setOf = (ids: Iterable<string>): ReadonlySet<string> => new Set(ids);
 const idsOf = (items: readonly { id: string }[]): ReadonlySet<string> =>
 	setOf(items.map((item) => item.id));
-const opacitiesOf = <T extends { id: string }>(
+const byId = <T extends { id: string }, V>(
 	items: readonly T[],
-	opacity: (item: T) => number
-): ReadonlyMap<string, number> => new Map(items.map((item) => [item.id, opacity(item)]));
+	value: (item: T) => V
+): ReadonlyMap<string, V> => new Map(items.map((item) => [item.id, value(item)]));
 
 export function createMapMotion(host: MapMotionHost) {
 	/** Single 360 ms ease-out reveal of ties and region fills per Worksite mount (12.07). */
@@ -207,16 +210,18 @@ export function createMapMotion(host: MapMotionHost) {
 	let arrivingNodeIds = $state.raw(nobody);
 	let arrivingLinkIds = $state.raw(nobody);
 	/**
-	 * How solid each mark is on the map now, and which names are drawn. The view model only ever
-	 * answers for now, so what a change of view fades from has to be noted before it.
+	 * How solid each mark and each drawn name is on the map now. The view model only ever answers
+	 * for now, so what a change of view fades from has to be noted before it.
 	 */
 	let shownNodeOpacities = noOpacities;
 	let shownLinkOpacities = noOpacities;
-	let shownNames = nobody;
+	let shownNameOpacities = noOpacities;
+	/** Where the names stand part-way through a move, for one that starts before it ends. */
+	let shownPlaces: Names | undefined;
 	/** The same, as it was when the move began. */
 	let nodeOpacities = noOpacities;
 	let linkOpacities = noOpacities;
-	let namedIds = nobody;
+	let nameOpacities = noOpacities;
 	let namesBefore = $state.raw<Names | undefined>(undefined);
 	let regionsBefore = nobody;
 	/**
@@ -251,7 +256,7 @@ export function createMapMotion(host: MapMotionHost) {
 		arrivingLinkIds = nobody;
 		nodeOpacities = noOpacities;
 		linkOpacities = noOpacities;
-		namedIds = nobody;
+		nameOpacities = noOpacities;
 		regionsBefore = nobody;
 		namesBefore = undefined;
 		isolating = false;
@@ -273,9 +278,9 @@ export function createMapMotion(host: MapMotionHost) {
 		arrivingLinkIds = idsOf(now.visibleLinks.filter((link) => !wasLinkIds.has(link.id)));
 		nodeOpacities = shownNodeOpacities;
 		linkOpacities = shownLinkOpacities;
-		namedIds = shownNames;
+		nameOpacities = shownNameOpacities;
 		regionsBefore = host.regionKeys(now.visibleNodes, wasIds);
-		namesBefore = host.names();
+		namesBefore = isolating ? shownPlaces : host.names();
 		isolating = true;
 		glideStarted = false;
 		host.onIsolateMove();
@@ -316,15 +321,17 @@ export function createMapMotion(host: MapMotionHost) {
 	 * Notes what is on the map, with the names drawn. Run it after each drawing: a hover or a
 	 * selection changes how solid the marks are without changing who is on the map.
 	 */
-	function noteDrawing(named: Iterable<string>) {
-		const viewModel = host.viewModel();
-		shownNames = setOf(named);
-		shownNodeOpacities = opacitiesOf(viewModel.visibleNodes, (node) =>
-			nodeOpacity(node, viewModel)
-		);
-		shownLinkOpacities = opacitiesOf(viewModel.visibleLinks, (link) =>
-			linkOpacity(link, viewModel)
-		);
+	function noteDrawing(placed: ReadonlyMap<string, PlacedName>) {
+		const named = nodes.filter((node) => placed.has(node.id));
+		shownNodeOpacities = byId(nodes, drawnNodeOpacity);
+		shownLinkOpacities = byId(links, drawnLinkOpacity);
+		shownNameOpacities = byId(named, drawnNameOpacity);
+		const { zoom } = host.panZoom();
+		shownPlaces = isolating
+			? byId(named, (node) =>
+					freezeName(placed.get(node.id)!, drawn.get(node.id)!, host.radiusFor(node), zoom)
+				)
+			: undefined;
 	}
 
 	/** Ends an Isolate move with the glide that carries it. */
@@ -335,13 +342,42 @@ export function createMapMotion(host: MapMotionHost) {
 		else if (glideStarted && glideProgress >= 1) untrack(endIsolateMove);
 	}
 
-	const wantsName = (id: string, viewModel: MapViewModel) =>
-		viewModel.labelIds.has(id) && showsLabel(id, viewModel);
-	const progress = () => host.panZoom().glideProgress;
+	const pointed = (id: string) => {
+		const { selectedId, hoveredId } = host.viewModel();
+		return id === selectedId || id === hoveredId;
+	};
+	/** Whether the next view draws this name: it may want one that has no clear spot there. */
+	const keepsName = (id: string) => {
+		const viewModel = host.viewModel();
+		if (leavingNodeIds.has(id) || !viewModel.labelIds.has(id) || !showsLabel(id, viewModel)) {
+			return false;
+		}
+		return (host.nextNames()?.has(id) ?? true) || pointed(id);
+	};
+	/** Part-way through the move, by the camera. */
+	const between = (from: number, to: number) => from + (to - from) * host.panZoom().glideProgress;
 
-	/** What the Isolate move under way does with a mark. */
-	function moving(id: string, leaving: ReadonlySet<string>, arriving: ReadonlySet<string>) {
-		return leaving.has(id) ? 'leaving' : arriving.has(id) ? 'arriving' : 'staying';
+	function drawnNodeOpacity(node: WorkerGraphNode): number {
+		if (leavingNodeIds.has(node.id)) {
+			return isolating ? between(nodeOpacities.get(node.id) ?? 1, 0) : 0;
+		}
+		const rest = nodeOpacity(node, host.viewModel());
+		return arrivingNodeIds.has(node.id) ? between(nodeOpacities.get(node.id) ?? 0, rest) : rest;
+	}
+
+	function drawnLinkOpacity(link: MapLink): number {
+		if (leavingLinkIds.has(link.id)) {
+			return isolating ? between(linkOpacities.get(link.id) ?? 0.5, 0) : 0;
+		}
+		const rest = linkOpacity(link, host.viewModel());
+		return arrivingLinkIds.has(link.id) ? between(linkOpacities.get(link.id) ?? 0, rest) : rest;
+	}
+
+	/** A name can come or go on a dot that stays. */
+	function drawnNameOpacity(node: WorkerGraphNode): number {
+		const rest = nodeOpacity(node, host.viewModel());
+		if (!isolating) return rest;
+		return between(nameOpacities.get(node.id) ?? 0, keepsName(node.id) ? rest : 0);
 	}
 
 	return {
@@ -370,50 +406,23 @@ export function createMapMotion(host: MapMotionHost) {
 		/** Fading out with Isolate: drawn, but no longer a button. */
 		isLeaving: (id: string) => leavingNodeIds.has(id),
 
-		nodeOpacity(node: WorkerGraphNode): number {
-			const state = moving(node.id, leavingNodeIds, arrivingNodeIds);
-			if (state === 'leaving') {
-				return isolating ? (nodeOpacities.get(node.id) ?? 1) * (1 - progress()) : 0;
-			}
-			const rest = nodeOpacity(node, host.viewModel());
-			return state === 'arriving' ? rest * progress() : rest;
-		},
-		linkOpacity(link: MapLink): number {
-			const state = moving(link.id, leavingLinkIds, arrivingLinkIds);
-			if (state === 'leaving') {
-				return isolating ? (linkOpacities.get(link.id) ?? 0.5) * (1 - progress()) : 0;
-			}
-			const rest = linkOpacity(link, host.viewModel());
-			return state === 'arriving' ? rest * progress() : rest;
-		},
-		/** A name can come or go on a dot that stays. */
-		nameOpacity(node: WorkerGraphNode): number {
-			const rest = nodeOpacity(node, host.viewModel());
-			if (!isolating) return rest;
-			const state = moving(node.id, leavingNodeIds, arrivingNodeIds);
-			if (state === 'arriving') return rest * progress();
-			if (state === 'staying' && wantsName(node.id, host.viewModel())) {
-				return namedIds.has(node.id) ? rest : rest * progress();
-			}
-			return (nodeOpacities.get(node.id) ?? 1) * (1 - progress());
-		},
+		nodeOpacity: drawnNodeOpacity,
+		linkOpacity: drawnLinkOpacity,
+		nameOpacity: drawnNameOpacity,
 		/** How far a region that was not on the map has faded in, on the way out of Isolate. */
 		regionOpacity(key: string): number {
 			const arriving = isolating && !host.viewModel().isolated && !regionsBefore.has(key);
-			return arriving ? progress() : 1;
+			return arriving ? between(0, 1) : 1;
 		},
 		/**
 		 * The place a name keeps during an Isolate move: the one it had if it was standing, or the
-		 * one it will have, from `next`. `beside` is a name with neither, next to its dot.
+		 * one it will have. `beside` is a name with neither, next to its dot.
 		 */
-		nameDuringMove(id: string, next: Names | undefined): FrozenName | 'beside' | undefined {
-			const viewModel = host.viewModel();
-			const named = namedIds.has(id);
-			const wanted = !leavingNodeIds.has(id) && wantsName(id, viewModel);
-			if (!wanted) return named ? (namesBefore?.get(id) ?? 'beside') : undefined;
-			const kept = named ? namesBefore?.get(id) : undefined;
-			const pointed = id === viewModel.selectedId || id === viewModel.hoveredId;
-			return kept ?? next?.get(id) ?? (pointed ? 'beside' : undefined);
+		nameDuringMove(id: string): FrozenName | 'beside' | undefined {
+			const kept = nameOpacities.has(id) ? (namesBefore?.get(id) ?? 'beside') : undefined;
+			if (!keepsName(id)) return kept;
+			const place = kept === 'beside' ? undefined : kept;
+			return place ?? host.nextNames()?.get(id) ?? (pointed(id) ? 'beside' : undefined);
 		},
 
 		followScene,
