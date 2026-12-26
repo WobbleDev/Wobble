@@ -242,6 +242,10 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 	const leaks = (root: string) => {
 		// A gitleaks that passes, so that only the denylist check can refuse.
 		write(root, '../bin/gitleaks', '#!/bin/sh\n');
+		return scanned(root);
+	};
+	/** The same with the gitleaks written to `../bin`. */
+	const scanned = (root: string) => {
 		chmodSync(join(root, '../bin/gitleaks'), 0o755);
 		return spawnSync('sh', ['scripts/check-pushed-leaks.sh', 'HEAD', '--not', '--remotes=origin'], {
 			cwd: root,
@@ -253,6 +257,31 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 			}
 		});
 	};
+
+	it.each(['only in a merge commit', 'and removed again on a merged branch'])(
+		'shows the secret scan a key added %s',
+		(where) => {
+			const root = clone();
+			const key = 'made-up-key';
+			own(root, 'switch', '--quiet', '-c', 'side');
+			commit(root, 'side.txt', where.startsWith('only') ? 'side\n' : `${key}\n`);
+			commit(root, 'side.txt', 'nothing\n');
+			own(root, 'switch', '--quiet', 'work');
+			commit(root, 'work.txt', 'work\n');
+			own(root, 'merge', '--quiet', '--no-ff', '--no-commit', 'side');
+			commit(root, 'merged.txt', where.startsWith('only') ? `${key}\n` : 'merged\n');
+			// Reads what gitleaks would read, and looks for the made-up key.
+			write(
+				root,
+				'../bin/gitleaks',
+				`#!/bin/sh
+for arg; do case $arg in --log-opts=*) opts=\${arg#*=} ;; esac; done
+[ -z "$opts" ] || ! git log -p -U0 $opts | grep -q '^+.*${key}'
+`
+			);
+			expect(scanned(root).status).toBe(1);
+		}
+	);
 
 	it('checks a forced push over a remote tip this clone never fetched', () => {
 		const root = clone();

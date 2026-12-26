@@ -8,7 +8,8 @@
 rc=0
 
 if command -v gitleaks >/dev/null 2>&1; then
-	opts="$*"
+	# What a merge adds by itself is shown too, but not what it brings in from either side.
+	opts="--diff-merges=remerge $*"
 	if ! gitleaks git --help >/dev/null 2>&1; then
 		gitleaks detect --redact --no-banner --log-opts="$opts" || rc=1
 	else
