@@ -696,6 +696,24 @@ test('cancelling reconnect replacement keeps preview, reopening ordinary join ne
 	await expect(joinDialog).toBeHidden();
 	await expect(reconnectButton).toBeFocused();
 
+	// WebKit on macOS moves focus to the main area on a mouse press on a button. Done by hand here,
+	// so that every browser closes the dialog from there.
+	await reconnectButton.evaluate((element) =>
+		element.addEventListener(
+			'mousedown',
+			(event) => {
+				event.preventDefault();
+				document.getElementById('main-content')?.focus();
+			},
+			{ once: true }
+		)
+	);
+	await reconnectButton.click();
+	await expect(joinDialog).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(joinDialog).toBeHidden();
+	await expect(reconnectButton).toBeFocused();
+
 	const switcher = page.locator('[data-worksite-trigger]');
 	await switcher.click();
 	await page.getByRole('menuitem', { name: 'Join a synced Worksite…' }).click();
