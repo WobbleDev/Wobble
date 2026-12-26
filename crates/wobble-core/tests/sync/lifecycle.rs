@@ -990,3 +990,37 @@ fn erase_deletes_the_older_copies_it_cannot_open() {
     let undo = open_keyed_readonly(&undo, Some(&next)).unwrap();
     assert!(count(&undo, "worksites") > 0, "the undo copy is kept");
 }
+
+/// If the older copies came last, the app stopping in between would leave their keys for good.
+#[test]
+fn erase_strips_the_older_copies_before_it_erases_anything() {
+    let dir = TempDir::new("erase-order");
+    let (live, ws) = synced_live(&dir);
+    plant_epoch_canary(&live);
+    let older = sibling(&live, ".pre-auto-20260101T000000.sqlite");
+    copy_db_keyed(&live, Some(&secret()), &older, Some(&secret())).unwrap();
+    // The erase itself stops, as it would if the app went away.
+    OpenDatabase::open(&live, secret())
+        .unwrap()
+        .db()
+        .unwrap()
+        .conn()
+        .execute_batch(
+            "CREATE TRIGGER refuse_erase BEFORE DELETE ON worksites \
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END;",
+        )
+        .unwrap();
+
+    let reply = app_erase(&live, PASS);
+
+    assert!(
+        matches!(reply, wobble_core::actions::Reply::Failed(_)),
+        "{reply:?}"
+    );
+    let older = open_keyed_readonly(&older, Some(&secret())).unwrap();
+    assert!(!epoch_blob_holds_canary(&older));
+    assert_stripped(&older, &ws);
+    let live = open_keyed_readonly(&live, Some(&secret())).unwrap();
+    assert!(epoch_blob_holds_canary(&live), "nothing was erased");
+    assert!(count(&live, "worksites") > 0);
+}
