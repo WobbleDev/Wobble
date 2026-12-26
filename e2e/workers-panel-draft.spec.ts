@@ -559,16 +559,33 @@ test('an older draft save handled late does not overwrite newer typing', async (
 	expect(await storedPhone(request, draftKeeper)).toContain('01');
 });
 
-test('quitting waits for the draft write still queued', async ({ page, request }) => {
-	const { draftKeeper, hold } = await typeAcrossAHeldSave(page, request);
-	await page.evaluate(() => {
+/** Quits, or closes the window, and puts "exited" in the title once the app would be gone. */
+const end = (page: Page, way: string) =>
+	page.evaluate((name) => {
 		window.addEventListener('wobble:exit-requested', () => (document.title = 'exited'));
-		window.dispatchEvent(new Event('wobble:quit-requested'));
-	});
-	await page.waitForTimeout(500);
-	expect(await page.title()).not.toBe('exited');
-	hold.release();
+		window.dispatchEvent(new Event(`wobble:${name}-requested`));
+	}, way);
 
-	await expect(page).toHaveTitle('exited');
-	expect(await storedPhone(request, draftKeeper)).toContain('01');
-});
+for (const way of ['quit', 'close']) {
+	test(`a ${way} waits for the draft write still queued`, async ({ page, request }) => {
+		const { draftKeeper, hold } = await typeAcrossAHeldSave(page, request);
+		await end(page, way);
+		await page.waitForTimeout(500);
+		expect(await page.title()).not.toBe('exited');
+		hold.release();
+
+		await expect(page).toHaveTitle('exited');
+		expect(await storedPhone(request, draftKeeper)).toContain('01');
+	});
+
+	test(`a ${way} stores what was typed just before it`, async ({ page, request }) => {
+		const { draftKeeper } = await seed(request);
+		await openWorkers(page);
+		await typeEmail(page, 'last@example.test');
+		await end(page, way);
+
+		await expect(page).toHaveTitle('exited');
+		const draft = (await storedDraft(request, draftKeeper)) as { update: { email: string } } | null;
+		expect(draft?.update.email).toBe('last@example.test');
+	});
+}
