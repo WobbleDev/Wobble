@@ -43,6 +43,9 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # A hunt usually fails, and its build is still worth keeping for the next one.
+          cache-on-failure: true
       - run: npm ci
       - run: npx playwright install chromium webkit
       - name: Turn on macOS Keyboard navigation
@@ -52,6 +55,8 @@ jobs:
         env:
           WOBBLE_E2E_SUITE: ${{ inputs.suite }}
           WOBBLE_E2E_WORKERS: ${{ inputs.workers }}
+          # With no cache, the app and its local core can take longer than the usual five minutes to build.
+          WOBBLE_E2E_SERVER_TIMEOUT: 1200000
           SPEC: ${{ inputs.spec }}
           REPEAT: ${{ inputs.repeat }}
           PROJECT: ${{ inputs.project }}
