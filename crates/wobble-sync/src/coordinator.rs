@@ -462,14 +462,19 @@ impl<H: Host> Worker<H> {
     }
     async fn catch_up(&self, site: &SyncedWorksite, progress: &mut CatchUp) -> Result<()> {
         let mut cur = site.clone();
-        let mut heal = false;
         let mut recover = false;
         let mut full = false;
+        let mut deleted = BTreeSet::new();
+        // A first listing says nothing of what is gone, only what is there.
+        let mut listed = cur.dropbox_cursor.is_none().then(BTreeSet::new);
         // Hold only verified rotations, never the whole folder. Drain data
         // through the final page before changing keys or resetting the cursor.
         'pages: loop {
             let page = self.transport.fetch_unseen(&cur).await?;
-            heal |= page.deleted;
+            deleted.extend(page.deleted);
+            if let Some(listed) = &mut listed {
+                listed.extend(page.listed);
+            }
             let mut delivery_changed = false;
             for bytes in page.envelopes {
                 if bytes.starts_with(&KEY_ROTATION_MAGIC) {
@@ -566,7 +571,11 @@ impl<H: Host> Worker<H> {
         // Read after the last apply, under the same lock as the snapshot, which therefore
         // holds every change that owes it.
         let owed = self.host.with_db(|db| {
-            if !heal && !owes_snapshot(db.conn(), &self.ws)? {
+            let needed = needed_files(db.conn(), &self.ws)?;
+            let gone = |id| {
+                deleted.contains(id) || listed.as_ref().is_some_and(|there| !there.contains(id))
+            };
+            if !needed.iter().any(gone) && !owes_snapshot(db.conn(), &self.ws)? {
                 return Ok(None);
             }
             seal_snapshot(db.conn(), &self.ws).map(Some)
@@ -593,20 +602,25 @@ impl<H: Host> Worker<H> {
             progress.acknowledged = Some(current.epoch);
         }
         let mut ids = self.host.with_db(|db| gc_candidates(db.conn(), &self.ws))?;
-        if !ids.is_empty() {
-            if let Some(snapshot) = self
+        // Every device clears its own copy, and one of them the folder.
+        if !ids.is_empty()
+            && self
                 .host
                 .with_db(|db| compact_for_gc(db.conn(), &self.ws, &ids))?
-            {
-                ids.extend(
-                    self.host
-                        .with_db(|db| superseded_files(db.conn(), &self.ws))?,
-                );
+        {
+            ids.extend(
+                self.host
+                    .with_db(|db| superseded_files(db.conn(), &self.ws))?,
+            );
+            if self.host.with_db(|db| tidies_folder(db.conn(), &self.ws))? {
+                let snapshot = self
+                    .host
+                    .with_db(|db| seal_replacement(db.conn(), &self.ws, &ids))?;
                 self.transport.publish(&current, &snapshot).await?;
                 self.transport.delete_pruned_deltas(&current, &ids).await?;
-                self.host
-                    .with_db(|db| finish_gc(db.conn(), &self.ws, &ids))?;
             }
+            self.host
+                .with_db(|db| finish_gc(db.conn(), &self.ws, &ids))?;
         }
         self.host
             .with_db(|db| record_last_synced(db.conn(), &self.ws))?;

@@ -5,7 +5,7 @@ use self::http::{Api, RPC_CAP};
 use super::*;
 use crate::oauth::PendingOAuth;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 use tokio::time::sleep;
 use wobble_core::sync::{capture::*, crypto::*, SyncMode};
 
@@ -187,19 +187,14 @@ impl<H: Host> DropboxApiTransport<H> {
     async fn upload(&self, ns: &str, bytes: &[u8]) -> Result<()> {
         self.put(ns, &filename(bytes), bytes).await
     }
-    async fn page(
-        &self,
-        ws: Option<&str>,
-        ns: &str,
-        cursor: Option<&str>,
-        rotations: bool,
-    ) -> Result<Page> {
+    async fn page(&self, ns: &str, cursor: Option<&str>, rotations: bool) -> Result<Page> {
         let raw = self.list(ns, cursor).await?;
         let mut page = Page {
             envelopes: Vec::new(),
             cursor: Some(field(&raw, "cursor")?.to_owned()),
             more: raw["has_more"].as_bool().ok_or(Error::Protocol)?,
-            deleted: false,
+            listed: BTreeSet::new(),
+            deleted: Vec::new(),
         };
         let mut total = 0;
         for file in raw["entries"].as_array().ok_or(Error::Protocol)? {
@@ -212,20 +207,12 @@ impl<H: Host> DropboxApiTransport<H> {
             };
             match field(file, ".tag")? {
                 "deleted" => {
-                    if let Some(ws) = ws.filter(|_| !rotations) {
-                        page.deleted |= self.host.with_db(|db| {
-                            if !envelope_seen(db.conn(), ws, id.as_bytes())? {
-                                return Ok(true);
-                            }
-                            // A peer has already collected this file. Remove its
-                            // local candidacy so it cannot trigger a second GC.
-                            finish_gc(db.conn(), ws, &[*id.as_bytes()])?;
-                            Ok(false)
-                        })?;
-                    }
+                    page.deleted.push(*id.as_bytes());
                     continue;
                 }
-                "file" => {}
+                "file" => {
+                    page.listed.insert(*id.as_bytes());
+                }
                 _ => continue,
             }
             let size = file["size"].as_u64().ok_or(Error::Protocol)?;
@@ -255,7 +242,7 @@ impl<H: Host> DropboxApiTransport<H> {
         let mut cursor = None;
         let mut result = Vec::new();
         loop {
-            let page = self.page(ws, ns, cursor.as_deref(), true).await?;
+            let page = self.page(ns, cursor.as_deref(), true).await?;
             for bytes in page.envelopes {
                 let Ok(rotation) = KeyRotationEnvelope::decode(&bytes) else {
                     continue;
@@ -307,13 +294,8 @@ impl<H: Host> SyncTransport for DropboxApiTransport<H> {
         self.upload(folder(site)?, bytes).await
     }
     async fn fetch_unseen(&self, site: &SyncedWorksite) -> Result<Page> {
-        self.page(
-            Some(&site.worksite_id),
-            folder(site)?,
-            site.dropbox_cursor.as_deref(),
-            false,
-        )
-        .await
+        self.page(folder(site)?, site.dropbox_cursor.as_deref(), false)
+            .await
     }
     async fn subscribe(&self, site: &SyncedWorksite) -> Result<Listener> {
         let ns = folder(site)?.to_owned();

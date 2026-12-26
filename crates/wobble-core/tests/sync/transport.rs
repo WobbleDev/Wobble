@@ -268,3 +268,101 @@ fn revoked_authors_cannot_extend_the_cutoff() {
     assert_eq!(err.code(), Some("sync_unauthorized_author"));
     assert_ne!(name(&a, &ws), "Held back");
 }
+
+/// A change `from` makes, which `to` reads from the folder. Answers its file.
+fn deliver(from: &Db, to: &[&Db], ws: &str, name: &str) -> [u8; 32] {
+    edit(from, ws, name).unwrap();
+    let sent = pending(from, ws).pop().unwrap();
+    mark_outbox_delivered(from.conn(), ws, &sent.envelope_id).unwrap();
+    for db in to {
+        apply_remote_data_envelope_on_db(db, ws, &sent.bytes).unwrap();
+    }
+    sent.envelope_id
+}
+fn copy(from: &Db, to: &Db, ws: &str, replaced: &[[u8; 32]]) -> [u8; 32] {
+    let bytes = seal_replacement(from.conn(), ws, replaced).unwrap();
+    apply_remote_snapshot_on_db(to, ws, &bytes).unwrap();
+    *blake3::hash(&bytes).as_bytes()
+}
+
+#[test]
+fn a_file_is_needed_until_a_copy_replaces_it() {
+    let (a, ws) = founder();
+    let b = peer("b");
+    join(&a, &ws, &b);
+    let needed = |db: &Db, id| needed_files(db.conn(), &ws).unwrap().contains(&id);
+    let none = needed_files(b.conn(), &ws).unwrap();
+    assert!(none.is_empty(), "B's first copy was never in the folder");
+
+    let one = deliver(&a, &[&b], &ws, "One");
+    assert!(needed(&b, one) && needed(&a, one));
+    let read = copy(&a, &b, &ws, &[]);
+    assert!(needed(&b, one));
+    assert!(needed(&b, read), "a copy, which a new device may need");
+
+    // B's own change in the meantime does not matter.
+    let two = deliver(&b, &[], &ws, "Two");
+    let last = copy(&a, &b, &ws, &[one, read]);
+    assert!(!needed(&b, one) && !needed(&a, one) && !needed(&b, read));
+    assert!(needed(&b, two) && needed(&b, last));
+}
+
+#[test]
+fn the_longest_standing_device_tidies_the_folder() {
+    let (a, ws) = founder();
+    let [b, c, d] = ["b", "c", "d"].map(peer);
+    for joiner in [&d, &b, &c] {
+        join(&a, &ws, joiner);
+    }
+    let tidies = || {
+        let all = [(&a, "a"), (&b, "b"), (&c, "c"), (&d, "d")];
+        let mut who = all.to_vec();
+        who.retain(|(db, _)| tidies_folder(db.conn(), &ws).unwrap());
+        who.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    let rotate = |from: &Db, to: &[&Db]| {
+        for sent in pending(from, &ws) {
+            for db in to {
+                let _ = apply_remote_key_rotation_on_db(db, &ws, &sent.bytes);
+            }
+        }
+    };
+    assert_eq!(tidies(), ["a"]);
+    rotate(&a, &[&b, &c, &d]);
+    assert_eq!(tidies(), ["a"]);
+
+    revoke_peer_and_rotate_on_db(&b, &ws, "a", Some("13".into())).unwrap();
+    rotate(&b, &[&c, &d]);
+    assert_eq!(tidies(), ["a", "d"], "A has not heard");
+}
+
+#[test]
+fn whoever_wrote_a_change_need_not_confirm_it() {
+    let (a, ws) = founder();
+    let b = peer("b");
+    join(&a, &ws, &b);
+    let one = deliver(&a, &[&b], &ws, "One");
+    apply_peer_ack(b.conn(), &ws, &seal_peer_ack(a.conn(), &ws).unwrap()).unwrap();
+    let two = deliver(&a, &[&b], &ws, "Two");
+    assert!(compact_for_gc(b.conn(), &ws, &[one, two]).unwrap());
+
+    // Of what B wrote, A has said nothing.
+    let three = deliver(&b, &[&a], &ws, "Three");
+    assert!(!compact_for_gc(b.conn(), &ws, &[three]).unwrap());
+    deliver(&a, &[&b], &ws, "Four");
+    assert!(!compact_for_gc(b.conn(), &ws, &[three]).unwrap());
+}
+
+/// Its first copy may hold values that everyone else has since dropped.
+#[test]
+fn a_new_device_clears_the_history_it_joined_with() {
+    let (a, ws) = founder();
+    let b = peer("b");
+    edit(&a, &ws, "Before").unwrap();
+    edit(&a, &ws, "After").unwrap();
+    join(&a, &ws, &b);
+    apply_peer_ack(b.conn(), &ws, &seal_peer_ack(a.conn(), &ws).unwrap()).unwrap();
+    let ids = gc_candidates(b.conn(), &ws).unwrap();
+    assert_eq!(ids.len(), 1);
+    assert!(compact_for_gc(b.conn(), &ws, &ids).unwrap());
+}

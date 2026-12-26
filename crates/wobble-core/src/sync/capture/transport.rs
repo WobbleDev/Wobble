@@ -118,7 +118,7 @@ pub fn mark_outbox_delivered(conn: &Connection, ws: &str, id: &[u8; 32]) -> Resu
         if bytes.is_some_and(|bytes| {
             DataEnvelope::decode(&bytes).is_ok_and(|env| env.header.kind == DataEnvelopeKind::Delta)
         }) {
-            conn.execute("UPDATE sync_envelopes_seen SET delta_for_gc=1 WHERE worksite_id=?1 AND envelope_id=?2",params![ws,id])?;
+            record_change(conn, ws, id)?;
         }
         conn.execute(
             "DELETE FROM sync_outbox WHERE worksite_id=?1 AND envelope_id=?2",
@@ -139,6 +139,15 @@ pub fn record_outbox_retry(
 pub(super) fn record_seen(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO sync_envelopes_seen(worksite_id,envelope_id) VALUES(?1,?2)",
+        params![ws, id],
+    )?;
+    Ok(())
+}
+/// Records what changed the document. Its history is dropped once every device has it.
+pub(super) fn record_change(conn: &Connection, ws: &str, id: &[u8; 32]) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_envelopes_seen(worksite_id,envelope_id,delta_for_gc) VALUES(?1,?2,1)
+         ON CONFLICT DO UPDATE SET delta_for_gc=1",
         params![ws, id],
     )?;
     Ok(())

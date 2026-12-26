@@ -54,7 +54,7 @@ fn clean_up(a: &Device, b: &Device) {
     let ack = seal_peer_ack(a.db.conn(), &a.ws).unwrap();
     apply_peer_ack(b.db.conn(), &b.ws, &ack).unwrap();
     let ids = gc_candidates(b.db.conn(), &b.ws).unwrap();
-    assert!(compact_for_gc(b.db.conn(), &b.ws, &ids).unwrap().is_some());
+    assert!(compact_for_gc(b.db.conn(), &b.ws, &ids).unwrap());
     finish_gc(b.db.conn(), &b.ws, &ids).unwrap();
 }
 
