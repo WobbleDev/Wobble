@@ -10,6 +10,7 @@ use crate::assembly::{read_worker, read_workers};
 use crate::attribute_migration::{answers_from_json, PositionedWorkerAttributeDefinition};
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
+use crate::sync::canonicalize::canonicalize;
 use crate::sync::capture::{
     capture_worksite_mutation, merged_into, project_document_workers, worker_to_update,
 };
@@ -248,6 +249,16 @@ fn tell(
     }
     send_whole(conn, crdt, worksite, &sent_whole)?;
 
+    let untied = rows
+        .iter()
+        .filter(|row| row.table() == "worker_relationships" && row.new.is_none())
+        .map(|row| (row.id(0), row.id(1)))
+        .filter(|(a, b)| !links_held.contains(a) && !links_held.contains(b))
+        .collect();
+    for (a, b) in held_as(crdt, &untied)? {
+        crdt.set_relationship(&a, &b, false)?;
+    }
+
     for row in rows {
         let present = row.new.is_some();
         match row.table() {
@@ -281,6 +292,24 @@ fn tell(
         }
     }
     Ok(brought_back)
+}
+
+/// The Relationships the document shows as one of `shown`: it keeps the one of a merged Worker
+/// under that Worker, and shows it under whoever took them over.
+fn held_as(crdt: &WorksiteCrdt, shown: &BTreeSet<(&str, &str)>) -> Result<Vec<(String, String)>> {
+    if shown.is_empty() || crdt.worker_merges().is_empty() {
+        return Ok(Vec::new());
+    }
+    let ends = shown.iter().flat_map(|(a, b)| [*a, *b].map(str::to_owned));
+    let raw = crdt.extract_raw_state_around(&ends.collect())?;
+    let merges = canonicalize(&raw)?.worker_merge_map;
+    let shown_id = |id: &String| merges.get(id).unwrap_or(id).clone();
+    let mut held = raw.relationships;
+    held.retain(|(a, b)| {
+        let (a, b) = (shown_id(a), shown_id(b));
+        shown.contains(&(a.as_str(), b.as_str())) || shown.contains(&(b.as_str(), a.as_str()))
+    });
+    Ok(held.into_iter().collect())
 }
 
 /// Sends these Workers as they are stored. For an import, one read of the whole Worksite is far
