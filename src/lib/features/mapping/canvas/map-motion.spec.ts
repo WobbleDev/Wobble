@@ -1,7 +1,7 @@
 // @module-tag mapping
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerGraphNode } from '../engine/graph.ts';
-import type { FrozenName } from '../map-frozen-names.ts';
+import { attachName, thawName, type FrozenName } from '../map-frozen-names.ts';
 import type { MapViewModel } from '../map-view-model.ts';
 import { isolateGlideMs } from './map-camera.svelte.ts';
 import { createMapMotion, type MapMotionHost } from './map-motion.svelte.ts';
@@ -56,7 +56,8 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 		names: new Map([
 			['a', name('left')],
 			['b', name('right')]
-		])
+		]),
+		next: undefined as Map<string, FrozenName> | undefined
 	};
 	const visible = () => (map.isolated ? map.ids.filter((id) => map.kept.includes(id)) : map.ids);
 	const named = () => new Set(map.isolated ? map.named.isolate : map.named.whole);
@@ -101,6 +102,7 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 		regionKeys: (nodes, ids) =>
 			new Set(nodes.filter((one) => ids.has(one.id)).map((one) => `group ${one.id}`)),
 		names: () => map.names,
+		nextNames: () => map.next,
 		fittingNames: () => map.fitting,
 		onIsolateMove: () => events.push('isolate'),
 		onReady: () => events.push('ready')
@@ -124,13 +126,29 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 		stop = motion.land();
 		draw();
 	};
-	/** The canvas notes each drawing: here, every name that is wanted has found a place. */
-	const draw = () => motion.noteDrawing(visible().filter((id) => named().has(id)));
+	/** These names are drawn, right of their dots. */
+	const note = (ids: Iterable<string>) =>
+		motion.noteDrawing(
+			new Map(
+				[...ids].map((id) => [
+					id,
+					attachName(motion.drawn.get(id)!, 5, { width: 40, height: 14 }, panZoom.zoom)
+				])
+			)
+		);
+	/** The canvas notes each drawing: every name that is wanted, or on its way in or out. */
+	const draw = () =>
+		note(
+			motion.nodes
+				.map(({ id }) => id)
+				.filter((id) => (motion.isolating ? motion.nameDuringMove(id) : named().has(id)))
+		);
 	/** One frame at a time, with the effect that watches the camera. */
 	const play = (ms: number) => {
 		for (let at = 0; at < ms; at += 16) {
 			run(16);
 			motion.followGlide();
+			draw();
 		}
 	};
 	const isolate = (id: string) => {
@@ -151,7 +169,7 @@ function setup(start: { reduced?: boolean; enter?: boolean } = {}) {
 	const x = (id = 'a') => motion.drawn.get(id)?.x;
 	update();
 	if (start.enter !== false) motion.framed();
-	return { draw, events, isolate, map, motion, panZoom, play, read, relayout, update, x };
+	return { draw, events, isolate, map, motion, note, panZoom, play, read, relayout, update, x };
 }
 
 describe('the first reveal', () => {
@@ -332,11 +350,12 @@ describe('Isolate', () => {
 	});
 
 	it('is armed before the camera starts, so nothing that arrives flashes', () => {
-		const { map, motion, update } = setup();
+		const { draw, map, motion, update } = setup();
 		map.isolated = 'b';
 		update();
 		expect(motion.nodeOpacity(node('a'))).toBe(1);
 		run(700);
+		draw();
 		map.isolated = '';
 		update();
 		expect(motion.nodeOpacity(node('a'))).toBe(0);
@@ -362,7 +381,7 @@ describe('Isolate', () => {
 	});
 
 	it('fades a leaving name from where it stood and an arriving one in, on dots that stay', () => {
-		const { isolate, map, motion, panZoom, play } = setup();
+		const { isolate, map, motion, note, panZoom, play } = setup();
 		// All three stay on the map: b keeps its name, c loses it and d gains one.
 		map.kept = 'bcd';
 		map.named = { whole: 'bc', isolate: 'bd' };
@@ -370,14 +389,14 @@ describe('Isolate', () => {
 			['b', name('right')],
 			['c', name('above')]
 		]);
-		const next = new Map([
+		map.next = new Map([
 			['b', name('left')],
 			['d', name('below')]
 		]);
 		motion.followScene();
-		motion.noteDrawing('bc');
+		note('bc');
 		isolate('b');
-		expect(motion.nameDuringMove('c', next)).toEqual(name('above'));
+		expect(motion.nameDuringMove('c')).toEqual(name('above'));
 		expect(motion.nameOpacity(node('b'))).toBe(1);
 		expect(motion.nameOpacity(node('c'))).toBe(1);
 		expect(motion.nameOpacity(node('d'))).toBe(0);
@@ -402,14 +421,15 @@ describe('Isolate', () => {
 	});
 
 	it('does not bring in a name to fade it out if it was not drawn', () => {
-		const { isolate, map, motion } = setup();
+		const { isolate, map, motion, note } = setup();
 		map.kept = 'bcd';
 		map.named = { whole: 'bc', isolate: 'b' };
 		motion.followScene();
 		// No spot was clear for c’s name.
-		motion.noteDrawing('b');
+		note('b');
+		map.next = new Map();
 		isolate('b');
-		expect(motion.nameDuringMove('c', new Map())).toBeUndefined();
+		expect(motion.nameDuringMove('c')).toBeUndefined();
 	});
 
 	it('keeps a standing name where it was, and gives a new one its final place', () => {
@@ -420,11 +440,11 @@ describe('Isolate', () => {
 		]);
 		isolate('b');
 		// The canvas freezes the new scene's names while the camera still travels.
-		map.names = next;
+		map.names = map.next = next;
 		play(208);
-		expect(motion.nameDuringMove('b', next)).toEqual(name('right'));
-		expect(motion.nameDuringMove('c', next)).toEqual(name('below'));
-		expect(motion.nameDuringMove('d', next)).toBeUndefined();
+		expect(motion.nameDuringMove('b')).toEqual(name('right'));
+		expect(motion.nameDuringMove('c')).toEqual(name('below'));
+		expect(motion.nameDuringMove('d')).toBeUndefined();
 		expect(motion.nameOpacity(node('b'))).toBe(1);
 	});
 
@@ -455,6 +475,49 @@ describe('Isolate', () => {
 		play(144);
 		expect(motion.isolating).toBe(false);
 		expect(ids(motion.nodes)).toEqual(['a', 'b', 'c', 'd']);
+	});
+
+	it('turns round part-way with every mark as solid, and every name where it was', () => {
+		const { isolate, map, motion, play } = setup();
+		const next = new Map([
+			['b', name('above')],
+			['c', name('below')]
+		]);
+		map.next = next;
+		isolate('b');
+		play(208);
+		// a's name is on its way out, and c's on its way in.
+		const solid = () => [
+			...['a', 'b', 'c'].map((id) => motion.nameOpacity(node(id))),
+			...['a', 'b', 'd'].map((id) => motion.nodeOpacity(node(id))),
+			motion.linkOpacity(link('a', 'b'))
+		];
+		const before = solid();
+		expect(before[0]).toBeGreaterThan(0.4);
+		expect(before[2]).toBeGreaterThan(0.4);
+
+		map.next = undefined;
+		isolate('');
+		solid().forEach((now, at) => expect(now).toBeCloseTo(before[at]!, 10));
+		const at = motion.nameDuringMove('c');
+		expect(at).not.toBe('beside');
+		const dot = motion.drawn.get('c')!;
+		expect(thawName(at as FrozenName, dot, 5, 1.5).x).toBeGreaterThan(dot.x);
+		play(448);
+		expect(solid().slice(0, 6)).toEqual([1, 1, 1, 1, 1, 1]);
+	});
+
+	it('fades out a name that the next view has no clear spot for', () => {
+		const { isolate, map, motion, panZoom, play } = setup();
+		// b's name is wanted in both.
+		map.next = new Map([['c', name('below')]]);
+		isolate('b');
+		// The Worker picked is always named, so pick another.
+		map.selected = 'c';
+		expect(motion.nameDuringMove('b')).toEqual(name('right'));
+		expect(motion.nameOpacity(node('b'))).toBe(1);
+		play(208);
+		expect(motion.nameOpacity(node('b'))).toBeCloseTo(1 - panZoom.glideProgress, 10);
 	});
 
 	it('changes at once with reduced motion', () => {

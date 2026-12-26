@@ -89,10 +89,7 @@ export type MapNamesHost = {
 	isolating: () => boolean;
 	/** The Workers drawn now, with the ones Isolate is fading out. */
 	nodes: () => readonly WorkerGraphNode[];
-	nameDuringMove: (
-		id: string,
-		next: ReadonlyMap<string, FrozenName> | undefined
-	) => FrozenName | 'beside' | undefined;
+	nameDuringMove: (id: string) => FrozenName | 'beside' | undefined;
 
 	/** A dot's radius as drawn now, and before any counter-scaling. */
 	radiusFor: (node: WorkerGraphNode) => number;
@@ -449,12 +446,11 @@ export function createMapNames(host: MapNamesHost) {
 	function placeNames(): Map<string, PlacedName> {
 		if (host.isolating()) {
 			const zoom = host.panZoom().zoom;
-			const next = isolatePreview;
 			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a derived value's local result, never mutated afterwards
 			const placed = new Map<string, PlacedName>();
 			for (const node of host.nodes()) {
 				const dot = host.drawn().get(node.id);
-				const name = dot && host.nameDuringMove(node.id, next);
+				const name = dot && host.nameDuringMove(node.id);
 				if (!name) continue;
 				placed.set(
 					node.id,
@@ -505,6 +501,10 @@ export function createMapNames(host: MapNamesHost) {
 		/** Every freeze, stale or not, for the marks an Isolate move starts from. */
 		get lastNames() {
 			return frozen?.names;
+		},
+		/** The names an Isolate move is on its way to, once the camera has its target. */
+		get nextNames() {
+			return isolatePreview;
 		},
 		get error() {
 			return error;

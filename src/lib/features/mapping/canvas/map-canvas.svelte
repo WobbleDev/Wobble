@@ -200,6 +200,7 @@
 		colorFor: (node) => colorFor(node),
 		regionKeys: (among, ids) => regionKeysOf(among, ids, groupingAttribute, subGroupingAttribute),
 		names: () => names.lastNames,
+		nextNames: () => names.nextNames,
 		fittingNames: () => camera.fittingNames,
 		onIsolateMove: camera.clearIsolateTarget,
 		onReady: () => names.freezeThen(onReady)
@@ -233,7 +234,7 @@
 		landed: () => motion.landed,
 		isolating: () => motion.isolating,
 		nodes: () => motion.nodes,
-		nameDuringMove: (id, next) => motion.nameDuringMove(id, next),
+		nameDuringMove: (id) => motion.nameDuringMove(id),
 		radiusFor: (node) => radiusFor(node),
 		baseRadiusFor: (node) => baseRadiusFor(node),
 		fittingNames: () => camera.fittingNames,
@@ -673,7 +674,7 @@
 	// Runs before the drawing updates, so the dots Isolate removes are still in it when it does.
 	$effect.pre(() => motion.followScene());
 	// After the drawing, so the next change of view finds what this one showed.
-	$effect(() => motion.noteDrawing(names.placements.keys()));
+	$effect(() => motion.noteDrawing(names.placements));
 	$effect(() => motion.followGlide());
 	$effect(() => motion.land());
 
