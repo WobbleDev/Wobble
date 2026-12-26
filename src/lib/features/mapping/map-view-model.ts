@@ -5,13 +5,8 @@
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { groupValue, isolatedDegrees, linkEndId } from './layout/graph-analysis.ts';
-import type { Point } from './layout/graph-layout.ts';
-import { separateOverlappingDots } from './layout/isolate-separation.ts';
 import { smallNetworkLimit, type MapLayoutMode, type NoAnswerWords } from './engine/types.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
-
-/** A box in one coordinate space: the free canvas, or a set of drawn positions. */
-type Box = { x: number; y: number; width: number; height: number };
 
 /** The no-answer words in the page's language, for the layout, which looks none up itself. */
 export const noAnswerWords: NoAnswerWords = {
@@ -132,116 +127,6 @@ export function isIsolateInEffect(isolated: boolean, selectedId: string): boolea
 
 /** How far Isolate's fit keeps the drawn set from the free canvas's edges. */
 export const isolateFitPadding = 56;
-/** The most Isolate spreads a neighbourhood: three times the whole map's spacing. */
-const isolateFitMaxScale = 3;
-/** The smallest dot Isolate draws: a lone Worker's radius, so no dot shrinks below a normal one. */
-const isolateMinRadius = 4;
-/** The most Isolate grows a dot: 1.25× its normal radius, reached at a fit of 1.25× or more. */
-const isolateMaxRadiusGrowth = 1.25;
-
-/**
- * Isolate's fit: a view-level transform over the arrangement, never a re-layout.
- *
- * The drawn set is scaled uniformly about its own centroid until its bounds fit
- * the free canvas with padding, then centred in that canvas. The scale is capped
- * at 3× — a tiny neighbourhood is given room rather than flung to the edges. A
- * large one is drawn more tightly than the whole map (scale below 1×), so it
- * always fits the free canvas.
- *
- * Dot radii follow the fit both ways. Each drawn dot's radius is multiplied by
- * the fit, capped at `isolateMaxRadiusGrowth` (1.25×): below 1× a dot shrinks,
- * but never below `isolateMinRadius` (a dot already at or below that floor is
- * left as it is); from 1× up to 1.25× it grows in step with the room, and at
- * 1.25× or more it stays 1.25× its normal size. The growth is what tells Isolate
- * apart from the regular map. Scaling down can still leave two dots closer than
- * their radii allow, so the drawn dots are then separated just enough to keep a
- * clear gap between every pair, and the set is re-centred (see
- * `separateOverlappingDots`, which runs on the drawn radii).
- *
- * Distances between drawn Workers change, and so do the drawn dots' radii; label
- * size and stroke width are the Worker's own, never the fit's. Every Worker
- * outside the drawn set keeps the position the arrangement gave it. The returned
- * positions are a copy: the arrangement is never recomputed or mutated, so
- * leaving Isolate gives back exactly the map that was left. The returned radii
- * cover the drawn Workers only.
- */
-export function isolateFitPositions(input: {
-	/** The arrangement: where every Worker draws before Isolate's fit. */
-	positions: ReadonlyMap<string, Point>;
-	/** The drawn set: the selected Worker and its two degrees. */
-	drawnIds: Iterable<string>;
-	/** The free canvas the fit centres in, in the map's own coordinates. */
-	freeCanvas: Box;
-	/** Each drawn Worker's base dot radius; a Worker with none given is taken as radius zero. */
-	radii?: ReadonlyMap<string, number>;
-	padding?: number;
-}): { positions: Map<string, Point>; radii: Map<string, number> } {
-	const { positions, freeCanvas } = input;
-	const padding = input.padding ?? isolateFitPadding;
-	const baseRadii = input.radii ?? new Map<string, number>();
-	const fitted = new Map(positions);
-
-	const drawn = [...input.drawnIds].flatMap((id) => {
-		const point = positions.get(id);
-		return point ? [[id, point] as const] : [];
-	});
-	if (drawn.length === 0) return { positions: fitted, radii: new Map() };
-
-	const centroid = centroidOf(drawn.map(([, point]) => point));
-	const halfWidth = Math.max(...drawn.map(([, { x }]) => Math.abs(x - centroid.x)));
-	const halfHeight = Math.max(...drawn.map(([, { y }]) => Math.abs(y - centroid.y)));
-
-	// A neighbourhood with no extent on one axis — a row of Workers — is fitted by
-	// the other one, and a lone Worker has none at all to fit, so it simply keeps
-	// the position the arrangement gave it.
-	const fit = Math.min(
-		(freeCanvas.width - padding * 2) / (halfWidth * 2),
-		(freeCanvas.height - padding * 2) / (halfHeight * 2)
-	);
-	const scale = Number.isFinite(fit) ? Math.min(isolateFitMaxScale, fit) : 1;
-	// Radii follow the fit, growing up to 1.25× and shrinking below 1×; the fit is already capped at 3×.
-	const radiusScale = Math.min(isolateMaxRadiusGrowth, scale);
-	const radii = new Map(
-		drawn.map(([id]) => {
-			const base = baseRadii.get(id) ?? 0;
-			return [id, Math.max(Math.min(base, isolateMinRadius), base * radiusScale)] as const;
-		})
-	);
-
-	const scaled = drawn.map(
-		([id, point]) =>
-			[
-				id,
-				{
-					x: centroid.x + (point.x - centroid.x) * scale,
-					y: centroid.y + (point.y - centroid.y) * scale
-				}
-			] as const
-	);
-	// Scaled about the centroid, then moved so the drawn bounds sit centred in the
-	// free canvas: the shape is the whole map's, the room is Isolate's.
-	const bounds = boundsOf(scaled.map(([, point]) => point));
-	const offset = {
-		x: freeCanvas.x + freeCanvas.width / 2 - (bounds.x + bounds.width / 2),
-		y: freeCanvas.y + freeCanvas.height / 2 - (bounds.y + bounds.height / 2)
-	};
-
-	const placed = new Map(
-		scaled.map(([id, point]) => [id, { x: point.x + offset.x, y: point.y + offset.y }] as const)
-	);
-
-	// Scaling down can bring two dots closer than their shrunk radii allow: a separation
-	// pass clears them, then the set is re-centred. With nothing overlapping the
-	// pass returns the same map, so a neighbourhood that fits is left exactly as fitted.
-	const separated = separateOverlappingDots(placed, radii);
-	const settled = separated === placed ? placed : recentredOn(separated, freeCanvas);
-
-	for (const [id, point] of settled) {
-		fitted.set(id, point);
-	}
-
-	return { positions: fitted, radii };
-}
 
 type Camera = { zoom: number; panX: number; panY: number };
 type Size = { width: number; height: number };
@@ -277,45 +162,6 @@ export function referenceFromCamera(input: { camera: Camera; layout: Size; live:
 	const factor = viewportFactor(input.layout, input.live);
 	const { camera } = input;
 	return { zoom: camera.zoom / factor, panX: camera.panX / factor, panY: camera.panY / factor };
-}
-
-function centroidOf(points: readonly Point[]): Point {
-	return points.reduce(
-		(total, point) => ({
-			x: total.x + point.x / points.length,
-			y: total.y + point.y / points.length
-		}),
-		{ x: 0, y: 0 }
-	);
-}
-
-/** The same points, moved so their bounds sit centred in the free canvas. */
-function recentredOn(points: ReadonlyMap<string, Point>, freeCanvas: Box): Map<string, Point> {
-	const bounds = boundsOf([...points.values()]);
-	const offset = {
-		x: freeCanvas.x + freeCanvas.width / 2 - (bounds.x + bounds.width / 2),
-		y: freeCanvas.y + freeCanvas.height / 2 - (bounds.y + bounds.height / 2)
-	};
-
-	return new Map(
-		[...points].map(
-			([id, point]) => [id, { x: point.x + offset.x, y: point.y + offset.y }] as const
-		)
-	);
-}
-
-function boundsOf(points: readonly Point[]): Box {
-	const xs = points.map((point) => point.x);
-	const ys = points.map((point) => point.y);
-	const minX = Math.min(...xs);
-	const minY = Math.min(...ys);
-
-	return {
-		x: minX,
-		y: minY,
-		width: Math.max(...xs) - minX,
-		height: Math.max(...ys) - minY
-	};
 }
 
 /**

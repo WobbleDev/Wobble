@@ -9,7 +9,6 @@
  */
 import { NARROW_BREAKPOINT } from '#lib/hooks/is-mobile.svelte.ts';
 import { arrange } from '#lib/features/mapping/layout/graph-arrangement.ts';
-import { freeCanvasInMap } from '#lib/features/mapping/layout/graph-free-canvas.ts';
 import { groupGapDefault } from '#lib/features/mapping/layout/graph-group-physics.ts';
 import type { Point } from '#lib/features/mapping/layout/graph-layout.ts';
 import type { Box } from '#lib/features/mapping/labels/graph-label-placement.ts';
@@ -29,14 +28,14 @@ import { fitCamera } from '#lib/features/mapping/canvas/map-pan-zoom.svelte.ts';
 import { framingPadding, nodeRadius } from '#lib/features/mapping/engine/geometry.ts';
 import {
 	isolateDrawnLinkIds,
-	isolateFitPositions,
+	isolateFitPadding,
 	isolateNeighbourhood,
 	labelledWorkerIds,
 	type MapViewModel,
 	noAnswerWords
 } from '#lib/features/mapping/map-view-model.ts';
 import type { WorkerGraphLink, WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
-import { screenFixed, showsLabel } from '#lib/features/mapping/map-style.ts';
+import { drawnNodeRadius, screenFixed, showsLabel } from '#lib/features/mapping/map-style.ts';
 
 /** What the pointer or the card is on; the rest of the view model follows from it as it does in the map. */
 export type FreeFocus = { hoveredId?: string; selectedId?: string; isolated?: boolean };
@@ -199,8 +198,8 @@ export function freeNamedMap(
 export type FreeNamedMap = ReturnType<typeof freeNamedMap>;
 
 /**
- * The same map in Isolate on one Worker: the neighbourhood spread over the free canvas at
- * 1x, every drawn Worker named, the pointer's spotlight hiding names outside its reading.
+ * The same map in Isolate on one Worker: the camera framed on the neighbourhood, every drawn
+ * Worker named, the pointer's spotlight hiding names outside its reading.
  */
 export function isolatedNames(
 	graph: { nodes: readonly WorkerGraphNode[]; links: readonly WorkerGraphLink[] },
@@ -212,15 +211,17 @@ export function isolatedNames(
 	const drawnLinks = isolateDrawnLinkIds(graph.links, neighbourhood);
 	const visibleNodes = graph.nodes.filter((node) => neighbourhood.keptIds.has(node.id));
 	const visibleLinks = graph.links.filter((link) => drawnLinks.has(link.id));
-	const fit = isolateFitPositions({
+	const dots = settledFrameOf({
+		visibleNodes,
 		positions: map.positions,
-		drawnIds: visibleNodes.map((node) => node.id),
-		freeCanvas: freeCanvasInMap(surface, { top: 0, right: 0, bottom: 0, left: 0 }),
-		radii: new Map(visibleNodes.map((node) => [node.id, nodeRadius(node.relationshipCount)]))
-	});
+		baseRadiusFor: map.radiusFor,
+		grouped: false,
+		composedFrame: undefined,
+		regions: []
+	})!;
+	const camera = fitCamera(dots, map.view, isolateFitPadding, map.camera.zoom * 3);
 	const radiusFor = (node: WorkerGraphNode) =>
-		fit.radii.get(node.id) ?? nodeRadius(node.relationshipCount);
-	const camera: Camera = { zoom: 1, panX: 0, panY: 0 };
+		drawnNodeRadius(map.radiusFor(node), camera.zoom, map.camera.zoom);
 	/** Names in Isolate with the pointer on `hoveredId`, or the selection alone. */
 	function sceneFor(hoveredId = ''): NameScene {
 		const read = hoveredId || anchor;
@@ -250,7 +251,7 @@ export function isolatedNames(
 			textSnapshot: undefined,
 			regions: [],
 			counts: new Map(),
-			drawn: fit.positions,
+			drawn: map.positions,
 			settledPositions: map.positions,
 			nameBounds: undefined,
 			camera: () => camera,
