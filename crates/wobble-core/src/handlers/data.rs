@@ -122,6 +122,10 @@ pub(crate) fn erase(ctx: &Ctx, input: Erase) -> Answer<EraseReceipt> {
 
     let safety_copy =
         write_safety_copy(ctx.db, target, "pre-erase", ERASE_FAILED_CODE, ctx.secret)?;
+    // First, so that the app stopping at any point leaves no erased database beside older copies
+    // that still hold its Sync keys. Restore never brings those back, so a failed Erase loses
+    // nothing it could use.
+    let unstripped = crate::safety_copies::strip_sync_data(target, ctx.secret, &safety_copy);
     let erase_result = (|| -> Result<()> {
         let _exempt = edits::exempt(ctx.db.conn(), edits::Exempt::Erase);
         // Before the transaction, so the cascade from `worksites` overwrites what it frees.
@@ -141,8 +145,6 @@ pub(crate) fn erase(ctx: &Ctx, input: Erase) -> Answer<EraseReceipt> {
             ),
         ));
     }
-
-    let unstripped = crate::safety_copies::strip_sync_data(target, ctx.secret, &safety_copy);
 
     if let Err(error) = compact_after_erase(ctx.db.conn()) {
         return Err(Failure::new(
