@@ -688,3 +688,48 @@ fn a_relationship_shown_through_a_merge_moves_when_another_device_merged_them_el
     assert_eq!(knows(&a, &one), [""; 0]);
     assert_eq!(knows(&a, &two), [di]);
 }
+
+/// The Sync document names the duplicate in it, who is not shown.
+#[test]
+fn a_relationship_another_device_gave_the_duplicate_stays_removed() {
+    let d = duplicates();
+    let [di, eve] = ["Di", "Eve"].map(|name| d.a.add_worker(&format!("{name} Example")));
+    settle(&d.a, &d.b);
+    merge(&d.a, &d.keep, &d.fold);
+    // Not having heard of the merge.
+    tie(&d.b, &d.fold, &di, "add");
+    tie(&d.b, &d.fold, &eve, "add");
+    settle(&d.a, &d.b);
+    assert_eq!(knows(&d.a, &d.keep), sorted([&d.third, &di, &eve]));
+
+    tie(&d.a, &d.keep, &di, "remove");
+    settle(&d.a, &d.b);
+    // A new Agitation makes the whole Worksite be stored again from the document.
+    d.b.call("addAgitation", "", Some(json!({ "text": "Parking" })));
+    settle(&d.a, &d.b);
+
+    for peer in [&d.a, &d.b] {
+        assert_eq!(knows(peer, &d.keep), sorted([&d.third, &eve]));
+    }
+}
+
+/// They are two people again, so each keeps their own.
+#[test]
+fn removing_a_relationship_leaves_the_one_of_a_duplicate_that_came_back() {
+    let d = duplicates();
+    merge(&d.a, &d.keep, &d.fold);
+    edit_duplicate(&d, "phone");
+    tie(&d.b, &d.keep, &d.third, "add");
+    settle(&d.a, &d.b);
+    tie(&d.a, &d.fold, &d.third, "add");
+    settle(&d.a, &d.b);
+    assert_eq!(knows(&d.a, &d.fold), sorted([&d.third]));
+
+    tie(&d.a, &d.keep, &d.third, "remove");
+    settle(&d.a, &d.b);
+
+    for peer in [&d.a, &d.b] {
+        assert_eq!(knows(peer, &d.keep), [""; 0]);
+        assert_eq!(knows(peer, &d.fold), sorted([&d.third]));
+    }
+}
