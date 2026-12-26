@@ -1182,7 +1182,8 @@ impl WorksiteCrdt {
         Ok(())
     }
 
-    /// Links or unlinks one Agitation or Language (`part`) of one Worker.
+    /// Links or unlinks one Agitation or Language (`part`) of one Worker. An entry merged into the
+    /// unlinked one goes with it: the Worker is shown with the one it was merged into.
     pub(crate) fn set_worker_member(
         &self,
         worker_id: &str,
@@ -1191,9 +1192,27 @@ impl WorksiteCrdt {
         held: bool,
     ) -> Result<()> {
         let w = get_or_create_submap(&self.doc.get_map(ROOT_WORKERS), worker_id)?;
-        get_or_create_submap(&w, part)?
-            .insert(id, held)
-            .map_err(map_err)?;
+        let members = get_or_create_submap(&w, part)?;
+        members.insert(id, held).map_err(map_err)?;
+        if held {
+            return Ok(());
+        }
+        let merges = self.merge_targets(match part {
+            "agitations" => "agitation_merges",
+            _ => "language_merges",
+        });
+        // At most one step for each merge, so a loop of them ends.
+        let into_it = |member: &str| {
+            std::iter::successors(merges.get(member), |next| merges.get(*next))
+                .take(merges.len())
+                .any(|next| next == id)
+        };
+        let others: Vec<_> = members.keys().filter(|key| into_it(key)).collect();
+        for other in others {
+            if get_bool(&members, &other) == Some(true) {
+                members.insert(&other, false).map_err(map_err)?;
+            }
+        }
         Ok(())
     }
 
