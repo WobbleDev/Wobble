@@ -389,6 +389,12 @@ describe('routeChanges, row by row', () => {
 		expect(selection.areas).toEqual(['mapping', 'workers']);
 	});
 
+	it('runs the Spanish Mapping spec for a Mapping change', () => {
+		expect(select('src/lib/features/mapping/x.ts').files.ui).toContain(
+			'i18n-overview-mapping.spec.ts'
+		);
+	});
+
 	it('adds the Worksite sync spec for configuration sync', () => {
 		const selection = select('src/lib/features/configuration/configuration-sync-well.svelte');
 		expect(selection.areas).toEqual(['configuration']);
@@ -404,8 +410,7 @@ describe('routeChanges, row by row', () => {
 		expect(select('e2e/overview-bullseye.spec.ts')).toEqual(
 			select('src/lib/features/overview/x.ts')
 		);
-		// cross-area has only a ui spec; persistence has none.
-		expect(Object.keys(select('e2e/i18n-overview-mapping.spec.ts').files)).toEqual(['ui']);
+		// persistence has no ui spec.
 		expect(Object.keys(select('e2e/operation-feedback.spec.ts').files)).toEqual([
 			'regular',
 			'isolated'

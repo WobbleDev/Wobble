@@ -1,5 +1,5 @@
 {
-	"mapping": ["**/mapping-*.spec.ts"],
+	"mapping": ["**/mapping-*.spec.ts", "**/i18n-overview-mapping.spec.ts"],
 	"overview": ["**/overview-*.spec.ts", "**/design-polish.spec.ts"],
 	"configuration": [
 		"**/configuration-*.spec.ts",
@@ -37,6 +37,5 @@
 		"**/semantics-long-content.spec.ts",
 		"**/boot-lifecycle.spec.ts",
 		"**/dark-surfaces.spec.ts"
-	],
-	"cross-area": ["**/i18n-overview-mapping.spec.ts"]
+	]
 }
