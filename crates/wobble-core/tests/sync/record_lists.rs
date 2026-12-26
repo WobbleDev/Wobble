@@ -7,6 +7,7 @@ use wobble_core::actions::fixtures::dispatch;
 use wobble_core::id::RandomId;
 
 use crate::peers::{exchange, pair_after, request, Peer};
+use crate::record::record;
 
 struct List {
     part: &'static str,
@@ -187,6 +188,54 @@ fn an_assignment_made_offline_to_a_merged_entry_ends_on_the_kept_one() {
             }
         }
     }
+}
+
+/// The Sync document still names the merged entry on the Worker who was given it offline.
+#[test]
+fn an_entry_a_worker_got_through_a_merge_stays_removed() {
+    for list in &LISTS {
+        let f = fixture(list);
+        let (pay, wages) = (&f.pay, &f.wages);
+        let breaks = list.add(&f.a, "Breaks");
+        exchange(&f.a, &f.b);
+        // Neither device has heard of what the other does.
+        list.assign(&f.b, &f.workers[2], &[wages, &breaks]);
+        let entries = [
+            list.entry(pay, "Pay"),
+            list.merged(wages, "Wages", pay),
+            list.entry(&breaks, "Breaks"),
+        ];
+        list.save(&f.a, &entries);
+        exchange(&f.a, &f.b);
+        assert_eq!(held(&f.a, list, &f.workers[2]), sorted([pay, &breaks]));
+
+        list.assign(&f.a, &f.workers[2], &[&breaks]);
+        exchange(&f.a, &f.b);
+        // A new entry makes the whole Worksite be stored again from the document.
+        list.add(&f.b, "Parking");
+        exchange(&f.a, &f.b);
+
+        for peer in [&f.a, &f.b] {
+            let at = list.part();
+            assert_eq!(held(peer, list, &f.workers[2]), sorted([&breaks]), "{at}");
+            // Someone else's is not taken off.
+            assert_eq!(held(peer, list, &f.workers[0]), sorted([pay]), "{at}");
+        }
+    }
+}
+
+/// What one Worker holds of the list, in order.
+fn held(peer: &Peer, list: &List, worker: &str) -> Vec<String> {
+    let mut ids: Vec<String> =
+        serde_json::from_value(record(peer, worker)[list.part()].clone()).unwrap();
+    ids.sort();
+    ids
+}
+
+fn sorted<const N: usize>(ids: [&String; N]) -> Vec<String> {
+    let mut ids = ids.map(String::clone).to_vec();
+    ids.sort();
+    ids
 }
 
 /// The write of an entry fails after a merge has moved assignments, and telling Sync fails
