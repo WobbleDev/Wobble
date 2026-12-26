@@ -4,7 +4,6 @@ on:
   push:
 permissions:
   contents: read
-  pull-requests: read
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -12,6 +11,22 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+      # The command itself, not gitleaks-action: the action skips merge commits and side branches.
+      - name: Install gitleaks
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: 8.24.3
+          SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  gitleaks.tar.gz" | sha256sum --check
+          tar -xzf gitleaks.tar.gz gitleaks
+      # Every commit main lacks, or on main the commits just pushed. What a merge adds by itself is
+      # shown too, but not what it brings in from either side.
+      - name: Scan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          range="HEAD --not origin/main"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then range="$BEFORE..HEAD"; fi
+          "$RUNNER_TEMP/gitleaks" git --redact --verbose --log-opts="--diff-merges=remerge $range"
