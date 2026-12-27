@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { appReady } from './page-ready.ts';
+import { waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { expect, test } from './fixtures.ts';
 import { seedWorkers } from './workers-table-grid.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
@@ -109,6 +110,10 @@ test('mobile Mapping gives the map a full-width canvas and explains its visual k
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/mapping');
+	// The fitted scene sizes the dot key and shifts the colour key above it.
+	// Measure both after the layout and initial camera fit have settled.
+	await waitForMapInteraction(page);
+	await waitForSceneReady(page);
 
 	const mapCanvas = page.getByTestId('relationship-map-canvas');
 	// The surface is the map's keyboard-operable region: `application`, because
