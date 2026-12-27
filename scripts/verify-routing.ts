@@ -164,6 +164,13 @@ const isUiInput = (path: string) =>
 	// The shim holds each `ui` test's database.
 	path.startsWith('crates/wobble-dev-shim/');
 
+/** Preview scenario launcher and throwaway shim helpers tested by configuration-preview-scenarios. */
+const isPreviewHarnessPath = (path: string) =>
+	path === 'scripts/preview-scenario.ts' || path === 'e2e/owned-shim.ts';
+
+/** Shared UI control primitives and shared UI components guarded by shared-controls-contract. */
+const isSharedUiPath = (path: string) => /^src\/lib\/(?:components|shared)\/ui\//.test(path);
+
 /** Shared frontend code no single area owns. */
 const isSharedPath = (path: string) =>
 	/^src\/lib\/(components|shared)\//.test(path) ||
@@ -177,6 +184,10 @@ const matchesAny = (file: string, globs: string[]) =>
 
 function routePath(path: string, config: RouteInput): Route {
 	if (path.startsWith('.scratch/') || path.startsWith('docs/') || path.endsWith('.md')) return {};
+	if (isPreviewHarnessPath(path)) return { specs: ['configuration-preview-scenarios.spec.ts'] };
+	if (/^e2e\/scenarios\/.+\.ts$/.test(path)) {
+		return { allUi: 'input', specs: ['configuration-preview-scenarios.spec.ts'] };
+	}
 	if (isUiInput(path)) return { allUi: 'input' };
 	// Unit specs and the verify tooling are proven by `npm test` and `npm run lint`.
 	if (/^src\/.*\.spec\.ts$/.test(path) || path.startsWith('src/lib/testing/')) return {};
@@ -204,6 +215,7 @@ function routePath(path: string, config: RouteInput): Route {
 	if (path.startsWith('src/lib/shell/') || /^src\/routes\/[^/]+$/.test(path)) {
 		return { areas: ['shared-shell'] };
 	}
+	if (isSharedUiPath(path)) return { smoke: true, specs: ['shared-controls-contract.spec.ts'] };
 	if (isSharedPath(path)) return { smoke: true };
 	return { allUi: 'unowned' };
 }

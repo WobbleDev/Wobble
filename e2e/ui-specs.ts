@@ -32,6 +32,7 @@ export const uiSpecs = [
 	'**/overview-support-bars.spec.ts',
 	'**/overview-support-groups.spec.ts',
 	'**/semantics-long-content.spec.ts',
+	'**/shared-controls-contract.spec.ts',
 	'**/shell-continuous-ground.spec.ts',
 	'**/workers-pinned-name.spec.ts',
 	'**/workers-table-layout.spec.ts',
