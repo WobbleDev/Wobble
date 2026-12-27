@@ -53,11 +53,12 @@
 </script>
 
 {#if decisions.length > 0 && status && status.mode !== 'off'}
-	<ol class="grid gap-3" data-sync-decisions>
+	<ol class="grid min-w-0 gap-3" data-sync-decisions>
 		{#if status.lifecycleState === 'needs_relink'}
-			<li class="grid gap-2" data-sync-decision="blocker_relink">
+			<li class="grid min-w-0 gap-2" data-sync-decision="blocker_relink">
 				<div class="flex flex-wrap items-center gap-2">
 					<Button
+						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 						data-sync-decision-action
 						disabled={form.busy}
 						onclick={async () => {
@@ -67,24 +68,30 @@
 					>
 						{form.busy ? m.sync_working() : m.sync_link()}
 					</Button>
-					<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}>
+					<Button
+						variant="outline"
+						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+						disabled={form.busy}
+						onclick={() => (ui.turnOffOpen = true)}
+					>
 						{m.sync_turn_off()}
 					</Button>
 				</div>
 			</li>
 		{:else if status.lifecycleState === 'disconnected_after_restore'}
-			<li class="grid gap-3" data-sync-decision="blocker_restore">
+			<li class="grid min-w-0 gap-3" data-sync-decision="blocker_restore">
 				<RecoveryComparison
 					worksiteName={worksite.name}
 					{status}
 					proposedAction={restoreProposedAction}
 				/>
-				<div class="grid gap-3 md:grid-cols-3">
-					<div class="grid content-start gap-2 rounded-control border border-rule p-4">
+				<div class="grid min-w-0 gap-3 md:grid-cols-3">
+					<div class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4">
 						<h3 class="text-sm font-medium">{m.sync_keep()}</h3>
 						<p class="text-sm text-ink-3">{m.sync_local_body()}</p>
 						<Button
 							variant="outline"
+							class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 							data-sync-decision-action
 							disabled={form.busy}
 							onclick={async () => {
@@ -94,11 +101,12 @@
 							}}>{m.sync_keep()}</Button
 						>
 					</div>
-					<div class="grid content-start gap-2 rounded-control border border-rule p-4">
+					<div class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4">
 						<h3 class="text-sm font-medium">{m.sync_reconnect()}</h3>
 						<p class="text-sm text-ink-3">{m.sync_reconnect_body()}</p>
 						<Button
 							variant="outline"
+							class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 							data-sync-decision-action
 							disabled={form.busy}
 							onclick={(event) => {
@@ -107,11 +115,12 @@
 							}}>{m.sync_reconnect()}</Button
 						>
 					</div>
-					<div class="grid content-start gap-2 rounded-control border border-rule p-4">
+					<div class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4">
 						<h3 class="text-sm font-medium">{m.sync_start()}</h3>
 						<p class="text-sm text-ink-3">{m.sync_start_body()}</p>
 						<Button
 							variant="outline"
+							class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 							data-sync-decision-action
 							disabled={form.busy}
 							aria-expanded={ui.restoredChoice === 'new'}
@@ -120,35 +129,35 @@
 					</div>
 				</div>
 				{#if ui.restoredChoice === 'new'}
-					<div class="grid gap-3 rounded-control border border-rule bg-inset p-4">
+					<div class="grid min-w-0 gap-3 rounded-control border border-rule bg-inset p-4">
 						<ConfigurationSyncSetup {worksite} {account} {form} {ui} />
 					</div>
 				{/if}
 			</li>
 		{:else if status.lifecycleState === 'peer_conflict_halted'}
-			<li class="grid gap-3" data-sync-decision="blocker_conflict">
+			<li class="grid min-w-0 gap-3" data-sync-decision="blocker_conflict">
 				<RecoveryComparison worksiteName={worksite.name} {status} branch={ui.adoptionBranch} />
 				<p class="text-sm text-ink-3">{m.sync_branch_body()}</p>
 				<p class="rounded-control border border-rule bg-inset p-3 font-medium tabular-nums">
 					{m.sync_queue({ count: status.queued })}
 				</p>
 				<strong>{m.sync_devices()}</strong>
-				{#each status.peers as peer (peer.deviceId)}<p>
+				{#each status.peers as peer (peer.deviceId)}<p class="min-w-0 break-words">
 						{peer.deviceName} <code class="break-all">{peer.deviceId}</code>
 					</p>{/each}
-				<div class="grid gap-3 md:grid-cols-2">
+				<div class="grid min-w-0 gap-3 md:grid-cols-2">
 					{#each status.conflictBranches as branch, index (branch.branchId)}
 						{@const letter = String.fromCharCode(65 + index)}
 						{@const label = m.sync_branch_name({ letter })}
 						<div
-							class="grid content-start gap-2 rounded-control border border-rule p-4"
+							class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4"
 							data-conflict-branch
 						>
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<h3 class="text-sm font-semibold">{label}</h3>
 								<SafetyNumber value={branch.safetyNumber} />
 							</div>
-							<p class="text-sm text-ink-2">
+							<p class="text-sm break-words text-ink-2">
 								{m.sync_branch_revoked({
 									signer: branch.signerDeviceName,
 									revoked: branch.revokedDeviceNames.join(', ')
@@ -156,6 +165,7 @@
 							</p>
 							{#if branch.canAdopt && status.review}
 								<Button
+									class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 									data-sync-decision-action
 									disabled={form.busy}
 									onclick={() => ui.openAdoption(branch)}>{m.sync_keep_branch({ label })}</Button
@@ -164,9 +174,10 @@
 						</div>
 					{/each}
 				</div>
-				<div>
+				<div class="min-w-0">
 					<Button
 						variant="outline"
+						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 						data-sync-decision-action
 						disabled={form.busy}
 						onclick={async () => {
@@ -177,9 +188,10 @@
 				</div>
 			</li>
 		{:else if status.lifecycleState === 'revoked'}
-			<li class="grid gap-2" data-sync-decision="blocker_revoked">
-				<div>
+			<li class="grid min-w-0 gap-2" data-sync-decision="blocker_revoked">
+				<div class="min-w-0">
 					<Button
+						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 						data-sync-decision-action
 						disabled={form.busy}
 						onclick={async () => {
@@ -190,8 +202,9 @@
 				</div>
 			</li>
 		{:else if active && status.needsSetup}
-			<li class="flex flex-wrap items-center gap-2" data-sync-decision="blocker_setup">
+			<li class="flex min-w-0 flex-wrap items-center gap-2" data-sync-decision="blocker_setup">
 				<Button
+					class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 					data-sync-decision-action
 					disabled={form.busy}
 					onclick={async () => {
@@ -199,17 +212,24 @@
 						await focusNextDecision();
 					}}>{m.sync_setup()}</Button
 				>
-				<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
-					>{m.sync_turn_off()}</Button
+				<Button
+					variant="outline"
+					class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+					disabled={form.busy}
+					onclick={() => (ui.turnOffOpen = true)}>{m.sync_turn_off()}</Button
 				>
 			</li>
 		{/if}
 
 		{#if showEvidence}
-			<li class="grid gap-2 rounded-control border border-rule p-4" data-sync-decision="evidence">
+			<li
+				class="grid min-w-0 gap-2 rounded-control border border-rule p-4"
+				data-sync-decision="evidence"
+			>
 				<p class="text-sm">{m.sync_proof_help()}</p>
 				<Button
 					variant="outline"
+					class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 					data-sync-decision-action
 					disabled={form.busy}
 					onclick={() => void form.run({ action: 'exportEvidence' })}>{m.sync_proof()}</Button
@@ -228,6 +248,7 @@
 						spellcheck={false}
 					/>
 					<Button
+						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
 						disabled={form.busy || !evidence.trim()}
 						onclick={() => void form.run({ action: 'checkEvidence', proof: evidence.trim() })}
 						>{m.sync_compare()}</Button
@@ -237,16 +258,16 @@
 		{/if}
 
 		{#if requestInvites.length > 0}
-			<li class="grid gap-2" data-sync-decision="approval_requests">
+			<li class="grid min-w-0 gap-2" data-sync-decision="approval_requests">
 				<h3 class="text-sm font-semibold">{m.sync_pending_requests()}</h3>
-				<ul class="grid gap-3 lg:grid-cols-2">
+				<ul class="grid min-w-0 gap-3 lg:grid-cols-2">
 					{#each requestInvites as invite (invite.inviteId)}
 						{@const requestDecision = decisions.find(
 							(d) => d.kind === 'approval_request' && d.invite?.inviteId === invite.inviteId
 						)}
 						{@const requestActionable = requestDecision?.actionable ?? false}
 						<li
-							class="grid content-start gap-3 rounded-control border border-s-2 border-rule border-s-ink bg-inset p-4"
+							class="grid min-w-0 content-start gap-3 rounded-control border border-s-2 border-rule border-s-ink bg-inset p-4"
 							data-request-row={invite.inviteId}
 						>
 							<div class="flex flex-wrap items-center justify-between gap-2">

@@ -818,6 +818,51 @@ test.describe('mobile Sync status pill and menu trigger clearance, es-MX', () =>
 				await expect(menu).toHaveAttribute('aria-expanded', 'true');
 				await page.keyboard.press('Escape');
 				await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+				// Sync conflict well stays within the viewport with zero clipped buttons and both branches actionable.
+				const viewport = page.getByTestId('tab-scroll-viewport');
+				const metrics = await viewport.evaluate((node) => {
+					const syncButtons = Array.from(
+						document.querySelectorAll<HTMLButtonElement>('#sync button')
+					);
+					const clippedButtons = syncButtons
+						.filter(
+							(btn) =>
+								btn.getBoundingClientRect().width > 0 && btn.scrollWidth - btn.clientWidth > 1
+						)
+						.map((btn) => btn.textContent?.trim() ?? '');
+					return {
+						viewportExcess: node.scrollWidth - node.clientWidth,
+						documentExcess:
+							document.documentElement.scrollWidth - document.documentElement.clientWidth,
+						clippedButtons
+					};
+				});
+				expect(
+					metrics.viewportExcess,
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height} viewport`
+				).toBeLessThanOrEqual(1);
+				expect(
+					metrics.documentExcess,
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height} document`
+				).toBeLessThanOrEqual(1);
+				expect(
+					metrics.clippedButtons,
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height} clipped`
+				).toEqual([]);
+				const branches = page.locator('[data-conflict-branch]');
+				await expect(branches).toHaveCount(2);
+				const vpBox = (await viewport.boundingBox())!;
+				for (const branch of await branches.all()) {
+					await expect(branch).toBeVisible();
+					const box = (await branch.boundingBox())!;
+					expect(box.x + box.width).toBeLessThanOrEqual(vpBox.x + vpBox.width + 1);
+				}
+				const branchActions = page.locator('[data-conflict-branch] [data-sync-decision-action]');
+				expect(await branchActions.count()).toBeGreaterThan(0);
+				for (const action of await branchActions.all()) {
+					await action.click({ trial: true });
+				}
 			}
 		}
 

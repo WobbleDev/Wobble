@@ -69,9 +69,11 @@
 </script>
 
 {#snippet syncHeading()}
-	<span id="sync-title" tabindex="-1" class="section-title">{m.sync_title()}</span>
+	<span id="sync-title" tabindex="-1" class="section-title min-w-0 break-words"
+		>{m.sync_title()}</span
+	>
 	<span
-		class="inline-flex items-center gap-2 rounded-control bg-inset px-2.5 py-1 text-sm font-medium"
+		class="inline-flex max-w-full min-w-0 items-center gap-2 rounded-control bg-inset px-2.5 py-1 text-sm font-medium"
 		class:text-state-error={tone === 'error'}
 		class:text-ink-2={tone === 'neutral'}
 		role="status"
@@ -79,10 +81,14 @@
 		<span class="size-2 shrink-0 rounded-full {toneClass}" aria-hidden="true" data-sync-dot={tone}
 		></span>
 
-		<span data-sync-status-label>{sync.label}</span></span
+		<span data-sync-status-label class="min-w-0 break-words">{sync.label}</span></span
 	>
 	{#if collapsedDecisionSummary}
-		<Badge variant="secondary" class="tabular-nums" data-sync-decision-summary>
+		<Badge
+			variant="secondary"
+			class="h-auto max-w-full whitespace-normal tabular-nums"
+			data-sync-decision-summary
+		>
 			{collapsedDecisionSummary.title} · {collapsedDecisionSummary.count}
 		</Badge>
 	{/if}
@@ -96,7 +102,7 @@
 		class="min-w-0 scroll-mt-6 {status && status.mode !== 'off' ? '' : 'py-3'}"
 	>
 		{#if !status}
-			<h2 class="flex min-h-8 items-center gap-2" aria-busy={!sync.failed}>
+			<h2 class="flex min-h-8 flex-wrap items-center gap-2" aria-busy={!sync.failed}>
 				{@render syncHeading()}
 			</h2>
 		{:else if status.mode === 'off'}
@@ -104,7 +110,7 @@
 				<summary
 					class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
 				>
-					<h2 class="flex min-h-8 items-center gap-2 max-md:min-h-tap coarse:min-h-tap">
+					<h2 class="flex min-h-8 flex-wrap items-center gap-2 max-md:min-h-tap coarse:min-h-tap">
 						<span class="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
 							<ChevronDown
 								class="size-4 -rotate-90 text-ink-3 transition-transform duration-(--motion-base) ease-out group-open/sync:rotate-0 motion-reduce:transition-none"
@@ -143,11 +149,16 @@
 							{activeSyncReadout(status, ui.now)}
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
-							<Button disabled={form.busy} onclick={ui.openInvite}
-								>{m.sync_invite_coworker()}</Button
+							<Button
+								class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+								disabled={form.busy}
+								onclick={ui.openInvite}>{m.sync_invite_coworker()}</Button
 							>
-							<Button variant="outline" disabled={form.busy} onclick={() => (ui.turnOffOpen = true)}
-								>{m.sync_turn_off()}</Button
+							<Button
+								variant="outline"
+								class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+								disabled={form.busy}
+								onclick={() => (ui.turnOffOpen = true)}>{m.sync_turn_off()}</Button
 							>
 						</div>
 					</div>

@@ -211,16 +211,16 @@
 			<!-- The one pinned title row: the list's name and its add control. -->
 			<div
 				data-outline-head
-				class="sticky top-0 z-10 -mx-6 flex items-center justify-between gap-3 bg-panel px-6 pt-4 pb-2"
+				class="sticky top-0 z-10 -mx-6 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-panel px-6 pt-4 pb-2"
 			>
-				<h2 id={headingId} class="section-title">{attributeColumnTitle}</h2>
+				<h2 id={headingId} class="section-title min-w-0">{attributeColumnTitle}</h2>
 				{#if !draftState.addFormOpen}
 					<Button
 						bind:ref={addAttributeButton}
 						type="button"
 						variant="outline"
 						size="sm"
-						class="shrink-0 max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
+						class="h-auto min-h-8 max-w-full shrink-0 py-1.5 whitespace-normal max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
 						data-testid="add-attribute"
 						disabled={draftState.saving}
 						onclick={() => draftState.openAddForm()}
