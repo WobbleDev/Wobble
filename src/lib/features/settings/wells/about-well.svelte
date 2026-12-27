@@ -32,16 +32,16 @@
 			{m.settings_reading()}
 		</p>
 	{:else}
-		<dl class="grid grid-cols-2 border-t border-rule md:grid-cols-4">
+		<dl class="grid grid-cols-2 border-t border-rule @lg:grid-cols-4">
 			{#each aboutRows as row, index (row.key)}
 				<div
 					class="grid min-w-0 content-start gap-1 px-5 py-4 {index >= 2
-						? 'border-t border-rule md:border-t-0'
+						? 'border-t border-rule @lg:border-t-0'
 						: ''} {index % 2 === 1 ? 'border-l border-rule' : ''} {index === 2
-						? 'md:border-l md:border-rule'
+						? '@lg:border-l @lg:border-rule'
 						: ''}"
 				>
-					<dt class="key">{row.key}</dt>
+					<dt class="key min-w-0 break-words">{row.key}</dt>
 					<dd
 						class="min-w-0 font-mono text-sm wrap-anywhere text-ink tabular-nums"
 						class:font-semibold={index === 0}

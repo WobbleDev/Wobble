@@ -139,7 +139,7 @@
 	[data-preview-density] i {
 		height: calc(0.23rem * var(--density-scale));
 	}
-	@media (width<40rem) {
+	@container (width < 28rem) {
 		.sample {
 			margin: 0;
 			width: 6rem;

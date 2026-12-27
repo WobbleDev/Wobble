@@ -298,7 +298,7 @@
 		</ul>
 	</nav>
 
-	<div class="grid min-w-0 gap-4" aria-busy={settings.saving}>
+	<div class="@container grid min-w-0 gap-4" aria-busy={settings.saving}>
 		<div class="grid gap-2">
 			<div class="flex flex-wrap items-center justify-between gap-1">
 				<p class="text-sm text-ink-3">{m.settings_scope_note()}</p>
