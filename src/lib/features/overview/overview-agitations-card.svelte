@@ -31,13 +31,14 @@
 	const agitationsDescriptionId = $props.id();
 	const heat = (count: number) => heatRatio(count, matrix.max);
 	let agitationScroller: HTMLElement | undefined = $state();
+	let titleGroup: HTMLElement | undefined = $state();
 
 	// The single reset effect: a grouping move returns to the first page.
 	$effect(() => {
 		card.syncGrouping();
 	});
 
-	$effect(() => card.observeHeaders(agitationScroller));
+	$effect(() => card.observeHeaders(agitationScroller, titleGroup));
 
 	/* Both observers watch the fixed scroller, never the table that paging itself renders. */
 	$effect(() => card.observeFit(agitationScroller));
@@ -55,12 +56,15 @@
 >
 	<div
 		class="dashboard-card-header shrink-0"
-		class:agitations-inline-title={matrix.columns.length > 0}
+		class:agitations-inline-title={matrix.columns.length > 0 && card.headers.inlineTitle}
 	>
-		<div class="flex min-w-0 items-center gap-1">
-			<h2 class="section-title min-w-0 truncate">{m.overview_tab_agitations()}</h2>
+		<div bind:this={titleGroup} class="flex min-w-0 items-center gap-1">
+			<h2 data-agitations-title class="section-title min-w-0 truncate">
+				{m.overview_tab_agitations()}
+			</h2>
 			<Tooltip.Root
 				><Tooltip.Trigger
+					data-agitations-help
 					class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-7 [@media(pointer:coarse)]:size-tap"
 					aria-label={m.overview_agitations_help_label()}
 					><CircleHelpIcon class="size-4" aria-hidden="true" /></Tooltip.Trigger
@@ -139,7 +143,7 @@
 			</thead>
 		{/snippet}
 		<div
-			class="mt-2 flex min-h-0 flex-1 flex-col lg:mt-0"
+			class={['flex min-h-0 flex-1 flex-col', card.headers.inlineTitle ? 'mt-2 lg:mt-0' : 'mt-0']}
 			style:--agitation-group-width={`${card.headers.width}px`}
 			style:--agitation-group-available={`${card.headers.availableWidth}px`}
 			bind:this={agitationScroller}

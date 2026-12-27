@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createAgitationsHeaders } from './agitations-headers.svelte.ts';
+import {
+	createAgitationsHeaders,
+	INLINE_TITLE_CLEARANCE_PX,
+	titleFitsInlineTrack
+} from './agitations-headers.svelte.ts';
 
 const values = [
 	{ id: 'front', value: 'Front of House', abbreviation: 'Front of …' },
@@ -58,5 +62,19 @@ describe('Agitations header host', () => {
 	it('reserves the largest count before slicing pages', () => {
 		expect(headers({ largest: 1200 }).width).toBe(10 + '(1200)'.length + 12);
 		expect(headers().observe(undefined)).toBeTypeOf('function');
+	});
+
+	it('stacks the title when the localized heading and help button exceed the name track', () => {
+		// Wide English fits inline with clearance.
+		expect(titleFitsInlineTrack(170, 120)).toBe(true);
+		// Exact boundary fits; one pixel wider stacks.
+		expect(titleFitsInlineTrack(170, 170 - INLINE_TITLE_CLEARANCE_PX)).toBe(true);
+		expect(titleFitsInlineTrack(170, 170 - INLINE_TITLE_CLEARANCE_PX + 1)).toBe(false);
+		// Narrow Spanish at 1024px floor exceeds the 30% name track and stacks.
+		expect(titleFitsInlineTrack(140, 175)).toBe(false);
+		// Unmeasured pre-layout dimensions default to inline.
+		expect(titleFitsInlineTrack(0, 150)).toBe(true);
+		expect(titleFitsInlineTrack(150, 0)).toBe(true);
+		expect(headers().inlineTitle).toBe(true);
 	});
 });
