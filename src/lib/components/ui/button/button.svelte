@@ -108,6 +108,9 @@
 </script>
 
 {#if href}
+	<!-- Callers pass already-resolved URLs (e.g. resolve('/workers'), firstWorkerHref());
+	     re-resolving here would double-prefix base paths and drop query strings. -->
+	<!-- eslint-disable svelte/no-navigation-without-resolve -->
 	<a
 		bind:this={ref}
 		data-slot="button"
@@ -128,6 +131,7 @@
 	>
 		{@render children?.()}
 	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {:else}
 	<button
 		bind:this={ref}

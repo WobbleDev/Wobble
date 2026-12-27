@@ -68,8 +68,8 @@ export default defineConfig(
 		}
 	},
 	{
-		// Vendored shadcn-svelte primitives are generated and kept as upstream ships them.
-		ignores: ['src/lib/components/ui/**', 'src/lib/client/generated/**']
+		// Generated Rust-to-TypeScript client bindings are overwritten by ts-rs export.
+		ignores: ['src/lib/client/generated/**']
 	},
 	{
 		// Override or add rule settings here, such as:

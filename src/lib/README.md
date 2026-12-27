@@ -7,9 +7,10 @@ Four layers, and a rule about which way imports may point:
 - `shell/` — the frame around every page. May use `shared/` and `features/`.
 - `client/` — every call to the backend, over Tauri `invoke` into the Rust core (`crates/wobble-core`).
 
-`components/ui/` is vendored shadcn-svelte, kept as upstream ships it — which is why the
-app's own components are not under `components/`. `utils.ts` and `hooks/` sit here because
-`components.json` pins them; do not move them.
+`components/ui/` holds Wobble's locally owned UI control primitives (originally adapted from
+shadcn-svelte and Bits UI; keep upstream provenance notices intact and keep `#lib/components/ui/*`
+import paths stable). ESLint checks them as normal project source. `utils.ts` and `hooks/` sit
+here alongside them (temporary `components.json` / Knip exclusions remain until follow-up cleanup).
 
 `domain-vocabulary.ts` stays at this root on purpose. It is the shared Worker vocabulary,
 and the Rust core must agree with it, which `contract/vocabulary.json` checks for the Assessment values.
