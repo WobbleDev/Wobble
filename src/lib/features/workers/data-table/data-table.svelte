@@ -244,12 +244,11 @@
 	type TableRow = ReturnType<typeof table.getRowModel>['rows'][number];
 	const mobileViewport = new IsMobile();
 	const reducedMotion = $derived(motionIsReduced());
-	/** How far the record card slides in from the right, in px: the rail's width, 21rem. */
-	const CARD_SLIDE_PX = 336;
 	// opacity stays 1: fly's default fade-in leaves the translucent glass see-through, so the
 	// Workers table shows through the card while it travels, and the backdrop blur pops at the end.
+	// x: '100%' resolves against the card's own border-box width (21rem at any root text size).
 	const cardMotion = $derived({
-		x: CARD_SLIDE_PX,
+		x: '100%',
 		opacity: 1,
 		...transitionParams(MOTION_MS.base, reducedMotion)
 	});

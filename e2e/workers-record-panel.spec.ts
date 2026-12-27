@@ -9,6 +9,7 @@ import { settledBox } from './settled-box.ts';
 import { waitForMapReady } from './map.ts';
 import { addAgitations, addAttributes, addLanguages, addWorkers } from './worksite-builder.ts';
 import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 /**
  * The desktop record panel (ticket 01 of workers-record-panel).
@@ -283,6 +284,112 @@ test('the departing card keeps showing its Worker while it slides out', async ({
 		expect(text).toContain('Ada Lovelace');
 		expect(text).not.toMatch(/Selected/);
 	}
+});
+
+test('full-motion opening travel matches rendered card width at 100%, 125% and 150% text sizes', async ({
+	page,
+	request
+}) => {
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
+
+	const toolbar = page.getByTestId('workers-toolbar');
+	const controls = toolbar.locator('input, button');
+	const controlBoxes = async () =>
+		Promise.all((await controls.all()).map((control) => control.boundingBox()));
+
+	const cases = [
+		{ width: 1024, height: 640, textSize: '100' as const, expectedWidth: 336 },
+		{ width: 1024, height: 640, textSize: '125' as const, expectedWidth: 420 },
+		{ width: 1440, height: 900, textSize: '150' as const, expectedWidth: 504 }
+	];
+
+	for (const { width, height, textSize, expectedWidth } of cases) {
+		await page.setViewportSize({ width, height });
+		await holdRootAppearance(page, { textSize });
+		// Let the sidebar's rem-scaled width transition settle before snapshotting toolbar boxes.
+		await settledBox(toolbar);
+		const before = await controlBoxes();
+
+		// Wait for Svelte's fly transition animation to attach, then sample its exact t=0 transform.
+		const observed = page.evaluate(
+			() =>
+				new Promise<{
+					cardWidth: number;
+					initialTx: number;
+					keyframeTransform: string | null;
+				}>((resolve, reject) => {
+					const deadline = performance.now() + 2000;
+					const tick = () => {
+						const node = document.querySelector('[data-testid="record-card"]');
+						const anim = node?.getAnimations()[0];
+						if (node && anim) {
+							const firstKeyframe = anim.effect
+								? (anim.effect as KeyframeEffect).getKeyframes()[0]
+								: null;
+							const previousTime = anim.currentTime;
+							anim.pause();
+							anim.currentTime = 0;
+							const cardWidth = node.getBoundingClientRect().width;
+							const initialTx = new DOMMatrixReadOnly(getComputedStyle(node).transform).m41;
+							anim.currentTime = previousTime;
+							anim.play();
+							resolve({
+								cardWidth,
+								initialTx,
+								keyframeTransform:
+									typeof firstKeyframe?.transform === 'string' ? firstKeyframe.transform : null
+							});
+							return;
+						}
+						if (performance.now() > deadline) {
+							reject(new Error('Timed out waiting for record-card entry animation.'));
+							return;
+						}
+						requestAnimationFrame(tick);
+					};
+					requestAnimationFrame(tick);
+				})
+		);
+
+		await selectWorker(page, 'Ada Lovelace');
+		const sample = await observed;
+		expect(Math.abs(sample.cardWidth - expectedWidth)).toBeLessThanOrEqual(1);
+		expect(Math.abs(sample.initialTx - sample.cardWidth)).toBeLessThanOrEqual(1);
+		expect(sample.keyframeTransform).toMatch(/translate\(100%/);
+
+		expect(await controlBoxes()).toEqual(before);
+		await cardLanded(page);
+		await inspector(page, 'Ada Lovelace')
+			.getByRole('button', { name: 'Close', exact: true })
+			.click();
+		await expect(panel(page)).toHaveCount(0);
+	}
+
+	// Rapid reopen during exit and resize while open both settle cleanly at 21rem.
+	await holdRootAppearance(page, { textSize: '150' });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await selectWorker(page, 'Ada Lovelace');
+	await cardLanded(page);
+	await nameCell(page, 'Ada Lovelace').press('Escape');
+	await selectWorker(page, 'Grace Hopper');
+	await expect(inspector(page, 'Grace Hopper')).toBeVisible();
+	await cardLanded(page);
+	await page.setViewportSize({ width: 1024, height: 640 });
+	const resizedBox = (await page.getByTestId('record-card').boundingBox())!;
+	expect(Math.abs(resizedBox.width - 504)).toBeLessThanOrEqual(1);
+	await inspector(page, 'Grace Hopper').getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(panel(page)).toHaveCount(0);
+
+	// At 375x760 Standard 100%, the mobile record sheet stays 22rem (352px) wide.
+	await holdRootAppearance(page, { textSize: '100' });
+	await page.setViewportSize({ width: 375, height: 760 });
+	await toggle(page, 'Ada Lovelace').click();
+	const sheet = page.getByRole('dialog', { name: 'Worker details: Ada Lovelace' });
+	await expect(sheet).toBeVisible();
+	const sheetBox = await settledBox(sheet);
+	expect(sheetBox).not.toBeNull();
+	expect(Math.abs(sheetBox!.width - 352)).toBeLessThanOrEqual(1);
 });
 
 test('clicking the selected row again keeps the card open', async ({ page, request }) => {
