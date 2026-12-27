@@ -32,7 +32,7 @@
 		ThemeMode,
 		ViewportSize
 	} from '../renderer/types.ts';
-	import type { Assessment, LayoutScene, PositionedNode } from '../solver/types.ts';
+	import type { Assessment, CameraState, LayoutScene, PositionedNode } from '../solver/types.ts';
 	import MapAccessibleOverlay from './map-accessible-overlay.svelte';
 	import MapEmptyState from './map-empty-state.svelte';
 	import { computeFreeAspect, type LabCamera, type MapBounds } from './map-camera.svelte.ts';
@@ -146,6 +146,10 @@
 	let viewport = $state<ViewportSize>({ cssWidth: 0, cssHeight: 0, dpr: 1 });
 	let focusedId = $state('');
 	let isSettling = $state(false);
+	let paintedCamera = $state.raw<CameraState>();
+	const cameraIdle = $derived(
+		!camera.isPanning && !camera.animating && !isSettling && paintedCamera === camera.camera
+	);
 	let sceneReady = $state(false);
 	let theme = $state<ThemeMode>('light');
 	let renderedLabels = $state<RenderedLabels>({ workers: [], hulls: [] });
@@ -466,6 +470,8 @@
 			if (!sameRenderedLabels(renderedLabels, nextLabels)) {
 				renderedLabels = nextLabels;
 			}
+			// The settle timer only requests a frame. Publish idle with the labels from that frame.
+			paintedCamera = camera.camera;
 		}
 		const chromeMeasured =
 			!floatingChrome.current ||
@@ -901,7 +907,7 @@
 			? JSON.stringify(scene.bounds.map((v) => Number(v.toFixed(2))))
 			: undefined}
 		data-scene-error={sceneError}
-		data-camera-idle={camera.animating || isSettling ? undefined : 'true'}
+		data-camera-idle={cameraIdle ? 'true' : undefined}
 		data-camera-revision={camera.revision}
 		data-camera-x={camera.x.toFixed(3)}
 		data-camera-y={camera.y.toFixed(3)}

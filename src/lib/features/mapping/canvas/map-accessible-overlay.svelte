@@ -204,7 +204,8 @@
 	}
 </script>
 
-<div class="pointer-events-none absolute inset-0 overflow-hidden">
+<!-- The canvas owns motion. Even a reduced-motion CSS transition can lag its frame. -->
+<div class="pointer-events-none absolute inset-0 overflow-hidden *:transition-none">
 	{#each renderedNodes as node (node.id)}
 		{@const { sx, sy } = screenPosition(node)}
 		{@const diameter = 2 * screenRadius(node, camera.zoom, markScale)}
