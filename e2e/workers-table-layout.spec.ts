@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { clippedContent, expect, test } from './fixtures.ts';
+import { holdRootAppearance } from './appearance.ts';
 import { appReady } from './page-ready.ts';
 import {
 	gridReport,
@@ -164,6 +165,62 @@ test('the narrow layout keeps every column and the page does not overflow', asyn
 	}
 	await expect(page.getByRole('button', { name: 'Filters' })).toBeVisible();
 	expect((await gridReport(page)).documentOverflowX).toBe(false);
+});
+
+test('the phone toolbar keeps worker count clear of actions at 150% text size', async ({
+	page,
+	request
+}) => {
+	await seedWorkers(request);
+	await page.setViewportSize({ width: 400, height: 800 });
+	await page.goto('/workers');
+	await holdRootAppearance(page, { textSize: '150', motion: 'reduce' });
+	await appReady(page);
+
+	const boxesOverlap = (
+		a: { x: number; y: number; width: number; height: number },
+		b: { x: number; y: number; width: number; height: number }
+	) =>
+		a.x < b.x + b.width - 0.5 &&
+		a.x + a.width > b.x + 0.5 &&
+		a.y < b.y + b.height - 0.5 &&
+		a.y + a.height > b.y + 0.5;
+
+	const toolbar = page.getByTestId('workers-toolbar');
+	const count = page.getByTestId('worker-count');
+	const filters = toolbar.getByRole('button', { name: /^Filters/ });
+	const newWorker = toolbar.locator('[data-new-worker-trigger]');
+
+	await expect(count).toBeVisible();
+	await expect(filters).toBeVisible();
+	await expect(newWorker).toBeVisible();
+
+	const toolbarBox = (await toolbar.boundingBox())!;
+	const countBox = (await count.boundingBox())!;
+	const filtersBox = (await filters.boundingBox())!;
+	const newWorkerBox = (await newWorker.boundingBox())!;
+
+	expect(boxesOverlap(countBox, filtersBox)).toBe(false);
+	expect(boxesOverlap(countBox, newWorkerBox)).toBe(false);
+	expect(filtersBox.x + filtersBox.width).toBeLessThanOrEqual(toolbarBox.x + toolbarBox.width + 1);
+	expect(newWorkerBox.x + newWorkerBox.width).toBeLessThanOrEqual(
+		toolbarBox.x + toolbarBox.width + 1
+	);
+
+	await filters.click({ trial: true });
+	await newWorker.click({ trial: true });
+
+	// Bulk-selection mode keeps the selected count clear of Filters and bulk actions too.
+	await page
+		.getByRole('checkbox', { name: /^Select / })
+		.first()
+		.check();
+	const bulkBar = page.getByTestId('bulk-bar');
+	await expect(bulkBar).toBeVisible();
+	const selectedCountBox = (await count.boundingBox())!;
+	const bulkBox = (await bulkBar.boundingBox())!;
+	expect(boxesOverlap(selectedCountBox, bulkBox)).toBe(false);
+	expect(bulkBox.x + bulkBox.width).toBeLessThanOrEqual(toolbarBox.x + toolbarBox.width + 1);
 });
 test.describe('E6 folds product-gap-08 menu sync', () => {
 	type Seeded = {
