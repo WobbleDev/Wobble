@@ -13,7 +13,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import type { Language, Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-	import { answerDisplay } from './layout/graph-analysis.ts';
+	import { answerDisplay } from './engine/graph.ts';
 	import { answerValueReading } from '#lib/shared/text/no-value-reading.ts';
 
 	type Neighbour = {

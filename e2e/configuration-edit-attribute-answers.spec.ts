@@ -126,8 +126,12 @@ test.describe('Attribute answers', () => {
 		// Mapping draws the group under the new text; the answer id it groups by is unchanged.
 		await page.goto(`/mapping?group=${role}`);
 		await waitForMapReady(page);
-		await expect(page.locator('svg text:text-is("Lead server")')).toBeVisible();
-		await expect(page.locator('svg text:text-is("Server")')).toHaveCount(0);
+		await expect(
+			page.locator('span[data-region-label]', { hasText: /^Lead server(\s|$|·)/ })
+		).toBeVisible();
+		await expect(
+			page.locator('span[data-region-label]', { hasText: /^Server(\s|$|·)/ })
+		).toHaveCount(0);
 
 		// Overview breaks the Workers down by the same Category under the new text.
 		await page.goto(`/overview?by=${role}`);

@@ -54,16 +54,12 @@ export async function settled<T>(read: () => Promise<T>): Promise<T> {
 /** Wait for an explicitly identified operation and its fully applied camera/scene. */
 export async function waitForSceneReady(
 	page: Page,
-	expected: { scene?: string; manual?: number; cameraAfter?: number } = {},
+	expected: { scene?: string; cameraAfter?: number } = {},
 	timeout?: number
 ): Promise<void> {
 	const surface = page.getByTestId('relationship-map-surface');
 	if (expected.scene !== undefined)
 		await expect(surface).toHaveAttribute('data-scene-revision', expected.scene, { timeout });
-	if (expected.manual !== undefined)
-		await expect(surface).toHaveAttribute('data-manual-revision', String(expected.manual), {
-			timeout
-		});
 	if (expected.cameraAfter !== undefined)
 		await expect
 			.poll(async () => Number(await surface.getAttribute('data-camera-revision')), { timeout })

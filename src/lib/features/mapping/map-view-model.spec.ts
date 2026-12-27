@@ -10,8 +10,6 @@ import {
 	cameraForSize,
 	referenceFromCamera,
 	viewportFactor,
-	labelledWorkerIds,
-	linkRegions,
 	resolveEffectiveLayout
 } from './map-view-model.ts';
 import { answerIdsFixture, attributeFixture } from '#lib/testing/mapping/answer-fixtures.ts';
@@ -94,71 +92,6 @@ describe('deriveVisibleGraph', () => {
 
 		expect(visible.nodes).toEqual([]);
 		expect(visible.links).toEqual([]);
-	});
-});
-
-describe('labelledWorkerIds', () => {
-	it('names the small filtered population, keeping a bounded priority set for dense drawings', () => {
-		const crew = Array.from({ length: 30 }, (_, i) => node(String(i), i));
-		expect(labelledWorkerIds(crew.slice(0, 8)).size).toBe(8);
-		expect([...labelledWorkerIds(crew)]).toEqual(['29', '28', '27', '26', '25']);
-	});
-	it('keeps the selected and hovered workers and fills the rest by Relationship count', () => {
-		const ids = labelledWorkerIds([node('a', 1), node('b', 9), node('c', 5), node('d', 7)], {
-			selectedId: 'a',
-			hoveredId: 'c',
-			cap: 3
-		});
-
-		expect([...ids].sort()).toEqual(['a', 'b', 'c']);
-	});
-
-	it('keeps a selection even when it would exceed the cap', () => {
-		const ids = labelledWorkerIds([node('a', 1), node('b', 9)], {
-			selectedId: 'a',
-			hoveredId: 'b',
-			cap: 1
-		});
-
-		expect([...ids].sort()).toEqual(['a', 'b']);
-	});
-
-	it('labels the highest-relationship workers when nothing is selected', () => {
-		const ids = labelledWorkerIds([node('a', 1), node('b', 9), node('c', 5)], { cap: 2 });
-
-		expect([...ids].sort()).toEqual(['b', 'c']);
-	});
-});
-
-describe('linkRegions', () => {
-	it('reads a link between two workers in one region as within', () => {
-		const readings = linkRegions(
-			[node('a', 0, 'Front'), node('b', 0, 'Front')],
-			[link('a', 'b')],
-			department
-		);
-
-		expect(readings.get(link('a', 'b').id)).toBe('within');
-	});
-
-	it('reads a link between two regions as cross', () => {
-		const readings = linkRegions(
-			[node('a', 0, 'Front'), node('b', 0, 'Back')],
-			[link('a', 'b')],
-			department
-		);
-
-		expect(readings.get(link('a', 'b').id)).toBe('cross');
-	});
-
-	it('reads every link as within without a grouping', () => {
-		const readings = linkRegions(
-			[node('a', 0, 'Front'), node('b', 0, 'Back')],
-			[link('a', 'b')],
-			undefined
-		);
-
-		expect(readings.size).toBe(0);
 	});
 });
 

@@ -14,7 +14,9 @@ test('navigation rail to Mapping mounts the canvas and finds the worker', async 
 	await expect(mappingTab).toBeVisible();
 	await mappingTab.click();
 	await expect(page).toHaveURL(/\/mapping$/);
-	await expect(page.getByTestId('relationship-map-layer')).toBeAttached({ timeout: 30_000 });
+	await expect(page.locator('[data-testid="relationship-map-surface"] canvas')).toBeAttached({
+		timeout: 30_000
+	});
 	const search = page.getByRole('searchbox', { name: 'Find a worker' });
 	await expect(search).toBeVisible({ timeout: 30_000 });
 	await search.fill('Map Worker 50');

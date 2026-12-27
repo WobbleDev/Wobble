@@ -2226,7 +2226,7 @@ test('a Relationship put back by Undo is marked on the map as a new one', async 
 
 	// The mark lives in the running page, so the map is reached without a reload.
 	await page.getByRole('link', { name: 'Mapping', exact: true }).first().click();
-	await page.locator('path[data-tie-cued="true"]').waitFor({ state: 'attached' });
+	await page.locator('[data-tie-cued="true"]').waitFor({ state: 'attached' });
 });
 
 test('the add list leaves out the worker and their relationships, filters by name and shows the first Category answer', async ({

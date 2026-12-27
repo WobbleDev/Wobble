@@ -1,13 +1,19 @@
 /** Zoom entry and the brief confirmation once Fit reaches its destination. */
 import { tick } from 'svelte';
 import { parseZoomPercent } from '../zoom-input.ts';
-import type { PanZoom } from './map-pan-zoom.svelte.ts';
+
+export type ToolbarZoomCamera = {
+	zoom: number;
+	framedZoom: number;
+	panX: number;
+	panY: number;
+	animating: boolean;
+	revision: number;
+	zoomToPercent: (percent: number) => void;
+};
 
 export type ToolbarZoomHost = {
-	panZoom: () => Pick<
-		PanZoom,
-		'zoom' | 'framedZoom' | 'panX' | 'panY' | 'animating' | 'revision' | 'zoomToPercent'
-	>;
+	panZoom: () => ToolbarZoomCamera;
 	hasScene: () => boolean;
 	onResetFrame: () => void;
 	input: () => Pick<HTMLInputElement, 'focus' | 'select'> | null;

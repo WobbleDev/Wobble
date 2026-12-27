@@ -1,9 +1,14 @@
 /** Pure row construction and sorting for the Mapping's table presentation. */
 import type { Language, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { noValueReading } from '#lib/shared/text/no-value-reading.ts';
-import { bucketLabel, groupValue, linkEndId } from './layout/graph-analysis.ts';
 import type { GroupingReading } from './grouping/grouping-types.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
+import {
+	bucketLabel,
+	groupValue,
+	linkEndId,
+	type WorkerGraphLink,
+	type WorkerGraphNode
+} from './engine/graph.ts';
 import { noAnswerWords } from './map-view-model.ts';
 
 export type MapTableRow = {

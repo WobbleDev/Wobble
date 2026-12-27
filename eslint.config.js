@@ -40,7 +40,8 @@ export default defineConfig(
 			'target/**',
 			'src-tauri/gen/**',
 			'src-tauri/icons/**',
-			'src/lib/paraglide/**'
+			'src/lib/paraglide/**',
+			'src/lib/features/mapping/solver/wasm/**'
 		]
 	},
 	js.configs.recommended,
@@ -188,7 +189,7 @@ export default defineConfig(
 	{
 		// Mapping's layout code runs without the page around it. This reads direct imports;
 		// `engine/boundary.spec.ts` follows the indirect ones.
-		files: ['src/lib/features/mapping/{engine,layout,composition,routing}/**/*.ts'],
+		files: ['src/lib/features/mapping/{engine,solver,renderer}/**/*.ts'],
 		ignores: ['**/*.spec.ts'],
 		rules: {
 			'no-restricted-imports': [

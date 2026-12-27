@@ -1,124 +1,129 @@
 <script lang="ts">
 	/**
-	 * The map's canvas: it asks the arrangement module where every Worker draws
-	 * under the current mode, glides the dots from where they were last drawn,
-	 * draws the grouping regions behind them, and renders each Worker as a dot
-	 * you can read, focus and drag.
+	 * Canvas 2D lab-parity map surface for Wobble.
+	 * Drives ArchivalMapRenderer with LabCamera, manages drawable insets,
+	 * theme-synced assessment colours, isolate framing, pointer/wheel/keyboard
+	 * gestures, an accessible DOM overlay, hover tooltips, and empty states.
 	 */
-	import { Chart as LayerChart, Layer } from 'layerchart';
-	import * as Chart from '#lib/components/ui/chart/index.ts';
+	import { onDestroy, untrack, type Snippet } from 'svelte';
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { getContext, onDestroy, untrack, type Snippet } from 'svelte';
-	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
-	import { createLayoutGate, expectedRootFontPx } from '../map-layout-gate.ts';
-	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
+	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import { m } from '#lib/paraglide/messages.js';
-
-	import {
-		freeCanvasBox,
-		freeCanvasInMap,
-		freeCanvasInsets as readFreeCanvasInsets
-	} from '../layout/graph-free-canvas.ts';
-	import { noAnswerWords } from '../map-view-model.ts';
-	import { createSceneEngine, sceneFrame, sceneText, type SceneInput } from '../engine/scene.ts';
-	import {
-		applyManual,
-		noManual,
-		shifted,
-		translateGroupRegions,
-		type ManualGeometry
-	} from '../layout/graph-manual.ts';
-	import { regionCounts } from '../map-reading.ts';
-	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
-	import { createMapCamera, type DossierBoxes } from './map-camera.svelte.ts';
-	import type { ScreenRect } from './dossier-pan.ts';
+	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
+	import { assessmentColorFor } from '#lib/shared/workers/assessment.ts';
 	import {
 		canonicalPairKey,
 		recentRelationship
 	} from '#lib/shared/workers/recent-relationship.svelte.ts';
+	import { MOTION_MS } from '#lib/shell/motion-tokens.ts';
+	import { reducedMotion as motionIsReduced } from '#lib/shell/motion.svelte.ts';
 	import type { WorkerGraphNode } from '../engine/graph.ts';
-	import type { MapViewModel } from '../map-view-model.ts';
-	import type { PanZoom } from './map-pan-zoom.svelte.ts';
+	import { answerDisplay } from '../engine/graph.ts';
 	import { interpretMapKey } from '../map-keyboard.ts';
-	import { drawnNodeRadius } from '../map-style.ts';
-	import { labelViewRegions, layoutReservedRects, regionKeysOf } from './map-drawing.ts';
-	import { createMapDrag } from './map-drag.svelte.ts';
-	import { createHoverIntent } from './map-hover-intent.svelte.ts';
-	import { createMapMotion } from './map-motion.svelte.ts';
-	import { createMapNames } from './map-names.svelte.ts';
-	import { createPublishedReport } from './map-canvas-published-report.svelte.ts';
-	import MapRegionsLayer from './map-regions-layer.svelte';
-	import MapTiesLayer from './map-ties-layer.svelte';
-	import MapDotsLayer from './map-dots-layer.svelte';
-	import MapNodeTooltip from './map-node-tooltip.svelte';
-	import MapEmptyState from './map-empty-state.svelte';
 	import type { MapEmptyKind } from '../map-scope.ts';
+	import { ArchivalMapRenderer } from '../renderer/archival-canvas.ts';
+	import { edgeKey } from '../renderer/geometry.ts';
+	import { getAssessmentColor } from '../renderer/palette.ts';
+	import type {
+		MapInsets,
+		MapRenderState,
+		RenderedLabels,
+		ThemeMode,
+		ViewportSize
+	} from '../renderer/types.ts';
+	import type { Assessment, LayoutScene, PositionedNode } from '../solver/types.ts';
+	import MapAccessibleOverlay from './map-accessible-overlay.svelte';
+	import MapEmptyState from './map-empty-state.svelte';
+	import { computeFreeAspect, type LabCamera, type MapBounds } from './map-camera.svelte.ts';
 
-	const engine = createSceneEngine();
+	const ISOLATE_BOUNDS_PAD = 56;
+	const FREE_ASPECT_DEBOUNCE_MS = 240;
+	const SETTLE_DELAY_MS = 90;
+	const TOOLTIP_OFFSET = 14;
+	const TOOLTIP_MARGIN = 12;
+	const TOOLTIP_MAX_WIDTH = 320;
+
+	const ASSESSMENT_TOKENS: Record<Assessment, string> = {
+		leader: '--assess-leader',
+		activist: '--assess-activist',
+		supporter: '--assess-supporter',
+		disengaged: '--assess-disengaged',
+		hostile: '--assess-hostile',
+		unassessed: '--assess-unassessed'
+	};
+
+	const ASSESSMENT_KEYS = Object.keys(ASSESSMENT_TOKENS) as Assessment[];
 
 	type Props = {
-		/** Active Worksite ID, used to scope transient relationship cues and first reveal. */
-		worksiteId?: string;
+		worksiteId: string;
+		scene: LayoutScene | undefined;
+		sceneKey: string;
+		solverStatus: 'idle' | 'solving' | 'ready' | 'error';
+		solverError: string | undefined;
+		solverWinner: number | undefined;
+		solveCount?: number;
+		primaryLabels: ReadonlyMap<string, string>;
+		secondaryLabels: ReadonlyMap<string, string>;
+		unconnectedLabel: string;
 		nodes: readonly WorkerGraphNode[];
 		attributes: readonly WorkerAttributeDefinition[];
-		groupingAttribute: WorkerAttributeDefinition | undefined;
-		subGroupingAttribute: WorkerAttributeDefinition | undefined;
-		viewModel: MapViewModel;
-		colorFor: (node: WorkerGraphNode) => string;
-		radiusFor: (node: WorkerGraphNode) => number;
 		formatValue: (value: string | string[] | undefined) => string;
-		chartConfig: Chart.ChartConfig;
-		panZoom: PanZoom;
-		/** The floating strip's measured height, from the toolbar. */
-		stripHeight: number;
+		camera: LabCamera;
+		selectedId: string;
+		hoveredId: string;
 		previewId: string;
-		/** The floating key's measured box (bottom-left corner), kept clear of region labels. */
+		isolated: boolean;
+		ghostedIds: ReadonlySet<string>;
+		hiddenIds: ReadonlySet<string>;
+		hiddenEdgeSet: ReadonlySet<string>;
+		highlightIds: ReadonlySet<string> | undefined;
+		searchMatchIds: ReadonlySet<string> | undefined;
+		stripHeight: number;
 		keySize?: { width: number; height: number };
-		/** The dot-size key, floating over the bottom-right corner. */
 		dotKeySize?: { width: number; height: number };
-		/** Whether the worker card is open, so its column leaves the free canvas. */
 		cardOpen: boolean;
-		/** The user-set gap between group bodies. */
-		groupGap: number;
-		/** Which empty state to show, when nobody is drawn. */
 		emptyKind: MapEmptyKind | undefined;
-		/** The Isolate focus's name, for the empty-Isolate state. */
 		isolateName: string | undefined;
 		onExitIsolate: () => void;
-		/** How many Workers the filters are hiding, for the empty state. */
 		hiddenCount: number;
-		/**
-		 * The toolbar and the rest of the canvas frame. The reset control asks the
-		 * canvas to recover the view, because the drawn geometry lives here.
-		 */
-		children?: Snippet<[{ resetFrame: () => void; reveal: (id: string) => void }]>;
-		/** The filter groups currently hiding workers, for the empty state. */
 		activeFilterLabels: readonly string[];
 		onClearFilters: () => void;
 		onSelect: (workerId: string) => void;
 		onHover: (workerId: string) => void;
+		onFreeAspectChange: (aspect: number) => void;
 		onReady: () => void;
+		children?: Snippet<[{ resetFrame: () => void; reveal: (id: string) => void }]>;
 	};
 
 	let {
-		worksiteId = '',
+		worksiteId,
+		scene,
+		sceneKey,
+		solverStatus,
+		solverError,
+		solverWinner,
+		solveCount = 0,
+		primaryLabels,
+		secondaryLabels,
+		unconnectedLabel,
 		nodes,
 		attributes,
-		groupingAttribute,
-		subGroupingAttribute,
-		viewModel,
-		colorFor,
-		radiusFor: baseRadiusFor,
 		formatValue,
-		chartConfig,
-		panZoom,
-		stripHeight,
+		camera,
+		selectedId,
+		hoveredId,
 		previewId,
-		cardOpen,
+		isolated,
+		ghostedIds,
+		hiddenIds,
+		hiddenEdgeSet,
+		highlightIds,
+		searchMatchIds,
+		stripHeight,
 		keySize,
 		dotKeySize,
-		groupGap,
+		cardOpen,
 		emptyKind,
 		isolateName,
 		onExitIsolate,
@@ -127,711 +132,489 @@
 		onClearFilters,
 		onSelect,
 		onHover,
+		onFreeAspectChange,
 		onReady,
 		children
 	}: Props = $props();
 
-	function currentIsolateReturnKey(): string {
-		return [
-			worksiteId,
-			viewModel.effectiveLayout,
-			groupingAttribute?.id ?? '',
-			subGroupingAttribute?.id ?? '',
-			viewModel.layoutNodes
-				.map((node) => node.id)
-				.sort()
-				.join(','),
-			settled.revision
-		].join('|');
-	}
-
-	/** Where the camera stands: framing, resize, Isolate and back, Reset, and the dossier nudge. */
-	const camera = createMapCamera({
-		panZoom: () => panZoom,
-		reducedMotion: () => reducedMotion,
-		size: () => ({ width, height }),
-		freeCanvas: () => freeCanvas,
-		layoutCanvas: () => layoutCanvas,
-		layoutKey: () => layoutKey,
-		fitKey: () => fitKey,
-		returnKey: currentIsolateReturnKey,
-		manualRevision: () => manualRevision,
-		measured: () => firstMeasured,
-		isolated: () => viewModel.isolated,
-		grouped: () => groupingAttribute !== undefined,
-		composed: () => hasPacket,
-		composedCap: () => groupedFitCap,
-		frame: () => settledFrame,
-		wholeFrame: () =>
-			sceneFrame({
-				arrangement: settled,
-				composed: scene.composed,
-				grouped: groupingAttribute !== undefined,
-				visibleNodes: viewModel.layoutNodes,
-				radiusFor: baseRadiusFor
-			}),
-		dots: () =>
-			viewModel.visibleNodes.flatMap((node) => {
-				const point = settled.positions.get(node.id);
-				return point ? [{ ...point, radius: baseRadiusFor(node) }] : [];
-			}),
-		landed: () => motion.landed,
-		restingNameBoxes: (zoom, frame) => names.restingBoxes(zoom, frame),
-		namesClipped: () => names.clipped(),
-		onReframe: () => motion.finishReveal(),
-		onFramed: () => motion.framed(),
-		onFirstFrame: () => motion.startReveal(),
-		selectedId: () => viewModel.selectedId,
-		sceneReady: () => sceneReady,
-		isolateMoving: () => motion.isolating,
-		docked: () => floatingChrome.current && surfaceElement !== undefined,
-		dossierBoxes
-	});
-
-	/** How the drawing moves: the first reveal, the landing glide, and Isolate's fades. */
-	const motion = createMapMotion({
-		panZoom: () => panZoom,
-		reducedMotion: () => reducedMotion,
-		worksiteId: () => worksiteId,
-		viewModel: () => viewModel,
-		revision: () => settled.revision,
-		positions: () => settled.positions,
-		radiusFor: (node) => radiusFor(node),
-		colorFor: (node) => colorFor(node),
-		regionKeys: (among, ids) => regionKeysOf(among, ids, groupingAttribute, subGroupingAttribute),
-		names: () => names.lastNames,
-		nextNames: () => names.nextNames,
-		fittingNames: () => camera.fittingNames,
-		onIsolateMove: camera.clearIsolateTarget,
-		onReady: () => names.freezeThen(onReady)
-	});
-
-	/** Which names show, how large they measure and where they sit. */
-	const names = createMapNames({
-		panZoom: () => panZoom,
-		surfaceElement: () => surfaceElement,
-		size: () => surface,
-		chrome: () => chrome,
-		floating: () => floatingChrome.current,
-		keySize: () => keySize,
-		dotKeySize: () => dotKeySize,
-		viewModel: () => viewModel,
-		grouped: () => groupingAttribute !== undefined,
-		textStrings: () => textStrings,
-		measured: () => firstMeasured,
-		settled: () => settled,
-		hasPacket: () => hasPacket,
-		composed: () => composed,
-		routes: () => routes,
-		packetScale: () => packet?.scale,
-		atReference: () => atReference,
-		regions: () => regions,
-		counts: () => counts,
-		visibleIds: () => visibleIds,
-		fitKey: () => fitKey,
-		groupShift: () => manual.groupShift,
-		drawn: () => motion.drawn,
-		landed: () => motion.landed,
-		isolating: () => motion.isolating,
-		nodes: () => motion.nodes,
-		nameDuringMove: (id) => motion.nameDuringMove(id),
-		radiusFor: (node) => radiusFor(node),
-		baseRadiusFor: (node) => baseRadiusFor(node),
-		fittingNames: () => camera.fittingNames,
-		wholeMapZoom: () => camera.wholeMapZoom,
-		nameAnchor: () => camera.nameAnchor,
-		isolateTarget: () => camera.isolateTarget
-	});
-
-	/** 7.17: active transient relationship cue pair keys (pairKey -> active). */
-	let activeCueKeys = $state<ReadonlySet<string>>(new Set());
-	const cueTimers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
-
-	/** An explicit search centres the match in the space beside its dossier.
-	 * Selection alone leaves a hand-positioned camera alone. */
-	function reveal(id: string) {
-		const point = motion.drawn.get(id);
-		if (!point || viewModel.isolated || !sceneReady) return;
-		if (!camera.goTo(point)) return;
-		const ring = surfaceElement?.querySelector(
-			`[data-node-id="${CSS.escape(id)}"] [data-focus-ring]`
-		);
-		ring?.animate(
-			[{ strokeWidth: '2.5px' }, { strokeWidth: '5px', offset: 0.68 }, { strokeWidth: '2.5px' }],
-			{ duration: MOTION_MS.travel, easing: 'ease-in-out' }
-		);
-	}
-
-	let width = $state(720);
-	let height = $state(520);
-
-	const visibleIds = $derived(new Set(viewModel.visibleNodes.map((node) => node.id)));
-
-	// The free canvas: the space the floating control strip, bottom bar and open
-	// worker card leave the drawing (panels never reflow it). The camera reads its insets, so a
-	// fit keeps the map clear of the chrome an organizer is reading. Below `lg` the
-	// chrome is in-flow and covers nothing.
+	const renderer = new ArchivalMapRenderer();
 	const floatingChrome = new MediaQuery('min-width: 1024px');
-	const surface = $derived({ width, height });
-	// Grouped compositions already reserve the two key rectangles. On a Free
-	// map even an unlabelled dot needs to clear the taller key. The camera's
-	// framing padding covers the 12px gutter just as it does above the strip.
-	const barHeight = $derived(
-		groupingAttribute ? 0 : Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0)
-	);
-	const chrome = $derived(
-		readFreeCanvasInsets({ floating: floatingChrome.current, stripHeight, barHeight, cardOpen })
-	);
-	const freeCanvas = $derived(freeCanvasBox(surface, chrome));
-
-	$effect(() => {
-		camera.applyInsets();
-	});
-
-	// The effects stay here, in this order; the camera reads what it needs through its host.
-	$effect(() => camera.followSize());
-	$effect(() => camera.follow());
-
-	/** How many Workers every drawn region holds, keyed the way the layout keys them. */
-	const counts = $derived(
-		regionCounts(viewModel.visibleNodes, groupingAttribute, subGroupingAttribute)
-	);
-
-	/*
-	 * The arrangement reads a layout canvas, not the live size: captured from the
-	 * settled canvas when the map is laid out and again only on a re-layout
-	 * (data, filter, Grouping, Sub-grouping or layout mode). A resize never
-	 * re-solves; the camera refits the same arrangement instead.
-	 */
-	/** The first measurement is part of the first layout; later sizes are resizes. */
-	let firstMeasured = $state(false);
-	$effect(() => {
-		if (firstMeasured || !surfaceElement || width <= 0 || height <= 0) return;
-		// Floating chrome reports its height after mount; the first layout waits for it.
-		if (floatingChrome.current && (stripHeight <= 0 || !keySize?.width || !dotKeySize?.width))
-			return;
-		let cancelled = false;
-		let frame = 0;
-		const gate = createLayoutGate();
-		const sample = () => {
-			if (cancelled || firstMeasured) return;
-			const ready = gate.step({
-				appearanceApplied: appearanceApplied(),
-				size: surfaceElement
-					? `${surfaceElement.clientWidth}x${surfaceElement.clientHeight}|${stripHeight}|${keySize?.width}x${keySize?.height}|${dotKeySize?.width}x${dotKeySize?.height}`
-					: ''
-			});
-			if (!ready) {
-				frame = requestAnimationFrame(sample);
-				return;
-			}
-			layoutCanvas = {
-				key: layoutCanvas.key,
-				width,
-				height,
-				free: layoutFree(),
-				reserved: layoutReserved()
-			};
-			names.takeText();
-			firstMeasured = true;
-		};
-		// The first layout takes the fonts it can have, never waiting indefinitely; the chrome
-		// sizes then settle under the gate before the capture.
-		const fonts = names.fontsForFirstLayout();
-		void fonts.then(() => {
-			if (!cancelled) frame = requestAnimationFrame(sample);
-		});
-		// Upgrade path: if the first layout used estimated text because fonts missed the
-		// window above, re-take once they arrive so composition runs on measured widths.
-		// The scene reads the snapshot, so it re-runs from the new revision.
-		if (typeof document !== 'undefined' && document.fonts) {
-			void document.fonts.ready.then(() => {
-				if (!cancelled) names.retakeEstimate();
-			});
-		}
-		return () => {
-			cancelled = true;
-			cancelAnimationFrame(frame);
-		};
-	});
-
-	const settingsContext = getContext<AppSettingsContext | undefined>(appSettingsContextKey);
-	/**
-	 * Whether the root's computed font size is the saved density's: the cached first paint can
-	 * differ from it, and the stylesheet can apply a frame after the attribute.
-	 */
-	function appearanceApplied() {
-		if (!settingsContext || typeof document === 'undefined') return true;
-		const computed = getComputedStyle(document.documentElement);
-		const textScale = Number(computed.getPropertyValue('--text-scale')) || 1;
-		const expected = expectedRootFontPx(settingsContext.density, textScale);
-		return Math.abs(parseFloat(computed.fontSize) - expected) < 0.01;
-	}
-
-	/** The floating keys, in pixels from the free canvas's top-left: text steps around them. */
-	function layoutReserved() {
-		return layoutReservedRects({
-			floating: floatingChrome.current,
-			free: layoutFree(),
-			keySize,
-			dotKeySize
-		});
-	}
-
-	/** The free canvas as laid out: persistent chrome excluded, the worker card closed. */
-	function layoutFree() {
-		const box = freeCanvasBox(
-			{ width, height },
-			readFreeCanvasInsets({
-				floating: floatingChrome.current,
-				stripHeight,
-				// Only the camera moves to clear the keys. Reuse the same layout
-				// coordinates when a key wraps or a Worker card opens.
-				barHeight: 0,
-				cardOpen: false
-			})
-		);
-		return { width: box.width, height: box.height };
-	}
-
-	/**
-	 * The strings the composition reserves room for: the names that stand at rest
-	 * and the group headings with their counts. Selection, hover and search are
-	 * not in it.
-	 */
-	const sceneData = $derived({
-		mode: viewModel.effectiveLayout,
-		nodes: viewModel.layoutNodes,
-		links: viewModel.layoutLinks,
-		groupingAttribute,
-		subGroupingAttribute,
-		noAnswer: noAnswerWords,
-		restingNameIds: viewModel.restingLabelIds
-	});
-	const textStrings = $derived(sceneText(sceneData));
-
-	$effect(() => names.followText());
-
-	/**
-	 * Which map a resting snapshot belongs to. A different layout, grouping or set of
-	 * visible Workers is a different map, and must start from the seed again.
-	 */
-	const restingKey = $derived(
-		[
-			viewModel.effectiveLayout,
-			groupingAttribute?.id ?? '',
-			viewModel.layoutNodes
-				.map((node) => node.id)
-				.sort()
-				.join(',')
-		].join('|')
-	);
-	/** Which layout the layout canvas belongs to: a re-layout trigger captures it afresh. */
-	const layoutKey = $derived(`${restingKey}|${subGroupingAttribute?.id ?? ''}`);
-	let layoutCanvas = $state({
-		key: '',
-		width: untrack(() => width),
-		height: untrack(() => height),
-		free: { width: 0, height: 0 },
-		reserved: [] as { x: number; y: number; width: number; height: number }[]
-	});
-	$effect.pre(() => {
-		const key = layoutKey;
-		untrack(() => {
-			if (layoutCanvas.key === key) return;
-			layoutCanvas = { key, width, height, free: layoutFree(), reserved: layoutReserved() };
-			if (firstMeasured) names.takeText();
-			// The bound chrome sizes follow this layout's content a frame or two later.
-			if (firstMeasured && typeof requestAnimationFrame !== 'undefined') {
-				requestAnimationFrame(() =>
-					requestAnimationFrame(() => {
-						if (layoutCanvas.key !== key) return;
-						layoutCanvas = {
-							key,
-							width,
-							height,
-							free: layoutFree(),
-							reserved: layoutReserved()
-						};
-					})
-				);
-			}
-		});
-	});
-	/**
-	 * What the organizer has moved, for the layout it belongs to: pure translations over the
-	 * automatic arrangement. A re-layout trigger (data, filters, Grouping, hierarchy) drops it.
-	 */
-	let committed = $state.raw<{ key: string; manual: ManualGeometry } | undefined>(undefined);
-	/** Counts kept manual moves, so a test can wait for the one it made. */
-	let manualRevision = $state(0);
-
-	function commitManual(change: (manual: ManualGeometry) => ManualGeometry) {
-		const base = committed?.key === sceneKey ? committed.manual : noManual;
-		committed = { key: sceneKey, manual: change(base) };
-		manualRevision += 1;
-	}
-
-	/** Space held: any press pans, over hulls and dots too. */
-	let spaceHeld = $state(false);
-
-	/** Group and Worker drags, and the clicks a drag must not turn into. */
-	const drag = createMapDrag({
-		isolated: () => viewModel.isolated,
-		grouped: () => groupingAttribute !== undefined,
-		spaceHeld: () => spaceHeld,
-		settled: () => settled,
-		panZoom: () => panZoom,
-		commitWorker: (id, delta) =>
-			commitManual((manual) => ({
-				...manual,
-				workerShift: shifted(manual.workerShift, id, delta)
-			})),
-		commitGroup: (key, delta) =>
-			commitManual((manual) => ({
-				...manual,
-				groupShift: shifted(manual.groupShift, key, delta)
-			}))
-	});
-
-	/** The manual geometry now drawn: what is kept, plus the move under the pointer. */
-	const manual: ManualGeometry = $derived.by(() => {
-		const kept = committed?.key === sceneKey ? committed.manual : noManual;
-		const group = drag.draggedGroup;
-		const worker = drag.draggedWorker;
-		if (!group && !worker) return kept;
-		return {
-			groupShift: group ? shifted(kept.groupShift, group.key, group.delta) : kept.groupShift,
-			workerShift: worker ? shifted(kept.workerShift, worker.id, worker.delta) : kept.workerShift
-		};
-	});
-
-	/** The automatic drawing, before the camera and any manual move. */
-	const scene = $derived(
-		engine.prepare({
-			...sceneData,
-			gap: groupGap,
-			canvas: { width: layoutCanvas.width, height: layoutCanvas.height },
-			free: layoutCanvas.free,
-			reserved: layoutCanvas.reserved,
-			text: names.text
-		} satisfies SceneInput)
-	);
-	const automatic = $derived(scene.arrangement);
-	const sceneKey = $derived(scene.revision);
-	// A re-layout trigger (data, filters, Grouping, hierarchy, layout mode) starts from the
-	// automatic arrangement again: coming back to an earlier layout does not restore old moves.
-	$effect.pre(() => {
-		const key = sceneKey;
-		untrack(() => {
-			if (committed && committed.key !== key) committed = undefined;
-		});
-	});
-
-	/** Everything that asks for a new framing: the visible set, Isolate's focus and the layout. */
-	const fitKey = $derived(
-		[...visibleIds].sort().join('|') +
-			(viewModel.isolated ? `#${viewModel.selectedId}` : '') +
-			`@${sceneKey}|${layoutKey}|${layoutCanvas.free.width}x${layoutCanvas.free.height}|${JSON.stringify(layoutCanvas.reserved)}`
-	);
-
-	const settled = $derived(
-		applyManual(automatic, manual, viewModel.layoutNodes, groupingAttribute, subGroupingAttribute)
-	);
-
-	/**
-	 * Each Worker's dot radius in map units, counter-scaled past whole-map zoom so
-	 * dots stay proportional during Isolate and manual zoom-ins.
-	 */
-	const radiusFor = (node: WorkerGraphNode) =>
-		drawnNodeRadius(baseRadiusFor(node), panZoom.zoom, camera.wholeMapZoom);
-
-	/**
-	 * What the settled composition published, valid only while the dots rest on it
-	 * and no Isolate fit is drawn. During a glide, a drag or Isolate the direct ties
-	 * between the dots draw instead.
-	 */
-	const published = $derived(motion.landed && !viewModel.isolated ? settled : undefined);
-	/** Even if routing kept the original positions, use the measured headings
-	 * and the matching frame. Only an exhausted solve lacks that geometry. */
-	const hasPacket = $derived(scene.composed !== 'none');
-	const composed = $derived(scene.composed === 'full');
-	// A heading can move inwards on the last placement pass. Fitting its
-	// smaller box a second time would zoom past the measured drawing and
-	// discard the very placements that let it fit. A resize has its own fit.
-	const groupedFitCap = $derived(
-		composed && width === layoutCanvas.width && height === layoutCanvas.height
-			? settled.composition?.scale
-			: undefined
-	);
-	const routes = $derived(published?.routes);
-	const packet = $derived(published?.composition);
-	/** At the packet's own fit its reference names and headings are the drawing. */
-	const atReference = $derived(
-		packet !== undefined && Math.abs(panZoom.zoom / packet.scale - 1) < 0.02
-	);
-
-	$effect(() => names.followScene());
-
-	/** 7.17: consume pending local relationship cues once a matching scene renders the edge. */
-	$effect(() => {
-		if (!worksiteId || !motion.landed || motion.links.length === 0) return;
-		const visibleEdgeKeys = new Set(
-			motion.links.map((link) => canonicalPairKey(link.source, link.target))
-		);
-		const consumed = recentRelationship.consumeVisible(worksiteId, visibleEdgeKeys);
-		if (consumed.length === 0) return;
-		const duration = reducedMotion ? 1200 : MOTION_MS.travel;
-		const next = new SvelteSet(activeCueKeys);
-		for (const pairKey of consumed) {
-			next.add(pairKey);
-			const existing = cueTimers.get(pairKey);
-			if (existing !== undefined) clearTimeout(existing);
-			const timer = setTimeout(() => {
-				cueTimers.delete(pairKey);
-				const updated = new SvelteSet(activeCueKeys);
-				updated.delete(pairKey);
-				activeCueKeys = updated;
-			}, duration);
-			cueTimers.set(pairKey, timer);
-		}
-		activeCueKeys = next;
-	});
-
-	/** The selected dot, its name and what docks over the canvas, in screen pixels. */
-	function dossierBoxes(id: string): DossierBoxes | undefined {
-		if (!surfaceElement || !floatingChrome.current) return undefined;
-		const nodeGroup = surfaceElement.querySelector<SVGGElement>(
-			`[data-node-id="${CSS.escape(id)}"]`
-		);
-		const dotEl = nodeGroup?.querySelector<SVGCircleElement>(
-			'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
-		);
-		if (!dotEl) return undefined;
-		const toScreen = (r: DOMRect): ScreenRect => ({
-			left: r.left,
-			top: r.top,
-			right: r.right,
-			bottom: r.bottom
-		});
-		const labelEl = surfaceElement.querySelector<SVGTextElement>(
-			`text[data-node-label="${CSS.escape(id)}"]`
-		);
-		const canvas = toScreen(surfaceElement.getBoundingClientRect());
-		// Final docked dossier bounds (w-80 = 320px, right-3 = 12px), never animated intermediate bounds.
-		const obstacles: ScreenRect[] = [
-			{
-				left: canvas.right - 12 - 320,
-				top: canvas.top + stripHeight,
-				right: canvas.right - 12,
-				bottom: canvas.bottom - Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0) - 24
-			}
-		];
-		if (stripHeight > 0) {
-			obstacles.push({
-				left: canvas.left,
-				top: canvas.top,
-				right: canvas.right,
-				bottom: canvas.top + stripHeight
-			});
-		}
-		for (const selector of [
-			'[data-testid="mapping-bottom-bar"]',
-			'[data-testid="mapping-dot-key"]'
-		]) {
-			const el = surfaceElement
-				.closest('[data-testid="relationship-map-canvas"]')
-				?.querySelector(selector);
-			if (el) obstacles.push(toScreen(el.getBoundingClientRect()));
-		}
-		return {
-			dot: toScreen(dotEl.getBoundingClientRect()),
-			name: labelEl ? toScreen(labelEl.getBoundingClientRect()) : undefined,
-			canvas,
-			obstacles
-		};
-	}
-	$effect(() => camera.followSelection());
-
-	/**
-	 * The drawing is complete for the scene on screen: arranged, framed, landed and its
-	 * standing names frozen at that framing. A test waits for this, not for two equal samples.
-	 */
-	const sceneReady = $derived(
-		names.frozen?.fit === fitKey &&
-			camera.framedKey === fitKey &&
-			motion.landed &&
-			!camera.fittingNames &&
-			!panZoom.animating &&
-			!panZoom.isPanning &&
-			!drag.draggedGroup &&
-			!drag.draggedWorker &&
-			!names.error
-	);
-
 	const reducedMotion = $derived(motionIsReduced());
 
-	// Runs before the drawing updates, so the dots Isolate removes are still in it when it does.
-	$effect.pre(() => motion.followScene());
-	// After the drawing, so the next change of view finds what this one showed.
-	$effect(() => motion.noteDrawing(names.placements));
-	$effect(() => motion.followGlide());
-	$effect(() => motion.land());
-
-	onDestroy(() => {
-		names.stop();
-		motion.stop();
-		for (const timer of cueTimers.values()) clearTimeout(timer);
-		cueTimers.clear();
-	});
-
-	/** The resting arrangement's extent in map coordinates, which the framing travels to. */
-	const settledFrame = $derived(
-		sceneFrame({
-			arrangement: settled,
-			composed: scene.composed,
-			grouped: groupingAttribute !== undefined,
-			visibleNodes: viewModel.visibleNodes,
-			radiusFor: baseRadiusFor
-		})
-	);
-
-	/**
-	 * One region per group, each holding the regions of its sub-groups.
-	 *
-	 * Regions wrap the drawn positions, so they follow the eased dots per frame
-	 * instead of leading or trailing them.
-	 */
-	const regions = $derived.by(() => {
-		const frozen = names.frozen;
-		if (frozen) {
-			return translateGroupRegions(frozen.regions, frozen.groupShift, manual.groupShift);
-		}
-		if (motion.isolating) {
-			const wholeMap = viewModel.isolated ? undefined : names.wholeMap;
-			if (wholeMap) {
-				return translateGroupRegions(wholeMap.regions, wholeMap.groupShift, manual.groupShift);
-			}
-			const cam =
-				camera.isolateTarget ??
-				untrack(() => ({ zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY }));
-			const targetWholeZoom = viewModel.isolated ? camera.wholeMapZoom : cam.zoom;
-			return labelViewRegions({
-				arranger: engine.arrange,
-				arrangement: scene.request,
-				drawn: motion.drawn,
-				visibleNodes: viewModel.visibleNodes,
-				radiusFor: (node) => drawnNodeRadius(baseRadiusFor(node), cam.zoom, targetWholeZoom),
-				isolated: viewModel.isolated,
-				ghostedIds: viewModel.ghostedIds,
-				composed,
-				textSnapshot: names.text,
-				reference: atReference ? packet?.headings : undefined,
-				camera: cam,
-				free: freeCanvasInMap(surface, chrome),
-				surface,
-				floating: floatingChrome.current,
-				keySize,
-				dotKeySize
-			});
-		}
-		return labelViewRegions({
-			arranger: engine.arrange,
-			arrangement: scene.request,
-			drawn: motion.drawn,
-			visibleNodes: viewModel.visibleNodes,
-			radiusFor,
-			isolated: viewModel.isolated,
-			ghostedIds: viewModel.ghostedIds,
-			composed,
-			textSnapshot: names.text,
-			reference: atReference ? packet?.headings : undefined,
-			camera: { zoom: panZoom.zoom, panX: panZoom.panX, panY: panZoom.panY },
-			free: freeCanvasInMap(surface, chrome),
-			surface,
-			floating: floatingChrome.current,
-			keySize,
-			dotKeySize
-		});
-	});
-
-	const publishedReport = createPublishedReport({
-		ready: () => sceneReady && atReference,
-		textVersion: () => settled.composition?.textSource,
-		packetConflicts: () => settled.composition?.conflicts,
-		source: () => ({
-			visibleNodes: viewModel.visibleNodes,
-			visibleLinks: viewModel.visibleLinks,
-			positions: motion.drawn,
-			routes: packet?.routes,
-			radiusFor,
-			placements: names.placements,
-			regions,
-			textSnapshot: names.text,
-			zoom: panZoom.zoom,
-			groupingAttribute,
-			subGroupingAttribute
-		})
-	});
-
-	// Diagnostics describe the initial automatic packet. Re-evaluating collisions here
-	// would run expensive test-only work on every zoom, pan and manual move.
-
-	const spotlightRegionKeys = $derived(
-		regionKeysOf(nodes, viewModel.spotlightIds, groupingAttribute, subGroupingAttribute)
-	);
-
-	/**
-	 * The regions holding a drawn Worker that a complete Highlight query selects.
-	 * Empty when there is no complete query.
-	 */
-	const highlightRegionKeys = $derived(
-		regionKeysOf(nodes, viewModel.highlightIds, groupingAttribute, subGroupingAttribute)
-	);
-
-	/** A region is full when the spotlight and, if there is one, the Highlight both keep it lit. */
-	function regionOpacity(key: string): number {
-		const spotlightLit = viewModel.spotlightIds.size === 0 || spotlightRegionKeys.has(key);
-		const base =
-			viewModel.highlightIds === undefined
-				? spotlightLit
-					? 1
-					: 0.5
-				: spotlightLit && highlightRegionKeys.has(key)
-					? 1
-					: 0.5;
-		return base * motion.regionOpacity(key);
-	}
-
-	/**
-	 * The interaction surface itself, focused by keyboard readers and by the
-	 * focus fallback below.
-	 */
 	let surfaceElement = $state<HTMLDivElement>();
-	const hover = createHoverIntent({
-		isPanning: () => panZoom.isPanning,
-		selectedId: () => viewModel.selectedId,
-		onHover: (workerId) => onHover(workerId)
-	});
+	let canvasElement = $state<HTMLCanvasElement>();
+	let viewport = $state<ViewportSize>({ cssWidth: 0, cssHeight: 0, dpr: 1 });
+	let focusedId = $state('');
+	let isSettling = $state(false);
+	let sceneReady = $state(false);
+	let theme = $state<ThemeMode>('light');
+	let renderedLabels = $state<RenderedLabels>({ workers: [], hulls: [] });
+	const activeCueKeys = new SvelteSet<string>();
+	const cueTimers = new SvelteMap<string, ReturnType<typeof setTimeout>>();
 
-	onDestroy(hover.cancel);
+	let rafHandle: number | undefined;
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+	let aspectTimer: ReturnType<typeof setTimeout> | undefined;
+	let didReportInitialAspect = false;
+	let lastReportedAspect: number | undefined;
+	let lastAspectWindowSize: { width: number; height: number } | undefined;
+	let didNotifyReady = false;
+	let lastAppliedInsets: MapInsets | undefined;
 
-	/** Whether the focus now sitting on the map sits on a Worker's node. */
+	let hasSceneLoaded = false;
+	let lastSceneRef: LayoutScene | undefined;
+	let lastWorksiteId = '';
+	let lastModeKey = '';
+	let wasIsolated = false;
+	let pendingFit = false;
 	let focusOnNode = false;
 
-	/** The map's own keys while a Worker has focus: Enter or Space reads it, Escape clears. */
-	function keyNode(event: KeyboardEvent, node: WorkerGraphNode) {
-		if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			onSelect(node.id);
-		} else if (event.key === 'Escape') {
-			// Clearing may take this very node off the map — leaving isolation
-			// reframes everything — so focus follows the node only if it is still
-			// drawn.
-			const element = event.currentTarget;
+	const insets = $derived.by((): MapInsets => {
+		if (!floatingChrome.current) {
+			return { top: 0, bottom: 0, left: 0, right: 0 };
+		}
+		const maxKeyHeight = Math.max(keySize?.height ?? 0, dotKeySize?.height ?? 0);
+		return {
+			top: stripHeight > 0 ? stripHeight + 12 : 0,
+			bottom: maxKeyHeight > 0 ? maxKeyHeight + 20 : 0,
+			left: 0,
+			right: 0
+		};
+	});
+
+	const revealInsets = $derived<MapInsets>({
+		...insets,
+		right: floatingChrome.current && cardOpen ? 360 : 0
+	});
+
+	function computeActiveBounds(
+		currentScene: LayoutScene | undefined,
+		isIsolated: boolean,
+		hidden: ReadonlySet<string>
+	): MapBounds | undefined {
+		if (!currentScene) return undefined;
+		if (!isIsolated) return currentScene.bounds;
+
+		let minX = Number.POSITIVE_INFINITY;
+		let minY = Number.POSITIVE_INFINITY;
+		let maxX = Number.NEGATIVE_INFINITY;
+		let maxY = Number.NEGATIVE_INFINITY;
+		let found = false;
+
+		for (const node of currentScene.nodes) {
+			if (hidden.has(node.id)) continue;
+			if (node.x < minX) minX = node.x;
+			if (node.y < minY) minY = node.y;
+			if (node.x > maxX) maxX = node.x;
+			if (node.y > maxY) maxY = node.y;
+			found = true;
+		}
+
+		if (!found) return currentScene.bounds;
+		return [
+			minX - ISOLATE_BOUNDS_PAD,
+			minY - ISOLATE_BOUNDS_PAD,
+			maxX + ISOLATE_BOUNDS_PAD,
+			maxY + ISOLATE_BOUNDS_PAD
+		];
+	}
+
+	const activeBounds = $derived(computeActiveBounds(scene, isolated, hiddenIds));
+
+	const isolateReturnKey = $derived(
+		[worksiteId, scene?.config.grouping_keys.join(',') ?? '', sceneKey].join('|')
+	);
+
+	const workerById = $derived(new Map(nodes.map((node) => [node.id, node])));
+
+	const positionedById = $derived(new Map((scene?.nodes ?? []).map((node) => [node.id, node])));
+
+	function readDocumentTheme(): ThemeMode {
+		if (typeof document === 'undefined') return 'light';
+		return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+	}
+
+	function resolveAssessmentPalette(themeMode: ThemeMode): Record<Assessment, string> {
+		const computed =
+			typeof document !== 'undefined' && typeof getComputedStyle === 'function'
+				? getComputedStyle(document.documentElement)
+				: undefined;
+		const palette = {} as Record<Assessment, string>;
+		for (const key of ASSESSMENT_KEYS) {
+			const tokenValue = computed?.getPropertyValue(ASSESSMENT_TOKENS[key]).trim();
+			palette[key] = tokenValue || getAssessmentColor(key, themeMode);
+		}
+		return palette;
+	}
+
+	const colorForAssessment = $derived.by((): ((assessment: Assessment) => string) => {
+		const palette = resolveAssessmentPalette(theme);
+		return (assessment: Assessment) => palette[assessment] ?? getAssessmentColor(assessment, theme);
+	});
+
+	const activeHoveredId = $derived(previewId || hoveredId || null);
+
+	const cuedEdgeKeys = $derived.by((): ReadonlySet<string> | undefined => {
+		if (activeCueKeys.size === 0) return undefined;
+		return new Set(
+			[...activeCueKeys].flatMap((pairKey) => {
+				const [a, b] = pairKey.split('\u0000');
+				return a && b ? [edgeKey(a, b)] : [];
+			})
+		);
+	});
+
+	const renderState = $derived<MapRenderState>({
+		theme,
+		hoveredNodeId: activeHoveredId,
+		selectedNodeId: selectedId || null,
+		isolatedNodeId: isolated && selectedId ? selectedId : null,
+		ghostedNodeIds: ghostedIds,
+		hiddenNodeIds: hiddenIds,
+		hiddenEdgeSet,
+		cuedEdgeKeys,
+		highlightedNodeIds: highlightIds ?? null,
+		searchMatchIds: searchMatchIds ?? null,
+		focusedNodeId: focusedId || null,
+		primaryLabels,
+		secondaryLabels,
+		unconnectedLabel,
+		colorForAssessment,
+		insets
+	});
+
+	const fadedIds = $derived.by((): ReadonlySet<string> => {
+		if (isolated) return ghostedIds;
+		if (!scene) return ghostedIds;
+		if (searchMatchIds) {
+			return new Set(
+				scene.nodes
+					.filter((node) => !hiddenIds.has(node.id) && !searchMatchIds.has(node.id))
+					.map((node) => node.id)
+			);
+		}
+		if (highlightIds) {
+			return new Set(
+				scene.nodes
+					.filter((node) => !hiddenIds.has(node.id) && !highlightIds.has(node.id))
+					.map((node) => node.id)
+			);
+		}
+		return ghostedIds;
+	});
+
+	const hoveredPositioned = $derived.by((): PositionedNode | undefined => {
+		if (!activeHoveredId || emptyKind !== undefined) return undefined;
+		if (hiddenIds.has(activeHoveredId) || activeHoveredId === selectedId) return undefined;
+		return positionedById.get(activeHoveredId);
+	});
+
+	const tooltipWorker = $derived(
+		hoveredPositioned ? workerById.get(hoveredPositioned.id) : undefined
+	);
+
+	const tooltipPosition = $derived.by((): { left: number; top: number } | undefined => {
+		if (!hoveredPositioned || !tooltipWorker || camera.isPanning || viewport.cssWidth <= 1) {
+			return undefined;
+		}
+		const [sx, sy] = renderer.worldToScreen(
+			hoveredPositioned.x,
+			hoveredPositioned.y,
+			viewport,
+			camera.camera
+		);
+		const maxLeft = Math.max(
+			TOOLTIP_MARGIN,
+			viewport.cssWidth - Math.min(TOOLTIP_MAX_WIDTH, viewport.cssWidth * 0.6) - TOOLTIP_MARGIN
+		);
+		const left = Math.min(maxLeft, Math.max(TOOLTIP_MARGIN, sx + TOOLTIP_OFFSET));
+		const top = Math.min(
+			Math.max(TOOLTIP_MARGIN, viewport.cssHeight - 160),
+			Math.max(TOOLTIP_MARGIN, sy + TOOLTIP_OFFSET)
+		);
+		return { left, top };
+	});
+
+	const sceneError = $derived(solverError || (solverStatus === 'error' ? 'error' : undefined));
+
+	function clearSettleTimer(): void {
+		if (settleTimer !== undefined) {
+			clearTimeout(settleTimer);
+			settleTimer = undefined;
+		}
+	}
+
+	function clearAspectTimer(): void {
+		if (aspectTimer !== undefined) {
+			clearTimeout(aspectTimer);
+			aspectTimer = undefined;
+		}
+	}
+
+	function reportFreeAspect(
+		nextViewport: ViewportSize,
+		nextInsets: MapInsets,
+		immediate: boolean
+	): void {
+		if (nextViewport.cssWidth <= 1 || nextViewport.cssHeight <= 1) return;
+		const isFree = !scene || scene.config.grouping_keys.length === 0;
+		if (!isFree) return;
+		if (!immediate && !camera.isFitted && scene) return;
+		// Opening or closing the in-flow worker dossier below lg resizes the surface
+		// without changing the map's real viewport; never re-solve Free for selection.
+		if (!immediate && cardOpen) return;
+		if (
+			!immediate &&
+			typeof window !== 'undefined' &&
+			lastAspectWindowSize &&
+			window.innerWidth === lastAspectWindowSize.width &&
+			window.innerHeight === lastAspectWindowSize.height
+		) {
+			return;
+		}
+
+		const emit = () => {
+			const aspect = computeFreeAspect(nextViewport, nextInsets);
+			if (typeof window !== 'undefined') {
+				lastAspectWindowSize = { width: window.innerWidth, height: window.innerHeight };
+			}
+			if (aspect === lastReportedAspect) return;
+			lastReportedAspect = aspect;
+			onFreeAspectChange(aspect);
+		};
+
+		clearAspectTimer();
+		if (immediate) {
+			didReportInitialAspect = true;
+			emit();
+			return;
+		}
+		aspectTimer = setTimeout(() => {
+			aspectTimer = undefined;
+			emit();
+		}, FREE_ASPECT_DEBOUNCE_MS);
+	}
+
+	const visibleNodeCount = $derived.by(() => {
+		if (!scene) return 0;
+		let count = 0;
+		for (const node of scene.nodes) {
+			if (!hiddenIds.has(node.id)) count += 1;
+		}
+		return count;
+	});
+
+	const visibleTieCount = $derived.by(() => {
+		if (!scene) return 0;
+		let count = 0;
+		for (const edge of scene.edges) {
+			if (hiddenIds.has(edge.source) || hiddenIds.has(edge.target)) continue;
+			if (hiddenEdgeSet.has(edgeKey(edge.source, edge.target))) continue;
+			count += 1;
+		}
+		return count;
+	});
+
+	const visibleHullCount = $derived(
+		scene
+			? scene.hulls.filter((h) => h.depth === 0 && !h.is_isolate_shelf && !h.is_community).length
+			: 0
+	);
+
+	const visibleSubHullCount = $derived(scene ? scene.hulls.filter((h) => h.depth === 1).length : 0);
+
+	function sameRenderedLabels(a: RenderedLabels, b: RenderedLabels): boolean {
+		if (a.workers === b.workers && a.hulls === b.hulls) return true;
+		if (a.workers.length !== b.workers.length || a.hulls.length !== b.hulls.length) return false;
+		for (let i = 0; i < a.hulls.length; i += 1) {
+			const ah = a.hulls[i];
+			const bh = b.hulls[i];
+			if (
+				ah.hullId !== bh.hullId ||
+				ah.text !== bh.text ||
+				ah.box[0] !== bh.box[0] ||
+				ah.box[1] !== bh.box[1] ||
+				ah.box[2] !== bh.box[2] ||
+				ah.box[3] !== bh.box[3]
+			) {
+				return false;
+			}
+		}
+		for (let i = 0; i < a.workers.length; i += 1) {
+			const aw = a.workers[i];
+			const bw = b.workers[i];
+			if (
+				aw.nodeId !== bw.nodeId ||
+				aw.text !== bw.text ||
+				aw.box[0] !== bw.box[0] ||
+				aw.box[1] !== bw.box[1] ||
+				aw.box[2] !== bw.box[2] ||
+				aw.box[3] !== bw.box[3]
+			) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	function drawFrame(now: number): void {
+		if (!canvasElement || viewport.cssWidth <= 1 || viewport.cssHeight <= 1) return;
+		const moving = camera.isPanning || camera.animating || isSettling;
+		renderer.render(canvasElement, camera.camera, renderState, now, moving);
+		if (!moving) {
+			const nextLabels = renderer.getRenderedLabels();
+			if (!sameRenderedLabels(renderedLabels, nextLabels)) {
+				renderedLabels = nextLabels;
+			}
+		}
+		const chromeMeasured =
+			!floatingChrome.current ||
+			(stripHeight > 0 && (keySize?.height ?? 0) > 0 && (dotKeySize?.height ?? 0) > 0);
+		if (scene && chromeMeasured && !didNotifyReady) {
+			didNotifyReady = true;
+			sceneReady = true;
+			onReady();
+		} else if (scene && chromeMeasured && !sceneReady) {
+			sceneReady = true;
+		}
+		if (renderer.isAnimating(now) || camera.animating) {
+			scheduleRender();
+		}
+	}
+
+	function scheduleRender(): void {
+		if (rafHandle !== undefined || typeof requestAnimationFrame !== 'function') return;
+		rafHandle = requestAnimationFrame((now) => {
+			rafHandle = undefined;
+			drawFrame(now);
+		});
+	}
+
+	function bumpSettleTimer(): void {
+		isSettling = true;
+		clearSettleTimer();
+		scheduleRender();
+		settleTimer = setTimeout(() => {
+			settleTimer = undefined;
+			isSettling = false;
+			scheduleRender();
+		}, SETTLE_DELAY_MS);
+	}
+
+	function resetFrame(): void {
+		if (!activeBounds || viewport.cssWidth <= 1 || viewport.cssHeight <= 1) return;
+		camera.fitToBounds(activeBounds, viewport, insets, {
+			animate: !reducedMotion,
+			reducedMotion,
+			setFramed: true
+		});
+		lastAppliedInsets = { ...insets };
+		scheduleRender();
+	}
+
+	function reveal(workerId: string): void {
+		const node = positionedById.get(workerId);
+		if (!node || viewport.cssWidth <= 1 || viewport.cssHeight <= 1) return;
+		camera.centerOnWorld(node.x, node.y, viewport, revealInsets, {
+			animate: !reducedMotion,
+			reducedMotion
+		});
+		scheduleRender();
+	}
+
+	function isTextControl(target: EventTarget | null): boolean {
+		if (!(target instanceof HTMLElement)) return false;
+		const tag = target.tagName;
+		return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+	}
+
+	function hitTestPointer(clientX: number, clientY: number): PositionedNode | null {
+		if (!surfaceElement || !scene || viewport.cssWidth <= 1) return null;
+		const rect = surfaceElement.getBoundingClientRect();
+		return renderer.hitTestNode(
+			clientX - rect.left,
+			clientY - rect.top,
+			viewport,
+			camera.camera,
+			renderState
+		);
+	}
+
+	function handlePointerDown(event: PointerEvent): void {
+		camera.startPan(event);
+	}
+
+	function handlePointerMove(event: PointerEvent): void {
+		const wasPanning = camera.isPanning;
+		camera.movePan(event);
+		if (camera.isPanning) {
+			bumpSettleTimer();
+			if (hoveredId) onHover('');
+			return;
+		}
+		if (wasPanning || camera.animating || !scene) return;
+		const hit = hitTestPointer(event.clientX, event.clientY);
+		const nextId = hit?.id ?? '';
+		if (nextId !== hoveredId) onHover(nextId);
+	}
+
+	function handlePointerUp(event: PointerEvent): void {
+		const wasPanning = camera.isPanning;
+		camera.endPan(event);
+		if (wasPanning) bumpSettleTimer();
+	}
+
+	function handlePointerCancel(event: PointerEvent): void {
+		const wasPanning = camera.isPanning;
+		camera.endPan(event);
+		if (wasPanning) bumpSettleTimer();
+	}
+
+	function handlePointerLeave(): void {
+		if (!camera.isPanning && hoveredId) onHover('');
+	}
+
+	function handleClick(event: MouseEvent): void {
+		focusOnNode = false;
+		if (camera.consumeDidDrag()) return;
+		if (!scene) return;
+		const hit = hitTestPointer(event.clientX, event.clientY);
+		if (hit) {
+			onSelect(hit.id);
+		} else if (selectedId) {
 			onSelect('');
+		}
+	}
+
+	function handleDoubleClick(event: MouseEvent): void {
+		if (!scene) return;
+		const hit = hitTestPointer(event.clientX, event.clientY);
+		if (!hit) resetFrame();
+	}
+
+	function handleKeydown(event: KeyboardEvent): void {
+		if (isTextControl(event.target)) return;
+		const action = interpretMapKey(event.key, event.shiftKey);
+		if (!action) return;
+		event.preventDefault();
+		if (action.type === 'pan') {
+			camera.panBy(action.dx, action.dy);
+			bumpSettleTimer();
+		} else if (action.type === 'zoom') {
+			if (action.direction === 'in') camera.zoomIn();
+			else camera.zoomOut();
+			bumpSettleTimer();
+		} else {
+			onSelect('');
+		}
+	}
+
+	function handleOverlayEscape(): void {
+		const active = document.activeElement;
+		onSelect('');
+		if (typeof requestAnimationFrame === 'function') {
 			requestAnimationFrame(() => {
-				if (focusOnNode && !(element instanceof Element && document.contains(element))) {
+				if (focusOnNode && !(active instanceof Element && document.contains(active))) {
 					focusOnNode = false;
 					surfaceElement?.focus();
 				}
@@ -839,59 +622,265 @@
 		}
 	}
 
-	/**
-	 * What the surface does with a key. Only the map's own keys are handled —
-	 * everything else keeps its default — and a key from a text control is
-	 * never the map's: the toolbar's search field stands beside the surface,
-	 * not inside it, and the guard holds even so.
-	 */
-	function isTextControl(target: EventTarget | null): boolean {
-		if (!(target instanceof HTMLElement)) return false;
-		const tag = target.tagName;
-		return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-	}
-
-	function handleSurfaceKey(event: KeyboardEvent) {
-		if (isTextControl(event.target)) return;
-
-		const action = interpretMapKey(event.key, event.shiftKey);
-		if (!action) return;
-
-		event.preventDefault();
-		if (action.type === 'pan') panZoom.panBy(action.dx, action.dy);
-		else if (action.type === 'zoom') {
-			if (action.direction === 'in') panZoom.zoomIn();
-			else panZoom.zoomOut();
-		} else onSelect('');
-	}
-
-	/**
-	 * Where focus goes when the visible set takes the focused node with it: a
-	 * removed element drops focus to the body, so the map hands its surface
-	 * the focus instead of leaving the keyboard reader nowhere. It runs only
-	 * on a visible-set change, never on an ordinary tab or click away.
-	 */
+	// Theme & CSS token observation
 	$effect(() => {
-		void visibleIds;
-		if (focusOnNode && document.activeElement === document.body) {
-			focusOnNode = false;
-			surfaceElement?.focus();
+		if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+		theme = readDocumentTheme();
+		const observer = new MutationObserver(() => {
+			const next = readDocumentTheme();
+			if (next !== theme) theme = next;
+		});
+		observer.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ['class', 'data-theme']
+		});
+		return () => observer.disconnect();
+	});
+
+	// Non-passive wheel listener for smooth pointer-anchored zoom
+	$effect(() => {
+		const surface = surfaceElement;
+		if (!surface) return;
+		const onWheel = (event: WheelEvent) => {
+			camera.handleWheel(event, surface.getBoundingClientRect());
+			bumpSettleTimer();
+		};
+		surface.addEventListener('wheel', onWheel, { passive: false });
+		return () => surface.removeEventListener('wheel', onWheel);
+	});
+
+	// ResizeObserver keeping canvas backing store, fitted framing, and free aspect synced
+	$effect(() => {
+		const surface = surfaceElement;
+		const canvas = canvasElement;
+		if (!surface || !canvas || typeof ResizeObserver === 'undefined') return;
+
+		const measure = () => {
+			untrack(() => {
+				const nextViewport = renderer.resize(canvas);
+				const sizeChanged =
+					nextViewport.cssWidth !== viewport.cssWidth ||
+					nextViewport.cssHeight !== viewport.cssHeight ||
+					nextViewport.dpr !== viewport.dpr;
+				if (!sizeChanged) return;
+				viewport = nextViewport;
+
+				const currentInsets = insets;
+				const bounds = activeBounds;
+				if (bounds && nextViewport.cssWidth > 1 && nextViewport.cssHeight > 1) {
+					if (pendingFit) {
+						pendingFit = false;
+						camera.fitToBounds(bounds, nextViewport, currentInsets, {
+							animate: false,
+							reducedMotion,
+							setFramed: true
+						});
+						lastAppliedInsets = { ...currentInsets };
+					} else if (camera.handleResize(bounds, nextViewport, currentInsets)) {
+						lastAppliedInsets = { ...currentInsets };
+					}
+				}
+				const readyChrome =
+					!floatingChrome.current ||
+					(stripHeight > 0 && (keySize?.height ?? 0) > 0 && (dotKeySize?.height ?? 0) > 0);
+				if (didReportInitialAspect) {
+					reportFreeAspect(nextViewport, currentInsets, false);
+				} else if (readyChrome) {
+					reportFreeAspect(nextViewport, currentInsets, true);
+				}
+				scheduleRender();
+			});
+		};
+
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(surface);
+		return () => observer.disconnect();
+	});
+
+	// Refit when floating chrome insets change while the camera is still fitted
+	$effect(() => {
+		const currentInsets = {
+			top: insets.top,
+			bottom: insets.bottom,
+			left: insets.left,
+			right: insets.right
+		};
+		const readyChrome =
+			!floatingChrome.current ||
+			(stripHeight > 0 && (keySize?.height ?? 0) > 0 && (dotKeySize?.height ?? 0) > 0);
+		untrack(() => {
+			if (
+				!didReportInitialAspect &&
+				readyChrome &&
+				viewport.cssWidth > 1 &&
+				viewport.cssHeight > 1
+			) {
+				reportFreeAspect(viewport, currentInsets, true);
+			}
+			if (!activeBounds || viewport.cssWidth <= 1 || viewport.cssHeight <= 1) return;
+			if (camera.animating) return;
+			if (
+				didNotifyReady &&
+				lastAppliedInsets &&
+				Math.max(
+					Math.abs(currentInsets.top - lastAppliedInsets.top),
+					Math.abs(currentInsets.bottom - lastAppliedInsets.bottom),
+					Math.abs(currentInsets.left - lastAppliedInsets.left),
+					Math.abs(currentInsets.right - lastAppliedInsets.right)
+				) <= 14
+			) {
+				return;
+			}
+			if (camera.handleResize(activeBounds, viewport, currentInsets)) {
+				lastAppliedInsets = currentInsets;
+				scheduleRender();
+			}
+		});
+	});
+
+	// Scene updates & isolate camera capture/restore
+	$effect(() => {
+		const nextScene = scene;
+		const nextWorksiteId = worksiteId;
+		const nextIsolated = isolated;
+		const nextReturnKey = isolateReturnKey;
+		const nextHidden = hiddenIds;
+		const isReduced = reducedMotion;
+
+		untrack(() => {
+			const enterIsolate = nextIsolated && !wasIsolated;
+			const exitIsolate = !nextIsolated && wasIsolated;
+			wasIsolated = nextIsolated;
+
+			if (!nextScene) {
+				if (hasSceneLoaded) {
+					renderer.setScene(null, false);
+					hasSceneLoaded = false;
+					lastSceneRef = undefined;
+					lastWorksiteId = '';
+					lastModeKey = '';
+					sceneReady = false;
+					if (renderedLabels.workers.length > 0 || renderedLabels.hulls.length > 0) {
+						renderedLabels = { workers: [], hulls: [] };
+					}
+					scheduleRender();
+				}
+				return;
+			}
+
+			const sceneChanged = nextScene !== lastSceneRef;
+			const modeKey = nextScene.config.grouping_keys.join('|');
+			const sameWorksite = hasSceneLoaded && lastWorksiteId === nextWorksiteId;
+			const modeChanged = hasSceneLoaded && lastModeKey !== modeKey;
+			const hadScene = hasSceneLoaded;
+			const bounds = computeActiveBounds(nextScene, nextIsolated, nextHidden) ?? nextScene.bounds;
+			const canFit = viewport.cssWidth > 1 && viewport.cssHeight > 1;
+
+			if (enterIsolate && canFit) {
+				camera.captureIsolateReturn(nextReturnKey, viewport);
+			}
+
+			if (sceneChanged) {
+				renderer.setScene(nextScene, sameWorksite && !isReduced && hadScene);
+			}
+
+			if (enterIsolate) {
+				if (canFit) {
+					camera.fitToBounds(bounds, viewport, insets, {
+						animate: !isReduced,
+						reducedMotion: isReduced,
+						setFramed: true
+					});
+					lastAppliedInsets = { ...insets };
+				} else {
+					pendingFit = true;
+				}
+			} else if (exitIsolate) {
+				if (canFit) {
+					camera.restoreIsolateReturn(nextReturnKey, viewport, nextScene.bounds, insets, isReduced);
+					lastAppliedInsets = { ...insets };
+				} else {
+					pendingFit = true;
+				}
+			} else if (sceneChanged && (!hadScene || !sameWorksite || modeChanged || camera.isFitted)) {
+				if (canFit) {
+					camera.fitToBounds(bounds, viewport, insets, {
+						animate: hadScene && sameWorksite && !isReduced,
+						reducedMotion: isReduced,
+						setFramed: true
+					});
+					lastAppliedInsets = { ...insets };
+				} else {
+					pendingFit = true;
+				}
+			}
+
+			lastSceneRef = nextScene;
+			lastWorksiteId = nextWorksiteId;
+			lastModeKey = modeKey;
+			hasSceneLoaded = true;
+			scheduleRender();
+		});
+	});
+
+	// Consume pending local relationship cues once a matching scene renders the edge.
+	$effect(() => {
+		if (!worksiteId || !scene || !sceneReady || scene.edges.length === 0) return;
+		const visibleEdgeKeys = new Set(
+			scene.edges
+				.filter(
+					(edge) =>
+						!hiddenIds.has(edge.source) &&
+						!hiddenIds.has(edge.target) &&
+						!hiddenEdgeSet.has(edgeKey(edge.source, edge.target))
+				)
+				.map((edge) => canonicalPairKey(edge.source, edge.target))
+		);
+		const consumed = recentRelationship.consumeVisible(worksiteId, visibleEdgeKeys);
+		if (consumed.length === 0) return;
+		const duration = reducedMotion ? 1200 : MOTION_MS.travel;
+		untrack(() => {
+			for (const pairKey of consumed) {
+				activeCueKeys.add(pairKey);
+				const existing = cueTimers.get(pairKey);
+				if (existing !== undefined) clearTimeout(existing);
+				const timer = setTimeout(() => {
+					cueTimers.delete(pairKey);
+					activeCueKeys.delete(pairKey);
+				}, duration);
+				cueTimers.set(pairKey, timer);
+			}
+		});
+	});
+
+	// Re-render whenever scene, viewport, camera, renderState, or theme changes
+	$effect(() => {
+		void scene;
+		void viewport.cssWidth;
+		void viewport.cssHeight;
+		void viewport.dpr;
+		void camera.x;
+		void camera.y;
+		void camera.zoom;
+		void camera.isPanning;
+		void camera.animating;
+		void renderState;
+		void theme;
+		scheduleRender();
+	});
+
+	onDestroy(() => {
+		if (rafHandle !== undefined && typeof cancelAnimationFrame === 'function') {
+			cancelAnimationFrame(rafHandle);
+			rafHandle = undefined;
 		}
+		for (const timer of cueTimers.values()) clearTimeout(timer);
+		cueTimers.clear();
+		clearSettleTimer();
+		clearAspectTimer();
 	});
 </script>
-
-<svelte:window
-	onpointermove={drag.move}
-	onpointerup={drag.end}
-	onpointercancel={drag.end}
-	onkeydown={(event) => {
-		if (event.code === 'Space' && !isTextControl(event.target)) spaceHeld = true;
-	}}
-	onkeyup={(event) => {
-		if (event.code === 'Space') spaceHeld = false;
-	}}
-	onblur={() => (spaceHeld = false)}
-/>
 
 <div
 	class="@container relative flex min-h-0 w-full flex-1 flex-col overflow-hidden"
@@ -899,160 +888,108 @@
 		focusOnNode = event.target !== surfaceElement;
 	}}
 >
-	{@render children?.({ resetFrame: camera.reset, reveal })}
+	{@render children?.({ resetFrame, reveal })}
 
 	<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- the compiler's a11y warnings below are suppressed for a deliberate keyboard target; the accessible name is the aria-label. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
 		bind:this={surfaceElement}
 		data-testid="relationship-map-surface"
-		data-map-settled={motion.landed && !camera.fittingNames ? 'true' : undefined}
-		data-scene-revision={settled.revision}
-		data-layout-solves={automatic && engine.solves}
-		data-camera-revision={panZoom.revision}
-		data-camera-idle={panZoom.animating ? undefined : 'true'}
-		data-scene-error={names.error}
-		data-manual-revision={manualRevision}
-		data-manual-moves={manual.groupShift.size + manual.workerShift.size}
-		data-names-frozen={names.frozen ? 'true' : undefined}
 		data-scene-ready={sceneReady ? 'true' : undefined}
-		data-composition-chosen={settled.composition?.chosen}
-		data-composition-text={settled.composition?.textSource}
-		data-text-source={names.text?.source}
-		data-composition-published={publishedReport.published ? 'true' : undefined}
-		data-layout-canvas={`${Math.round(layoutCanvas.width)}x${Math.round(layoutCanvas.height)}`}
-		data-composition-scale={settled.composition?.scale}
-		data-composition-report={settled.composition
-			? JSON.stringify({
-					chosen: settled.composition.chosen,
-					work: settled.composition.work,
-					conflicts: publishedReport.conflicts,
-					candidates: settled.composition.candidates.map(
-						({ key, status, reason, conflicts, crossings, scale, unresolved }) => ({
-							key,
-							status,
-							reason,
-							conflicts,
-							crossings,
-							scale,
-							unresolved
-						})
-					)
-				})
+		data-scene-revision={sceneKey}
+		data-scene-bounds={scene
+			? JSON.stringify(scene.bounds.map((v) => Number(v.toFixed(2))))
 			: undefined}
-		data-at-reference={atReference ? 'true' : undefined}
-		data-routes-published={routes ? 'true' : undefined}
-		bind:clientWidth={width}
-		bind:clientHeight={height}
-		tabindex="0"
+		data-scene-error={sceneError}
+		data-camera-idle={camera.animating || isSettling ? undefined : 'true'}
+		data-camera-revision={camera.revision}
+		data-camera-x={camera.x.toFixed(3)}
+		data-camera-y={camera.y.toFixed(3)}
+		data-camera-zoom={camera.zoom.toFixed(4)}
+		data-camera-framed-zoom={camera.framedZoom.toFixed(4)}
+		data-node-count={visibleNodeCount}
+		data-tie-count={visibleTieCount}
+		data-hull-count={visibleHullCount}
+		data-sub-hull-count={visibleSubHullCount}
+		data-layout-solves={solveCount}
+		data-solver-status={solverStatus}
+		data-solver-winner={solverWinner}
 		role="application"
 		aria-label={m.mapping_map_aria()}
-		class="order-2 min-h-0 w-full flex-1 touch-none overflow-hidden select-none"
-		class:cursor-grab={!panZoom.isPanning}
-		class:cursor-grabbing={panZoom.isPanning || drag.draggedGroup !== undefined}
-		onwheel={(event) => {
-			motion.interrupt();
-			panZoom.handleWheel(event);
-		}}
-		onpointerdown={(event) => {
-			motion.interrupt();
-			drag.pressSurface(event);
-			panZoom.startPan(event);
-		}}
-		onpointermove={panZoom.movePan}
-		onpointerup={panZoom.endPan}
-		onpointercancel={(event) => {
-			drag.cancelSurfacePress();
-			panZoom.endPan(event);
-		}}
-		onlostpointercapture={panZoom.endCapture}
-		onclick={(event) => {
-			focusOnNode = false;
-			if (drag.dismissesOnClick(event)) onSelect('');
-		}}
-		onkeydown={handleSurfaceKey}
+		tabindex="0"
+		class="relative order-2 min-h-0 w-full flex-1 touch-none overflow-hidden select-none"
+		class:cursor-grab={!camera.isPanning}
+		class:cursor-grabbing={camera.isPanning}
+		onpointerdown={handlePointerDown}
+		onpointermove={handlePointerMove}
+		onpointerup={handlePointerUp}
+		onpointercancel={handlePointerCancel}
+		onlostpointercapture={camera.endCapture}
+		onpointerleave={handlePointerLeave}
+		onclick={handleClick}
+		ondblclick={handleDoubleClick}
+		onkeydown={handleKeydown}
 	>
-		<!-- The map comes in as one motion: the whole drawing fades up once it is framed, instead of
-		     cutting in. Opacity on this wrapper runs on the compositor. -->
-		<Chart.ChartContainer
-			config={chartConfig}
-			class={`aspect-auto h-full w-full ${
-				camera.framedKey === ''
-					? 'opacity-0'
-					: reducedMotion
-						? ''
-						: 'opacity-100 transition-opacity duration-(--motion-base) ease-(--ease-out)'
-			}`}
-		>
-			<LayerChart width={Math.max(1, width)} height={Math.max(1, height)}>
-				{#snippet children({ context })}
-					<Layer center>
-						<g
-							bind:this={panZoom.layer}
-							class:instant={reducedMotion}
-							data-testid="relationship-map-layer"
-							transform={`translate(${panZoom.panX} ${panZoom.panY}) scale(${panZoom.zoom})`}
-							style:visibility={camera.framedKey === '' ? 'hidden' : undefined}
-						>
-							<g style:opacity={motion.revealOpacity}>
-								<MapRegionsLayer
-									{regions}
-									{counts}
-									{regionOpacity}
-									zoom={panZoom.zoom}
-									grabbable={!viewModel.isolated && !spaceHeld}
-									grabbing={drag.draggedGroup !== undefined}
-									onGroupPress={drag.startGroup}
-								/>
-							</g>
+		<canvas
+			bind:this={canvasElement}
+			class="pointer-events-none absolute inset-0 block h-full w-full"
+			aria-hidden="true"
+		></canvas>
 
-							{#if motion.departures.length}
-								{#key motion.departures}
-									<g aria-hidden="true" pointer-events="none" class="departing">
-										{#each motion.departures as dot (dot.id)}
-											<circle cx={dot.x} cy={dot.y} r={dot.radius} fill={dot.fill} />
-										{/each}
-									</g>
-								{/key}
-							{/if}
+		{#if activeCueKeys.size > 0}
+			<span data-tie-cued="true" aria-hidden="true" class="pointer-events-none sr-only"></span>
+		{/if}
 
-							<MapTiesLayer
-								{motion}
-								{viewModel}
-								{routes}
-								crossLinkIds={settled.crossLinkIds}
-								grouped={groupingAttribute !== undefined}
-								draggedId={drag.draggedWorker?.id}
-								{previewId}
-								{activeCueKeys}
-								{reducedMotion}
-							/>
+		{#if scene && emptyKind === undefined}
+			<MapAccessibleOverlay
+				{scene}
+				{hiddenIds}
+				{fadedIds}
+				{ghostedIds}
+				{renderedLabels}
+				hulls={scene.hulls}
+				{selectedId}
+				{focusedId}
+				camera={camera.camera}
+				{viewport}
+				isInteracting={camera.isPanning || camera.animating}
+				shouldSuppressClick={() => camera.didDrag}
+				{onSelect}
+				onFocusNode={(id) => (focusedId = id)}
+				onBlurNode={(id) => {
+					if (focusedId === id) focusedId = '';
+				}}
+				{onHover}
+				onEscape={handleOverlayEscape}
+			/>
+		{/if}
 
-							<MapDotsLayer
-								{motion}
-								{viewModel}
-								{drag}
-								{hover}
-								tooltip={context.tooltip}
-								placements={names.placements}
-								textSnapshot={names.text}
-								zoom={panZoom.zoom}
-								{radiusFor}
-								{colorFor}
-								{previewId}
-								{onSelect}
-								onKey={keyNode}
-							/>
-						</g>
-					</Layer>
-
-					<MapNodeTooltip {attributes} {formatValue} />
-				{/snippet}
-			</LayerChart>
-		</Chart.ChartContainer>
+		{#if tooltipWorker && tooltipPosition && emptyKind === undefined}
+			<div
+				role="tooltip"
+				class="pointer-events-none absolute z-[15] max-w-80 rounded-control bg-popover px-2 py-1 text-sm wrap-anywhere text-popover-foreground shadow-tooltip"
+				style:left={`${tooltipPosition.left}px`}
+				style:top={`${tooltipPosition.top}px`}
+			>
+				<div class="font-normal">{tooltipWorker.name}</div>
+				<dl class="mt-0.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+					<dt class="text-ink-3">{m.mapping_table_assessment()}</dt>
+					<dd class="flex items-center gap-2">
+						<SwatchDot color={assessmentColorFor(tooltipWorker.assessment)} />
+						{assessmentLabel(tooltipWorker.assessment)}
+					</dd>
+					<dt class="text-ink-3">{m.domain_relationships()}</dt>
+					<dd class="num">{tooltipWorker.relationshipCount}</dd>
+					{#each attributes as attribute (attribute.id)}
+						<dt class="text-ink-3">{attribute.name}</dt>
+						<dd>{formatValue(answerDisplay(attribute, tooltipWorker.attributes))}</dd>
+					{/each}
+				</dl>
+			</div>
+		{/if}
 	</div>
 
-	{#if emptyKind}
+	{#if emptyKind !== undefined}
 		<MapEmptyState
 			kind={emptyKind}
 			{hiddenCount}
@@ -1062,22 +999,11 @@
 			{onExitIsolate}
 		/>
 	{/if}
+
+	<!-- Button and keyboard zoom state their level; wheel and drag zoom stay silent. -->
+	<p class="sr-only" aria-live="polite">
+		{camera.announcedZoom === undefined
+			? ''
+			: m.mapping_zoom_level({ percent: camera.announcedZoom })}
+	</p>
 </div>
-
-<style>
-	/* Even the global 0.01ms reduced-motion duration starts a transition on
-	   otherwise static SVG transforms. Apply the camera and its marks together. */
-	.instant,
-	.instant :global(*) {
-		transition-property: none;
-	}
-
-	.departing {
-		animation: withdraw var(--motion-fast) var(--ease-out) both;
-	}
-	@keyframes withdraw {
-		to {
-			opacity: 0;
-		}
-	}
-</style>

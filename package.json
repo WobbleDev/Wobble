@@ -14,6 +14,7 @@
 		"i18n:compile": "node scripts/generate-pseudo-locale.mjs && paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --output-structure locale-modules",
 		"i18n:check": "npm run i18n:compile && inlang check --project ./project.inlang --missing-translations --empty-translations --empty-variants --missing-variables --unknown-variables --missing-variants --missing-selectors",
 		"prebuild": "npm run i18n:compile",
+		"build:map-wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/build\" CARGO_BUILD_JOBS=1 wasm-pack build crates/wobble-map-engine --target web --no-pack --out-dir ../../src/lib/features/mapping/solver/wasm && rm -f src/lib/features/mapping/solver/wasm/.gitignore && ! grep -aqF \"$HOME\" src/lib/features/mapping/solver/wasm/wobble_map_engine_bg.wasm",
 		"build": "vite build",
 		"preview": "vite preview",
 		"tauri": "tauri",

@@ -129,7 +129,7 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 
 	const drawnIds = async () =>
 		page
-			.locator('svg g[role="button"][data-node-id]')
+			.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
 			.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id')).sort());
 	const tableIds = async () =>
 		page
@@ -140,7 +140,10 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 	await expect(table).toContainText('Evaluación');
 
 	// Selecting a Worker opens the Spanish record and its actions.
-	await page.locator('svg g[role="button"][data-node-id]').first().click();
+	await page
+		.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
+		.first()
+		.click();
 	const record = page.getByRole('region', { name: 'Detalles del trabajador' });
 	await expect(record).toBeVisible();
 	await expect(record.getByRole('button', { name: 'Aislar' })).toBeVisible();
@@ -170,7 +173,9 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 	).toBeVisible();
 	await page.getByRole('button', { name: 'Borrar filtros' }).click();
 	expect(
-		await settled(async () => page.locator('svg g[role="button"][data-node-id]').count())
+		await settled(async () =>
+			page.locator('[data-testid="relationship-map-surface"] button[data-node-id]').count()
+		)
 	).toBeGreaterThan(0);
 	await expect(page.getByText('Ningún trabajador coincide con los filtros actuales.')).toHaveCount(
 		0

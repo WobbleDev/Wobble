@@ -9,19 +9,18 @@
 	import { searchResults } from '../map-search-results.ts';
 	import type { PersonPartition } from '#lib/shared/workers/person-state.svelte.ts';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
-	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { assessmentOptions, type Worker } from '#lib/domain-vocabulary.ts';
 	import type { Agitation, Language, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { formatAttributeValue } from '#lib/shared/text/format.ts';
 	import { toPopulationFilters } from '#lib/shared/workers/contextual-filters.ts';
 	import { heldIds, storesList } from '#lib/shared/workers/select-mode.ts';
 	import { selectWorkerPopulation } from '#lib/shared/workers/worker-population.ts';
-	import { assessmentColorKey, assessmentColorFor } from '../../../shared/workers/assessment.ts';
+	import { assessmentColorFor } from '../../../shared/workers/assessment.ts';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { buildAdjacency } from '../layout/graph-analysis.ts';
+	import { NO_VALUE_REGION } from '#lib/shared/workers/region-identity.ts';
 	import { assessmentCounts } from '../map-reading.ts';
-	import { nodeRadius } from '../engine/geometry.ts';
 	import { dotSizeKeyGeometry } from '../dot-size-key.ts';
 	import { evaluateHighlightQuery } from '../map-highlight-query.ts';
 	import {
@@ -33,17 +32,20 @@
 		deriveVisibleGraph,
 		dossierNeighbours,
 		isolateDrawnLinkIds,
-		isolateNeighbourhood,
-		labelledWorkerIds,
-		linkRegions as readLinkRegions
+		isolateNeighbourhood
 	} from '../map-view-model.ts';
 	import { contextFilterLabels } from '../map-contextual-filters.ts';
-	import { createPanZoom } from './map-pan-zoom.svelte.ts';
+	import { createLabCamera } from './map-camera.svelte.ts';
 	import { createMapGrouping } from './map-grouping-model.svelte.ts';
 	import { createUndoOffer } from './map-undo-offer.svelte.ts';
-	import { floatingGutter } from '../layout/graph-free-canvas.ts';
+	import { buildGroupingPlacement } from '../grouping/grouping-placement.ts';
 	import { buildWorkerGraph, type WorkerGraphNode } from '../engine/graph.ts';
-	import MapCanvas from './map-canvas.svelte';
+	import { buildSolverGraph, type SolverGroupingSpec } from '../solver/network-graph.ts';
+	import { createMapSolver, DEFAULT_LAYOUT_CONFIG } from '../solver/solver-client.ts';
+	import { createMapSolverController } from './map-solver-controller.svelte.ts';
+	import type { LayoutConfig } from '../solver/types.ts';
+	import { edgeKey } from '../renderer/geometry.ts';
+	import MapLabCanvas from './map-canvas.svelte';
 	import MapToolbar from './map-toolbar.svelte';
 	import WorkerDossier from '../worker-dossier.svelte';
 	import MapTable from '../map-table.svelte';
@@ -100,9 +102,11 @@
 			});
 		}
 	});
-	const panZoom = createPanZoom();
+	const camera = createLabCamera();
+	onDestroy(() => camera.dispose());
 	/** At the floating breakpoint the keys ride over the canvas in their glass chrome. */
 	const floatingChrome = new MediaQuery('min-width: 1024px');
+	const floatingGutter = 12;
 
 	// A restored `x`/`xs` list the current configuration cannot honour is rewritten to
 	// the applied detail once, after the router and the first effect flush are ready.
@@ -119,7 +123,15 @@
 	let dotKeyWidth = $state(0);
 
 	const graph = $derived(buildWorkerGraph(workers));
-	const adjacency = $derived(buildAdjacency(graph));
+	const adjacency = $derived.by(() => {
+		const map = new SvelteMap<string, SvelteSet<string>>();
+		for (const node of graph.nodes) map.set(node.id, new SvelteSet());
+		for (const link of graph.links) {
+			map.get(link.source)?.add(link.target);
+			map.get(link.target)?.add(link.source);
+		}
+		return map;
+	});
 
 	const workerById = $derived(new Map(workers.map((worker) => [worker.id, worker])));
 	const worksiteId = $derived((page.data as { worksite?: { id?: string } })?.worksite?.id ?? '');
@@ -223,40 +235,9 @@
 
 	const highlightIds = $derived(evaluateHighlightQuery(view.highlight, workers, attributes));
 
-	const spotlightIds = $derived.by(() => {
-		const ids = new SvelteSet(searchResultList.matchedIds);
-
-		const anchor = view.hoveredId || view.selectedId;
-		if (anchor) {
-			ids.add(anchor);
-			for (const neighbor of adjacency.get(anchor) ?? []) ids.add(neighbor);
-		}
-
-		return ids;
-	});
-
-	function colorFor(node: WorkerGraphNode): string {
-		// The global token, not the chart's injected `--color-*` <style>: the desktop CSP drops that.
-		return assessmentColorFor(node.assessment);
-	}
-
-	function radiusFor(node: WorkerGraphNode): number {
-		return nodeRadius(node.relationshipCount, grouping.projectedLayoutNodes.length);
-	}
-
-	const chartConfig = $derived.by(() => {
-		const config: Record<string, { label: string; color: string }> = {};
-		for (const assessment of assessmentOptions) {
-			config[assessmentColorKey(assessment)] = {
-				label: assessmentLabel(assessment),
-				color: assessmentColorFor(assessment)
-			};
-		}
-		return config;
-	});
-
 	/**
-	 * What the arrangement places: the filters alone, so Isolate moves no dot.
+	 * What the grouping eligibility ledger checks: the filtered workers alone, so Isolate
+	 * never changes grouping eligibility.
 	 */
 	const layoutGraph = $derived.by(() => deriveVisibleGraph(graph.nodes, graph.links, filteredIds));
 
@@ -332,84 +313,22 @@
 				}
 	);
 
-	/** The names that stand at rest: the cap's ranking with selection and hover neutralized. */
-	const restingLabelIds = $derived(labelledWorkerIds(layoutGraph.nodes));
-
-	// Isolate draws a small neighbourhood, so every dot in it is named.
-	const labelIds = $derived.by(() => {
-		if (view.isolatedInEffect) return new Set(visibleGraph.nodes.map((node) => node.id));
-		// Free names the resting set first and adds the hovered or selected name on top, so
-		// pointing at a Worker never takes another Worker's name away. Grouped keeps the
-		// shipped cap, which counts an active name inside it.
-		if (grouping.groupingAttribute === undefined) {
-			const ids = new SvelteSet(restingLabelIds);
-			for (const id of [view.selectedId, view.hoveredId]) if (id) ids.add(id);
-			return ids;
-		}
-		return labelledWorkerIds(layoutGraph.nodes, {
-			selectedId: view.selectedId,
-			hoveredId: view.hoveredId
-		});
+	/**
+	 * Edges hidden under Isolate (second-degree rim ties between two ghosted workers,
+	 * plus anything outside the neighbourhood).
+	 */
+	const hiddenEdgeSet = $derived.by(() => {
+		if (!isolatedLinkIds) return new Set<string>();
+		return new Set(
+			graph.links
+				.filter((link) => !isolatedLinkIds.has(link.id))
+				.map((link) => edgeKey(link.source, link.target))
+		);
 	});
 
-	/** Each Relationship read as crossing between Grouping regions or staying within one. */
-	const linkRegionReadings = $derived(
-		readLinkRegions(grouping.projectedLayoutNodes, layoutGraph.links, grouping.groupingAttribute)
+	const searchMatchIds = $derived(
+		view.query.trim().length > 0 ? new Set(searchResultList.matchedIds) : undefined
 	);
-
-	/**
-	 * The one derived view the canvas draws: what is visible, and what is emphasised.
-	 *
-	 * Every field is a getter over the value it comes from, so the canvas's
-	 * derivations (groups, regions, the arrangement) track only the fields they
-	 * actually read. A `$derived` object would instead make each of them depend on
-	 * the whole bundle, so a hover or a selection would recompute the arrangement
-	 * under the pointer.
-	 */
-	const viewModel = {
-		get effectiveLayout() {
-			return grouping.effectiveLayout;
-		},
-		get isolated() {
-			return view.isolatedInEffect;
-		},
-		get layoutNodes() {
-			return grouping.projectedLayoutNodes;
-		},
-		get layoutLinks() {
-			return layoutGraph.links;
-		},
-		get visibleNodes() {
-			return projectedVisibleNodes;
-		},
-		get visibleLinks() {
-			return visibleGraph.links;
-		},
-		get selectedId() {
-			return view.selectedId;
-		},
-		get hoveredId() {
-			return view.hoveredId;
-		},
-		get ghostedIds() {
-			return ghostedIds;
-		},
-		get labelIds() {
-			return labelIds;
-		},
-		get restingLabelIds() {
-			return restingLabelIds;
-		},
-		get linkRegions() {
-			return linkRegionReadings;
-		},
-		get spotlightIds() {
-			return spotlightIds;
-		},
-		get highlightIds(): ReadonlySet<string> | undefined {
-			return highlightIds;
-		}
-	};
 
 	function handleSelect(workerId: string) {
 		view.select(workerId);
@@ -421,7 +340,7 @@
 		void tick().then(() => {
 			if (view.selectedId !== workerId) return;
 			canvasElement
-				?.querySelector<SVGElement>(`[data-node-id="${CSS.escape(workerId)}"]`)
+				?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(workerId)}"]`)
 				?.focus({ preventScroll: true });
 			reveal(workerId);
 		});
@@ -454,7 +373,7 @@
 		const id = selectedWorker.id;
 		view.select('');
 		void tick().then(() => {
-			const node = canvasElement?.querySelector<SVGElement>(`[data-node-id="${CSS.escape(id)}"]`);
+			const node = canvasElement?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`);
 			(node ?? canvasElement?.querySelector<HTMLElement>('[role="application"]'))?.focus();
 		});
 	}
@@ -479,13 +398,101 @@
 	function runReset() {
 		undo.offer(m.mapping_undo_view_reset());
 		view.reset();
-		panZoom.resetView();
+		camera.resetView();
 	}
 
-	// The dot-size key keeps the map's relative dot sizes at one fixed scale (dot-size-key.ts).
-	const dotSizeKey = $derived(dotSizeKeyGeometry(grouping.projectedLayoutNodes.length));
+	let freeAspect = $state<number | undefined>(undefined);
 	// Initial readiness stays true across later resizes and user-driven reframing.
 	let mapReady = $state(false);
+
+	function localizeRegionLabel(
+		region: { key: string; label: string },
+		attribute: WorkerAttributeDefinition
+	): string {
+		if (region.key !== NO_VALUE_REGION) return region.label;
+		const base = m.mapping_no_answer_attribute({ attribute: attribute.name });
+		const collides = attribute.answers.some((answer) => answer.value === base);
+		return collides ? `${base} (No selection)` : base;
+	}
+
+	/**
+	 * Full-worksite placement for the active grouping (M4/M5):
+	 * - Free mode places every worker in the worksite regardless of active filters.
+	 * - Valid Grouped / Sub-grouped mode places every worker in the worksite that has a
+	 *   single unambiguous placement (including filtered-out workers), so toggling filters
+	 *   within a valid grouping never shifts world coordinates.
+	 */
+	const solverPlacement = $derived.by(
+		(): { nodes: readonly WorkerGraphNode[]; grouping?: SolverGroupingSpec } => {
+			const active = grouping.activeGrouping;
+			const primary = view.groupingAttribute;
+			if (!active || !primary || grouping.effectiveLayout !== 'grouped') {
+				return { nodes: graph.nodes };
+			}
+			const secondary = view.subGroupingAttribute;
+			const placed = buildGroupingPlacement({
+				allNodes: graph.nodes,
+				activeGrouping: active,
+				primaryAttribute: primary,
+				subAttribute: secondary,
+				expandedIds: view.expanded,
+				expandedSubIds: view.expandedSub
+			});
+			const localizedSpec: SolverGroupingSpec = {
+				...placed.spec,
+				primaryRegions: placed.spec.primaryRegions.map((region) => ({
+					key: region.key,
+					label: localizeRegionLabel(region, primary)
+				})),
+				...(secondary && placed.spec.secondaryRegions
+					? {
+							secondaryRegions: placed.spec.secondaryRegions.map((region) => ({
+								key: region.key,
+								label: localizeRegionLabel(region, secondary)
+							}))
+						}
+					: {})
+			};
+			return { nodes: placed.nodes, grouping: localizedSpec };
+		}
+	);
+
+	const builtSolverGraph = $derived(
+		buildSolverGraph({
+			worksiteId,
+			nodes: solverPlacement.nodes,
+			links: graph.links,
+			grouping: solverPlacement.grouping
+		})
+	);
+
+	const solverConfig = $derived<LayoutConfig>({
+		...DEFAULT_LAYOUT_CONFIG,
+		grouping_keys: builtSolverGraph.groupingKeys,
+		free_aspect: freeAspect ?? 1.75
+	});
+
+	const solverController = createMapSolverController({
+		solver:
+			typeof Worker !== 'undefined'
+				? createMapSolver()
+				: {
+						solveGraph: () => new Promise(() => {}),
+						dispose: () => {}
+					},
+		worksiteId: () => worksiteId,
+		graphRevision: () => builtSolverGraph.graphRevision,
+		graph: () => builtSolverGraph.graph,
+		config: () => solverConfig,
+		enabled: () =>
+			typeof Worker !== 'undefined' &&
+			(builtSolverGraph.groupingKeys.length > 0 || freeAspect !== undefined)
+	});
+	onDestroy(() => solverController.dispose());
+
+	// The dot-size key mirrors the lab's dotScale + screenRadius at the fitted overview zoom
+	// so live zoom gestures never reflow the bottom legend bar.
+	const dotSizeKey = $derived(dotSizeKeyGeometry(solverController.scene, camera.framedZoom));
 </script>
 
 <svelte:window onkeydown={handleEscape} />
@@ -511,27 +518,39 @@
 	<div
 		data-testid="relationship-map-canvas"
 		data-map-ready={mapReady ? 'true' : undefined}
+		data-solver-status={solverController.status}
+		data-solver-winner={solverController.winnerIndex ?? undefined}
 		bind:this={canvasElement}
 		class="map-frame relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface md:max-lg:min-h-[32rem] max-md:[@media(max-height:44.999rem)]:min-h-[38rem]"
 	>
-		<MapCanvas
+		<MapLabCanvas
 			{worksiteId}
-			{previewId}
-			nodes={grouping.projectedLayoutNodes}
+			scene={solverController.scene}
+			sceneKey={solverController.sceneKey}
+			solverStatus={solverController.status}
+			solverError={solverController.error}
+			solverWinner={solverController.winnerIndex}
+			solveCount={solverController.solveCount}
+			primaryLabels={builtSolverGraph.primaryLabels}
+			secondaryLabels={builtSolverGraph.secondaryLabels}
+			unconnectedLabel={m.mapping_no_answer_attribute({ attribute: m.domain_relationships() })}
+			nodes={graph.nodes}
 			attributes={tooltipAttributes}
-			groupingAttribute={grouping.groupingAttribute}
-			subGroupingAttribute={grouping.effectiveSubGroupingAttribute}
-			{viewModel}
-			{colorFor}
-			{radiusFor}
 			formatValue={formatAttributeValue}
-			{chartConfig}
-			{panZoom}
+			{camera}
+			selectedId={view.selectedId}
+			hoveredId={view.hoveredId}
+			{previewId}
+			isolated={view.isolatedInEffect}
+			{ghostedIds}
+			hiddenIds={excludedIds}
+			{hiddenEdgeSet}
+			{highlightIds}
+			{searchMatchIds}
 			{stripHeight}
 			keySize={{ width: keyWidth, height: keyHeight }}
 			dotKeySize={{ width: dotKeyWidth, height: dotKeyHeight }}
 			cardOpen={selectedWorker !== undefined}
-			groupGap={view.groupGap}
 			{emptyKind}
 			isolateName={selectedWorker?.name}
 			onExitIsolate={() => (view.isolated = false)}
@@ -540,6 +559,7 @@
 			onClearFilters={runClearFilters}
 			onSelect={handleSelect}
 			onHover={(id) => (view.hoveredId = id)}
+			onFreeAspectChange={(aspect) => (freeAspect = aspect)}
 			onReady={() => (mapReady = true)}
 		>
 			{#snippet children({ resetFrame, reveal })}
@@ -564,7 +584,7 @@
 					onSelect={handleSelect}
 				/>
 				<MapToolbar
-					{panZoom}
+					panZoom={camera}
 					bind:query={view.query}
 					matchCount={searchResultList.matchedIds.length}
 					results={searchResultList.results}
@@ -599,7 +619,7 @@
 					bind:stripHeight
 				/>
 			{/snippet}
-		</MapCanvas>
+		</MapLabCanvas>
 		<SavedViewReviewDialog views={savedViews} {attributes} />
 		<!-- A footer, not an overlay. As an overlay it covered the toolbar's own
 	     bottom bar, so the Isolate control was unreadable and unaidable on

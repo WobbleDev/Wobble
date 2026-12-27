@@ -330,7 +330,7 @@ test("the map's tooltip and Worker card show the text", async ({ page, request }
 	await openMapping(page);
 	const dot = page.getByRole('button', { name: /Kay Example/ }).first();
 	await dot.hover();
-	await expect(page.locator('.lc-tooltip-root')).toContainText('By the dock');
+	await expect(page.getByRole('tooltip')).toContainText('By the dock');
 	await dot.click();
 	await expect(page.getByRole('button', { name: 'Close worker details' })).toBeVisible();
 	await expect(page.locator('dl').getByText('By the dock')).toBeVisible();

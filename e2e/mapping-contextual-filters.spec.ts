@@ -237,17 +237,25 @@ function filterLink(path: string, conditions: Array<[string, string]>): string {
 	return path + '?' + params.toString();
 }
 
+const hullCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-hull-count')) ?? '0'
+	);
+
+const tieCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-tie-count')) ?? '0'
+	);
+
 const nodeIds = (page: Page) =>
 	page
-		.locator('svg g[role="button"][data-node-id]')
+		.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
 		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id') ?? '').sort());
 
 const rowIds = (page: Page) =>
 	page
 		.locator('[data-map-table-row]')
 		.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-map-table-row') ?? '').sort());
-
-const ties = (page: Page) => page.locator('svg path[data-tie]');
 
 async function openMapping(page: Page, path: string): Promise<void> {
 	await page.setViewportSize({ width: 1440, height: 900 });
@@ -324,7 +332,9 @@ test('@ticket-21 several matching values still draw one node and one table row',
 	expect(await nodeIds(page)).toEqual(expected);
 	expect(await rowIds(page)).toEqual(expected);
 	for (const workerId of expected) {
-		await expect(page.locator(`g[data-node-id="${workerId}"]`)).toHaveCount(1);
+		await expect(
+			page.locator(`[data-testid="relationship-map-surface"] button[data-node-id="${workerId}"]`)
+		).toHaveCount(1);
 		await expect(page.locator(`[data-map-table-row="${workerId}"]`)).toHaveCount(1);
 	}
 });
@@ -360,7 +370,7 @@ test('@ticket-21 only displayed Workers keep their Relationships, and shared ass
 	await openMapping(page, '/mapping');
 	expect(await nodeIds(page)).toHaveLength(7);
 	// The three recorded Relationships, and nothing inferred from shared assignments.
-	await expect(ties(page)).toHaveCount(3);
+	await expect.poll(() => tieCount(page)).toBe(3);
 
 	await openMapping(page, filterLink('/mapping', [[seeded.ids.territory, seeded.answers.storeB]]));
 	const displayed = await nodeIds(page);
@@ -368,14 +378,12 @@ test('@ticket-21 only displayed Workers keep their Relationships, and shared ass
 		[seeded.workers.alex, seeded.workers.ben, seeded.workers.frankie, seeded.workers.grace].sort()
 	);
 	// Alex–Grace and Alex–Ben stay; Grace–Dana does not (Dana is outside the population).
-	await expect(ties(page)).toHaveCount(2);
-	const endpoints = await ties(page).evaluateAll((paths) =>
-		paths.flatMap((path) => [
-			path.getAttribute('data-tie-source') ?? '',
-			path.getAttribute('data-tie-target') ?? ''
-		])
-	);
-	expect(endpoints.every((id) => displayed.includes(id))).toBe(true);
+	await expect.poll(() => tieCount(page)).toBe(2);
+	await expect(
+		page.locator(
+			`[data-testid="relationship-map-surface"] button[data-node-id="${seeded.workers.dana}"]`
+		)
+	).toHaveCount(0);
 
 	// Store B with Cashier selects Alex and Ben, who are related: exactly their one
 	// recorded Relationship survives, and no shared-Attribute pair is invented.
@@ -386,7 +394,7 @@ test('@ticket-21 only displayed Workers keep their Relationships, and shared ass
 			[seeded.ids.position, seeded.answers.cashier]
 		])
 	);
-	await expect(ties(page)).toHaveCount(1);
+	await expect.poll(() => tieCount(page)).toBe(1);
 });
 
 test('@ticket-21 a valid filter survives reload and stale references are validated away', async ({
@@ -479,14 +487,16 @@ test('@ticket-07 an active Grouping that becomes invalid after membership change
 	);
 	// Position is Multi-Select and cannot place Alex (Cashier + Stocker) in one region.
 	await expect(page.getByTestId('map-grouping-fallback')).toBeVisible();
-	await expect(page.locator('svg path[stroke-linejoin="round"]')).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 	const drawn = await nodeIds(page);
 	expect(drawn).toEqual(
 		[seeded.workers.alex, seeded.workers.ben, seeded.workers.frankie, seeded.workers.grace].sort()
 	);
 	// One dot per Worker through the fallback.
 	for (const id of drawn) {
-		await expect(page.locator(`g[data-node-id="${id}"]`)).toHaveCount(1);
+		await expect(
+			page.locator(`[data-testid="relationship-map-surface"] button[data-node-id="${id}"]`)
+		).toHaveCount(1);
 	}
 });
 
@@ -765,5 +775,5 @@ test('@ticket-22 workplace questions are offered as a contextual Grouping with t
 	await openMapping(page, '/mapping?group=' + seeded.ids.position);
 	await expect(page.getByRole('button', { name: /^Group: Position/ })).toBeVisible();
 	await expect(page.getByTestId('map-grouping-fallback')).toBeVisible();
-	await expect(page.locator('svg path[stroke-linejoin="round"]')).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 });

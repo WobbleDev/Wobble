@@ -42,7 +42,7 @@ export const scenario: Scenario = {
 	async shows(page, timeout = 60_000) {
 		await waitForMapInteraction(page, timeout);
 		await waitForSceneReady(page, {}, timeout);
-		await expect(page.locator('g[role="button"][data-node-id]')).toHaveCount(36, { timeout });
+		await expect(page.locator('button[data-node-id]')).toHaveCount(36, { timeout });
 		await page.evaluate(() => document.fonts.ready.then(() => undefined));
 	}
 };

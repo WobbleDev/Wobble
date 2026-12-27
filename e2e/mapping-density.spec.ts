@@ -1,54 +1,94 @@
 import type { Page } from '@playwright/test';
 import { replayMappingSettings } from './mapping-fixture.ts';
 import { expect, test } from './fixtures.ts';
-import { waitForMapInteraction, waitForSceneReady } from './map.ts';
-import { clippedNames, readNames } from './mapping-name-framing.ts';
+import { settled, waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { densityCases } from './workers-table-grid.ts';
 import captured from './fixtures/mapping-density-clipping.json' with { type: 'json' };
 import { onCall } from './calls.ts';
 
-/** Check the actual text and painted dots, excluding transparent hit areas. */
-async function labelCollisions(page: Page) {
-	return page.getByTestId('relationship-map-layer').evaluate((layer) => {
-		const labels = [...layer.querySelectorAll('[data-region-label], [data-node-label]')];
-		const boxes = labels.map((el) => el.getBoundingClientRect());
-		const controls = [
-			...document.querySelectorAll(
-				'[data-testid="mapping-control-strip"], [data-testid="mapping-bottom-bar"], [data-testid="mapping-dot-key"]'
-			)
-		].map((el) => el.getBoundingClientRect());
-		const dots = [...layer.querySelectorAll('[data-node-id]')].map((group) =>
-			group
-				.querySelector(
-					'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
-				)!
-				.getBoundingClientRect()
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+type LabelReading = {
+	usable: Rect;
+	chrome: { id: string; box: Rect }[];
+	names: { id: string; text: string; box: Rect }[];
+	regions: { key: string; text: string; box: Rect }[];
+	buttons: number;
+};
+
+async function readSurfaceLabels(page: Page): Promise<LabelReading> {
+	return page.evaluate(async () => {
+		await new Promise<void>((done) =>
+			requestAnimationFrame(() => requestAnimationFrame(() => done()))
 		);
-		return boxes.flatMap((box, i) => {
-			const overlap = [...boxes.slice(i + 1), ...controls].some(
-				(other) =>
-					Math.min(box.right, other.right) - Math.max(box.left, other.left) > 1 &&
-					Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 1
-			);
-			const coversDot = dots.some((dot) => {
-				const cx = dot.x + dot.width / 2;
-				const cy = dot.y + dot.height / 2;
-				return (
-					Math.hypot(
-						Math.max(box.left - cx, cx - box.right, 0),
-						Math.max(box.top - cy, cy - box.bottom, 0)
-					) <
-					dot.width / 2 - 1
-				);
-			});
-			return overlap || coversDot ? [labels[i].textContent?.trim()] : [];
-		});
+		const surface = document.querySelector<HTMLElement>(
+			'[data-testid="relationship-map-surface"]'
+		)!;
+		const rectOf = (el: Element): Rect => {
+			const { left, top, right, bottom } = el.getBoundingClientRect();
+			return { left, top, right, bottom };
+		};
+		const canvas = rectOf(surface);
+		const strip = document.querySelector('[data-testid="mapping-control-strip"]');
+		const stripBox = strip ? rectOf(strip) : undefined;
+		return {
+			usable: { ...canvas, top: Math.max(canvas.top, stripBox?.bottom ?? canvas.top) },
+			chrome: ['mapping-bottom-bar', 'mapping-dot-key'].flatMap((testId) => {
+				const el = document.querySelector(`[data-testid="${testId}"]`);
+				if (!el) return [];
+				const box = rectOf(el);
+				return box.top < canvas.bottom && box.bottom > canvas.top ? [{ id: testId, box }] : [];
+			}),
+			names: [...surface.querySelectorAll<HTMLSpanElement>('span[data-node-label]')].map((el) => ({
+				id: el.dataset.nodeLabel!,
+				text: el.textContent?.trim() ?? '',
+				box: rectOf(el)
+			})),
+			regions: [...surface.querySelectorAll<HTMLSpanElement>('span[data-region-label]')].map(
+				(el) => ({
+					key: el.dataset.regionLabel!,
+					text: el.textContent?.trim() ?? '',
+					box: rectOf(el)
+				})
+			),
+			buttons: surface.querySelectorAll('button[data-node-id]').length
+		};
 	});
 }
 
-// Exact original dataset: 3 densities × 3 viewports × 2 schemes, one test each, so a slow
-// runner spends its time per case instead of against one budget for all eighteen map loads.
-// Replay settings too: no writes to the application's shared appearance settings.
+function overlaps(a: Rect, b: Rect, tolerance = 1): boolean {
+	return (
+		Math.min(a.right, b.right) - Math.max(a.left, b.left) > tolerance &&
+		Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > tolerance
+	);
+}
+
+function clippedLabels(reading: LabelReading, tolerance = 1): string[] {
+	const { usable } = reading;
+	return [...reading.names, ...reading.regions].flatMap(({ text, box }) => {
+		const outside =
+			box.left < usable.left - tolerance ||
+			box.right > usable.right + tolerance ||
+			box.top < usable.top - tolerance ||
+			box.bottom > usable.bottom + tolerance;
+		const covered = reading.chrome.some(({ box: c }) => overlaps(box, c, tolerance));
+		return outside || covered ? [text] : [];
+	});
+}
+
+function labelCollisions(reading: LabelReading): string[] {
+	const all = [...reading.regions, ...reading.names];
+	const hits: string[] = [];
+	for (let i = 0; i < all.length; i += 1) {
+		for (let j = i + 1; j < all.length; j += 1) {
+			if (overlaps(all[i].box, all[j].box)) {
+				hits.push(`${all[i].text} / ${all[j].text}`);
+			}
+		}
+	}
+	return hits;
+}
+
 const sizes = [
 	{ width: 1600, height: 1000 },
 	{ width: 1000, height: 1400 },
@@ -60,7 +100,6 @@ for (const appearance of densityCases) {
 		for (const colorScheme of ['light', 'dark'] as const) {
 			const tag = `${appearance.value} ${size.width}x${size.height} ${colorScheme}`;
 			test(`captured Sub-grouping names fit at ${tag}`, async ({ page }) => {
-				// Two map loads (open, then Reset zoom); the macOS runner needs more than the default.
 				test.setTimeout(30_000);
 				const settings = () => ({ ...captured.dataset.settings, density: appearance.value });
 				await replayMappingSettings(page, settings);
@@ -75,29 +114,29 @@ for (const appearance of densityCases) {
 				await waitForMapInteraction(page);
 				await waitForSceneReady(page);
 				await expect(page.locator('html')).toHaveCSS('font-size', appearance.rootFont);
-				// Names are measured text: read them only once the document's fonts are
-				// ready, as the Mapping composition specs do, so a fallback font's
-				// wider boxes never read as clipped.
 				await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
 				const surface = page.getByTestId('relationship-map-surface');
 				const camera = async () => Number(await surface.getAttribute('data-camera-revision'));
-				const initial = await readNames(page);
-				await expect(page.locator('[data-region-label]').first()).toBeVisible();
-				expect(
-					await labelCollisions(page),
-					tag + ' labels overlap another label, a Worker, or the controls'
-				).toEqual([]);
+				await expect(page.locator('span[data-region-label]').first()).toBeVisible();
+
+				const initial = await settled(() => readSurfaceLabels(page));
+				expect(initial.buttons, tag).toBeGreaterThan(0);
 				expect(initial.names.length, tag).toBeGreaterThan(0);
-				expect(clippedNames(initial), tag + ' initial').toEqual([]);
+				expect(labelCollisions(initial), `${tag} label overlaps`).toEqual([]);
+				expect(clippedLabels(initial), `${tag} initial`).toEqual([]);
+
 				const beforeZoom = await camera();
 				await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
 				await waitForSceneReady(page, { cameraAfter: beforeZoom });
+
 				const beforeReset = await camera();
 				await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
 				await waitForSceneReady(page, { cameraAfter: beforeReset });
 				await page.evaluate(() => document.fonts.ready.then(() => undefined));
-				const reset = await readNames(page);
-				expect(clippedNames(reset), tag + ' reset').toEqual([]);
+
+				const reset = await settled(() => readSurfaceLabels(page));
+				expect(clippedLabels(reset), `${tag} reset`).toEqual([]);
 				expect(reset.names.map((n) => n.id).sort()).toEqual(initial.names.map((n) => n.id).sort());
 			});
 		}

@@ -197,11 +197,19 @@ async function relate(request: APIRequestContext, first: string, second: string)
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 
-const regionOutlines = 'svg path[stroke-linejoin="round"]';
+const hullCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-hull-count')) ?? '0'
+	);
+
+const tieCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-tie-count')) ?? '0'
+	);
 
 const nodeIds = (page: Page) =>
 	page
-		.locator('svg g[role="button"][data-node-id]')
+		.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
 		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id') ?? '').sort());
 
 const rowIds = (page: Page) =>
@@ -233,7 +241,7 @@ test('@ticket-07 an attempted expansion that would split displayed Workers is re
 	const before = {
 		nodes: await nodeIds(page),
 		rows: await rowIds(page),
-		ties: await page.locator('svg path[data-tie]').count()
+		ties: await tieCount(page)
 	};
 
 	await openGroupMenu(page);
@@ -254,7 +262,7 @@ test('@ticket-07 an attempted expansion that would split displayed Workers is re
 	expect(new URL(page.url()).searchParams.has('x')).toBe(false);
 	expect(await nodeIds(page)).toEqual(before.nodes);
 	expect(await rowIds(page)).toEqual(before.rows);
-	expect(await page.locator('svg path[data-tie]').count()).toBe(before.ties);
+	expect(await tieCount(page)).toBe(before.ties);
 });
 
 test('@ticket-07 expanding an occupied branch yields its children and exact remainder, and restores by identity', async ({
@@ -283,7 +291,7 @@ test('@ticket-07 expanding an occupied branch yields its children and exact rema
 	expect(await rowText(page, seeded.workers.drew)).toContain('Store A');
 	expect(await rowText(page, seeded.workers.frankie)).toContain('Store B');
 	// Expansion is a reading, not new Relationships.
-	expect(await page.locator('svg path[data-tie]').count()).toBe(1);
+	expect(await tieCount(page)).toBe(1);
 
 	// The address restores the same detail and the same membership.
 	await page.reload();
@@ -324,7 +332,7 @@ test('@ticket-07 an active detail that no longer partitions falls back to Free w
 	// explained Free fallback keeps the choice, its detail and the valid filter.
 	await expect(page.getByTestId('map-grouping-fallback')).toBeVisible();
 	await expect(page.getByTestId('map-grouping-fallback')).toContainText('Free layout');
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 	await expect
 		.poll(() => new URL(page.url()).searchParams.getAll('x'))
 		.toEqual([seeded.ids.loc + ':' + seeded.answers.central]);
@@ -341,7 +349,7 @@ test('@ticket-07 an active detail that no longer partitions falls back to Free w
 		)
 		.click();
 	await expect(page.getByTestId('map-grouping-fallback')).toHaveCount(0);
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 	expect(new URL(page.url()).searchParams.getAll('x')).toEqual([]);
 	expect(new URL(page.url()).searchParams.getAll('no')).toEqual(['Hostile']);
 });
@@ -369,12 +377,14 @@ test('@ticket-07 primary and secondary branches expand independently and the tab
 	// A secondary region repeats inside every primary group that holds it.
 	const secondaryRemainder = '#self:' + seeded.ids.dept + ':' + seeded.answers.operations;
 	await expect(
-		page.locator('[data-sub-hull*="' + seeded.answers.front + '"]').first()
+		page.locator('[data-region-label*="' + seeded.answers.front + '"][data-hull-depth="1"]').first()
 	).toBeVisible();
 	await expect(
-		page.locator('[data-sub-hull*="' + seeded.answers.back + '"]').first()
+		page.locator('[data-region-label*="' + seeded.answers.back + '"][data-hull-depth="1"]').first()
 	).toBeVisible();
-	await expect(page.locator('[data-sub-hull*="' + secondaryRemainder + '"]')).toHaveCount(1);
+	await expect(
+		page.locator('[data-region-label*="' + secondaryRemainder + '"][data-hull-depth="1"]')
+	).toHaveCount(1);
 	expect(await rowText(page, seeded.workers.gray)).toContain('Operations');
 	expect(await rowText(page, seeded.workers.gray)).toContain('this group only');
 	expect(await nodeIds(page)).toHaveLength(8);
@@ -396,7 +406,7 @@ test('@ticket-07 renaming an answer keeps branch identity, membership and the co
 	await openMapping(page, path);
 	await expect(page.locator('[data-region-label="' + remainder + '"]')).toBeVisible();
 	const before = { nodes: await nodeIds(page), rows: await rowIds(page) };
-	expect(await page.locator('svg path[data-tie]').count()).toBe(1);
+	expect(await tieCount(page)).toBe(1);
 
 	// Rename Store A with its id unchanged: same branch, new label.
 	const renamed = seeded.definitions.map((definition) =>
@@ -413,13 +423,15 @@ test('@ticket-07 renaming an answer keeps branch identity, membership and the co
 
 	await page.reload();
 	await waitForMapReady(page);
-	await expect(page.locator('svg text').filter({ hasText: 'Zeta' })).toBeVisible();
+	await expect(
+		page.locator('[data-region-label="' + seeded.answers.storeA + '"]').filter({ hasText: 'Zeta' })
+	).toBeVisible();
 	await expect(page.locator('[data-region-label="' + seeded.answers.storeA + '"]')).toBeVisible();
 	await expect(page.locator('[data-region-label="' + remainder + '"]')).toBeVisible();
 	expect(await nodeIds(page)).toEqual(before.nodes);
 	expect(await rowIds(page)).toEqual(before.rows);
 	expect(await rowText(page, seeded.workers.drew)).toContain('Zeta');
-	expect(await page.locator('svg path[data-tie]').count()).toBe(1);
+	expect(await tieCount(page)).toBe(1);
 	expect(new URL(page.url()).searchParams.getAll('x')).toEqual([
 		seeded.ids.loc + ':' + seeded.answers.central
 	]);

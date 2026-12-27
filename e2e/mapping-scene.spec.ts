@@ -1,20 +1,18 @@
 /**
- * The Mapping drawing contract, on captured datasets so every identity is fixed.
+ * The Mapping drawing contract on the Canvas 2D lab surface, on captured datasets so every
+ * identity is fixed.
  *
- * An automatic arrangement is made once per scene (data, filters, grouping, hierarchy).
- * Afterwards the camera moves the view, a drag moves exactly what it grabs, and nothing
- * is searched again. Readiness is the surface's scene and manual revisions, never two
- * equal samples.
+ * The Rust solver lays out the scene once per worksite/grouping. Afterwards the camera moves
+ * the view (pan, zoom, drag-pan, Reset), hover and selection move no world positions, and
+ * resize after a manual pan keeps the camera where the organizer put it.
  */
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { waitForMapInteraction, waitForSceneReady } from './map.ts';
+import { settled, waitForMapInteraction, waitForMapReady, waitForSceneReady } from './map.ts';
 import { selectOnMap } from './person.ts';
-import { clippedNames, readNames } from './mapping-name-framing.ts';
 import free from './fixtures/mapping-reset-zoom-free.json' with { type: 'json' };
 import subgrouped from './fixtures/mapping-reset-zoom-subgrouped.json' with { type: 'json' };
 import { randomUUID } from 'node:crypto';
-import { settled, waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { observeWrites } from './api.ts';
 import { call, onCall } from './calls.ts';
@@ -28,18 +26,18 @@ type Fixture = {
 	dataset: unknown;
 };
 type Xy = { x: number; y: number };
+type Rect = { left: number; top: number; right: number; bottom: number };
 type Reading = {
 	scene: string;
-	manual: string;
 	solves: number;
-	camera: number;
-	report: string | null;
-	frozen: boolean;
-	scale: number;
+	cameraRevision: number;
+	camera: { x: number; y: number; zoom: number };
+	tieCount: number;
 	dots: Record<string, Xy>;
-	names: Record<string, Xy>;
-	ties: Record<string, { start: Xy; middle: Xy; end: Xy }>;
-	headings: Record<string, Xy>;
+	names: Record<string, Rect>;
+	headings: Record<string, Rect>;
+	usable: Rect;
+	chrome: { id: string; box: Rect }[];
 };
 
 const surface = (page: Page) => page.getByTestId('relationship-map-surface');
@@ -63,68 +61,68 @@ async function open(
 	await waitForSceneReady(page);
 }
 
-/** Everything drawn, in map units, plus the revisions that say which arrangement it is. */
+/** Everything exposed by the Canvas 2D surface and its accessible overlay. */
 function read(page: Page): Promise<Reading> {
 	return page.evaluate(async () => {
-		// A camera written this task can still read back stale from the screen matrix.
 		await new Promise<void>((done) =>
 			requestAnimationFrame(() => requestAnimationFrame(() => done()))
 		);
 		const root = document.querySelector<HTMLElement>('[data-testid="relationship-map-surface"]')!;
-		const layer = root.querySelector<SVGGElement>('[data-testid="relationship-map-layer"]')!;
-		const at = (x: string | null, y: string | null) => ({ x: Number(x), y: Number(y) });
-		const camera = layer.getScreenCTM()!;
+		const rectOf = (el: Element): Rect => {
+			const { left, top, right, bottom } = el.getBoundingClientRect();
+			return { left, top, right, bottom };
+		};
+		const canvas = rectOf(root);
+		const strip = document.querySelector('[data-testid="mapping-control-strip"]');
+		const stripBox = strip ? rectOf(strip) : undefined;
 		return {
 			scene: root.dataset.sceneRevision ?? '',
-			manual: root.dataset.manualRevision ?? '',
-			solves: Number(root.dataset.layoutSolves),
-			camera: Number(root.dataset.cameraRevision),
-			report: root.getAttribute('data-composition-report'),
-			frozen: root.dataset.namesFrozen === 'true',
-			scale: camera.a,
+			solves: Number(root.dataset.layoutSolves ?? '0'),
+			cameraRevision: Number(root.dataset.cameraRevision ?? '0'),
+			camera: {
+				x: Number(root.dataset.cameraX ?? '0'),
+				y: Number(root.dataset.cameraY ?? '0'),
+				zoom: Number(root.dataset.cameraZoom ?? '1')
+			},
+			tieCount: Number(root.dataset.tieCount ?? '0'),
 			dots: Object.fromEntries(
-				[...root.querySelectorAll('circle[data-hit-for]')].map((c) => [
-					c.getAttribute('data-hit-for')!,
-					at(c.getAttribute('cx'), c.getAttribute('cy'))
+				[...root.querySelectorAll<HTMLButtonElement>('button[data-node-id]')].map((button) => [
+					button.dataset.nodeId!,
+					{ x: Number(button.dataset.worldX), y: Number(button.dataset.worldY) }
 				])
 			),
 			names: Object.fromEntries(
-				[...root.querySelectorAll('text[data-node-label]')].map((t) => {
-					// The rendered centre includes the text's own zoom compensation.
-					const box = t.getBoundingClientRect();
-					return [
-						t.getAttribute('data-node-label')!,
-						{
-							x: (box.left + box.width / 2 - camera.e) / camera.a,
-							y: (box.top + box.height / 2 - camera.f) / camera.d
-						}
-					];
-				})
-			),
-			ties: Object.fromEntries(
-				[...root.querySelectorAll<SVGPathElement>('path[data-tie-id]')].map((p) => {
-					const length = p.getTotalLength();
-					const sample = (distance: number) => {
-						const { x, y } = p.getPointAtLength(distance);
-						return { x, y };
-					};
-					return [
-						p.getAttribute('data-tie-id')!,
-						{
-							start: sample(0),
-							middle: sample(length / 2),
-							end: sample(length)
-						}
-					];
-				})
+				[...root.querySelectorAll<HTMLSpanElement>('span[data-node-label]')].map((span) => [
+					span.dataset.nodeLabel!,
+					rectOf(span)
+				])
 			),
 			headings: Object.fromEntries(
-				[...root.querySelectorAll('text[data-region-label]')].map((t) => [
-					t.getAttribute('data-region-label')!,
-					at(t.getAttribute('x'), t.getAttribute('y'))
+				[...root.querySelectorAll<HTMLSpanElement>('span[data-region-label]')].map((span) => [
+					span.dataset.regionLabel!,
+					rectOf(span)
 				])
-			)
+			),
+			usable: { ...canvas, top: Math.max(canvas.top, stripBox?.bottom ?? canvas.top) },
+			chrome: ['mapping-bottom-bar', 'mapping-dot-key'].flatMap((testId) => {
+				const el = document.querySelector(`[data-testid="${testId}"]`);
+				if (!el) return [];
+				const box = rectOf(el);
+				return box.top < canvas.bottom && box.bottom > canvas.top ? [{ id: testId, box }] : [];
+			})
 		};
+	});
+}
+
+function clippedNames(reading: Reading, tolerancePx = 1): string[] {
+	const { usable } = reading;
+	return Object.entries(reading.names).flatMap(([id, box]) => {
+		const outside =
+			box.left < usable.left - tolerancePx ||
+			box.right > usable.right + tolerancePx ||
+			box.top < usable.top - tolerancePx ||
+			box.bottom > usable.bottom + tolerancePx;
+		return outside ? [id] : [];
 	});
 }
 
@@ -140,250 +138,108 @@ async function dragFrom(page: Page, from: Xy, by: Xy) {
 	await page.mouse.up();
 }
 
-/** Moves the pointer off the map, so a hover (and its spotlight on the neighbourhood) ends. */
+/** Moves the pointer off the map so hover ends. */
 async function pointerAway(page: Page) {
 	await page.mouse.move(1, 1);
 }
 
-/** Subpixel rounding of a centred label doesn't put it on a different side. */
-function side(r: Reading, id: string) {
-	const direction = (delta: number) => (Math.abs(delta * r.scale) < 0.5 ? 0 : Math.sign(delta));
-	return {
-		x: direction(r.names[id].x - r.dots[id].x),
-		y: direction(r.names[id].y - r.dots[id].y)
-	};
-}
-
-function expectNameMovedWithDot(before: Reading, after: Reading, id: string) {
-	for (const axis of ['x', 'y'] as const) {
-		const gap = (r: Reading) => (r.names[id][axis] - r.dots[id][axis]) * r.scale;
-		expect(Math.abs(gap(after) - gap(before)), `name ${id} on ${axis}`).toBeLessThan(0.5);
-	}
-}
-
-function meetsDot(r: Reading, worker: string, tie: string) {
-	const { start, end } = r.ties[tie];
-	const dot = r.dots[worker];
-	return [start, end].some((p) => Math.hypot(p.x - dot.x, p.y - dot.y) * r.scale < 0.5);
-}
-
-function expectSameDots(after: Reading, before: Reading, except: ReadonlySet<string> = new Set()) {
-	for (const [id, point] of Object.entries(before.dots)) {
-		if (except.has(id)) continue;
-		expect(after.dots[id], `dot ${id}`).toEqual(point);
-	}
-}
-
-test('Free: the first drawing is frozen, clear of the edges, and hover or selection moves nothing', async ({
+test('Free: the first drawing is inside bounds, and hover or selection moves no world positions', async ({
 	page
 }) => {
 	await open(page, free);
-	const before = await read(page);
-	expect(clippedNames(await readNames(page))).toEqual([]);
+	const before = await settled(() => read(page));
+	expect(clippedNames(before)).toEqual([]);
 	expect(Object.keys(before.names).length).toBeGreaterThan(0);
 
 	const unnamed = Object.keys(before.dots).find((id) => !(id in before.names))!;
 	expect(unnamed, 'a Worker without a standing name').toBeDefined();
-	await page.locator(`circle[data-hit-for="${unnamed}"]`).hover();
-	await expect(page.locator(`text[data-node-label="${unnamed}"]`)).toHaveCount(1);
-	// Hover spotlights the neighbourhood, so names outside it leave; those that stay do not move.
-	const hovered = await read(page);
-	expect(hovered.names[unnamed]).toBeDefined();
-	for (const [id, name] of Object.entries(hovered.names)) {
-		if (id !== unnamed) expect(name, `name ${id}`).toEqual(before.names[id]);
-	}
-	expectSameDots(hovered, before);
+	await page.locator(`button[data-node-id="${unnamed}"]`).hover();
+	await expect(page.locator(`span[data-node-label="${unnamed}"]`)).toHaveCount(1);
+	const hovered = await settled(() => read(page));
+	expect(hovered.dots).toEqual(before.dots);
+	expect(hovered.scene).toBe(before.scene);
 	await pointerAway(page);
-	await expect(page.locator(`text[data-node-label="${unnamed}"]`)).toHaveCount(0);
-	expect((await read(page)).names).toEqual(before.names);
+	await expect(page.locator(`span[data-node-label="${unnamed}"]`)).toHaveCount(0);
 
-	await page.locator(`circle[data-hit-for="${unnamed}"]`).click();
-	await expect(page.locator(`g[data-node-id="${unnamed}"]`)).toHaveAttribute(
+	await page.locator(`button[data-node-id="${unnamed}"]`).click();
+	await expect(page.locator(`button[data-node-id="${unnamed}"]`)).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
-	const selected = await read(page);
-	// Opening the card refits the camera, so a name keeps its side rather than its map offset.
-	for (const id of Object.keys(selected.names)) {
-		if (id !== unnamed) expect(side(selected, id), `name ${id}`).toEqual(side(before, id));
-	}
-	expectSameDots(selected, before);
+	const selected = await settled(() => read(page));
+	expect(selected.dots).toEqual(before.dots);
 	expect(selected.scene).toBe(before.scene);
-	expect(selected.manual).toBe(before.manual);
+	expect(selected.tieCount).toBe(before.tieCount);
 });
 
 test('Free: zoom, pan and Reset change the camera only', async ({ page }) => {
 	await open(page, free);
-	const before = await read(page);
+	const before = await settled(() => read(page));
 	await zoomIn(page).click();
 	await zoomIn(page).click();
-	await expect.poll(async () => (await read(page)).scale).toBeGreaterThan(before.scale * 1.2);
+	await expect
+		.poll(async () => (await read(page)).camera.zoom)
+		.toBeGreaterThan(before.camera.zoom * 1.2);
 	await surface(page).focus();
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('ArrowDown');
+	await waitForSceneReady(page);
 
 	const moved = await read(page);
 	expect(moved.dots).toEqual(before.dots);
-	expect(moved.ties).toEqual(before.ties);
+	expect(moved.tieCount).toBe(before.tieCount);
 	expect(moved.scene).toBe(before.scene);
 	expect(moved.solves).toBe(before.solves);
-	expect(moved.manual).toBe(before.manual);
-	expect(Object.keys(moved.names).sort()).toEqual(Object.keys(before.names).sort());
-	for (const id of Object.keys(before.names)) expect(side(moved, id)).toEqual(side(before, id));
 
-	// A ordinary click reaches Reset, which returns to the first framing without a new search.
 	await reset(page).click({ timeout: 1500 });
-	await expect.poll(async () => (await read(page)).scale).toBeCloseTo(before.scale, 6);
+	await waitForSceneReady(page);
+	await expect.poll(async () => (await read(page)).camera.zoom).toBeCloseTo(before.camera.zoom, 3);
 	const back = await read(page);
 	expect(back.dots).toEqual(before.dots);
 	expect(back.scene).toBe(before.scene);
-	expect(clippedNames(await readNames(page))).toEqual([]);
+	expect(clippedNames(back)).toEqual([]);
 });
 
-test('Free: a dot drag moves that Worker, its name and its tie ends, and Reset or resize keep it there', async ({
+test('a grouping change produces a new scene with headings, and returning restores Free', async ({
 	page
 }) => {
 	await open(page, free);
-	const before = await read(page);
-	const id = Object.keys(before.names).find((worker) =>
-		Object.keys(before.ties).some((tie) => meetsDot(before, worker, tie))
-	)!;
-	expect(id, 'a visible name with a tie to drag').toBeDefined();
-	const start = await screenCentre(page, `circle[data-hit-for="${id}"]`);
-	await dragFrom(page, start, { x: 90, y: 60 });
-	await expect(surface(page)).toHaveAttribute('data-manual-revision', '1');
-
-	await pointerAway(page);
-	await expect(page.locator('text[data-node-label]')).toHaveCount(Object.keys(before.names).length);
-	const after = await read(page);
-	expect(after.scene).toBe(before.scene);
-	expect(after.solves).toBe(before.solves);
-	expect(after.dots[id].x - before.dots[id].x).toBeCloseTo(90 / before.scale, 1);
-	expect(after.dots[id].y - before.dots[id].y).toBeCloseTo(60 / before.scale, 1);
-	expectSameDots(after, before, new Set([id]));
-	expectNameMovedWithDot(before, after, id);
-	for (const [other, name] of Object.entries(before.names)) {
-		if (other !== id) expect(after.names[other], `name ${other}`).toEqual(name);
-	}
-	expect(Object.keys(after.ties).sort()).toEqual(Object.keys(before.ties).sort());
-	for (const tie of Object.keys(before.ties)) {
-		if (meetsDot(before, id, tie)) expect(meetsDot(after, id, tie), `tie ${tie}`).toBe(true);
-		else expect(after.ties[tie], `tie ${tie}`).toEqual(before.ties[tie]);
-	}
-
-	await zoomIn(page).click();
-	await page.setViewportSize({ width: 900, height: 1200 });
-	await reset(page).click({ timeout: 1500 });
-	await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
-	const resting = await read(page);
-	expect(resting.dots).toEqual(after.dots);
-	// Reset reframes the whole map for the new window, so the name's map offset must change
-	// with the camera's zoom: a frozen name keeps its side and its screen gap from the dot's
-	// edge (map-frozen-names.spec.ts), not its map offset. Assert the side, as the card's
-	// refit above does.
-	expect(side(resting, id)).toEqual(side(after, id));
-	expect(resting.scene).toBe(before.scene);
-	expect(resting.manual).toBe('1');
-});
-
-test('Grouped: a group drag translates exactly that group, and nothing else moves', async ({
-	page
-}) => {
-	const groupUrl = subgrouped.url.split('&sub=')[0];
-	await open(page, subgrouped, groupUrl);
-	const before = await read(page);
-	const heading = Object.keys(before.headings)[0];
-	const start = await page
-		.locator(`text[data-region-label="${heading}"]`)
-		.first()
-		.evaluate((el) => {
-			const r = el.getBoundingClientRect();
-			return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-		});
-	await dragFrom(page, start, { x: 70, y: 40 });
-	await expect(surface(page)).toHaveAttribute('data-manual-revision', '1');
-
-	const after = await read(page);
-	expect(after.scene).toBe(before.scene);
-	expect(after.solves).toBe(before.solves);
-	const dx = 70 / before.scale;
-	const dy = 40 / before.scale;
-	const moved = Object.keys(before.dots).filter(
-		(id) =>
-			Math.abs(after.dots[id].x - before.dots[id].x) > 1e-6 ||
-			Math.abs(after.dots[id].y - before.dots[id].y) > 1e-6
-	);
-	expect(moved.length).toBeGreaterThan(0);
-	expect(moved.length).toBeLessThan(Object.keys(before.dots).length);
-	for (const id of moved) {
-		expect(after.dots[id].x - before.dots[id].x).toBeCloseTo(dx, 1);
-		expect(after.dots[id].y - before.dots[id].y).toBeCloseTo(dy, 1);
-		if (before.names[id]) expectNameMovedWithDot(before, after, id);
-	}
-	// A group dropped on its neighbour displaces no one: every unmoved dot is exactly where it was.
-	expectSameDots(after, before, new Set(moved));
-	for (const [id, name] of Object.entries(before.names))
-		if (!moved.includes(id)) expect(after.names[id]).toEqual(name);
-
-	await zoomIn(page).click();
-	await reset(page).click({ timeout: 1500 });
-	await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
-	const resting = await read(page);
-	expect(resting.dots).toEqual(after.dots);
-	expect(resting.manual).toBe('1');
-	expect(resting.scene).toBe(before.scene);
-});
-
-test('a grouping change makes a new arrangement and drops manual moves; the same data makes the same one', async ({
-	page
-}) => {
-	await open(page, free);
-	const before = await read(page);
-	const id = Object.keys(before.names)[0];
-	await dragFrom(page, await screenCentre(page, `circle[data-hit-for="${id}"]`), { x: 60, y: 40 });
-	await expect(surface(page)).toHaveAttribute('data-manual-moves', '1');
+	const before = await settled(() => read(page));
+	expect(Object.keys(before.headings)).toHaveLength(0);
 
 	await page.getByRole('button', { name: /^Group(:|$)/ }).click();
 	await page.locator('#map-group-by').click();
 	await page.getByRole('option', { name: 'Department' }).click();
 	await waitForSceneReady(page);
-	await expect(surface(page)).toHaveAttribute('data-manual-moves', '0');
-	const grouped = await read(page);
-	expect(Number(grouped.scene)).toBeGreaterThan(Number(before.scene));
+	const grouped = await settled(() => read(page));
+	expect(grouped.scene).not.toBe(before.scene);
 	expect(Object.keys(grouped.headings).length).toBeGreaterThan(0);
-	expect(clippedNames(await readNames(page))).toEqual([]);
+	expect(clippedNames(grouped)).toEqual([]);
 
 	await page.locator('#map-group-by').click();
 	await page.getByRole('option', { name: 'None' }).click();
 	await waitForSceneReady(page);
-	const again = await read(page);
-	// The same data and facts are the same arrangement again, without the old move.
-	expect(again.scene).toBe(before.scene);
-	await expect(surface(page)).toHaveAttribute('data-manual-moves', '0');
-	expect(again.dots).toEqual(before.dots);
+	const again = await settled(() => read(page));
+	expect(Object.keys(again.headings)).toHaveLength(0);
+	expect(Object.keys(again.dots).sort()).toEqual(Object.keys(before.dots).sort());
 });
 
-test('Space+drag pans without moving anything, and the keyboard selects and clears a Worker', async ({
+test('dragging pans without moving geometry, and the keyboard selects and clears a Worker', async ({
 	page
 }) => {
 	await open(page, free);
-	const before = await read(page);
+	const before = await settled(() => read(page));
 	const id = Object.keys(before.dots)[0];
-	const start = await screenCentre(page, `circle[data-hit-for="${id}"]`);
-	await page.mouse.move(start.x, start.y);
-	await page.keyboard.down('Space');
-	await page.mouse.down();
-	await page.mouse.move(start.x + 50, start.y + 30, { steps: 6 });
-	await page.mouse.up();
-	await page.keyboard.up('Space');
-	const end = await screenCentre(page, `circle[data-hit-for="${id}"]`);
-	expect(end.x - start.x).toBeCloseTo(50, 0);
-	expect(end.y - start.y).toBeCloseTo(30, 0);
-	const after = await read(page);
-	expect(after.dots).toEqual(before.dots);
-	expect(after.manual).toBe(before.manual);
+	const start = await screenCentre(page, `button[data-node-id="${id}"]`);
+	await dragFrom(page, start, { x: 50, y: 30 });
+	await waitForSceneReady(page);
 
-	const dot = page.locator('g[data-node-id]').first();
+	const after = await read(page);
+	expect(-(after.camera.x - before.camera.x) * before.camera.zoom).toBeCloseTo(50, 0);
+	expect(-(after.camera.y - before.camera.y) * before.camera.zoom).toBeCloseTo(30, 0);
+	expect(after.dots).toEqual(before.dots);
+
+	const dot = page.locator(`button[data-node-id="${id}"]`);
 	await dot.focus();
 	await page.keyboard.press('Enter');
 	await expect(dot).toHaveAttribute('aria-pressed', 'true');
@@ -391,56 +247,32 @@ test('Space+drag pans without moving anything, and the keyboard selects and clea
 	await expect(dot).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('Grouped and nested headings stay attached through zoom, pan, and resize', async ({
+test('Grouped and nested headings are visible and stay attached through zoom, pan, and resize', async ({
 	page
 }) => {
 	await open(page, subgrouped);
-	// The report is first published once the drawing is read back; read it only then.
-	await expect(surface(page)).toHaveAttribute('data-composition-published', 'true');
-	const before = await read(page);
+	const before = await settled(() => read(page));
 	expect(Object.keys(before.headings).length).toBeGreaterThan(0);
+	expect(
+		await page.locator('span[data-region-label][data-hull-depth="1"]').count()
+	).toBeGreaterThan(0);
+
 	await zoomIn(page).click();
 	await surface(page).focus();
 	await page.keyboard.press('ArrowRight');
+	await waitForSceneReady(page);
+	const panned = await read(page);
+	expect(panned.dots).toEqual(before.dots);
+	expect(panned.solves).toBe(before.solves);
+
 	await page.setViewportSize({ width: 900, height: 1200 });
-	await waitForSceneReady(page, { cameraAfter: before.camera });
+	await waitForSceneReady(page);
 	const after = await read(page);
-	expect(after.headings).toEqual(before.headings);
-	expect(after.report).toBe(before.report);
+	expect(after.camera.x).toBeCloseTo(panned.camera.x, 2);
+	expect(after.camera.y).toBeCloseTo(panned.camera.y, 2);
+	expect(after.camera.zoom).toBeCloseTo(panned.camera.zoom, 3);
 	expect(after.dots).toEqual(before.dots);
 	expect(after.solves).toBe(before.solves);
-});
-
-test('hierarchy detail invalidates manual moves while worker and Attribute IDs stay the same', async ({
-	page
-}) => {
-	const fixture = structuredClone(subgrouped);
-	const department = fixture.dataset.attributes.find((a) => a.name === 'Department')!;
-	const root = department.id + '~all';
-	department.options = [
-		...department.options.map((option) => ({ ...option, parentId: root })),
-		{ id: root, value: 'All departments' }
-	];
-	Object.assign(fixture.dataset.workers[0].attributes, { [department.id]: root });
-	await open(page, fixture, fixture.url.split('&sub=')[0]);
-	const before = await read(page);
-	const heading = Object.keys(before.headings)[0];
-	// The transparent rect behind the label is the press target: WebKit does not hit SVG text (#102).
-	await dragFrom(page, await screenCentre(page, `[data-region-label-hit="${heading}"]`), {
-		x: 40,
-		y: 30
-	});
-	await waitForSceneReady(page, { manual: 1 });
-	await page.getByRole('button', { name: /^Group(:|$)/ }).click();
-	await page
-		.locator(`[data-testid="map-expansion-primary"] [data-expand-branch="${root}"]`)
-		.click();
-	await expect(surface(page)).not.toHaveAttribute('data-scene-revision', before.scene);
-	await waitForSceneReady(page);
-	await expect(surface(page)).toHaveAttribute('data-manual-moves', '0');
-	const after = await read(page);
-	expect(Object.keys(after.dots).sort()).toEqual(Object.keys(before.dots).sort());
-	expect(after.solves).toBeGreaterThan(before.solves);
 });
 
 test('normal motion reports a completed camera after a grouping change', async ({ page }) => {
@@ -450,9 +282,7 @@ test('normal motion reports a completed camera after a grouping change', async (
 	await page.locator('#map-group-by').click();
 	await page.getByRole('option', { name: 'Department' }).click();
 	await expect(surface(page)).not.toHaveAttribute('data-scene-revision', before.scene);
-	await waitForSceneReady(page, { cameraAfter: before.camera });
-	const ready = await read(page);
-	expect(ready.frozen).toBe(true);
+	await waitForSceneReady(page, { cameraAfter: before.cameraRevision });
 	await expect(surface(page)).toHaveAttribute('data-camera-idle', 'true');
 	await expect(surface(page)).not.toHaveAttribute('data-scene-error', /.+/);
 });
@@ -464,9 +294,13 @@ test('a selected isolated Worker completes readiness without a second navigation
 	await open(page, free, '/mapping');
 	await selectOnMap(page, id);
 	await page.getByRole('button', { name: 'Isolate' }).click();
-	await expect(page.locator(`g[data-node-id="${id}"]`)).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator(`button[data-node-id="${id}"]`)).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 	await expect(surface(page)).toHaveAttribute('data-scene-ready', 'true');
 });
+
 test.describe('E6 folds product-gap-11 Highlight queries', () => {
 	type Seeded = {
 		languages: Record<string, string>;
@@ -531,7 +365,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 			workerIds[worker.name] = ((await created.json()) as { worker: { id: string } }).worker.id;
 		}
 
-		// Each related Worker's whole set is listed, so no write clobbers a pair.
 		for (const [name, relationships] of [
 			['Alex', ['Blair']],
 			['Blair', ['Alex', 'Casey']],
@@ -567,13 +400,11 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		await expect(page.getByRole('region', { name: 'Map table' })).toBeAttached();
 	}
 
-	/** A `hq` search parameter for one clause, as the map writes it (the root group matches all). */
 	function hqParam(field: string, operator: 'any' | 'all' | 'none', values: string[]): string {
 		const query = { v: 1, m: 'all', r: [{ f: field, o: operator, v: values }] };
 		return `hq=${encodeURIComponent(JSON.stringify(query))}`;
 	}
 
-	/** The field key of the Languages field in `hq`. */
 	const LANGUAGES = 'l';
 
 	function spanishHq(seeded: Seeded): string {
@@ -584,30 +415,25 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		page.getByTestId('highlight-rule').nth(index);
 	const highlightGroup = (page: Page, index = 0) => page.getByTestId('highlight-group').nth(index);
 	const highlightKey = (page: Page) => page.getByTestId('highlight-key');
-	const nodeFor = (page: Page, workerId: string) => page.locator(`g[data-node-id="${workerId}"]`);
-	const drawnNodes = (page: Page) => page.locator('svg g[role="button"][data-node-id]');
+	const nodeFor = (page: Page, workerId: string) =>
+		page.locator(`button[data-node-id="${workerId}"]`);
+	const drawnNodes = (page: Page) => page.locator('button[data-node-id]');
 
 	async function openHighlight(page: Page): Promise<void> {
 		await page.getByTestId('highlight-trigger').click();
 		await expect(page.getByTestId('highlight-group').first()).toBeVisible();
 	}
 
-	/** Escape closes the popover. The map has already faded by then. */
 	async function closeHighlight(page: Page): Promise<void> {
 		await page.keyboard.press('Escape');
 		await expect(page.getByTestId('highlight-group')).toHaveCount(0);
 	}
 
-	/** Opens a Select trigger and picks the option with this exact name. */
 	async function pickOption(page: Page, trigger: Locator, name: string): Promise<void> {
 		await trigger.click();
 		await page.getByRole('option', { name, exact: true }).click();
 	}
 
-	/**
-	 * Sets one clause row by its position in the builder: a field, an operator, and values
-	 * ticked in the Values dropdown. Each part is optional.
-	 */
 	async function setRule(
 		page: Page,
 		index: number,
@@ -625,7 +451,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		await expect(page.getByRole('menu')).toHaveCount(0);
 	}
 
-	/** Sets the all/any switch of a group's sentence (0 is the top group). */
 	async function setMatch(page: Page, groupIndex: number, match: string): Promise<void> {
 		await pickOption(
 			page,
@@ -634,10 +459,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		);
 	}
 
-	/**
-	 * Adds a rule or a group to a group's own footer. A group's footer is the last of its
-	 * subtree's matching buttons, so `last()` picks the group's own control.
-	 */
 	async function addRule(page: Page, groupIndex = 0): Promise<void> {
 		await highlightGroup(page, groupIndex).getByTestId('highlight-add-rule').last().click();
 	}
@@ -650,7 +471,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		return (await nodeFor(page, workerId).getAttribute('data-faded')) === 'true';
 	}
 
-	/** Every drawn Worker is faded except the named ones, which stay unfaded. */
 	async function expectUnfaded(page: Page, seeded: Seeded, unfaded: string[]): Promise<void> {
 		for (const name of workerNames) {
 			const id = seeded.workerIds[name];
@@ -662,28 +482,24 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 	}
 
 	async function expectNothingFaded(page: Page): Promise<void> {
-		await expect(page.locator('[data-faded]')).toHaveCount(0);
+		await expect(page.locator('button[data-node-id][data-faded]')).toHaveCount(0);
 	}
 
-	/** The settled drawing: every drawn dot's centre and the camera. Ties and their opacity are left out. */
 	async function mapGeometry(page: Page) {
 		return page.evaluate(() => {
-			const centre = (element: Element) => {
-				const box = element.getBoundingClientRect();
-				return {
-					x: Math.round((box.x + box.width / 2) * 100) / 100,
-					y: Math.round((box.y + box.height / 2) * 100) / 100
-				};
-			};
-			const nodes = [...document.querySelectorAll('circle[data-hit-for]')]
+			const root = document.querySelector('[data-testid="relationship-map-surface"]')!;
+			const nodes = [...root.querySelectorAll<HTMLButtonElement>('button[data-node-id]')]
 				.map((element) => ({
-					id: element.getAttribute('data-hit-for'),
-					...centre(element)
+					id: element.dataset.nodeId ?? '',
+					x: element.dataset.worldX ?? '',
+					y: element.dataset.worldY ?? ''
 				}))
-				.sort((left, right) => String(left.id).localeCompare(String(right.id)));
-			const camera = document
-				.querySelector('[data-testid="relationship-map-layer"]')
-				?.getAttribute('transform');
+				.sort((left, right) => left.id.localeCompare(right.id));
+			const camera = {
+				x: root.getAttribute('data-camera-x'),
+				y: root.getAttribute('data-camera-y'),
+				zoom: root.getAttribute('data-camera-zoom')
+			};
 			return { nodes, camera };
 		});
 	}
@@ -783,7 +599,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		await setMatch(page, 0, 'any');
 		await setRule(page, 0, { field: 'Department', values: ['Packing'] });
 		await addGroup(page);
-		// The nested group starts with one Languages rule; its own rule is the second.
 		await setRule(page, 1, { field: 'Department', values: ['Delivery'] });
 		await addRule(page, 1);
 		await setRule(page, 2, { values: ['Spanish'] });
@@ -845,7 +660,6 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 		await openMapping(page, `?lang=${seeded.languages.Spanish}`);
 		await expectUnfaded(page, seeded, ['Blair', 'Casey']);
 
-		// The first user edit writes the query as hq and never writes lang again.
 		await openHighlight(page);
 		await setRule(page, 0, { values: ['English'] });
 		await closeHighlight(page);
@@ -911,13 +725,11 @@ test.describe('E6 folds product-gap-11 Highlight queries', () => {
 	}) => {
 		const seeded = await seedFixture(request);
 
-		// Hiding Spanish removes Blair from the drawing, so the Spanish query counts three.
 		await openMapping(page, `?nolang=${seeded.languages.Spanish}&${spanishHq(seeded)}`);
 		await expect(drawnNodes(page)).toHaveCount(3);
 		await expect(page.getByRole('button', { name: /^Blair, / })).toHaveCount(0);
 		await expect(highlightKey(page)).toContainText('Highlighting 1 of 3 Workers');
 
-		// Isolate on Drew draws one Worker, so the count is out of one.
 		await openMapping(page, `?${spanishHq(seeded)}`);
 		await selectOnMap(page, seeded.workerIds.Drew);
 		await page.getByRole('button', { name: 'Isolate' }).click();

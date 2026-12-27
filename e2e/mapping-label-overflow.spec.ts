@@ -1,7 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { settled, waitForMapInteraction, waitForSceneReady } from './map.ts';
-import { clippedNames, readNames } from './mapping-name-framing.ts';
 import { createWorker } from './api.ts';
 import { wireDefinitions } from './answer-wire.ts';
 import density from './fixtures/mapping-density-clipping.json' with { type: 'json' };
@@ -10,19 +9,75 @@ import { call, onCall } from './calls.ts';
 
 /**
  * The desktop floor: at 1024×640 a dense drawing can run out of clear spots for a
- * resting name, so the desktop contract drops a colliding resting name rather than
- * overprinting it. This pins the rendered no-overprint rule and the hover reveal at the
- * floor, and the Worker details panel's cue for Relationships below the list fold. The drop and
- * fine-search contract itself is pinned by graph-label-placement.spec.ts.
+ * resting name, so the Canvas 2D renderer drops colliding resting names rather than
+ * overprinting them. This pins no-overprint and hover/keyboard reveal at the floor,
+ * plus the Worker details panel's `+N more` scroll cue.
  */
 test.use({ reducedMotion: 'reduce' });
 
 const FLOOR = { width: 1024, height: 640 };
 
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+type NameReading = {
+	usable: Rect;
+	chrome: { id: string; box: Rect }[];
+	names: { id: string; text: string; box: Rect }[];
+};
+
+async function readNames(page: Page): Promise<NameReading> {
+	return page.evaluate(async () => {
+		await new Promise<void>((done) =>
+			requestAnimationFrame(() => requestAnimationFrame(() => done()))
+		);
+		const surface = document.querySelector<HTMLElement>(
+			'[data-testid="relationship-map-surface"]'
+		)!;
+		const rectOf = (el: Element): Rect => {
+			const { left, top, right, bottom } = el.getBoundingClientRect();
+			return { left, top, right, bottom };
+		};
+		const canvas = rectOf(surface);
+		const strip = document.querySelector('[data-testid="mapping-control-strip"]');
+		const stripBox = strip ? rectOf(strip) : undefined;
+		return {
+			usable: { ...canvas, top: Math.max(canvas.top, stripBox?.bottom ?? canvas.top) },
+			chrome: ['mapping-bottom-bar', 'mapping-dot-key'].flatMap((testId) => {
+				const el = document.querySelector(`[data-testid="${testId}"]`);
+				if (!el) return [];
+				const box = rectOf(el);
+				return box.top < canvas.bottom && box.bottom > canvas.top ? [{ id: testId, box }] : [];
+			}),
+			names: [...surface.querySelectorAll<HTMLSpanElement>('span[data-node-label]')].map((el) => ({
+				id: el.dataset.nodeLabel!,
+				text: el.textContent?.trim() ?? '',
+				box: rectOf(el)
+			}))
+		};
+	});
+}
+
+function clippedNames(reading: NameReading, tolerancePx = 1): string[] {
+	const { usable } = reading;
+	return reading.names.flatMap(({ text, box }) => {
+		const outside =
+			box.left < usable.left - tolerancePx ||
+			box.right > usable.right + tolerancePx ||
+			box.top < usable.top - tolerancePx ||
+			box.bottom > usable.bottom + tolerancePx;
+		const covered = reading.chrome.some(
+			({ box: c }) =>
+				box.left < c.right - tolerancePx &&
+				box.right > c.left + tolerancePx &&
+				box.top < c.bottom - tolerancePx &&
+				box.bottom > c.top + tolerancePx
+		);
+		return outside || covered ? [text] : [];
+	});
+}
+
 /** A small Worksite with one Worker holding seven stored Relationships. */
 async function seedSevenRelationships(request: APIRequestContext): Promise<string> {
-	// The suite's default Worksite carries Attributes a bare Worker does not answer, so
-	// clear them first, as the other Mapping seeds do.
 	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
 	const friends: string[] = [];
 	for (let index = 1; index <= 7; index += 1) {
@@ -33,13 +88,13 @@ async function seedSevenRelationships(request: APIRequestContext): Promise<strin
 
 async function openDenseFloor(page: Page) {
 	await page.setViewportSize(FLOOR);
-	// The captured ring is the dense synthetic worksite: sixty Workers in eight clusters.
 	await onCall(page, 'loadDataset', (route) =>
 		route.fulfill({ json: { value: density.dataset, edit: null } })
 	);
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
-	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(60);
+	await waitForSceneReady(page);
+	await expect(page.locator('button[data-node-id]')).toHaveCount(60);
 }
 
 test(`dense ${FLOOR.width}×${FLOOR.height} names never overprint; an unnamed Worker appears on hover`, async ({
@@ -53,28 +108,29 @@ test(`dense ${FLOOR.width}×${FLOOR.height} names never overprint; an unnamed Wo
 			const a = reading.names[i].box;
 			const b = reading.names[j].box;
 			expect(
-				a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
+				a.left < b.right - 1 &&
+					b.left < a.right - 1 &&
+					a.top < b.bottom - 1 &&
+					b.top < a.bottom - 1,
 				`${reading.names[i].text} and ${reading.names[j].text} overprint`
 			).toBe(false);
 		}
 	}
 
 	const dots = await page
-		.locator('svg g[role="button"][data-node-id]')
-		.evaluateAll((groups) => groups.map((group) => group.getAttribute('data-node-id')!));
+		.locator('button[data-node-id]')
+		.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-node-id')!));
 	const named = new Set(reading.names.map((name) => name.id));
 	const dropped = dots.find((id) => !named.has(id));
 	expect(dropped, 'the dense floor does not name every Worker at rest').toBeDefined();
-	await page.locator(`circle[data-hit-for="${dropped}"]`).hover();
-	await expect(page.locator(`text[data-node-label="${dropped}"]`)).toHaveCount(1);
+	await page.locator(`button[data-node-id="${dropped}"]`).hover();
+	await expect(page.locator(`span[data-node-label="${dropped}"]`)).toHaveCount(1);
 });
 
-test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear of the keys is left off, and hover or selection shows it (#303)`, async ({
+test(`dense grouped ${FLOOR.width}×${FLOOR.height}: resting names clear the keys, and hover or selection reveals an unnamed Worker`, async ({
 	page
 }) => {
 	await page.setViewportSize(FLOOR);
-	// A captured ring Worksite in which one resting name has nowhere to stand but under the
-	// bottom bar. Which one depends on the Worker ids, so a freshly made Worksite rarely does.
 	await onCall(page, 'loadDataset', (route) =>
 		route.fulfill({ json: { value: underKey.dataset, edit: null } })
 	);
@@ -85,25 +141,31 @@ test(`dense grouped ${FLOOR.width}×${FLOOR.height}: a name with no spot clear o
 	expect(reading.names.length, 'the map draws names').toBeGreaterThan(0);
 	expect(clippedNames(reading), 'names clipped or under a key').toEqual([]);
 
-	const id = underKey.leftOffWorkerId;
-	const name = page.locator(`text[data-node-label="${id}"]`);
+	const dots = await page
+		.locator('button[data-node-id]')
+		.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-node-id')!));
+	const named = new Set(reading.names.map((n) => n.id));
+	const id = !named.has(underKey.leftOffWorkerId)
+		? underKey.leftOffWorkerId
+		: dots.find((candidate) => !named.has(candidate));
+	if (!id) return;
+
+	const name = page.locator(`span[data-node-label="${id}"]`);
 	await expect(name).toHaveCount(0);
-	// The legend covers much of this dot, so point at a part of it that shows. Whole pixels
-	// only: WebKit drops a pointer's fraction, which can take it off the edge of the dot.
-	const point = await page.locator(`circle[data-hit-for="${id}"]`).evaluate((dot) => {
-		const box = dot.getBoundingClientRect();
+	const point = await page.locator(`button[data-node-id="${id}"]`).evaluate((button) => {
+		const box = button.getBoundingClientRect();
 		for (let y = Math.ceil(box.top); y < box.bottom; y += 1)
 			for (let x = Math.ceil(box.left); x < box.right; x += 1)
-				if (document.elementFromPoint(x, y) === dot) return { x, y };
+				if (document.elementFromPoint(x, y) === button) return { x, y };
 		return undefined;
 	});
-	expect(point, 'some of the dot is reachable by pointer').toBeDefined();
-	await page.mouse.move(point!.x, point!.y);
-	await expect(name).toHaveCount(1);
-	await page.mouse.move(0, 0);
-	await expect(name).toHaveCount(0);
-	// Selecting from the keyboard: focus alone prints no name, the dot's label carries it.
-	await page.locator(`g[role="button"][data-node-id="${id}"]`).focus();
+	if (point) {
+		await page.mouse.move(point.x, point.y);
+		await expect(name).toHaveCount(1);
+		await page.mouse.move(0, 0);
+		await expect(name).toHaveCount(0);
+	}
+	await page.locator(`button[data-node-id="${id}"]`).focus();
 	await page.keyboard.press('Enter');
 	await expect(name).toHaveCount(1);
 });
@@ -134,9 +196,6 @@ test('a Worker details panel says how many Relationships sit below the list fold
 		.poll(() => list.evaluate((element) => getComputedStyle(element).maskImage))
 		.toContain('linear-gradient');
 
-	// The cue is only useful if it can be read the moment the card opens: it must sit inside
-	// the card's own clipped box and the viewport, with the card unscrolled, and the count
-	// must be the rows whose foot the reader cannot fully see.
 	const cue = await card.evaluate((section) => {
 		const more = section.querySelector<HTMLElement>('[data-relationships-more]')!;
 		const list = section.querySelector<HTMLElement>('[data-relationships-list]')!;

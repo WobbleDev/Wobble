@@ -7,15 +7,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 // Unit specs that take a second or more (500-Worker layouts and the like). They run in
 // their own `heavy` project, one file at a time with a generous timeout, so they never
 // race the fast specs for CPU and trip a wall-clock timeout.
-const heavySpecs = [
-	'src/lib/features/mapping/layout/graph-arrangement.spec.ts',
-	'src/lib/features/mapping/composition/graph-composition.spec.ts',
-	'src/lib/features/mapping/layout/graph-layout-answer-independence.spec.ts',
-	'src/lib/features/mapping/layout/graph-layout-quality-baseline.spec.ts',
-	'src/lib/features/mapping/layout/graph-free-physics.spec.ts',
-	'src/lib/features/mapping/layout/graph-stress.spec.ts',
-	'src/lib/features/overview/bullseye/bullseye-lanes.spec.ts'
-];
+const heavySpecs = ['src/lib/features/overview/bullseye/bullseye-lanes.spec.ts'];
 
 export default defineConfig({
 	plugins: [
@@ -41,6 +33,9 @@ export default defineConfig({
 			adapter: adapter({ fallback: 'index.html' })
 		})
 	],
+	worker: {
+		format: 'es'
+	},
 	// Dev only. Packages the app imports lazily are invisible to Vite's start-up crawl:
 	// the first page to load one made Vite bundle it and reload the whole window. Bundle
 	// them up front instead. Warm-up compiles the routes at start, so the first visit

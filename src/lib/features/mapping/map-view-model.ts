@@ -1,49 +1,21 @@
 /**
  * The single source for what the map shows: the effective layout, the visible nodes
- * and ties, which Workers carry labels, and which region each tie belongs to.
+ * and ties, Isolate's neighbourhood rules, and viewport camera scaling.
  */
 import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { groupValue, isolatedDegrees, linkEndId } from './layout/graph-analysis.ts';
-import { smallNetworkLimit, type MapLayoutMode, type NoAnswerWords } from './engine/types.ts';
-import type { WorkerGraphLink, WorkerGraphNode } from './engine/graph.ts';
+import type { MapLayoutMode, NoAnswerWords } from './engine/types.ts';
+import {
+	isolatedDegrees,
+	linkEndId,
+	type WorkerGraphLink,
+	type WorkerGraphNode
+} from './engine/graph.ts';
 
 /** The no-answer words in the page's language, for the layout, which looks none up itself. */
 export const noAnswerWords: NoAnswerWords = {
 	label: (attribute) => m.mapping_no_answer_attribute({ attribute }),
 	description: 'No selection'
-};
-
-/** The derived view the canvas draws: what is visible, and what is emphasised. */
-export type MapViewModel = {
-	effectiveLayout: MapLayoutMode;
-	/** Whether the Isolate focus is on: it needs a selected Worker, and moves no dot. */
-	isolated: boolean;
-	/** The Workers the arrangement places: everyone the filters leave, whatever the focus. */
-	layoutNodes: readonly WorkerGraphNode[];
-	layoutLinks: readonly WorkerGraphLink[];
-	/** The Workers and ties the map draws: the layout set narrowed by the Isolate focus. */
-	visibleNodes: readonly WorkerGraphNode[];
-	visibleLinks: readonly WorkerGraphLink[];
-	selectedId: string;
-	hoveredId: string;
-	ghostedIds: ReadonlySet<string>;
-	labelIds: ReadonlySet<string>;
-	/**
-	 * The Workers whose names stand at rest, in priority order: the same cap and
-	 * ranking as `labelIds` with selection and hover neutralized, so the
-	 * composition can reserve them without ever depending on the pointer.
-	 */
-	restingLabelIds: ReadonlySet<string>;
-	spotlightIds: ReadonlySet<string>;
-	/**
-	 * The Workers a complete Highlight query selects. Undefined when there is no
-	 * complete query, so nothing is faded by it; an empty set fades everyone. Separate
-	 * from `spotlightIds`, which is hover and search driven and transient.
-	 */
-	highlightIds: ReadonlySet<string> | undefined;
-	/** Each drawn Relationship read as crossing between regions or staying within one. */
-	linkRegions: ReadonlyMap<string, LinkRegion>;
 };
 
 /**
@@ -77,7 +49,7 @@ type IsolateNeighbourhood = {
 };
 
 export function isolateNeighbourhood(
-	adjacency: Map<string, Set<string>>,
+	adjacency: ReadonlyMap<string, ReadonlySet<string>>,
 	selectedId: string,
 	isolated: boolean
 ): IsolateNeighbourhood | undefined {
@@ -85,8 +57,8 @@ export function isolateNeighbourhood(
 	const { firstDegree, secondDegree } = isolatedDegrees(adjacency, selectedId);
 	return {
 		selectedId,
-		firstDegree: new Set(firstDegree),
-		secondDegree: new Set(secondDegree),
+		firstDegree,
+		secondDegree,
 		keptIds: new Set([selectedId, ...firstDegree, ...secondDegree])
 	};
 }
@@ -124,9 +96,6 @@ export function isolateDrawnLinkIds(
 export function isIsolateInEffect(isolated: boolean, selectedId: string): boolean {
 	return isolated && selectedId !== '';
 }
-
-/** How far Isolate's fit keeps the drawn set from the free canvas's edges. */
-export const isolateFitPadding = 56;
 
 type Camera = { zoom: number; panX: number; panY: number };
 type Size = { width: number; height: number };
@@ -185,59 +154,6 @@ export function deriveVisibleGraph(
 	);
 
 	return { nodes: visibleNodes, links: visibleLinks };
-}
-
-const labelCap = 5;
-
-/**
- * The workers that keep a name on the map. The selected and hovered workers are
- * never dropped, and the rest fill the cap by Relationship count, so the people
- * who hold the network together are the ones that stay legible.
- */
-export function labelledWorkerIds(
-	nodes: readonly WorkerGraphNode[],
-	options: { selectedId?: string; hoveredId?: string; cap?: number } = {}
-): Set<string> {
-	const cap = options.cap ?? (nodes.length <= smallNetworkLimit ? nodes.length : labelCap);
-	const ids = new Set<string>();
-	if (options.selectedId) ids.add(options.selectedId);
-	if (options.hoveredId) ids.add(options.hoveredId);
-	if (ids.size >= cap) return ids;
-
-	const ranked = [...nodes].sort((a, b) => b.relationshipCount - a.relationshipCount);
-	for (const node of ranked) {
-		if (ids.size >= cap) break;
-		ids.add(node.id);
-	}
-
-	return ids;
-}
-
-/** Whether a Relationship stays inside one Grouping region or crosses between two. */
-type LinkRegion = 'cross' | 'within';
-
-/**
- * Reads every Relationship as crossing or staying within its Grouping regions, so
- * the bridges between groups can be drawn as the figure. Without a grouping there
- * are no regions, so every link is within.
- */
-export function linkRegions(
-	nodes: readonly WorkerGraphNode[],
-	links: readonly WorkerGraphLink[],
-	groupingAttribute: WorkerAttributeDefinition | undefined
-): Map<string, LinkRegion> {
-	const readings = new Map<string, LinkRegion>();
-	if (!groupingAttribute) return readings;
-
-	const regionOf = new Map(nodes.map((node) => [node.id, groupValue(node, groupingAttribute)]));
-
-	for (const link of links) {
-		const source = regionOf.get(linkEndId(link.source));
-		const target = regionOf.get(linkEndId(link.target));
-		readings.set(link.id, source !== undefined && source === target ? 'within' : 'cross');
-	}
-
-	return readings;
 }
 
 type DossierNeighbour = {

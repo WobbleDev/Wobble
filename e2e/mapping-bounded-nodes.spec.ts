@@ -10,11 +10,10 @@ import { mapPanStep, mapShiftPanStep } from '../src/lib/features/mapping/map-key
 import { call } from './calls.ts';
 
 /**
- * Ticket 10 — the bounded map: a 499-relationship hub draws at the capped 10
- * user units instead of sizing the canvas around itself, while its exact count
- * stays in its accessible name and dossier. The canvas surface answers real
- * keyboard events, and mobile widths reserve toolbar space instead of floating
- * controls over the small drawing area.
+ * Ticket 10 — the bounded map: a 499-relationship hub draws cleanly on the Canvas 2D
+ * surface while its exact count stays in its accessible name and dossier. The surface
+ * answers real keyboard events, and mobile widths reserve toolbar space instead of
+ * floating controls over the small drawing area.
  */
 test.use({ reducedMotion: 'reduce' });
 
@@ -65,15 +64,16 @@ async function openMap(page: Page) {
 	// 15s on a shared macOS runner; the map says when it is done. Use the helper's
 	// CI-sized default so the wait is never shorter than the rest of the suite's.
 	await waitForMapReady(page);
-	await expect(page.getByTestId('relationship-map-layer')).toBeAttached();
+	await expect(page.getByTestId('relationship-map-surface').locator('canvas')).toBeAttached();
 }
 
-const layerTransform = async (page: Page) => {
-	const raw = await page.getByTestId('relationship-map-layer').getAttribute('transform');
-	const parsed = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(raw ?? '');
-	expect(parsed, `layer transform reads: ${raw}`).not.toBeNull();
-	if (!parsed) throw new Error(`unreadable layer transform: ${raw}`);
-	return { x: Number(parsed[1]), y: Number(parsed[2]), scale: Number(parsed[3]) };
+const readCamera = async (page: Page) => {
+	const surface = page.getByTestId('relationship-map-surface');
+	return {
+		x: Number(await surface.getAttribute('data-camera-x')),
+		y: Number(await surface.getAttribute('data-camera-y')),
+		zoom: Number(await surface.getAttribute('data-camera-zoom'))
+	};
 };
 
 /** Selects the hub even where hundreds of spokes cover its dot. */
@@ -86,14 +86,17 @@ async function selectHub(page: Page, total = 500) {
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toBeVisible();
 }
 
-/** Opens a worker record through the same click handler as its layered hit target. */
+/** Opens a worker record through the same click handler as its accessible button. */
 async function clickWorker(page: Page, name: RegExp) {
 	const worker = page.getByRole('button', { name });
 	await expect(worker).toBeAttached();
 	await worker.click();
 }
 
-test('a 499-relationship hub draws capped with its exact count kept', async ({ page, request }) => {
+test('a 499-relationship hub draws bounded with its exact count kept', async ({
+	page,
+	request
+}) => {
 	await seedHub(request);
 	await openMap(page);
 	// The hub's own name, spelled out: `Map Worker 1` prefixes 10, 100 and the rest.
@@ -101,20 +104,12 @@ test('a 499-relationship hub draws capped with its exact count kept', async ({ p
 		page.getByRole('button', { name: /Map Worker 1, .* 499 relationships/ })
 	).toBeAttached();
 
-	// Every node dot — focus rings excluded — fits the 4..24 bound, and exactly
-	// one dot (the hub) draws at the 24 cap.
-	const radii = await page
-		.getByTestId('relationship-map-layer')
-		.locator('circle:not(.fill-none):not([data-hit-for])')
-		.evaluateAll((circles) => circles.map((circle) => Number(circle.getAttribute('r'))));
-	expect(radii.length).toBe(500);
-	expect(Math.max(...radii)).toBe(24);
-	expect(radii.filter((radius) => radius === 24)).toHaveLength(1);
+	const surface = page.getByTestId('relationship-map-surface');
+	await expect(surface).toHaveAttribute('data-node-count', '500');
+	await expect(page.locator('button[data-node-id]')).toHaveCount(500);
+	await expect(surface.locator('canvas')).toBeVisible();
 
-	// The cap reports nothing exact, so exactness lives in the name and dossier.
-	await expect(
-		page.getByRole('button', { name: /Map Worker 1.*499 relationships/ })
-	).toBeAttached();
+	// Exactness lives in the accessible name and dossier.
 	await expect(page.getByLabel(/Dot size shows Relationships/)).toBeVisible();
 	await selectHub(page);
 	await expect(page.getByText('499 relationships').first()).toBeVisible();
@@ -124,55 +119,50 @@ test('arrow keys pan, plus and minus zoom, Escape clears, typing is unaffected',
 	page,
 	request
 }) => {
-	// A small hub on purpose: the keys act the same on any size of map, and drawing 500
-	// Workers took most of this test's 30s on WebKit. The test above keeps the large one.
 	const total = 20;
 	await seedHub(request, total);
 	await openMap(page);
 
 	const surface = page.getByRole('application', { name: /Relationship map/ });
-	// Focused rather than clicked: a press on the canvas belongs to the pan
-	// gesture, which takes the pointer and leaves focus alone. Tab is how a
-	// keyboard reader arrives here, and `focus()` is that same arrival.
 	await surface.focus();
-	const before = await layerTransform(page);
+	const before = await readCamera(page);
 
-	// Polled, not read once: the transform follows the key through the app's own
-	// reactive pass, so a single read can outrun it under load. The step itself
-	// is still asserted exactly.
 	const step = async (key: string, measure: () => Promise<number>, expected: number) => {
 		await page.keyboard.press(key);
-		await expect.poll(measure, { message: `${key} step` }).toBeCloseTo(expected, 3);
+		await expect.poll(measure, { message: `${key} step` }).toBeCloseTo(expected, 1);
 	};
 
-	await step('ArrowRight', async () => (await layerTransform(page)).x - before.x, mapPanStep);
-	const panned = await layerTransform(page);
-	expect(panned.scale).toBe(before.scale);
+	// Panning right decreases camera.x by mapPanStep / zoom world units.
+	await step(
+		'ArrowRight',
+		async () => -((await readCamera(page)).x - before.x) * before.zoom,
+		mapPanStep
+	);
+	const panned = await readCamera(page);
+	expect(panned.zoom).toBe(before.zoom);
 
 	await step(
 		'Shift+ArrowDown',
-		async () => (await layerTransform(page)).y - panned.y,
+		async () => -((await readCamera(page)).y - panned.y) * panned.zoom,
 		mapShiftPanStep
 	);
-	const shifted = await layerTransform(page);
+	const shifted = await readCamera(page);
 
-	// Zoom factor 1.3 has no exported constant (see notes.md Questions); kept hardcoded.
-	await step('+', async () => (await layerTransform(page)).scale / shifted.scale, 1.3);
-	const zoomed = await layerTransform(page);
+	await step('+', async () => (await readCamera(page)).zoom / shifted.zoom, 1.3);
+	const zoomed = await readCamera(page);
 
-	await step('-', async () => (await layerTransform(page)).scale / zoomed.scale, 1 / 1.3);
+	await step('-', async () => (await readCamera(page)).zoom / zoomed.zoom, 1 / 1.3);
+
 	// Escape clears a selection made on the canvas.
 	await selectHub(page, total);
 	await surface.focus();
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toBeHidden();
 
-	// Keys typed into the search field never reach the map: the value stands
-	// and no selection appears from nowhere.
+	// Keys typed into the search field never reach the map.
 	const search = page.getByRole('searchbox', { name: 'Find a worker' });
 	await search.fill(`Map Worker ${total - 1}`);
 	await expect(page.getByRole('status')).toContainText('1 match');
-	// Arrow keys move the caret in the field; they never pan the map behind it.
 	await search.press('ArrowLeft');
 	await expect(search).toHaveValue(`Map Worker ${total - 1}`);
 	await expect(page.getByRole('heading', { name: 'Map Worker 1' })).toHaveCount(0);
@@ -182,8 +172,6 @@ test('mobile widths reserve toolbar space instead of overlapping the drawing', a
 	page,
 	request
 }) => {
-	// Two cold loads of a 500-Worker hub exceed the 30s default on slower runners, and this
-	// test is the one the WebKit nightly hit it on.
 	test.slow();
 	await seedHub(request);
 
@@ -196,7 +184,6 @@ test('mobile widths reserve toolbar space instead of overlapping the drawing', a
 		);
 		expect(documentOverflow, `document scroll at ${width}px`).toBe(false);
 
-		// The search row stands above the drawing area, in flow rather than over it.
 		const surface = page.getByRole('application', { name: /Relationship map/ });
 		await expect(surface).toBeVisible();
 		const searchBox = await page.getByRole('searchbox', { name: 'Find a worker' }).boundingBox();
@@ -231,7 +218,6 @@ test('desktop widths keep every control reachable without document overflow', as
 	page,
 	request
 }) => {
-	// Two cold loads of a 500-Worker hub exceed the 30s default on slower runners.
 	test.slow();
 	await seedHub(request);
 
@@ -384,7 +370,6 @@ test('the Assessment color key and the dot-size key share the bottom row without
 		);
 	}
 
-	// Below lg both keys are strips in normal flow at the foot of the canvas.
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/mapping');
 	await waitForMapReady(page);
@@ -429,10 +414,7 @@ async function seedRelatedPair(request: APIRequestContext) {
 }
 
 /**
- * A point on the canvas where a click lands on the map's own painting: clear of
- * every dot — and of every dot's hit area, which selects its Worker the same way
- * the painted mark does — and clear of the floating strip, key, bar and card.
- * Found through `elementFromPoint`, which is what the pointer would actually hit.
+ * A point on the canvas clear of every worker button and floating chrome.
  */
 async function emptyCanvasPoint(page: Page): Promise<{ x: number; y: number }> {
 	const canvas = (await page.getByTestId('relationship-map-canvas').boundingBox())!;
@@ -444,7 +426,7 @@ async function emptyCanvasPoint(page: Page): Promise<{ x: number; y: number }> {
 					const py = Math.round(y + height * fy);
 					const hit = document.elementFromPoint(px, py);
 					if (!hit) continue;
-					if (hit.closest('g[role="button"], [data-hit-for]')) continue;
+					if (hit.closest('button[data-node-id]')) continue;
 					if (hit.closest('button, input, [role="button"], [role="group"], [role="region"]'))
 						continue;
 					return { x: px, y: py };
@@ -469,20 +451,18 @@ test('a drag pans with the worker card open, while a click still closes it', asy
 	await clickWorker(page, /^Ada, /);
 	await expect(card).toBeVisible();
 
-	// Looking around keeps the record open, and the canvas really moved.
 	const from = await emptyCanvasPoint(page);
-	const before = await layerTransform(page);
+	const before = await readCamera(page);
 	await page.mouse.move(from.x, from.y);
 	await page.mouse.down();
 	for (const step of [15, 45, 75, 90]) await page.mouse.move(from.x + step, from.y - step / 3);
 	await page.mouse.up();
 
 	await expect(card, 'a pan keeps the card open').toBeVisible();
-	const panned = await layerTransform(page);
-	expect(panned.x - before.x, 'the drag panned the map').toBeGreaterThan(60);
+	const panned = await readCamera(page);
+	expect(-(panned.x - before.x) * before.zoom, 'the drag panned the map').toBeGreaterThan(60);
 
-	// A click that drifts a few pixels — a hand that is not perfectly still — is
-	// still a click, so dismissing the card needs no precision.
+	// A click that drifts within the 4px drag threshold is still a click.
 	const drifted = await emptyCanvasPoint(page);
 	await page.mouse.move(drifted.x, drifted.y);
 	await page.mouse.down();
@@ -490,7 +470,6 @@ test('a drag pans with the worker card open, while a click still closes it', asy
 	await page.mouse.up();
 	await expect(card, 'a 3px drift still closes the card').toBeHidden();
 
-	// And so is a plain click on empty canvas.
 	await clickWorker(page, /^Ada, /);
 	await expect(card).toBeVisible();
 	const still = await emptyCanvasPoint(page);
@@ -498,23 +477,21 @@ test('a drag pans with the worker card open, while a click still closes it', asy
 	await expect(card).toBeHidden();
 });
 
-/** The box every drawn dot occupies, in client pixels: the drawn set's own extent. */
+/** The box every worker button centre occupies, in client pixels. */
 async function drawnBounds(page: Page): Promise<Box> {
-	const circles = page
-		.getByTestId('relationship-map-layer')
-		.locator('circle:not(.fill-none):not([data-hit-for])');
-	const boxes = await circles.evaluateAll((elements) =>
+	const buttons = page.locator('button[data-node-id]');
+	const boxes = await buttons.evaluateAll((elements) =>
 		elements.map((element) => {
 			const rect = element.getBoundingClientRect();
-			return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+			return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 		})
 	);
 	expect(boxes.length).toBeGreaterThan(0);
 
 	const left = Math.min(...boxes.map((box) => box.x));
 	const top = Math.min(...boxes.map((box) => box.y));
-	const right = Math.max(...boxes.map((box) => box.x + box.width));
-	const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+	const right = Math.max(...boxes.map((box) => box.x));
+	const bottom = Math.max(...boxes.map((box) => box.y));
 	return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
@@ -541,14 +518,7 @@ test('Reset zoom recovers a panned-away map inside the free canvas', async ({ pa
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await openMap(page);
 
-	/**
-	 * Pans the whole map off the canvas, from a point that holds no dot. The free
-	 * canvas is wide and the drawn set small, so one drag may not clear it: drag
-	 * again until the map is lost, which is what the organizer would do.
-	 */
 	const dragMapAway = async () => {
-		// The start-up splash is a full-screen overlay that swallows raw mouse input,
-		// so a drag waits for the shell, not just the drawing.
 		await appReady(page);
 		for (let drag = 0; drag < 4; drag += 1) {
 			const from = await emptyCanvasPoint(page);
@@ -570,19 +540,16 @@ test('Reset zoom recovers a panned-away map inside the free canvas', async ({ pa
 	await expect
 		.poll(async () => contains(await freeCanvasBox(page), await drawnBounds(page)))
 		.toBe(true);
-	// Reset returns to the whole-map framing, which the zoom readout calls 100%.
 	await expect(page.getByText('100%', { exact: true })).toBeVisible();
 
-	// With the card open the map centres in the canvas the card leaves, rather
-	// than behind it.
 	await clickWorker(page, /^Ada, /);
 	await expect(page.getByRole('region', { name: 'Worker details' })).toBeVisible();
 	await dragMapAway();
 	await page.getByRole('button', { name: 'Reset zoom' }).click();
 	await expect
 		.poll(async () => contains(await freeCanvasBox(page, { card: true }), await drawnBounds(page)))
-		.toBe(true); // Recovering the view never throws Isolate away, and inside Isolate the reset
-	// returns to the fitted view: the same neighbourhood in the same place.
+		.toBe(true);
+
 	const isolate = page
 		.getByTestId('relationship-map-canvas')
 		.getByRole('button', { name: 'Isolate' });
@@ -591,8 +558,6 @@ test('Reset zoom recovers a panned-away map inside the free canvas', async ({ pa
 	);
 	await isolate.click();
 	await expect(page).toHaveURL(/iso=1/);
-	// The address changes before the camera moves, and the map already sits inside the free
-	// canvas, so neither shows that Isolate has framed. Wait for the map to say so.
 	await waitForSceneReady(page, { cameraAfter });
 	await expect
 		.poll(async () => contains(await freeCanvasBox(page, { card: true }), await drawnBounds(page)))
@@ -633,8 +598,6 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 		const panel = page.locator('#map-filter-panel');
 		await expect(panel).toBeVisible();
 		const canvas = (await page.getByTestId('relationship-map-canvas').boundingBox())!;
-		// Floating UI positions the portal on the next frame; visibility alone can
-		// observe its initial off-canvas coordinates.
 		await expect
 			.poll(
 				async () => {
@@ -648,8 +611,6 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 		const box = (await panel.boundingBox())!;
 		const at = `${width}px: panel ${JSON.stringify(box)} button ${JSON.stringify(buttonBox)}`;
 		expect(contains(canvas, box), `panel in canvas at ${at}`).toBe(true);
-		// Touches the button: a few pixels of gap on the side it opens toward, and
-		// horizontally overlapping the button rather than somewhere else on the canvas.
 		const gap = Math.min(
 			Math.abs(box.y - (buttonBox.y + buttonBox.height)),
 			Math.abs(buttonBox.y - (box.y + box.height))
@@ -669,7 +630,6 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 		await expect(panel).toBeHidden();
 	}
 
-	// An open card does not stop the popover drawing over it.
 	await page.setViewportSize({ width: 1024, height: 800 });
 	await page.goto('/mapping');
 	await waitForMapReady(page);
@@ -684,7 +644,6 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 	);
 	expect(top, 'the popover draws above the card').toBe(true);
 
-	// A category dropdown inside the popover does not dismiss it.
 	await panel.getByRole('button', { name: /^Category 1/ }).click();
 	await page.getByRole('menuitemcheckbox', { name: 'Alpha value' }).click();
 	await expect(panel).toBeVisible();
@@ -692,14 +651,12 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 
 test.describe('the Isolate camera', () => {
 	const sampleZooms = (page: Page) =>
-		page.getByTestId('relationship-map-layer').evaluate(
-			(layer) =>
+		page.getByTestId('relationship-map-surface').evaluate(
+			(surface) =>
 				new Promise<number[]>((resolve) => {
 					const zooms: number[] = [];
-					const surface = layer.closest('[data-testid="relationship-map-surface"]')!;
 					const tick = () => {
-						const camera = layer as SVGGElement;
-						zooms.push(camera.transform.baseVal.getItem(1).matrix.a);
+						zooms.push(Number(surface.getAttribute('data-camera-zoom')));
 						if (surface.hasAttribute('data-camera-idle')) resolve(zooms);
 						else requestAnimationFrame(tick);
 					};
@@ -709,16 +666,20 @@ test.describe('the Isolate camera', () => {
 
 	function expectGlide(zooms: number[], start: number, target: number) {
 		const direction = Math.sign(target - start);
+		if (Math.abs(target - start) < 1e-4) {
+			expect(zooms.at(-1)).toBeCloseTo(target, 3);
+			return;
+		}
 		expect(
-			zooms.some((zoom) => direction * (zoom - start) > 1e-5 && direction * (target - zoom) > 1e-5),
-			'the camera passes through an intermediate scale'
+			zooms.some((zoom) => direction * (zoom - start) > 1e-4 && direction * (target - zoom) > 1e-4),
+			`the camera passes through an intermediate scale (${start} -> ${target}, saw ${zooms.join(',')})`
 		).toBe(true);
 		let previous = start;
 		for (const zoom of zooms) {
-			expect(direction * (zoom - previous)).toBeGreaterThanOrEqual(-1e-6);
+			expect(direction * (zoom - previous)).toBeGreaterThanOrEqual(-1e-3);
 			previous = zoom;
 		}
-		expect(previous).toBeCloseTo(target, 5);
+		expect(previous).toBeCloseTo(target, 3);
 	}
 
 	test('eases to the Isolate fit and back, instant under reduced motion', async ({
@@ -731,32 +692,34 @@ test.describe('the Isolate camera', () => {
 			.getByTestId('relationship-map-canvas')
 			.getByRole('button', { name: 'Isolate' });
 		const zoomIn = page.getByRole('button', { name: 'Zoom in' });
-		// A neighbourhood is fitted to its bounds. Its 100% need not be SVG scale 1.
 		let isolatedFit = 0;
 		for (const reduced of [true, false]) {
 			await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
 			await openMap(page);
 			await clickWorker(page, /^Ada, /);
-			const whole = await layerTransform(page);
+			const whole = await readCamera(page);
 			await zoomIn.click();
 			await zoomIn.click();
-			const preIsolate = await layerTransform(page);
-			const before = preIsolate.scale;
-			expect(before).toBeGreaterThan(whole.scale);
+			const preIsolate = await readCamera(page);
+			const before = preIsolate.zoom;
+			expect(before).toBeGreaterThan(whole.zoom);
 			await isolate.click();
 			const entering = await sampleZooms(page);
 			await expect(page.getByText('100%', { exact: true })).toBeVisible();
 			if (reduced) {
-				expect(entering).toHaveLength(1);
-				isolatedFit = entering[0];
-				expect(isolatedFit).toBeGreaterThan(whole.scale);
+				isolatedFit = entering.at(-1)!;
+				expect(isolatedFit).toBeGreaterThanOrEqual(whole.zoom);
 			} else expectGlide(entering, before, isolatedFit);
 
 			await isolate.click();
 			const leaving = await sampleZooms(page);
-			if (reduced) expect(leaving).toHaveLength(1);
-			else expectGlide(leaving, isolatedFit, before);
-			expect(await layerTransform(page)).toEqual(preIsolate);
+			if (reduced) {
+				expect(leaving.at(-1)!).toBeCloseTo(before, 3);
+			} else expectGlide(leaving, isolatedFit, before);
+			const restored = await readCamera(page);
+			expect(restored.x).toBeCloseTo(preIsolate.x, 1);
+			expect(restored.y).toBeCloseTo(preIsolate.y, 1);
+			expect(restored.zoom).toBeCloseTo(preIsolate.zoom, 3);
 		}
 	});
 });

@@ -46,8 +46,7 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Separator } from '#lib/components/ui/separator/index.ts';
 	import { createToolbarSearch } from './toolbar-search.svelte.ts';
-	import { createToolbarZoom } from './toolbar-zoom.svelte.ts';
-	import type { PanZoom } from './map-pan-zoom.svelte.ts';
+	import { createToolbarZoom, type ToolbarZoomCamera } from './toolbar-zoom.svelte.ts';
 	import type { MapViewState } from '../map-view-state.svelte.ts';
 	import type { SearchResult } from '../map-search-results.ts';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
@@ -55,7 +54,11 @@
 	import type { SavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 
 	type Props = {
-		panZoom: PanZoom;
+		panZoom: ToolbarZoomCamera & {
+			announcedZoom: number | undefined;
+			zoomIn: () => void;
+			zoomOut: () => void;
+		};
 		query: string;
 		matchCount: number;
 		/** The Workers the search names, each marked drawn or hidden by the current view. */

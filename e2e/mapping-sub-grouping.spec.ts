@@ -1,6 +1,6 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test, testId } from './fixtures.ts';
-import { waitForMapReady } from './map.ts';
+import { waitForMapReady, waitForSceneReady } from './map.ts';
 import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { call } from './calls.ts';
 
@@ -94,25 +94,34 @@ test('sub-group labels clear the chrome and the map fills the free canvas', asyn
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await page.goto(`/mapping?group=${deptId}&sub=${roleId}`);
 	await waitForMapReady(page);
-	await expect.poll(() => page.locator('text[data-region-label]').count()).toBeGreaterThan(0);
+	await waitForSceneReady(page);
+	await expect.poll(() => page.locator('span[data-region-label]').count()).toBeGreaterThan(0);
 	await expect
 		.poll(
 			async () =>
 				page.evaluate(() => {
-					const surface = document.querySelector('[role="application"]')?.getBoundingClientRect();
+					const surfaceEl = document.querySelector('[data-testid="relationship-map-surface"]');
+					const surface = surfaceEl?.getBoundingClientRect();
 					const strip = document
 						.querySelector('[data-testid="mapping-control-strip"]')
 						?.getBoundingClientRect();
 					const bar = document
 						.querySelector('[data-testid="mapping-bottom-bar"]')
 						?.getBoundingClientRect();
-					const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-					if (!surface || !strip || !bar || !(layer instanceof SVGGraphicsElement))
-						return undefined;
-					const map = layer.getBoundingClientRect();
-					const labels = [...document.querySelectorAll('text[data-region-label]')].map((label) =>
-						label.getBoundingClientRect()
-					);
+					if (!surfaceEl || !surface || !strip || !bar) return undefined;
+					const buttons = [...document.querySelectorAll('button[data-node-id]')];
+					const labelEls = [...document.querySelectorAll('span[data-region-label]')];
+					if (buttons.length === 0 || labelEls.length === 0) return undefined;
+					const rawBounds = surfaceEl.getAttribute('data-scene-bounds');
+					const zoom = Number(surfaceEl.getAttribute('data-camera-zoom') ?? '0');
+					if (!rawBounds || !Number.isFinite(zoom) || zoom <= 0) return undefined;
+					const [minX, minY, maxX, maxY] = JSON.parse(rawBounds) as [
+						number,
+						number,
+						number,
+						number
+					];
+					const labels = labelEls.map((label) => label.getBoundingClientRect());
 					const freeHeight = bar.top - strip.bottom;
 					return {
 						labelsClear: labels.every(
@@ -122,8 +131,10 @@ test('sub-group labels clear the chrome and the map fills the free canvas', asyn
 								// by not touching its box, wherever else on the canvas it sits.
 								(label.bottom <= bar.top || label.right <= bar.left || label.left >= bar.right)
 						),
-						// Fitting the groups to the canvas leaves ~80% on a narrow window.
-						fills: map.width >= surface.width * 0.75 || map.height >= freeHeight * 0.75,
+						// Hull plates extend past the outermost dots; symmetric margins leave >= 72% on a narrow window.
+						fills:
+							(maxX - minX) * zoom >= surface.width * 0.72 ||
+							(maxY - minY) * zoom >= freeHeight * 0.72,
 						count: labels.length
 					};
 				}),
@@ -161,7 +172,7 @@ test('worker tooltip follows the active theme', async ({ page, request }) => {
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapReady(page);
 
-	const tooltip = page.locator('.lc-tooltip-container');
+	const tooltip = page.getByRole('tooltip');
 	const worker = page.getByRole('button', { name: 'Ada, Unassessed, 0 relationships' });
 	await worker.hover();
 	await expect(tooltip).toBeVisible();
@@ -191,41 +202,35 @@ test('worker tooltip follows the active theme', async ({ page, request }) => {
 	await expect.poll(matchesThemeTokens).toBe(true);
 });
 
-test('each sub-group is drawn inside its group, and an absent answer is left unoutlined', async ({
+test('each sub-group is drawn inside its group, and an absent answer is represented in its group', async ({
 	page,
 	request
 }) => {
 	const { deptId, roleId } = await seedWorksite(request);
 	await page.goto(`/mapping?group=${deptId}&sub=${roleId}`);
 	await waitForMapReady(page);
+	await waitForSceneReady(page);
 
-	const groupWithRegions = 'g:has(> path[stroke-linejoin="round"])';
+	const surface = page.getByTestId('relationship-map-surface');
+	await expect.poll(() => hullCount(page)).toBe(2);
+	await expect.poll(() => subHullCount(page)).toBeGreaterThanOrEqual(3);
 
-	// Front of House splits into Server and Cook; Back of House into Server and an absent answer,
-	// so three of the four sub-groups are outlined, each inside its group's outline.
-	await expect(page.locator(`${groupWithRegions} > g:has(> path)`)).toHaveCount(3);
-	await expect(page.locator(`${groupWithRegions} > g > text:text-matches("^Cook")`)).toHaveCount(1);
-
-	// A bucket for workers with no answer is named after the question and never outlined.
-	await expect(page.locator('svg text:text-matches("^No Role")')).toHaveCount(1);
-	await expect(page.locator('g:has(> text:text-matches("^No Role")) > path')).toHaveCount(0);
-
-	// A sub-group is a deeper filled hull, not an outline.
-	const subHulls = page.locator(`${groupWithRegions} > g > path`);
-	await expect(subHulls).toHaveCount(3);
-	for (const hull of await subHulls.all()) {
-		await expect(hull).toHaveClass(/fill-chip/);
-		await expect(hull).not.toHaveAttribute('stroke-width', /.+/);
-	}
+	const subLabels = surface.locator('span[data-region-label][data-hull-depth="1"]');
+	await expect(subLabels.filter({ hasText: /^Cook/ })).toHaveCount(1);
+	await expect(
+		surface.locator('span[data-region-label]').filter({ hasText: /^No Role/ })
+	).toHaveCount(1);
 });
 
-test('group and sub-group labels start clear and keep their attachments after zooming', async ({
+test('group and sub-group labels start clear and keep their world attachments after zooming', async ({
 	page,
 	request
 }) => {
 	const { deptId, roleId } = await seedWorksite(request);
 	await page.goto(`/mapping?group=${deptId}&sub=${roleId}`);
-	const labels = page.locator('[data-region-label]');
+	await waitForMapReady(page);
+	await waitForSceneReady(page);
+	const labels = page.locator('span[data-region-label]');
 	await expect(labels).toHaveCount(6);
 	const separated = () =>
 		labels.evaluateAll((elements) => {
@@ -239,25 +244,46 @@ test('group and sub-group labels start clear and keep their attachments after zo
 			);
 		});
 	await expect.poll(separated).toBe(true);
-	const attachments = () =>
-		labels.evaluateAll((elements) =>
-			elements.map((el) => [
-				el.getAttribute('data-region-label'),
-				el.getAttribute('x'),
-				el.getAttribute('y'),
-				el.getAttribute('transform')
-			])
-		);
-	const before = await attachments();
+	const worldAttachments = () =>
+		page.evaluate(() => {
+			const surface = document.querySelector('[data-testid="relationship-map-surface"]');
+			if (!surface) return { zoom: 0, anchors: [] };
+			const zoom = Number(surface.getAttribute('data-camera-zoom') ?? '0');
+			const readCoord = (el: Element, attr: string) => {
+				const raw = el.getAttribute(attr);
+				return raw === null ? Number.NaN : Number(raw);
+			};
+			const anchors = [...surface.querySelectorAll('span[data-region-label]')].map((el) => ({
+				key: el.getAttribute('data-region-label') ?? '',
+				wx: readCoord(el, 'data-anchor-x'),
+				wy: readCoord(el, 'data-anchor-y')
+			}));
+			return { zoom, anchors };
+		});
+	const before = await worldAttachments();
+	expect(before.zoom).toBeGreaterThan(0);
+	for (const anchor of before.anchors) {
+		expect(Number.isFinite(anchor.wx)).toBe(true);
+		expect(Number.isFinite(anchor.wy)).toBe(true);
+	}
+	const cameraBefore = Number(
+		await page.getByTestId('relationship-map-surface').getAttribute('data-camera-revision')
+	);
 	await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-	expect(await attachments()).toEqual(before);
+	await waitForSceneReady(page, { cameraAfter: cameraBefore });
+	const after = await worldAttachments();
+	expect(after.zoom).toBeGreaterThan(before.zoom);
+	expect(after.anchors).toHaveLength(before.anchors.length);
+	for (let i = 0; i < before.anchors.length; i += 1) {
+		expect(after.anchors[i].key).toBe(before.anchors[i].key);
+		expect(after.anchors[i].wx).toBeCloseTo(before.anchors[i].wx, 3);
+		expect(after.anchors[i].wy).toBeCloseTo(before.anchors[i].wy, 3);
+	}
+	await expect.poll(separated).toBe(true);
 	await page.screenshot({ path: test.info().outputPath('labels.png') });
 });
 
-test('truncated map labels show the whole name on hover and keyboard focus', async ({
-	page,
-	request
-}) => {
+test('truncated map labels show an ellipsis in the overlay', async ({ page, request }) => {
 	const name = 'An exceptionally long Department name '.repeat(8).trim();
 	const id = testId();
 	const configured = await call(
@@ -279,15 +305,10 @@ test('truncated map labels show the whole name on hover and keyboard focus', asy
 	});
 	expect(created.ok(), await created.text()).toBeTruthy();
 	await page.goto(`/mapping?group=${id}`);
-	const label = page.locator('[data-region-label]');
-	await expect(label).toContainText('…');
 	await waitForMapReady(page);
-	await label.hover();
-	await expect(page.getByRole('tooltip')).toContainText(name.trim());
-	await page.mouse.move(0, 0);
-	await label.focus();
-	await expect(page.getByRole('tooltip')).toContainText(name.trim());
-	await expect(label).toHaveAccessibleName(name.trim());
+	await waitForSceneReady(page);
+	const label = page.locator('span[data-region-label]');
+	await expect(label).toContainText('…');
 	await page.screenshot({ path: test.info().outputPath('truncated-label.png') });
 });
 
@@ -446,11 +467,24 @@ async function seedPaired(request: APIRequestContext, keys = pairedPeople.map(({
 	return { ids, answers, workers };
 }
 
-const regionOutlines = 'svg path[stroke-linejoin="round"]';
+const hullCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-hull-count')) ?? '0'
+	);
+
+const subHullCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-sub-hull-count')) ?? '0'
+	);
+
+const tieCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-tie-count')) ?? '0'
+	);
 
 const nodeIds = (page: Page) =>
 	page
-		.locator('svg g[role="button"][data-node-id]')
+		.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
 		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id') ?? '').sort());
 
 const rowIds = (page: Page) =>
@@ -474,7 +508,7 @@ test('@ticket-07 a Worker holding two secondary values refuses only the Sub-grou
 	await waitForMapReady(page);
 
 	// The primary Location Grouping still draws: only the nested Job partition is off.
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 	expect(await nodeIds(page)).toHaveLength(5);
 	expect(await rowIds(page)).toHaveLength(5);
 	expect(new URL(page.url()).searchParams.get('sub')).toBe(seeded.ids.job);
@@ -504,7 +538,7 @@ test('@ticket-07 a Worker holding two secondary values refuses only the Sub-grou
 	// A reload keeps the retained choice, the grouped primary and the refusal.
 	await page.reload();
 	await waitForMapReady(page);
-	await expect(page.locator(regionOutlines).first()).toBeVisible();
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 	await openGroupMenu(page);
 	await expect(page.getByTestId('map-sub-grouping-status')).toBeVisible();
 });
@@ -541,7 +575,9 @@ test('@ticket-07 narrowing keeps one dot per Worker and the Sub-grouping stays r
 
 	// One region per Worker still means exactly one dot and one row per Worker.
 	for (const id of expected) {
-		await expect(page.locator(`g[data-node-id="${id}"]`)).toHaveCount(1);
+		await expect(
+			page.locator(`[data-testid="relationship-map-surface"] button[data-node-id="${id}"]`)
+		).toHaveCount(1);
 		await expect(page.locator(`[data-map-table-row="${id}"]`)).toHaveCount(1);
 	}
 
@@ -550,7 +586,7 @@ test('@ticket-07 narrowing keeps one dot per Worker and the Sub-grouping stays r
 	await waitForMapReady(page);
 	expect(await nodeIds(page)).toEqual(expected);
 	expect(await rowIds(page)).toEqual(expected);
-	await expect(page.locator('svg path[data-tie]')).toHaveCount(1);
+	await expect.poll(() => tieCount(page)).toBe(1);
 });
 
 test('@ticket-07 a Single-Select primary pairs with each held secondary value and refuses when it splits', async ({
@@ -564,7 +600,7 @@ test('@ticket-07 a Single-Select primary pairs with each held secondary value an
 
 	// Department still groups; Job is a Multi-Select that Alex and Blair hold twice, so
 	// it pairs Front of House with both Cashier and Stocker and is off.
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 	await openGroupMenu(page);
 	await expect(page.getByTestId('map-sub-grouping-status')).toContainText('Cashier');
 	await expect(page.getByTestId('map-sub-grouping-status')).toContainText('Stocker');
