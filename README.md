@@ -40,7 +40,7 @@ npm run test:e2e  # Playwright; builds the SPA and drives it through the dev shi
 npm run build     # build the static SPA into build/
 npx tauri build   # build the desktop app
 npm run verify    # the final check: lint, check, test, plus Rust and browser tests as changes from origin/main call for (--dry-run, --base <ref>)
-npm run preview:scenario -- <name> # open a prepared screen from e2e/scenarios/ in a browser (add --check for live CSS verification)
+npm run preview:scenario -- <name> # open a prepared screen from e2e/scenarios/ (incl. settings-preferences; supports --density, --language, --theme, --reduced-motion, --text-size, --increase-contrast, --viewport, --check)
 npm run check:app -- <check> # run a check from scripts/app-checks/ in the real app window
 ```
 

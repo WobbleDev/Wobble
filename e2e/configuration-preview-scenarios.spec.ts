@@ -43,14 +43,20 @@ const running = (pid: number) => {
 
 type Workers = { workers: { name: string }[] };
 
-for (const name of ['configuration-hierarchy', 'sync-review']) {
+for (const name of ['configuration-hierarchy', 'sync-review', 'settings-preferences']) {
 	test(`${name} passes --check, plain and with every screen option`, () => {
+		// At 125% text size, configuration-hierarchy's list-and-detail auto-expand threshold
+		// (672px column) sits just above 1024px once the rem-scaled sidebar widens, so test
+		// its enlarged-text profile at 1280x800 while keeping 1024x640 for the other screens.
+		const viewport = name === 'configuration-hierarchy' ? '1280x800' : '1024x640';
 		const options = [
 			'--density=compact',
 			'--language=es-419',
 			'--theme=dark',
 			'--reduced-motion=reduce',
-			'--viewport=1024x640'
+			'--text-size=125',
+			'--increase-contrast=true',
+			`--viewport=${viewport}`
 		];
 		for (const extra of [[], options]) {
 			const run = preview(args(name, ...extra));
@@ -58,6 +64,14 @@ for (const name of ['configuration-hierarchy', 'sync-review']) {
 		}
 	});
 }
+
+test('rejects invalid --text-size and --increase-contrast values before launching the shim', () => {
+	for (const bad of ['--text-size=999', '--increase-contrast=maybe']) {
+		const run = preview(args('settings-preferences', bad));
+		expect(run.status).toBe(1);
+		expect(run.stdout).not.toContain('Real core at');
+	}
+});
 
 test('refuses to start when WOBBLE_DB_PATH names an existing database, and leaves it alone', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'wobble-kept-'));
@@ -145,5 +159,64 @@ test('Ctrl+C stops the shim and removes its temporary folder', async () => {
 		expect(existsSync(dirname(database!))).toBe(false);
 	} finally {
 		child.kill('SIGKILL');
+	}
+});
+
+test('re-seeding sync-review (#sync) with a new preference tuple updates document attributes cleanly', async () => {
+	const opened = await openScenario(syncReview, {
+		headless: true,
+		density: 'standard',
+		language: 'en',
+		theme: 'light',
+		textSize: '100',
+		increaseContrast: false
+	});
+	try {
+		await opened.open();
+		expect(
+			await opened.page.evaluate(() => ({
+				density: document.documentElement.dataset.density,
+				theme: document.documentElement.dataset.theme,
+				textSize: document.documentElement.dataset.textSize,
+				contrast: document.documentElement.dataset.contrast ?? null,
+				lang: document.documentElement.lang
+			}))
+		).toEqual({
+			density: 'standard',
+			theme: 'light',
+			textSize: '100',
+			contrast: null,
+			lang: 'en'
+		});
+
+		await opened.reset({
+			density: 'comfortable',
+			language: 'es-419',
+			theme: 'dark',
+			reducedMotion: 'reduce',
+			textSize: '150',
+			increaseContrast: true
+		});
+		expect(
+			await opened.page.evaluate(() => ({
+				density: document.documentElement.dataset.density,
+				theme: document.documentElement.dataset.theme,
+				dark: document.documentElement.classList.contains('dark'),
+				motion: document.documentElement.dataset.motion,
+				textSize: document.documentElement.dataset.textSize,
+				contrast: document.documentElement.dataset.contrast ?? null,
+				lang: document.documentElement.lang
+			}))
+		).toEqual({
+			density: 'comfortable',
+			theme: 'dark',
+			dark: true,
+			motion: 'reduce',
+			textSize: '150',
+			contrast: 'on',
+			lang: 'es-419'
+		});
+	} finally {
+		await opened.close();
 	}
 });
