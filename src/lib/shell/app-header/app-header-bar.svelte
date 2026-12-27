@@ -43,7 +43,7 @@
 <header
 	data-tauri-drag-region
 	class={cn(
-		'grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2 lg:flex lg:h-14 lg:justify-start lg:px-6 lg:py-0',
+		'grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2 lg:flex lg:h-14 lg:justify-start lg:py-0 lg:pr-4 lg:pl-1',
 		className
 	)}
 >

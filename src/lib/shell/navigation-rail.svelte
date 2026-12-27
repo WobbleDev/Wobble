@@ -221,24 +221,21 @@
 	}
 </script>
 
-<!-- lg:p-[0.875rem] is the rail's outer margin on all four sides. It is padding
-     inside the fixed column rather than a CSS margin, so it comes out of the
-     card's width and height — --sidebar-width in +layout.svelte is the column,
-     and the two are sized together to leave the card 13.25rem. lg: keeps it off
-     the mobile drawer, which is meant to sit flush to the window. -->
+<!-- The rail leaves 12px on the right. The page adds 4px for panel shadows.
+     The mobile drawer sits flush against the window. -->
 <Sidebar.Root
 	data-tauri-drag-region
 	variant="floating"
-	class="lg:p-[0.875rem]"
+	class="lg:p-4 lg:pr-3"
 	role="navigation"
 	aria-label={m.nav_worksite()}
 >
 	<Sidebar.Content>
-		<Sidebar.Group>
-			<Sidebar.Header class="pt-11">
+		<Sidebar.Group class="pb-0">
+			<Sidebar.Header class="gap-1 px-1 pt-11 pb-0">
 				<!-- The product name is the one thing in the rail that is not a
 				     control; it is set as a wordmark rather than as body copy. -->
-				<p class="px-1 text-lg font-semibold tracking-headline text-ink">{m.app_name()}</p>
+				<p class="mb-2 px-2 text-xl font-semibold tracking-headline text-ink">{m.app_name()}</p>
 				<DropdownMenu.Root onOpenChange={loadCounts}>
 					<DropdownMenu.Trigger>
 						{#snippet child({ props })}
@@ -247,7 +244,7 @@
 								bind:ref={switcherButton}
 								data-worksite-trigger
 								variant="outline"
-								class="min-h-tap w-full justify-between bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
+								class="min-h-tap w-full justify-between border-rule bg-panel text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
 								aria-label={worksite
 									? m.nav_active_worksite({ name: worksite.name })
 									: m.nav_select_worksite()}
@@ -316,7 +313,7 @@
 						onclick={followSyncLink}
 						data-rail-sync-status
 						data-tone={tone}
-						class="flex min-h-tap min-w-0 items-center gap-2 rounded-control px-2 py-1 text-sm text-ink-2 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring lg:min-h-8"
+						class="flex min-h-tap min-w-0 items-center gap-2 rounded-control px-2 py-1 text-[0.8125rem] text-ink-3 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring lg:min-h-8"
 						class:font-semibold={tone === 'warning' || tone === 'error'}
 						class:bg-inset={tone === 'warning' || tone === 'error'}
 						title={syncLabel}
@@ -332,7 +329,7 @@
 		</Sidebar.Group>
 		{#each groups as group (group.id)}
 			<Sidebar.Group>
-				<Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
+				<Sidebar.GroupLabel class="text-ink-3">{group.label}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu
 						data-views-menu
@@ -345,7 +342,7 @@
 							<Sidebar.MenuItem data-nav-item-id={item.id}>
 								<Sidebar.MenuButton
 									isActive={page.url.pathname === item.url}
-									class="min-h-tap lg:min-h-9"
+									class="min-h-tap rounded-item lg:min-h-10"
 								>
 									{#snippet child({ props })}
 										<a
@@ -373,7 +370,7 @@
 		{#each footerGroups as group, groupIndex (group.id)}
 			{@const marker = footerMarkers[groupIndex]}
 			<Sidebar.Group class="p-0">
-				<Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
+				<Sidebar.GroupLabel class="text-ink-3">{group.label}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu data-nav-group-list {@attach marker.attachList}>
 						<span aria-hidden="true" data-nav-marker {@attach marker.attachMarker}></span>
@@ -381,7 +378,7 @@
 							<Sidebar.MenuItem data-nav-item-id={item.id}>
 								<Sidebar.MenuButton
 									isActive={page.url.pathname === item.url}
-									class="min-h-tap lg:min-h-9"
+									class="min-h-tap rounded-item lg:min-h-10"
 								>
 									{#snippet child({ props })}
 										<a

@@ -232,7 +232,7 @@
 			<!-- The lead above the page title is chrome a no-scroll surface buys
 		     height back from; layout.css tightens it through --page-header-lead. -->
 			<!-- Above the focused chart backdrop with the header, so the title row does too. -->
-			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:px-6">
+			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:pl-1">
 				<!-- The chart help stands beside the Overview title rather than in the
 			     column's foot, where it spent height the Breakdown needs. Only that
 			     route hands PageHeader an accessory. -->
@@ -264,8 +264,12 @@
 				<div
 					{@attach pageMotion}
 					class={cn(
-						'flex min-h-full flex-col px-4 pt-3 pb-4 lg:px-6 lg:pt-4 lg:pb-6',
-						edgeToEdge && 'h-full min-h-0',
+						'flex min-h-full flex-col px-4 pt-3 pb-4 lg:pt-4 lg:pl-1',
+						/* Overview cancels these gutters with matching negative margins to
+						   extend its chart to the edges of the viewport. */
+						isOverview && 'lg:px-6 lg:pb-6',
+						/* The roster reserves a quarter rem on either side for its ring and shadow. */
+						edgeToEdge && 'h-full min-h-0 px-3 lg:pl-0',
 						noScrollSurface && 'no-scroll-fill',
 						isMapping && 'mapping-fill',
 						/* The map's canvas is the whole point of the surface: below the
