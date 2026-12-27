@@ -1,3 +1,4 @@
+import { holdRootAppearance } from './appearance.ts';
 import { test, expect } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import { activeWorksiteHeaderName } from './api.ts';
@@ -767,3 +768,61 @@ for (const { locale, notice } of [
 		});
 	});
 }
+
+test.describe('mobile Sync status pill and menu trigger clearance, es-MX', () => {
+	test.use({ locale: 'es-MX', reducedMotion: 'reduce' });
+
+	test('keeps the mobile Sync pill clear of the navigation menu trigger at 125% and 150%', async ({
+		page,
+		request
+	}) => {
+		await syncReview.build(request);
+
+		const boxesOverlap = (
+			a: { x: number; y: number; width: number; height: number },
+			b: { x: number; y: number; width: number; height: number }
+		) =>
+			a.x < b.x + b.width - 0.5 &&
+			a.x + a.width > b.x + 0.5 &&
+			a.y < b.y + b.height - 0.5 &&
+			a.y + a.height > b.y + 0.5;
+
+		for (const profile of [
+			{ density: 'comfortable' as const, textSize: '125' as const },
+			{ density: 'standard' as const, textSize: '150' as const }
+		]) {
+			for (const size of [
+				{ width: 400, height: 800 },
+				{ width: 400, height: 710 }
+			]) {
+				await page.setViewportSize(size);
+				await page.goto(syncReview.path);
+				await holdRootAppearance(page, { ...profile, motion: 'reduce' });
+				await syncReview.shows(page);
+
+				const menu = page.locator('[data-nav-menu-trigger]');
+				const pill = page.locator('[data-mobile-sync-pill]');
+				await expect(menu).toBeVisible();
+				await expect(pill).toBeVisible();
+
+				const menuBox = (await menu.boundingBox())!;
+				const pillBox = (await pill.boundingBox())!;
+				expect(
+					boxesOverlap(menuBox, pillBox),
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height}`
+				).toBe(false);
+
+				// Pointer trial and real click open the drawer without interception.
+				await menu.click({ trial: true });
+				await menu.click();
+				await expect(menu).toHaveAttribute('aria-expanded', 'true');
+				await page.keyboard.press('Escape');
+				await expect(menu).toHaveAttribute('aria-expanded', 'false');
+			}
+		}
+
+		// Sync popover remains interactive.
+		await page.locator('[data-mobile-sync-pill]').click();
+		await expect(page.getByRole('link', { name: 'Sincronización' }).first()).toBeVisible();
+	});
+});

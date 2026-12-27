@@ -37,6 +37,7 @@
 	/** Import contacts mutates the Worksite, so it stands on the
 	    data views and nowhere else. */
 	const isDataView = $derived(['/overview', '/workers', '/mapping'].includes(page.url.pathname));
+	const showSyncPill = $derived(Boolean(sync.status && sync.status.mode !== 'off'));
 	let importOpen = $state(false);
 </script>
 
@@ -72,15 +73,15 @@
 			<AppBreadcrumbs />
 		</div>
 	</div>
-	<div
-		data-tauri-drag-region
-		class="pointer-events-auto col-start-3 row-start-1 flex items-center gap-1 lg:order-3 lg:col-auto lg:row-auto lg:ml-auto lg:gap-2"
-	>
-		{#if sync.status && sync.status.mode !== 'off'}
+	{#if showSyncPill && sync.status}
+		<div
+			data-tauri-drag-region
+			class="pointer-events-auto col-span-3 row-start-2 flex min-w-0 items-center lg:order-2 lg:col-auto lg:row-auto lg:ml-auto"
+		>
 			<Popover.Root>
 				<Popover.Trigger
 					data-mobile-sync-pill
-					class="rounded-full border border-rule bg-panel px-2 py-1 text-xs font-medium text-ink-2"
+					class="max-w-full rounded-full border border-rule bg-panel px-2 py-1 text-left text-xs font-medium whitespace-normal text-ink-2"
 					><span
 						class="inline-block size-2 rounded-full {syncDotClass(syncDotTone(sync.status))}"
 						aria-hidden="true"
@@ -98,7 +99,15 @@
 					<a class="underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
 				</Popover.Content>
 			</Popover.Root>
-		{/if}
+		</div>
+	{/if}
+	<div
+		data-tauri-drag-region
+		class={cn(
+			'pointer-events-auto col-start-3 row-start-1 flex shrink-0 items-center gap-1 lg:order-3 lg:col-auto lg:row-auto lg:gap-2',
+			!showSyncPill && 'lg:ml-auto'
+		)}
+	>
 		{#if worksite && isDataView && !importInPage}
 			<IconTip label={m.shell_import_contacts()}>
 				{#snippet child({ props })}
