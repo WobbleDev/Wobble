@@ -744,3 +744,58 @@ test('at 390x844 Settings search results meet the tap floor with no route overfl
 	expect(await results.count()).toBeGreaterThan(0);
 	expect(await tapTargetOffenders(results)).toEqual([]);
 });
+
+test('keeps desktop navigation and Workers grid active at short desktop heights while preserving mobile crossings', async ({
+	page,
+	request
+}) => {
+	await seedWorkers(request);
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/workers');
+	await appReady(page);
+
+	const desktopSidebar = page.locator('[data-slot="sidebar"]');
+	const menuTrigger = page.locator('[data-nav-menu-trigger]');
+
+	for (const size of [
+		{ width: 1024, height: 640 },
+		{ width: 1024, height: 639 },
+		{ width: 1280, height: 600 }
+	]) {
+		await page.setViewportSize(size);
+		await expect(desktopSidebar, `${size.width}x${size.height} rail`).toBeVisible();
+		await expect(menuTrigger, `${size.width}x${size.height} menu hidden`).toBeHidden();
+		await expect(page.getByRole('grid'), `${size.width}x${size.height} Workers grid`).toBeVisible();
+	}
+
+	// Opening a worker at 1024x639 still opens the desktop record panel.
+	await page.setViewportSize({ width: 1024, height: 639 });
+	const firstRow = page.getByRole('grid').getByRole('row').nth(1);
+	await firstRow.locator('td').nth(1).click();
+	const card = page.getByTestId('record-card');
+	await expect(card).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(card).toHaveCount(0);
+
+	// Crossing below 1024px width switches cleanly to the mobile menu trigger and drawer.
+	await page.setViewportSize({ width: 1023, height: 640 });
+	await expect(desktopSidebar).toBeHidden();
+	await expect(menuTrigger).toBeVisible();
+	await menuTrigger.click();
+	await expect(menuTrigger).toHaveAttribute('aria-expanded', 'true');
+
+	// Returning to desktop restores the rail and closes the mobile drawer.
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await expect(desktopSidebar).toBeVisible();
+	await expect(menuTrigger).toBeHidden();
+
+	// Below the 640px fit floor, Overview still uses the in-page fitted chart instead of the backdrop.
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.setViewportSize({ width: 1024, height: 639 });
+	await page.goto('/overview');
+	await appReady(page);
+	await expect(desktopSidebar).toBeVisible();
+	await expect(page.locator('.no-scroll-chart')).toHaveCount(1);
+	await expect(page.locator('[data-bullseye-base]')).toHaveCount(0);
+});

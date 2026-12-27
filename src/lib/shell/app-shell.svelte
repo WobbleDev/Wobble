@@ -33,7 +33,7 @@
 		createOverviewEntranceAnimationController,
 		setOverviewEntranceAnimationController
 	} from '#lib/features/overview/overview-entrance-animation.svelte.ts';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+	import { IsFittedDesktop } from '#lib/hooks/is-mobile.svelte.ts';
 	import { PanCapability } from '#lib/hooks/pan-capability.svelte.ts';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -90,17 +90,17 @@
 	   chart in the page beside the panels. */
 	const isOverview = $derived(page.url.pathname === '/overview');
 	const isMapping = $derived(page.url.pathname === '/mapping');
-	const isMobile = new IsMobile();
+	const isFittedDesktop = new IsFittedDesktop();
 	const panCapability = new PanCapability();
 	/* The draggable chart backdrop is shown only where it can be hovered and moved. Elsewhere
-	   — below the split, under reduced motion, or on a coarse pointer — the fitted
+	   — below the desktop fit floor, under reduced motion, or on a coarse pointer — the fitted
 	   chart is drawn in the page instead, so every dot stays reachable with no drag. */
 	/* The Overview reads the chart backdrop's state from context rather than re-deriving the
 	   same conditions, so the chart backdrop and its in-page stand-in can never both render or
 	   both vanish, and the chart is always sized by the one scale the shell holds. */
 	const chartBackdrop = createBullseyeChartBackdrop(
 		() => isOverview,
-		() => !isMobile.current && panCapability.allowed
+		() => isFittedDesktop.current && panCapability.allowed
 	);
 	const chartBackdropShown = $derived(chartBackdrop.shown);
 	/* The Overview's focus state: at rest the dashboard reads, focused the bullseye
