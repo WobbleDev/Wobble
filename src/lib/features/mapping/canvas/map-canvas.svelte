@@ -889,7 +889,7 @@
 </script>
 
 <div
-	class="@container relative flex min-h-0 w-full flex-1 flex-col overflow-hidden"
+	class="@container relative flex w-full flex-1 flex-col overflow-hidden lg:min-h-0"
 	onfocusin={(event) => {
 		focusOnNode = event.target !== surfaceElement;
 	}}
@@ -923,7 +923,7 @@
 		role="application"
 		aria-label={m.mapping_map_aria()}
 		tabindex="0"
-		class="relative order-2 min-h-0 w-full flex-1 touch-none overflow-hidden select-none"
+		class="relative order-2 w-full flex-1 touch-none overflow-hidden select-none max-lg:min-h-56 lg:min-h-0"
 		class:cursor-grab={!camera.isPanning}
 		class:cursor-grabbing={camera.isPanning}
 		onpointerdown={handlePointerDown}

@@ -508,12 +508,11 @@
 	</p>
 	<!--
 		Below lg the stacked panels (control strip, bottom bar, dot key) are in normal
-		flow inside this canvas band. On a short viewport the panels want more height
-		than the band has: flex then collapses the drawing surface to zero (or to a
-		sliver), so there is nothing usable to measure and the map never becomes
-		ready. A floor under the band keeps a real map height and lets the page
-		scroller take the overflow instead of hiding the map. Taller phones and
-		desktop fit already, so the floor never applies there.
+		flow inside this canvas band. Rather than gating on viewport height (which misses
+		tall phones at enlarged text because @media rem uses the browser's 16 px default),
+		the drawing surface keeps a definite below-lg minimum height and this frame drops
+		min-h-0 below lg so the band grows naturally into the page scroller whenever the
+		stacked chrome needs room. Desktop (lg+) stays min-h-0 flex-1 with floating keys.
 	-->
 	<div
 		data-testid="relationship-map-canvas"
@@ -521,7 +520,7 @@
 		data-solver-status={solverController.status}
 		data-solver-winner={solverController.winnerIndex ?? undefined}
 		bind:this={canvasElement}
-		class="map-frame relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface md:max-lg:min-h-[32rem] max-md:[@media(max-height:44.999rem)]:min-h-[38rem]"
+		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface lg:min-h-0"
 	>
 		<MapLabCanvas
 			{worksiteId}

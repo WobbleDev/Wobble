@@ -355,7 +355,7 @@
      covering the small drawing area. -->
 <div
 	data-testid="mapping-control-strip"
-	class="map-strip order-1 grid items-center gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
+	class="map-strip order-1 grid shrink-0 items-center gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
 	bind:offsetHeight={stripHeight}
 >
 	<div class="search pointer-events-auto relative min-w-0">
