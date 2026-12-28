@@ -33,6 +33,8 @@ export async function activateWorksite(
 	);
 	await context.addInitScript(
 		([key, value, marker, gen]) => {
+			// The preview uses about:blank between scenarios. It has no storage origin.
+			if (location.href === 'about:blank') return;
 			if (Number(localStorage.getItem(marker) ?? '0') >= gen) return;
 			if (value === null) localStorage.removeItem(key);
 			else localStorage.setItem(key, value);
