@@ -94,11 +94,11 @@ test('a new value shows a greyed suggestion, typing makes it edited, and eleven 
 	const input = field(row, 'Customer Service');
 	await expect(input).toHaveValue('Cust. Svc.');
 	await expect(input).toHaveAttribute('data-origin', 'generated');
-	await expect(input).toHaveClass(/text-ink-3/);
+	await expect(input).toContainClass('text-ink-3');
 
 	await input.fill('Eleven char');
 	await expect(input).toHaveAttribute('data-origin', 'edited');
-	await expect(input).not.toHaveClass(/text-ink-3/);
+	await expect(input).not.toContainClass('text-ink-3');
 	await expect(row.getByTestId('abbreviation-count')).toHaveText(`11/${ABBREVIATION_LIMIT}`);
 	await expect(input).toHaveAttribute('aria-invalid', 'true');
 	await expect(page.getByRole('button', { name: 'Save all', exact: true })).toBeDisabled();

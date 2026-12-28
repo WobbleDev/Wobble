@@ -640,8 +640,8 @@ test('record-panel Delete asks with the same solid confirm as bulk Delete', asyn
 
 	// Cancel keeps the Worker.
 	let dialog = await open();
-	await expect(dialog.getByRole('button', { name: 'Delete Grace Hopper' })).toHaveClass(
-		/(^|\s)bg-destructive(\s|$)/
+	await expect(dialog.getByRole('button', { name: 'Delete Grace Hopper' })).toContainClass(
+		'bg-state-error'
 	);
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toHaveCount(0);

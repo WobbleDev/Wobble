@@ -556,6 +556,7 @@ const scenarioNames = [
 	'configuration-hierarchy',
 	'mapping-grouped',
 	'overview-crowded',
+	'settings-preferences',
 	'sync-review',
 	'workers-filtered'
 ];

@@ -181,8 +181,8 @@ test('worker tooltip follows the active theme', async ({ page, request }) => {
 	const matchesThemeTokens = () =>
 		tooltip.evaluate((element) => {
 			const reference = document.createElement('div');
-			reference.style.backgroundColor = 'var(--popover)';
-			reference.style.color = 'var(--popover-foreground)';
+			reference.style.backgroundColor = 'var(--panel)';
+			reference.style.color = 'var(--ink)';
 			document.body.append(reference);
 
 			const actual = getComputedStyle(element);
