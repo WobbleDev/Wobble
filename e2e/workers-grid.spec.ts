@@ -64,6 +64,46 @@ test('Tab enters the table in one stop and the next Tab leaves it', async ({ pag
 	await expect(cell(page, 0, 1)).toBeFocused();
 });
 
+test('a hovered row highlight moves over every column together', async ({ page, request }) => {
+	await openWorkersTable(page, request, { rows: 8 });
+	// Slow the shared transition token so the middle of the colour change can be read.
+	await page.evaluate(() => document.documentElement.style.setProperty('--motion-fast', '1000ms'));
+	const target = rows(page).nth(4).locator('td[data-column-id="assessment"]');
+	const box = (await target.boundingBox())!;
+	const colors = () =>
+		page.evaluate(() => {
+			const row = document.querySelectorAll('tbody tr[data-worker-id]')[4];
+			const name = row.querySelector<HTMLElement>('td[data-pin="name"]')!;
+			const canvas = document.createElement('canvas');
+			canvas.width = canvas.height = 1;
+			const context = canvas.getContext('2d', { willReadFrequently: true })!;
+			const paint = (background: string, over?: string) => {
+				context.clearRect(0, 0, 1, 1);
+				context.fillStyle = background;
+				context.fillRect(0, 0, 1, 1);
+				if (over) {
+					context.fillStyle = over;
+					context.fillRect(0, 0, 1, 1);
+				}
+				return [...context.getImageData(0, 0, 1, 1).data];
+			};
+			const panel = getComputedStyle(document.documentElement).getPropertyValue('--panel').trim();
+			return {
+				// The row's fill sits over the panel; a pinned cell paints its own.
+				row: paint(panel, getComputedStyle(row).backgroundColor),
+				pinned: paint(getComputedStyle(name).backgroundColor)
+			};
+		});
+	const resting = await colors();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.waitForTimeout(200);
+	const hovered = await colors();
+	expect(hovered.row).not.toEqual(resting.row);
+	for (let channel = 0; channel < 4; channel += 1) {
+		expect(Math.abs(hovered.row[channel] - hovered.pinned[channel])).toBeLessThanOrEqual(1);
+	}
+});
+
 test('Up and Down move the active cell with the standard focus ring', async ({ page, request }) => {
 	await openWorkersTable(page, request, { rows: 8 });
 	await tabIntoBody(page);

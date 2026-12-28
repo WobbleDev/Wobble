@@ -580,6 +580,12 @@
 			<!-- Keep each column in place when opening a Worker, but make the last
                  column reachable without closing the card. Only the scrollport narrows. -->
 			<div class="grid-frame relative flex min-h-28 min-w-0 flex-1 flex-col">
+				<!-- Subpixel rounding can set the sticky header just below the scrollport's
+				     top, letting a scrolling row show through. This hairline covers it. -->
+				<div
+					aria-hidden="true"
+					class="pointer-events-none absolute inset-x-0 top-0 z-30 h-px bg-panel"
+				></div>
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div

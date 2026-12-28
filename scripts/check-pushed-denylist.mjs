@@ -1,14 +1,16 @@
 // Looks for the strings of a private denylist in what a push would publish: the commits' authors,
-// committers, messages, file names and file contents, and pushed tags. Called by
+// committers, messages, file names and file contents, pushed tags, and the name of the branch or tag
+// being pushed (WOBBLE_PUSHED_REF). Called by
 // check-pushed-leaks.sh. Any failure, Git's included, ends with a non-zero exit, which refuses the
 // push. Prints commit ids, file names and counts only, never matched text.
 // Usage: node scripts/check-pushed-denylist.mjs <denylist> <rev-list args...>
 import { readFileSync } from 'node:fs';
-import { changedFiles, contents, git } from './git-content.mjs';
+import { changedFiles, contents, git, utf16Text } from './git-content.mjs';
 
 const [denylist, ...range] = process.argv.slice(2);
-// One string a line, whichever line endings the file was saved with.
-const entries = readFileSync(denylist, 'utf8')
+// One string a line, whichever encoding and line endings the file was saved with.
+const saved = readFileSync(denylist);
+const entries = (utf16Text(saved) ?? saved.toString('utf8'))
 	.replace(/^\uFEFF/, '')
 	.split(/\r\n|\r|\n/)
 	.filter((line) => line.trim())
@@ -25,6 +27,8 @@ const hit = (where) => {
 	console.error(`pre-push: denylist hit in ${where}`);
 	hits++;
 };
+
+if (listed(process.env.WOBBLE_PUSHED_REF ?? '')) hit('the name of the branch or tag');
 
 // An annotated tag is published with its own tagger and message, and may point at another tag.
 const not = range.indexOf('--not');
@@ -62,7 +66,8 @@ for (const { commit, file, object } of files) {
 	// A listed file name is not repeated, here or with a hit in its contents.
 	const named = listed(file);
 	if (named) hit(`a file name (commit ${short})`);
-	if (listed(blobs.get(object).toString('utf8'))) {
+	const content = blobs.get(object);
+	if (listed(content.toString('utf8')) || listed(utf16Text(content) ?? '')) {
 		hit(`${named ? 'that file' : file} (commit ${short})`);
 	}
 }

@@ -350,6 +350,24 @@ describe('PanelDraftState', () => {
 		expect(state.status).toBe('unsaved');
 	});
 
+	it.each([
+		{ stored: null, sent: ['readDraft', 'saveDraft'] },
+		{ stored: storedDraft(), sent: ['readDraft'] }
+	])('saves typing from before the read only when no draft is stored', async ({ stored, sent }) => {
+		const { calls } = scriptFetch({
+			'CALL readDraft': () => draftReply(stored),
+			'CALL saveDraft': () => ({})
+		});
+		const state = new PanelDraftState();
+		void state.load(worker(), []);
+
+		const saving = state.save('w1', storedDraft({ update: { ...base!, phone: '555' } }));
+		state.leave();
+		await saving;
+
+		expect(calls.map((call) => call.path)).toEqual(sent);
+	});
+
 	it('cleans up a successful save acknowledged after the editor closes', async () => {
 		const { calls } = scriptFetch({
 			'CALL readDraft': () => draftReply(null),
@@ -585,6 +603,32 @@ describe('PanelDraftState', () => {
 		await core.handleNewestFirst();
 		await Promise.all([saving, newer]);
 		expect(core.stored()?.update.phone).toBe('555');
+	});
+
+	it('keeps typing newer than the copy sent as the page was hidden', async () => {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		const newer = next.save('w1', phoneDraft);
+		hurryDraftWrites();
+		// The page lives on, and the core is slow with that copy only.
+		const [copy] = core.held.splice(1, 1);
+		await core.handleNewestFirst();
+		await Promise.all([saving, newer]);
+		next.markUnsaved();
+		const last = next.save(
+			'w1',
+			storedDraft({ update: { ...base!, email: 'half@', phone: '55501' } })
+		);
+		await core.handleNewestFirst();
+		await last;
+		expect(core.stored()?.update.phone).toBe('55501');
+
+		copy.handle();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await core.handleNewestFirst();
+
+		expect(core.stored()?.update.phone).toBe('55501');
 	});
 
 	/** A first save with no answer yet, and newer typing waiting behind it. */

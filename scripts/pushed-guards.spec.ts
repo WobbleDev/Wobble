@@ -2,7 +2,7 @@
 // The pre-push guards judge the commits being pushed, not the checkout: the real hook and its
 // scripts in a throwaway repository, pushing to a bare one. The npm checks do nothing here.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, repository, temporary, useThrowawayRepositories, write } from './verify-test-repo.ts';
@@ -344,6 +344,30 @@ for arg; do case $arg in --log-opts=*) opts=\${arg#*=} ;; esac; done
 		expectRefused(push(root, 'v1'), 'denylist hit in tag');
 	});
 
+	it.each(['branch', 'tag'])('checks the name of a pushed %s, without repeating it', (kind) => {
+		const root = clone();
+		const name = 'made-up-name';
+		denylist(root, `${name}\n`);
+		own(root, kind, `for-${name}`);
+
+		const { code, output } = push(root, `for-${name}`);
+		expect(code, output).not.toBe(0);
+		expect(output).toContain('denylist hit in the name of the branch or tag');
+		expect(
+			output
+				.split('\n')
+				.filter((line) => line.startsWith('pre-push:'))
+				.join()
+		).not.toContain(name);
+	});
+
+	it.each(['HEAD:src/people.ts', 'HEAD:src'])('refuses a tag of %s', (object) => {
+		const root = clone();
+		own(root, 'tag', 'v1', object);
+
+		expectRefused(push(root, 'v1'), 'a tag of a file or a folder is not checked');
+	});
+
 	it('checks author names', () => {
 		const root = clone();
 		write(root, 'notes.txt', 'x\n');
@@ -358,6 +382,46 @@ for arg; do case $arg in --log-opts=*) opts=\${arg#*=} ;; esac; done
 		const root = clone();
 		commit(root, 'notes.txt', `${listed}\n`);
 		denylist(root, `${listed}\r\nsomeone else\r\n`);
+
+		expectRefused(push(root, 'work'), 'denylist hit in notes.txt');
+	});
+
+	const littleEndian = (text: string) => Buffer.from(`\uFEFF${text}`, 'utf16le');
+	const bigEndian = (text: string) => littleEndian(text).swap16();
+	it.each([
+		['little', littleEndian],
+		['big', bigEndian]
+	])('reads UTF-16 text, %s endian first', (_, encoded) => {
+		const root = clone();
+		write(root, 'src/note.txt', '');
+		writeFileSync(join(root, 'src/note.txt'), encoded(`call ${phone}\n`));
+		own(root, 'add', '-A');
+		own(root, 'commit', '--quiet', '-m', 'x');
+		expectRefused(push(root, 'work'), 'src/note.txt: phone');
+
+		writeFileSync(join(root, 'src/note.txt'), encoded(`for ${listed}\n`));
+		own(root, 'commit', '--quiet', '-a', '--amend', '-m', 'x');
+		expectListed(root, 'src/note.txt');
+	});
+
+	it('is not misled by a UTF-16 mark on plain text', () => {
+		const root = clone();
+		write(root, 'src/note.txt', '');
+		const mark = Buffer.from([0xff, 0xfe]);
+		writeFileSync(join(root, 'src/note.txt'), Buffer.concat([mark, Buffer.from(`\n${phone}\n`)]));
+		own(root, 'add', '-A');
+		own(root, 'commit', '--quiet', '-m', 'x');
+		expectRefused(push(root, 'work'), 'src/note.txt: phone');
+
+		writeFileSync(join(root, 'src/note.txt'), Buffer.concat([mark, Buffer.from(listed)]));
+		own(root, 'commit', '--quiet', '-a', '--amend', '-m', 'x');
+		expectListed(root, 'src/note.txt');
+	});
+
+	it('reads a denylist saved as UTF-16', () => {
+		const root = clone();
+		commit(root, 'notes.txt', `${listed}\n`);
+		writeFileSync(join(root, '../denylist'), littleEndian(`${listed}\r\n`));
 
 		expectRefused(push(root, 'work'), 'denylist hit in notes.txt');
 	});

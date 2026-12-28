@@ -733,3 +733,127 @@ fn removing_a_relationship_leaves_the_one_of_a_duplicate_that_came_back() {
         assert_eq!(knows(peer, &d.fold), sorted([&d.third]));
     }
 }
+
+/// Two devices merged the same pair into each other. One of the two is shown, with what only the
+/// other holds.
+#[test]
+fn what_is_removed_after_opposite_merges_stays_removed() {
+    for change in [
+        "agitations",
+        "languages",
+        "notes",
+        "phone",
+        "email",
+        "assessment",
+        "attributes",
+    ] {
+        let d = duplicates();
+        // Of two Workers merged into each other the smaller id is shown.
+        let (small, large) = if d.keep < d.fold {
+            (&d.keep, &d.fold)
+        } else {
+            (&d.fold, &d.keep)
+        };
+        let dataset = d.a.call("loadDataset", "", None);
+        let first = |list: &str| dataset[list][0]["id"].clone();
+        for body in [
+            json!({ "field": "phone", "value": "555-010-0177" }),
+            json!({ "field": "email", "value": "both@example.test" }),
+            json!({ "field": "assessment", "value": "Leader" }),
+            json!({ "attributeId": "skills", "value": ["s-bar"] }),
+            json!({ "field": "agitations", "value": [first("agitations")] }),
+            json!({ "field": "languages", "value": [first("languages")] }),
+        ] {
+            patch(&d.a, large, body);
+        }
+        settle(&d.a, &d.b);
+        merge(&d.a, small, large);
+        // Not heard of by the first device, so only the hidden Worker holds it.
+        patch(
+            &d.b,
+            large,
+            json!({ "field": "notes", "action": "add", "value": { "text": "Offline" } }),
+        );
+        merge(&d.b, large, small);
+        settle(&d.a, &d.b);
+        assert_eq!(shown(&d.a), shown(&d.b), "{change}");
+        let before = record(&d.a, small);
+
+        let note = before["notes"][0]["id"].clone();
+        let body = match change {
+            "notes" => json!({ "field": "notes", "action": "delete", "value": { "id": note } }),
+            "attributes" => json!({ "attributeId": "skills", "value": [] }),
+            "agitations" | "languages" => json!({ "field": change, "value": [] }),
+            "assessment" => json!({ "field": change, "value": "Unassessed" }),
+            _ => json!({ "field": change, "value": "" }),
+        };
+        patch(&d.a, small, body);
+        let after = record(&d.a, small);
+        assert_ne!(after[change], before[change], "{change}");
+        settle(&d.a, &d.b);
+
+        // Only this went. What the hidden Worker brought along is still there.
+        for peer in [&d.a, &d.b] {
+            assert_eq!(shown(peer).len(), 2, "{change}");
+            assert_eq!(record(peer, small), after, "{change}");
+        }
+        for (field, value) in before.as_object().unwrap() {
+            if field != change {
+                assert_eq!(&after[field], value, "{change}: {field}");
+            }
+        }
+    }
+}
+
+/// The one shown is known through the hidden one, so they need that Relationship themselves once
+/// the two are apart.
+#[test]
+fn undo_after_opposite_merges_leaves_both_devices_with_the_same_relationships() {
+    let d = duplicates();
+    let mut pair = ["Di", "Eve"].map(|name| d.a.add_worker(&format!("{name} Example")));
+    // Of two Workers merged into each other the smaller id is shown.
+    pair.sort();
+    let [small, large] = &pair;
+    tie(&d.a, small, &d.third, "add");
+    d.a.patch(large, "phone", json!("555-010-0144"));
+    settle(&d.a, &d.b);
+    merge(&d.a, large, small);
+    let on_b = merge(&d.b, small, large);
+    settle(&d.a, &d.b);
+
+    assert_eq!(undo(&d.b, on_b), restored());
+    settle(&d.a, &d.b);
+
+    assert_eq!(shown(&d.a), shown(&d.b));
+    for peer in [&d.a, &d.b] {
+        assert_eq!(knows(peer, small), sorted([&d.third]));
+    }
+}
+
+/// Someone else merged into the shown one of the two brought a phone number, which was emptied.
+#[test]
+fn opposite_merges_do_not_bring_back_what_a_third_worker_gave() {
+    let d = duplicates();
+    let (small, large) = if d.keep < d.fold {
+        (&d.keep, &d.fold)
+    } else {
+        (&d.fold, &d.keep)
+    };
+    d.a.patch(&d.fold, "phone", json!(""));
+    d.a.patch(&d.third, "phone", json!("555-010-0133"));
+    settle(&d.a, &d.b);
+    // Not having heard of what the other does.
+    merge(&d.a, small, &d.third);
+    d.a.patch(small, "phone", json!(""));
+    merge(&d.a, small, large);
+    d.b.patch(large, "email", json!("offline@example.test"));
+    merge(&d.b, large, small);
+    settle(&d.a, &d.b);
+
+    for peer in [&d.a, &d.b] {
+        assert_eq!(shown(peer).len(), 1);
+        assert_eq!(record(peer, small)["phone"], "");
+        // What only the other of the two holds is still filled in.
+        assert_eq!(record(peer, small)["email"], "offline@example.test");
+    }
+}

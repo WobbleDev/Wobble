@@ -108,9 +108,13 @@ export function pinClass(meta: DataTableColumnMeta | undefined): string | undefi
 	return meta?.pin ? 'sticky z-10 bg-panel' : undefined;
 }
 
-/** A Workers table row: hover, the selected tint, and the selected marker on the first pinned cell. */
+/**
+ * A Workers table row: hover, the selected tint, and the selected marker on the first pinned cell.
+ * Pinned cells paint their own opaque background, so they also need the row's colour transition;
+ * without it their highlight snaps while the rest of the row is still easing.
+ */
 export const workersRowClass =
-	'not-in-data-[keyboard-nav=true]:hover:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus data-[state=selected]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&:has([aria-expanded=true])>td[data-pin]]:bg-inset not-in-data-[keyboard-nav=true]:[&:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] [&[data-state=selected]:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[data-state=selected]>td]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[aria-current=true]>td:first-child]:shadow-[inset_2px_0_0_var(--action)]';
+	'not-in-data-[keyboard-nav=true]:hover:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus data-[state=selected]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&:has([aria-expanded=true])>td[data-pin]]:bg-inset not-in-data-[keyboard-nav=true]:[&:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] [&[data-state=selected]:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[data-state=selected]>td]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&>td[data-pin]]:transition-colors [&[aria-current=true]>td:first-child]:shadow-[inset_2px_0_0_var(--action)]';
 
 // TanStack resolves the query once per filter and the name once per row.
 const matchesWorkerName = constructFilterFn<DataTableFeatures, Worker>({

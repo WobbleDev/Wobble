@@ -931,11 +931,17 @@ pub fn canonicalize(raw: &RawCrdtState) -> Result<CanonicalWorksiteState> {
             .and_then(|id| worker_merge_map.get(id))
             == Some(&w.id)
         {
-            let mut absorbed: Vec<_> = raw
-                .workers
-                .iter()
-                .filter(|other| worker_merge_map.get(&other.id) == Some(&w.id))
-                .collect();
+            // Only the others of the loop. Anyone else merged into one of them already gave what
+            // the user chose.
+            let mut absorbed: Vec<&RawWorker> = Vec::new();
+            let mut next = w.merged_into.as_deref();
+            while let Some(id) = next.filter(|id| *id != w.id) {
+                let Some(other) = raw.workers.iter().find(|other| other.id == id) else {
+                    break;
+                };
+                next = other.merged_into.as_deref();
+                absorbed.push(other);
+            }
             absorbed.sort_by_key(|other| &other.id);
             for other in absorbed {
                 if w.email.is_empty() {

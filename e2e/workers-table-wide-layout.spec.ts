@@ -9,6 +9,39 @@ import {
 	wideWorkerName
 } from './workers-table-grid.ts';
 
+/** The screenshot rows, in CSS pixels below its top, that carry bright text pixels. */
+async function brightScreenshotRows(
+	page: Page,
+	screenshot: Buffer,
+	cssWidth: number
+): Promise<number[]> {
+	return page.evaluate(
+		async ({ image, width }) => {
+			const picture = new Image();
+			picture.src = 'data:image/png;base64,' + image;
+			await picture.decode();
+			const canvas = document.createElement('canvas');
+			canvas.width = picture.width;
+			canvas.height = picture.height;
+			const context = canvas.getContext('2d', { willReadFrequently: true })!;
+			context.drawImage(picture, 0, 0);
+			const scale = picture.width / width;
+			const rows: number[] = [];
+			for (let cssY = 1; cssY < 10; cssY += 1) {
+				const y = Math.min(picture.height - 1, Math.round(cssY * scale));
+				const pixels = context.getImageData(0, y, picture.width, 1).data;
+				let bright = 0;
+				for (let index = 0; index < pixels.length; index += 4) {
+					if (pixels[index] > 90) bright += 1;
+				}
+				if (bright > 3) rows.push(cssY);
+			}
+			return rows;
+		},
+		{ image: screenshot.toString('base64'), width: cssWidth }
+	);
+}
+
 /**
  * Ticket 09 — the readable Workers table: a twelve-attribute Workers table stays usable at the
  * desktop floor. Shrinkable columns interpolate between their preferred widths
@@ -236,5 +269,41 @@ test.describe('readable Workers table', () => {
 				overflowX: scroll.computedOverflowX
 			})}`
 		).toHaveCount(0);
+	});
+
+	test('the sticky header shows no seam above it while rows scroll beneath', async ({
+		page,
+		request
+	}) => {
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await seedWideWorkers(request);
+		await page.goto('/workers');
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await expect(wideRow(page, 0)).toBeVisible();
+
+		const box = (await viewportOf(page).boundingBox())!;
+		await viewportOf(page).evaluate((element) => (element.scrollTop = 300));
+		await page.waitForTimeout(120);
+		// WebKit can leave that one-pixel seam when it rounds the sticky top; push the
+		// header down a pixel to reproduce it.
+		await page.locator('thead').evaluate((element) => {
+			(element as HTMLElement).style.top = '1px';
+		});
+		const clip = { x: box.x, y: box.y - 1, width: Math.min(box.width, 600), height: 12 };
+		// A standard row is 44px tall: stepping through one row's height puts every
+		// line of its text across the header's top at least once.
+		const offsetsWithGlyphs: number[] = [];
+		for (let offset = 0; offset < 44; offset += 1) {
+			await viewportOf(page).evaluate(
+				(element, scrollTop) => (element.scrollTop = scrollTop),
+				300 + offset
+			);
+			await page.waitForTimeout(25);
+			const screenshot = await page.screenshot({ clip });
+			if ((await brightScreenshotRows(page, screenshot, clip.width)).length > 0) {
+				offsetsWithGlyphs.push(offset);
+			}
+		}
+		expect(offsetsWithGlyphs).toEqual([]);
 	});
 });

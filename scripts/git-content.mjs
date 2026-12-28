@@ -50,6 +50,13 @@ export function changedFiles(commits) {
 	return files;
 }
 
+const utf16 = { fffe: 'utf-16le', feff: 'utf-16be' };
+/** UTF-16 text, which starts with a byte order mark, as a string; undefined for anything else. */
+export function utf16Text(buffer) {
+	const encoding = utf16[buffer.toString('hex', 0, 2)];
+	return encoding && new TextDecoder(encoding).decode(buffer);
+}
+
 /** Every file in a commit's tree. */
 export function treeFiles(commit) {
 	return fields(git(['ls-tree', '-r', '-z', '--full-tree', commit])).flatMap((entry) => {
