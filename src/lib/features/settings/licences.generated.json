@@ -6187,7 +6187,7 @@
 		},
 		{
 			"name": "zstd",
-			"version": "0.14.5",
+			"version": "0.14.6",
 			"ecosystem": "cargo",
 			"license": "BSD-3-Clause",
 			"texts": [
@@ -6196,7 +6196,7 @@
 		},
 		{
 			"name": "zstd-safe",
-			"version": "8.4.0",
+			"version": "8.5.0",
 			"ecosystem": "cargo",
 			"license": "BSD-3-Clause",
 			"texts": [
@@ -6205,7 +6205,7 @@
 		},
 		{
 			"name": "zstd-sys",
-			"version": "2.2.0+zstd.1.6.0",
+			"version": "2.2.1+zstd.1.6.0",
 			"ecosystem": "cargo",
 			"license": "BSD-3-Clause AND BSD-2-Clause",
 			"texts": [
