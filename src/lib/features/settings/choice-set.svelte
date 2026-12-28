@@ -35,7 +35,7 @@
 			<ToggleGroup.Item
 				value={option.value}
 				aria-describedby={keyId}
-				class="group/cell relative flex h-auto min-h-tap min-w-0 flex-col items-start justify-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left whitespace-normal transition-colors duration-(--motion-fast) hover:bg-hover focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid data-[state=on]:border-action data-[state=on]:bg-inset data-[state=on]:text-ink data-[state=on]:hover:bg-inset md:min-h-0 @max-md:grid @max-md:grid-cols-[auto_minmax(0,1fr)] @max-md:items-center @max-md:gap-x-3"
+				class="group/cell relative flex h-auto min-h-tap min-w-0 flex-col items-start justify-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left whitespace-normal transition-colors duration-(--motion-fast) hover:bg-hover focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid data-[state=on]:border-action data-[state=on]:bg-inset data-[state=on]:text-ink data-[state=on]:hover:bg-inset md:min-h-0 @max-md:grid @max-md:grid-cols-[auto_minmax(0,1fr)] @max-md:items-center @max-md:gap-x-3"
 			>
 				<PreferencePreview kind={id} value={option.value} />
 

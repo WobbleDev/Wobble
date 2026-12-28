@@ -289,7 +289,7 @@
 							event.preventDefault();
 							jumpTo(section.id);
 						}}
-						class="flex min-h-tap items-center rounded-control px-3 py-1.5 text-sm whitespace-nowrap text-ink-3 transition-colors duration-(--motion-fast) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid aria-[current=location]:bg-panel aria-[current=location]:font-medium aria-[current=location]:text-ink aria-[current=location]:shadow-surface lg:block lg:min-h-0 lg:whitespace-normal"
+						class="flex min-h-tap items-center rounded-control px-3 py-1.5 text-sm whitespace-nowrap text-ink-3 transition-colors duration-(--motion-fast) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus focus-visible:outline-solid aria-[current=location]:bg-panel aria-[current=location]:font-medium aria-[current=location]:text-ink aria-[current=location]:shadow-surface lg:block lg:min-h-0 lg:whitespace-normal"
 					>
 						{section.label}
 					</a>
@@ -346,7 +346,7 @@
 				<div>
 					<a
 						href={resolve('/configuration#sync')}
-						class="inline-flex min-h-tap items-center rounded-control bg-action px-3 py-2 text-sm font-medium text-on-action hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid md:min-h-0"
+						class="inline-flex min-h-tap items-center rounded-control bg-action px-3 py-2 text-sm font-medium text-on-action hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid md:min-h-0"
 						>{m.settings_sync_signpost_action()}</a
 					>
 				</div>

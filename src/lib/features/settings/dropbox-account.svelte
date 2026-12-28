@@ -98,7 +98,7 @@
 						type="button"
 						disabled={switching}
 						onclick={() => void openWorksiteSync(summary.worksiteId)}
-						class="inline-flex min-h-tap cursor-pointer items-center rounded-full border border-rule bg-inset px-2.5 py-1 text-xs font-medium text-ink-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:opacity-60 md:min-h-0"
+						class="inline-flex min-h-tap cursor-pointer items-center rounded-full border border-rule bg-inset px-2.5 py-1 text-xs font-medium text-ink-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid disabled:opacity-60 md:min-h-0"
 						data-dropbox-used-by={summary.worksiteId}
 					>
 						{m.settings_dropbox_used_by_badge({ name: worksiteName })}

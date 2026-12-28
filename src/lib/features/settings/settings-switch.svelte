@@ -44,7 +44,7 @@
 	aria-describedby={row?.describedby}
 	{disabled}
 	onclick={toggle}
-	class="group/switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-rule-strong bg-inset transition-colors duration-(--motion-immediate) ease-(--ease-out) outline-none before:absolute before:-inset-3 before:content-[''] hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-action aria-checked:bg-action aria-checked:hover:bg-action-hover"
+	class="group/switch relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-rule-strong bg-inset transition-colors duration-(--motion-immediate) ease-(--ease-out) outline-none before:absolute before:-inset-3 before:content-[''] hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-action aria-checked:bg-action aria-checked:hover:bg-action-hover"
 >
 	<span
 		aria-hidden="true"
