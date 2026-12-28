@@ -31,7 +31,7 @@
 		// Stroke around dots/marks when hovering
 		'[&_.lc-highlight-point]:stroke-transparent',
 		// override the default stroke color of lines
-		'[&_.lc-line]:stroke-border/50',
+		'[&_.lc-line]:stroke-rule/50',
 
 		// by default, layerchart shows a line intersecting the point when hovering, this hides that
 		'[&_.lc-highlight-line]:stroke-0',
@@ -49,8 +49,8 @@
 		// a grid line there and rule ends up overlapping the marks because it is rendered after
 		// the marks
 		'[&_.lc-rule-x-line:not(.lc-grid-x-rule)]:stroke-0 [&_.lc-rule-y-line:not(.lc-grid-y-rule)]:stroke-0',
-		'[&_.lc-grid-x-radial-circle]:stroke-border [&_.lc-grid-x-radial-line]:stroke-border',
-		'[&_.lc-grid-y-radial-circle]:stroke-border [&_.lc-grid-y-radial-line]:stroke-border',
+		'[&_.lc-grid-x-radial-circle]:stroke-rule [&_.lc-grid-x-radial-line]:stroke-rule',
+		'[&_.lc-grid-y-radial-circle]:stroke-rule [&_.lc-grid-y-radial-line]:stroke-rule',
 
 		// Legend adjustments
 		'[&_.lc-legend-swatch-button]:items-center [&_.lc-legend-swatch-button]:gap-1.5',
@@ -58,10 +58,10 @@
 		'[&_.lc-legend-swatch]:size-2.5 [&_.lc-legend-swatch]:rounded-[2px]',
 
 		// Labels
-		'[&_.lc-labels-text:not([fill])]:fill-foreground [&_text]:stroke-transparent',
+		'[&_.lc-labels-text:not([fill])]:fill-ink [&_text]:stroke-transparent',
 
 		// Tick labels on th x/y axes
-		'[&_.lc-axis-tick-label]:fill-muted-foreground [&_.lc-axis-tick-label]:font-normal',
+		'[&_.lc-axis-tick-label]:fill-ink-3 [&_.lc-axis-tick-label]:font-normal',
 		'[&_.lc-tooltip-rects-g]:fill-transparent',
 		'[&_.lc-layout-svg-g]:fill-transparent',
 		'[&_.lc-root-container]:w-full',

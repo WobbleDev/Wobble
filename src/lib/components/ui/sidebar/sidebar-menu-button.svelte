@@ -2,12 +2,12 @@
 	import { tv, type VariantProps } from 'tailwind-variants';
 
 	export const sidebarMenuButtonVariants = tv({
-		base: 'ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-[active=true]:bg-action/10 data-[active=true]:text-action data-[active=true]:hover:bg-action/15 data-[active=true]:hover:text-action data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground gap-2 rounded-xl px-3 py-2 text-left text-sm transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 data-[active=true]:font-medium peer/menu-button group/menu-button flex w-full items-center overflow-hidden outline-hidden disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate',
+		base: 'ring-focus hover:bg-panel hover:text-ink active:bg-panel active:text-ink data-[active=true]:bg-action/10 data-[active=true]:text-action data-[active=true]:hover:bg-action/15 data-[active=true]:hover:text-action data-open:hover:bg-panel data-open:hover:text-ink gap-2 rounded-xl px-3 py-2 text-left text-sm transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 data-[active=true]:font-medium peer/menu-button group/menu-button flex w-full items-center overflow-hidden outline-hidden disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate',
 		variants: {
 			variant: {
-				default: 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+				default: 'hover:bg-panel hover:text-ink',
 				outline:
-					'bg-background hover:bg-sidebar-accent hover:text-sidebar-accent-foreground shadow-[0_0_0_1px_var(--sidebar-border)] hover:shadow-[0_0_0_1px_var(--sidebar-accent)] data-[active=true]:bg-action/10 data-[active=true]:text-action data-[active=true]:shadow-[0_0_0_1px_var(--action)]'
+					'bg-page hover:bg-panel hover:text-ink shadow-[0_0_0_1px_var(--rule)] hover:shadow-[0_0_0_1px_var(--panel)] data-[active=true]:bg-action/10 data-[active=true]:text-action data-[active=true]:shadow-[0_0_0_1px_var(--action)]'
 			},
 			size: {
 				default: 'h-9 text-sm',
