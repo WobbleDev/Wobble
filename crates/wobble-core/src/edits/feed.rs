@@ -52,7 +52,7 @@ pub(super) fn tell_sync(
         let mut brought_back = BTreeSet::new();
         capture_worksite_mutation(conn, &worksite, |crdt| {
             // Before the folds: a merged answer is taken out of its Attribute first.
-            tell_attributes(crdt, locale, &rows)?;
+            tell_attributes(conn, crdt, &worksite, locale, &rows)?;
             tell_folds(crdt, folds)?;
             brought_back = tell(conn, crdt, &worksite, &rows, folds, unmerged)?;
             Ok(())
@@ -79,7 +79,13 @@ pub(super) fn takes_a_merged_worker(conn: &Connection, rows: &[Row]) -> Result<b
 
 /// The changed Attributes go as one configuration before and after. An Attribute the edit did
 /// not change is in neither.
-fn tell_attributes(crdt: &WorksiteCrdt, locale: &str, rows: &[&Row]) -> Result<()> {
+fn tell_attributes(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    locale: &str,
+    rows: &[&Row],
+) -> Result<()> {
     let changed = rows.iter().filter(|row| row.table() == "worker_attributes");
     let previous = definitions(changed.clone().filter_map(|row| row.old.as_deref()))?;
     let next = definitions(changed.filter_map(|row| row.new.as_deref()))?;
@@ -87,7 +93,24 @@ fn tell_attributes(crdt: &WorksiteCrdt, locale: &str, rows: &[&Row]) -> Result<(
         return Ok(());
     }
     crdt.set_locale(locale)?;
-    crdt.apply_attributes_configuration(&previous, &next)
+    crdt.apply_attributes_configuration(&previous, &next)?;
+    let stays = |attr: &PositionedWorkerAttributeDefinition| {
+        previous
+            .iter()
+            .any(|old| old.id == attr.id && old.position == attr.position)
+    };
+    if next.iter().all(stays) {
+        return Ok(());
+    }
+    // Every one, because stored Attributes are numbered without gaps and the document's may
+    // have some, so one that stays where it is here can still have another number there.
+    let mut stored =
+        conn.prepare("SELECT id, position FROM worker_attributes WHERE worksite_id = ?1")?;
+    let mut stored = stored.query([worksite])?;
+    while let Some(attr) = stored.next()? {
+        crdt.place_attribute(&attr.get::<_, String>(0)?, attr.get(1)?)?;
+    }
+    Ok(())
 }
 
 /// The definitions that recorded Attribute rows hold, in column order.

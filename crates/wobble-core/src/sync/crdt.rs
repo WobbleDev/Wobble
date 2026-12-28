@@ -804,6 +804,15 @@ impl WorksiteCrdt {
         Ok(())
     }
 
+    /// Moves an Attribute, unless the document already has it at `position`.
+    pub(crate) fn place_attribute(&self, id: &str, position: i64) -> Result<()> {
+        let entry = get_or_create_submap(&self.doc.get_map(ROOT_ATTRIBUTES), id)?;
+        if get_i64(&entry, "position") != Some(position) {
+            entry.insert("position", position).map_err(map_err)?;
+        }
+        Ok(())
+    }
+
     pub fn delete_attribute(&self, id: &str) -> Result<()> {
         let attrs = self.doc.get_map(ROOT_ATTRIBUTES);
         let entry = get_or_create_submap(&attrs, id)?;
@@ -982,9 +991,6 @@ impl WorksiteCrdt {
                     }
                     if old.kind != attr.kind {
                         entry.insert("kind", attr.kind.as_str()).map_err(map_err)?;
-                    }
-                    if old.position != attr.position {
-                        entry.insert("position", attr.position).map_err(map_err)?;
                     }
                 }
             }
