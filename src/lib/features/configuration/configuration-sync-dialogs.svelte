@@ -211,7 +211,7 @@
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
 				variant="destructive"
-				class="bg-destructive text-on-action hover:bg-destructive/90"
+				class="bg-state-error text-on-action hover:bg-state-error/90"
 				disabled={!revokeArmed || busy}
 				onclick={() => void onConfirmRevoke()}>{m.sync_revoke()}</AlertDialog.Action
 			>

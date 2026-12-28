@@ -38,7 +38,7 @@
 		<div class="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
 			{#each choices as choice (choice.mode)}
 				<label
-					class="group/cell relative flex min-h-tap min-w-0 cursor-pointer flex-col items-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left transition-colors duration-(--motion-fast) hover:not-has-disabled:bg-hover has-checked:border-action has-checked:bg-inset has-checked:text-ink has-checked:hover:bg-inset has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-focus-visible:outline-solid has-disabled:cursor-not-allowed has-disabled:opacity-60"
+					class="group/cell relative flex min-h-tap min-w-0 cursor-pointer flex-col items-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left transition-colors duration-(--motion-fast) hover:not-has-disabled:bg-hover has-checked:border-action has-checked:bg-inset has-checked:text-ink has-checked:hover:bg-inset has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus has-focus-visible:outline-solid has-disabled:cursor-not-allowed has-disabled:opacity-60"
 				>
 					<input
 						type="radio"

@@ -49,7 +49,7 @@
 				<Select.Item value={item.value} label={item.label}>
 					<span class="flex flex-col items-start gap-0.5">
 						<span>{item.label}</span>
-						<span class="text-xs font-normal text-muted-foreground">{item.help}</span>
+						<span class="text-xs font-normal text-ink-3">{item.help}</span>
 					</span>
 				</Select.Item>
 			{/each}

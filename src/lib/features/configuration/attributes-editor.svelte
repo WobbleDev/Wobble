@@ -384,7 +384,7 @@
 			<button
 				type="button"
 				data-testid="placement-promote-target"
-				class={`min-h-tap rounded-item px-3 text-left text-sm font-medium text-ink hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring md:min-h-9 ${placement.isDestination('', '', true) ? 'bg-hover' : ''}`}
+				class={`min-h-tap rounded-item px-3 text-left text-sm font-medium text-ink hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus md:min-h-9 ${placement.isDestination('', '', true) ? 'bg-hover' : ''}`}
 				disabled={saving}
 			>
 				{m.configuration_placement_promote({ name: placement.sourceLeafLabel })}

@@ -335,7 +335,7 @@
 		data-testid="attribute-reorder"
 		data-action="reorder"
 		class={cn(
-			`flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 transition-colors group-hover/row:bg-inset group-hover/row:text-ink hover:bg-chip focus-visible:bg-inset focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 max-md:size-tap coarse:size-tap ${reordering ? 'cursor-grabbing' : 'cursor-grab'}`,
+			`flex size-7 shrink-0 touch-none items-center justify-center rounded-sm text-ink-3 transition-colors group-hover/row:bg-inset group-hover/row:text-ink hover:bg-chip focus-visible:bg-inset focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-30 max-md:size-tap coarse:size-tap ${reordering ? 'cursor-grabbing' : 'cursor-grab'}`,
 			extra
 		)}
 		aria-label={m.configuration_attribute_reorder_handle({ name: displayName })}
@@ -352,7 +352,7 @@
 	<button
 		type="button"
 		class={cn(
-			'flex shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-state-error/10 hover:text-state-error focus-visible:text-state-error focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap coarse:min-w-tap [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100',
+			'flex shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-state-error/10 hover:text-state-error focus-visible:text-state-error focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap coarse:min-w-tap [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100',
 			extra
 		)}
 		aria-label={m.configuration_delete_named({
@@ -440,7 +440,7 @@
 	data-row-id={attribute.id}
 	data-level="1"
 	class={cn(
-		'group/item relative outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+		'group/item relative outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
 		// List and detail: the item is just its row, one list column wide; the values are
 		// placed beside it from the tree's own corner (see the detail block below).
 		detail && 'static w-50'
@@ -471,7 +471,7 @@
 			<!-- The row's own select control: a transparent cover, so keyboard and assistive technology still toggle it. -->
 			<button
 				type="button"
-				class="absolute inset-0 z-[1] rounded-item focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+				class="absolute inset-0 z-[1] rounded-item focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
 				aria-label={m.configuration_attribute_toggle({ name: displayName })}
 				aria-expanded={expanded}
 				aria-controls={`${attribute.id}-answers`}
@@ -516,7 +516,7 @@
 			{:else}
 				<button
 					type="button"
-					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-tap coarse:size-tap"
+					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:size-tap coarse:size-tap"
 					aria-label={m.configuration_attribute_toggle({ name: displayName })}
 					aria-expanded={expanded}
 					aria-controls={`${attribute.id}-answers`}
@@ -541,7 +541,7 @@
 					{:else if !nameEdit.editing}
 						<button
 							type="button"
-							class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
+							class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
 							aria-label={m.configuration_attribute_type_toggle({
 								current: attributeType,
 								next: attributeTypeLabel(nextType)
@@ -602,7 +602,7 @@
 							<button
 								type="button"
 								class={cn(
-									'min-h-7 rounded-sm px-3 text-[0.8125rem] text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap',
+									'min-h-7 rounded-sm px-3 text-[0.8125rem] text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap',
 									on && 'bg-hover font-semibold text-ink'
 								)}
 								aria-label={on

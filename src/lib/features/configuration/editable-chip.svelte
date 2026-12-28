@@ -204,7 +204,7 @@
 		<!-- Kept raw: the ui Button adds a press nudge and a disabled fade that this chip control does not have. -->
 		<button
 			type="button"
-			class="flex size-tap shrink-0 items-center justify-center rounded-item p-0 text-ink-3 hover:bg-state-error/10 hover:text-state-error focus-visible:text-state-error focus-visible:ring-2 focus-visible:ring-ring md:size-(--control-h-sm) coarse:min-h-tap coarse:min-w-tap"
+			class="flex size-tap shrink-0 items-center justify-center rounded-item p-0 text-ink-3 hover:bg-state-error/10 hover:text-state-error focus-visible:text-state-error focus-visible:ring-2 focus-visible:ring-focus md:size-(--control-h-sm) coarse:min-h-tap coarse:min-w-tap"
 			aria-label={removeLabel}
 			title={removeLabel}
 			data-action="remove"

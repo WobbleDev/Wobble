@@ -192,7 +192,7 @@
 			<AlertDialog.Cancel disabled={pending}>{m.common_cancel()}</AlertDialog.Cancel>
 			<Button
 				variant="destructive"
-				class="bg-destructive text-on-action hover:bg-destructive/90"
+				class="bg-state-error text-on-action hover:bg-state-error/90"
 				disabled={pending || !armed}
 				onclick={confirmDelete}
 			>

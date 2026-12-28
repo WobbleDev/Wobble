@@ -108,7 +108,7 @@
 		{:else if status.mode === 'off'}
 			<details class="group/sync min-w-0" data-section-disclosure open={page.url.hash === '#sync'}>
 				<summary
-					class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
+					class="-mx-2 cursor-pointer list-none rounded-control px-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid max-md:min-h-tap coarse:min-h-tap [&::-webkit-details-marker]:hidden"
 				>
 					<h2 class="flex min-h-8 flex-wrap items-center gap-2 max-md:min-h-tap coarse:min-h-tap">
 						<span class="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
