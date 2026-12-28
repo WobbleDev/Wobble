@@ -700,7 +700,7 @@
 											assessment: assessmentLabel(assessment),
 											count: baseCounts[assessment] ?? 0
 										})}
-							class="flex min-h-tap items-center gap-2 rounded-control px-2 whitespace-nowrap hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[pressed=false]:text-ink-3 aria-[pressed=false]:line-through md:min-h-8 lg:gap-1 lg:px-0.5 xl:gap-1.5 xl:px-1"
+							class="flex min-h-tap items-center gap-2 rounded-control px-2 whitespace-nowrap hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-[pressed=false]:text-ink-3 aria-[pressed=false]:line-through md:min-h-8 lg:gap-1 lg:px-0.5 xl:gap-1.5 xl:px-1"
 							onclick={() => view.toggleAssessment(assessment)}
 						>
 							<span

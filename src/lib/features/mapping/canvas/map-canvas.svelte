@@ -973,7 +973,7 @@
 		{#if tooltipWorker && tooltipPosition && emptyKind === undefined}
 			<div
 				role="tooltip"
-				class="pointer-events-none absolute z-[15] max-w-80 rounded-control bg-popover px-2 py-1 text-sm wrap-anywhere text-popover-foreground shadow-tooltip"
+				class="pointer-events-none absolute z-[15] max-w-80 rounded-control bg-panel px-2 py-1 text-sm wrap-anywhere text-ink shadow-tooltip"
 				style:left={`${tooltipPosition.left}px`}
 				style:top={`${tooltipPosition.top}px`}
 			>

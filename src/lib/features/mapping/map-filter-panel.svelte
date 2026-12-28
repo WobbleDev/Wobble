@@ -124,7 +124,7 @@
 				{#if activeFilterNameCount > 0}
 					<!-- The documented filter count: the inset/secondary stop, not the action fill. -->
 					<span
-						class="num inline-flex items-center rounded-full bg-secondary px-1.5 py-px text-2xs leading-tight font-medium text-secondary-foreground"
+						class="num inline-flex items-center rounded-full bg-inset px-1.5 py-px text-2xs leading-tight font-medium text-ink"
 					>
 						{activeFilterNameCount}
 					</span>

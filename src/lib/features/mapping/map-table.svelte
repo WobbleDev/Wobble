@@ -105,7 +105,7 @@
 							<button
 								type="button"
 								tabindex="-1"
-								class="w-full text-left hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+								class="w-full text-left hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"
 								onclick={() => sortBy(key)}
 							>
 								{column.label}
