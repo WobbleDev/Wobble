@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+	import { cn } from '#lib/utils.ts';
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import type { VariantProps } from 'tailwind-variants';
@@ -29,6 +30,6 @@
 		VariantProps<typeof sectionSurface> & { children: Snippet } = $props();
 </script>
 
-<section class={sectionSurface({ spacing, class: className })} {...restProps}>
+<section class={cn(sectionSurface({ spacing }), className)} {...restProps}>
 	{@render children()}
 </section>
