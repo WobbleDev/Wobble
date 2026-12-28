@@ -52,7 +52,7 @@
 			<Button
 				type="button"
 				variant="ghost"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				disabled={!settings.rememberWindow || resettingWindow}
 				onclick={resetWindowState}
 			>

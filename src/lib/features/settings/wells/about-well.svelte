@@ -70,7 +70,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				onclick={() => (licencesOpen = true)}
 			>
 				{m.settings_licences_button()}
@@ -78,7 +78,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				disabled={!canCopy}
 				onclick={() =>
 					void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}

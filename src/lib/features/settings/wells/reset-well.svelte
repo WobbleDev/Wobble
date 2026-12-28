@@ -82,7 +82,7 @@
 				<Button
 					type="button"
 					variant="outline"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					onclick={() => (resetOpen = true)}
 				>
 					<RotateCcw aria-hidden="true" class="size-4" />
@@ -99,7 +99,7 @@
 				<Button
 					type="button"
 					variant="destructive"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					onclick={() => (eraseOpen = true)}
 				>
 					<Trash2 aria-hidden="true" class="size-4" />
@@ -174,8 +174,7 @@
 					<p class="text-sm text-state-error" role="alert">{m.sync_unstripped()}</p>
 					{#each unstripped as path (path)}<FileReceipt {path} />{/each}
 				{/if}
-				<Button type="button" class="min-h-tap md:min-h-9" onclick={reloadPage}
-					>{m.settings_reload()}</Button
+				<Button type="button" tapTarget="regular" onclick={reloadPage}>{m.settings_reload()}</Button
 				>
 			</div>
 		{:else}
@@ -198,7 +197,7 @@
 				<Button
 					type="button"
 					variant="destructive"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					disabled={!eraseArmed || erasing}
 					onclick={() => void eraseEverything()}
 				>

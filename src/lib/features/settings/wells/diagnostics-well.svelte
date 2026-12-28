@@ -67,7 +67,7 @@
 		<Button
 			type="button"
 			variant="outline"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			disabled={!canCopy}
 			onclick={() => void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
 		>
@@ -95,7 +95,7 @@
 		description={m.settings_log_files_description()}
 	>
 		{#if isDesktopApp()}
-			<Button type="button" variant="outline" class="min-h-tap md:min-h-9" onclick={openLogFolder}>
+			<Button type="button" variant="outline" tapTarget="regular" onclick={openLogFolder}>
 				<FolderOpen aria-hidden="true" class="size-4" />
 				{m.settings_open_log_folder()}
 			</Button>
@@ -103,7 +103,7 @@
 		<Button
 			type="button"
 			variant="outline"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			onclick={() => void copyRecentLogs()}
 		>
 			<CopyLabel copied={copyLogs.copied} label={m.settings_copy_logs()} />

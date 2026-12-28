@@ -101,12 +101,7 @@
 			description={m.settings_export_description()}
 		>
 			<div class="grid gap-2">
-				<Button
-					type="button"
-					class="min-h-tap md:min-h-9"
-					onclick={startExport}
-					disabled={exporting}
-				>
+				<Button type="button" tapTarget="regular" onclick={startExport} disabled={exporting}>
 					<FileDown aria-hidden="true" class="size-4" />
 					{exporting ? m.settings_exporting() : m.settings_export_button()}
 				</Button>
@@ -130,7 +125,7 @@
 		<Button
 			type="button"
 			variant="outline"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			disabled={!autoStatus?.available || autoBackup.busy}
 			onclick={() => void autoBackup.backUpNow()}
 		>
@@ -191,7 +186,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				onclick={() => (restoreOpen = true)}
 			>
 				<Upload aria-hidden="true" class="size-4" />
@@ -232,8 +227,7 @@
 			<div class="grid gap-2">
 				<p class="text-sm text-ink-2" role="status">{m.settings_restore_safety_copy()}</p>
 				<FileReceipt path={restore.safetyCopy} />
-				<Button type="button" class="min-h-tap md:min-h-9" onclick={reloadPage}
-					>{m.settings_reload()}</Button
+				<Button type="button" tapTarget="regular" onclick={reloadPage}>{m.settings_reload()}</Button
 				>
 			</div>
 		{:else}
@@ -273,7 +267,7 @@
 				<AlertDialog.Cancel disabled={restore.busy}>{m.common_cancel()}</AlertDialog.Cancel>
 				<Button
 					type="button"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					disabled={restore.busy}
 					onclick={() => void restore.pick()}
 				>

@@ -95,7 +95,7 @@
 			<FileReceipt path={change.receipt} />
 			<Button
 				type="button"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				bind:ref={doneButton}
 				onclick={() => (changeOpen = false)}>{m.common_done()}</Button
 			>
@@ -159,7 +159,7 @@
 						{m.settings_passphrase_recovery()}
 					</p>
 					<FileReceipt path={change.recoveryCopy} />{/if}
-				<Button class="min-h-tap md:min-h-9" type="submit" disabled={change.busy}
+				<Button tapTarget="regular" type="submit" disabled={change.busy}
 					>{change.busy ? m.settings_passphrase_changing() : m.settings_change_password()}</Button
 				>
 			</form>

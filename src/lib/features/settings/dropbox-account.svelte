@@ -110,7 +110,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				disabled={form.busy}
 				onclick={() => (unlinkOpen = true)}
 			>
@@ -121,7 +121,7 @@
 		<div class="flex flex-wrap items-center gap-2">
 			<Button
 				type="button"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				disabled={form.busy}
 				onclick={() => void form.run({ action: 'link' })}
 			>
