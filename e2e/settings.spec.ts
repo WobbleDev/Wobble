@@ -1581,7 +1581,7 @@ test('search narrows the index and Enter jumps to the first match', async ({ pag
 	await search.fill('zzzz');
 	await expect(index.getByRole('link')).toHaveCount(0);
 	await search.press('Escape');
-	await expect(index.getByRole('link')).toHaveCount(13);
+	await expect(index.getByRole('link')).toHaveCount(14);
 });
 
 test('ChoiceSet and About adapt to the Settings column width without horizontal overflow at 150%', async ({
