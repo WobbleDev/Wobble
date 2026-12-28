@@ -1,23 +1,34 @@
+<script lang="ts" module>
+	import { tv } from 'tailwind-variants';
+
+	// Settings uses the same surface on its own section so scoped state styles still apply.
+	export const sectionSurface = tv({
+		base: 'grid rounded-surface bg-panel shadow-surface',
+		variants: {
+			spacing: {
+				normal: 'gap-4 p-6',
+				compact: 'gap-3 px-6 py-4',
+				rows: ''
+			}
+		},
+		defaultVariants: { spacing: 'normal' }
+	});
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import { cn } from '#lib/utils.ts';
+	import type { VariantProps } from 'tailwind-variants';
 
-	/*
-	 * A recessed panel in the work pad: the surface that Configuration sections and
-	 * the Worksite danger zone stack. The panel class string lives here once, so
-	 * every section keeps the same padding, radius and surface shadow.
-	 */
 	let {
 		class: className,
+		spacing,
 		children,
 		...restProps
-	}: HTMLAttributes<HTMLElement> & { children: Snippet } = $props();
+	}: HTMLAttributes<HTMLElement> &
+		VariantProps<typeof sectionSurface> & { children: Snippet } = $props();
 </script>
 
-<section
-	class={cn('grid gap-4 rounded-surface bg-panel p-6 shadow-surface', className)}
-	{...restProps}
->
+<section class={sectionSurface({ spacing, class: className })} {...restProps}>
 	{@render children()}
 </section>
