@@ -171,7 +171,7 @@
 				<Tooltip.Trigger
 					type="button"
 					data-focus-back
-					class="-mt-1.5 -mr-2 grid size-8 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+					class="-mt-1.5 -mr-2 grid size-8 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
 					aria-label={m.overview_show_dashboard()}
 					onclick={() => focus.blur()}
 					onkeydown={(event) => {
@@ -275,7 +275,7 @@
 							>
 								<button
 									type="button"
-									class="flex w-full min-w-0 items-center gap-3 rounded-control px-2.5 py-2 text-start transition-colors hover:bg-inset focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+									class="flex w-full min-w-0 items-center gap-3 rounded-control px-2.5 py-2 text-start transition-colors hover:bg-inset focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none motion-reduce:transition-none"
 									aria-pressed={pinned}
 									aria-expanded={member.ties > 0 ? pinned : undefined}
 									data-committee-member={member.id}

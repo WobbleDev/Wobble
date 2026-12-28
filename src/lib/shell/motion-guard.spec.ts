@@ -16,7 +16,7 @@ const choreographed: Record<string, string> = {
 	'src/lib/features/overview/committee-column.svelte': 'stagger members as the column opens',
 	'src/routes/overview/+page.svelte': 'hand off the coverage figure as the dashboard slides',
 	'src/lib/shell/page-header.svelte': 'the Overview title waits for the card to leave',
-	'src/lib/features/mapping/canvas/map-pan-zoom.svelte.ts': 'camera travel in map space',
+	'src/lib/features/mapping/canvas/map-camera.svelte.ts': 'camera travel in map space',
 	'src/lib/shell/motion-tokens.ts': 'the scale itself',
 	'src/routes/styles/fonts-and-theme.css': 'the scale itself',
 	'src/routes/styles/reduced-motion.css': 'the freeze, which sets durations to ~0',

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { holdRootAppearance } from './appearance.ts';
 import { expect, test } from './fixtures.ts';
+import { nextFrames } from './frames.ts';
 import { appReady } from './page-ready.ts';
 import { settled, waitForMapReady } from './map.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { call } from './calls.ts';
+import { scenario as crowdedScenario } from './scenarios/overview-crowded.ts';
 
 /**
  * The Overview and Mapping presentation in the shipped Spanish catalog. The specs
@@ -129,7 +132,7 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 
 	const drawnIds = async () =>
 		page
-			.locator('svg g[role="button"][data-node-id]')
+			.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
 			.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id')).sort());
 	const tableIds = async () =>
 		page
@@ -140,7 +143,10 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 	await expect(table).toContainText('Evaluación');
 
 	// Selecting a Worker opens the Spanish record and its actions.
-	await page.locator('svg g[role="button"][data-node-id]').first().click();
+	await page
+		.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
+		.first()
+		.click();
 	const record = page.getByRole('region', { name: 'Detalles del trabajador' });
 	await expect(record).toBeVisible();
 	await expect(record.getByRole('button', { name: 'Aislar' })).toBeVisible();
@@ -170,9 +176,78 @@ test('reads Spanish Mapping controls, the Map table, and an Isolated selection',
 	).toBeVisible();
 	await page.getByRole('button', { name: 'Borrar filtros' }).click();
 	expect(
-		await settled(async () => page.locator('svg g[role="button"][data-node-id]').count())
+		await settled(async () =>
+			page.locator('[data-testid="relationship-map-surface"] button[data-node-id]').count()
+		)
 	).toBeGreaterThan(0);
 	await expect(page.getByText('Ningún trabajador coincide con los filtros actuales.')).toHaveCount(
 		0
 	);
+});
+
+test('keeps the Spanish Agitations heading and help control clear of totals at 1024x640', async ({
+	page,
+	request
+}) => {
+	await crowdedScenario.build(request);
+
+	const boxesOverlap = (
+		a: { x: number; y: number; width: number; height: number },
+		b: { x: number; y: number; width: number; height: number }
+	) =>
+		a.x < b.x + b.width - 0.5 &&
+		a.x + a.width > b.x + 0.5 &&
+		a.y < b.y + b.height - 0.5 &&
+		a.y + a.height > b.y + 0.5;
+
+	for (const density of ['standard', 'compact'] as const) {
+		for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+			await page.emulateMedia({ reducedMotion });
+			await page.setViewportSize({ width: 1024, height: 640 });
+			await page.goto(crowdedScenario.path);
+			await holdRootAppearance(page, {
+				density,
+				...(reducedMotion === 'reduce' ? { motion: 'reduce' } : {})
+			});
+			await crowdedScenario.shows(page);
+			await nextFrames(page, 4);
+
+			const titleBox = (await page.locator('[data-agitations-title]').boundingBox())!;
+			const helpBox = (await page.locator('[data-agitations-help]').boundingBox())!;
+			const totalBox = (await page
+				.locator('[data-agitations-headers] thead th')
+				.nth(1)
+				.boundingBox())!;
+
+			expect(boxesOverlap(titleBox, totalBox), `${density} ${reducedMotion} title vs total`).toBe(
+				false
+			);
+			expect(boxesOverlap(helpBox, totalBox), `${density} ${reducedMotion} help vs total`).toBe(
+				false
+			);
+			if (reducedMotion === 'reduce') {
+				const chartBox = (await page.locator('.no-scroll-chart').boundingBox())!;
+				const agitationsCard = (await page
+					.locator('[data-agitations-ready="true"]')
+					.boundingBox())!;
+				expect(agitationsCard.y + agitationsCard.height).toBeLessThanOrEqual(chartBox.y + 1);
+			}
+		}
+	}
+
+	// Help remains keyboard-focusable and shows its tooltip.
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	const helpButton = page.locator('[data-agitations-help]');
+	await helpButton.focus();
+	await expect(helpButton).toBeFocused();
+
+	// On a wide 1440x900 desktop, title and help still clear totals cleanly.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await nextFrames(page, 4);
+	const wideHelpBox = (await helpButton.boundingBox())!;
+	const wideTotalBox = (await page
+		.locator('[data-agitations-headers] thead th')
+		.nth(1)
+		.boundingBox())!;
+	expect(boxesOverlap(wideHelpBox, wideTotalBox)).toBe(false);
 });

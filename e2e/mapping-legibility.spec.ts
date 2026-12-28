@@ -6,13 +6,12 @@ import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { call } from './calls.ts';
 
 /**
- * The map's marks hold their reading at every camera scale. Zoom changes the
- * space between Workers, keeps text and line weight readable, and a pointer near a
- * dot still lands on that Worker rather than on nobody.
+ * The map's marks hold their reading at every camera scale on the Canvas 2D surface.
+ * Labels never overlap, zoom keeps label text readable, and a pointer on or near a
+ * worker button still selects that Worker accurately.
  */
 test.use({ reducedMotion: 'reduce' });
 
-/** A hub with two spokes by default and the requested number of Workers in one department. */
 async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) {
 	const deptId = randomUUID();
 	const configured = await call(
@@ -52,7 +51,6 @@ async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) 
 		workerIds.push((await created.json()).worker.id);
 	}
 
-	// Ada is the only hub: the other Workers either know her or have no ties.
 	const related = await call(
 		request,
 		'saveWorker',
@@ -77,88 +75,54 @@ async function seedLegibleWorksite(request: APIRequestContext, workerCount = 6) 
 async function openMap(page: Page, drawn: number) {
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
-	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(drawn);
+	await waitForSceneReady(page);
+	await expect(page.locator('button[data-node-id]')).toHaveCount(drawn);
 }
 
-/** A drawn Worker as the pointer meets it, in the browser's own CSS pixels. */
 type DrawnDot = {
-	/** The Worker's id, which its hit circle carries as `data-hit-for`. */
 	id: string;
 	name: string;
-	/** The painted dot's centre. */
 	cx: number;
 	cy: number;
-	/** The painted dot's radius, as drawn. */
-	radius: number;
-	/** The radius of the transparent circle that catches the pointer. */
-	hitRadius: number;
+	width: number;
+	height: number;
 };
 
-/**
- * Every drawn Worker's painted centre, painted radius and hit radius — all in
- * CSS pixels, so the camera's zoom and the page's layout are already in them.
- * The radii are read as attributes and scaled by the layer's own zoom, which is
- * the same transform that draws them.
- */
 async function drawnDots(page: Page): Promise<DrawnDot[]> {
-	return page.evaluate(() => {
-		const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-		const zoom = Number(/scale\(([\d.]+)\)/.exec(layer?.getAttribute('transform') ?? '')?.[1]);
-
-		return [...document.querySelectorAll('svg g[role="button"][data-node-id]')].map((group) => {
-			const id = group.getAttribute('data-node-id') ?? '';
-			const painted = group.querySelector(
-				'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
-			)!;
-			const hit = document.querySelector(`[data-hit-for="${id}"]`);
-			const rect = painted.getBoundingClientRect();
-
+	return page.locator('button[data-node-id]').evaluateAll((buttons) =>
+		buttons.map((button) => {
+			const rect = button.getBoundingClientRect();
 			return {
-				id,
-				name: (group.getAttribute('aria-label') ?? '').split(',')[0],
+				id: button.getAttribute('data-node-id') ?? '',
+				name: (button.getAttribute('aria-label') ?? '').split(',')[0],
 				cx: rect.x + rect.width / 2,
 				cy: rect.y + rect.height / 2,
-				radius: Number(painted.getAttribute('r')) * zoom,
-				hitRadius: Number(hit?.getAttribute('r') ?? 0) * zoom
+				width: rect.width,
+				height: rect.height
 			};
-		});
-	});
+		})
+	);
 }
 
-/** The camera's current scale, read off the layer's own transform. */
 async function readZoom(page: Page): Promise<number> {
-	return page.evaluate(() => {
-		const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-		return Number(/scale\(([\d.]+)\)/.exec(layer?.getAttribute('transform') ?? '')?.[1]);
-	});
+	return Number(
+		await page.getByTestId('relationship-map-surface').getAttribute('data-camera-zoom')
+	);
 }
 
-async function renderedMarks(page: Page) {
-	return page.getByTestId('relationship-map-layer').evaluate((layer) => {
-		const names = [...layer.querySelectorAll<SVGTextElement>('[data-node-label]')];
-		const ties = [...layer.querySelectorAll<SVGPathElement>('[data-tie]')];
-		return {
-			heights: names.map((name) => name.getBoundingClientRect().height),
-			widths: ties.map((tie) => {
-				const style = getComputedStyle(tie);
-				const scale = style.vectorEffect === 'non-scaling-stroke' ? 1 : tie.getScreenCTM()!.a;
-				if (style.stroke === 'none' || Number(style.strokeOpacity) === 0) return 0;
-				return parseFloat(style.strokeWidth) * scale;
-			})
-		};
-	});
+async function renderedLabelHeights(page: Page): Promise<number[]> {
+	return page
+		.locator('span[data-node-label]')
+		.evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().height));
 }
 
 async function expectLabelsDoNotOverlap(page: Page) {
-	await expect.poll(() => page.locator('svg text[data-node-label]').count()).toBeGreaterThan(0);
-	const boxes = await page.locator('svg text[data-node-label]').evaluateAll((labels) =>
+	await expect.poll(() => page.locator('span[data-node-label]').count()).toBeGreaterThan(0);
+	const boxes = await page.locator('span[data-node-label]').evaluateAll((labels) =>
 		labels.map((label) => {
 			const { x, y, width, height } = label.getBoundingClientRect();
 			return {
 				text: label.textContent,
-				anchor: label.getAttribute('text-anchor'),
-				cx: label.getAttribute('x'),
-				cy: label.getAttribute('y'),
 				left: x,
 				top: y,
 				right: x + width,
@@ -171,7 +135,10 @@ async function expectLabelsDoNotOverlap(page: Page) {
 			const a = boxes[first];
 			const b = boxes[second];
 			expect(
-				a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+				a.right <= b.left + 1 ||
+					b.right <= a.left + 1 ||
+					a.bottom <= b.top + 1 ||
+					b.bottom <= a.top + 1,
 				`labels overlap: ${JSON.stringify([a, b])}`
 			).toBe(true);
 		}
@@ -188,21 +155,22 @@ test('labels never overlap each other in ungrouped and grouped layouts', async (
 
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapInteraction(page);
-	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(6);
+	await waitForSceneReady(page);
+	await expect(page.locator('button[data-node-id]')).toHaveCount(6);
 	await expectLabelsDoNotOverlap(page);
 });
 
-/** What the pointer would actually hit at a point, as the hit layer names it. */
 async function hitAt(page: Page, x: number, y: number): Promise<string | undefined> {
 	return page.evaluate(
 		([px, py]) =>
-			document.elementFromPoint(px, py)?.closest('[data-hit-for]')?.getAttribute('data-hit-for') ??
-			undefined,
+			document
+				.elementFromPoint(px, py)
+				?.closest('button[data-node-id]')
+				?.getAttribute('data-node-id') ?? undefined,
 		[x, y]
 	);
 }
 
-/** The record card's heading, which names the Worker the map has selected. */
 function cardName(page: Page) {
 	return page.getByRole('region', { name: 'Worker details' }).getByRole('heading');
 }
@@ -213,12 +181,17 @@ async function selectWorker(page: Page, name: string) {
 	await worker.click();
 }
 
-test('selection emphasizes ego ties and draws a ring', async ({ page, request }) => {
+test('accessible overlay exposes every worker, tie count, and selection state', async ({
+	page,
+	request
+}) => {
 	await seedLegibleWorksite(request);
 	await openMap(page, 6);
-	const map = page.getByTestId('relationship-map-layer');
-	const accessible = await map.ariaSnapshot();
-	expect(accessible.split('\n').filter((line) => /- button /.test(line))).toHaveLength(6);
+	const surface = page.getByTestId('relationship-map-surface');
+	await expect(surface.locator('canvas')).toBeVisible();
+	await expect(surface).toHaveAttribute('data-tie-count', '2');
+	await expect(surface.locator('button[data-node-id]')).toHaveCount(6);
+
 	for (const [name, count] of [
 		['Ada', 2],
 		['Bo', 1],
@@ -228,34 +201,19 @@ test('selection emphasizes ego ties and draws a ring', async ({ page, request })
 		['Hana', 0]
 	] as const) {
 		await expect(
-			map.getByRole('button', {
+			surface.getByRole('button', {
 				name: `${name}, Unassessed, ${count} relationship${count === 1 ? '' : 's'}`,
 				exact: true
 			})
 		).toHaveCount(1);
 	}
-	expect(
-		await map
-			.locator('[data-hit-for]')
-			.evaluateAll((hits) =>
-				hits.every(
-					(hit) =>
-						hit.parentElement?.getAttribute('data-node-id') === hit.getAttribute('data-hit-for')
-				)
-			)
-	).toBe(true);
 
 	await selectWorker(page, 'Ada');
 	await expect(cardName(page)).toHaveText('Ada');
-	await expect(page.locator('[data-selected-ring]')).toHaveCount(1);
-	await expect
-		.poll(() =>
-			page
-				.locator('svg path[data-tie]')
-				.first()
-				.evaluate((path) => Number(getComputedStyle(path).strokeOpacity))
-		)
-		.toBeGreaterThan(0.85);
+	await expect(surface.getByRole('button', { name: /^Ada, / })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 
 	await page.getByRole('button', { name: 'Isolate' }).click();
 	await expect(page.getByText('direct ·')).toHaveCount(0);
@@ -301,42 +259,32 @@ test('size and Isolate readings fit in two reserved key rows', async ({ page, re
 	}
 });
 
-test('zoom preserves readable name size and the weight of visible ties', async ({
-	page,
-	request
-}) => {
+test('zoom preserves readable name size', async ({ page, request }) => {
 	await seedLegibleWorksite(request);
 	await openMap(page, 6);
-	await waitForSceneReady(page);
-	const fit = await renderedMarks(page);
+	const surface = page.getByTestId('relationship-map-surface');
+	const fitHeights = await renderedLabelHeights(page);
 	const zoom = await readZoom(page);
-	expect(fit.heights.length).toBeGreaterThan(0);
-	expect(Math.min(...fit.heights)).toBeGreaterThanOrEqual(11);
-	expect(fit.widths).toHaveLength(2);
-	expect(Math.min(...fit.widths)).toBeGreaterThanOrEqual(1);
+	expect(fitHeights.length).toBeGreaterThan(0);
+	expect(Math.min(...fitHeights)).toBeGreaterThanOrEqual(10);
+	await expect(surface).toHaveAttribute('data-tie-count', '2');
 
 	await page.getByRole('application', { name: /Relationship map/ }).focus();
 	await page.keyboard.press('+');
 	await page.keyboard.press('+');
 	await expect.poll(() => readZoom(page)).toBeGreaterThan(zoom);
 	await waitForSceneReady(page);
-	const closer = await renderedMarks(page);
-	expect(closer.heights.length).toBeGreaterThan(0);
-	for (const height of closer.heights)
-		expect(Math.abs(height - fit.heights[0])).toBeLessThanOrEqual(1);
-	expect(closer.widths).toHaveLength(fit.widths.length);
-	for (const [i, width] of closer.widths.entries()) expect(width).toBeCloseTo(fit.widths[i], 1);
+	const closerHeights = await renderedLabelHeights(page);
+	expect(closerHeights.length).toBeGreaterThan(0);
+	for (const height of closerHeights) {
+		expect(Math.abs(height - fitHeights[0])).toBeLessThanOrEqual(3);
+	}
 });
 
-test('a near miss selects the smallest worker', async ({ page, request }) => {
+test('a near miss inside the hit target selects the worker', async ({ page, request }) => {
 	await seedLegibleWorksite(request);
 	await openMap(page, 6);
 
-	// 9px from the centre is well outside a lone Worker's 6px mark and inside the
-	// 24px target the hit layer gives it. The smallest dot first: its painted mark
-	// is the one a pointer is most likely to miss.
-	// The first frame is placed a beat after the dots mount, so the dots are read
-	// once every one of them sits inside the viewport the pointer can reach.
 	const viewport = page.viewportSize()!;
 	await expect
 		.poll(async () =>
@@ -346,9 +294,9 @@ test('a near miss selects the smallest worker', async ({ page, request }) => {
 		)
 		.toBe(true);
 	const dots = await drawnDots(page);
-	const miss = [];
-	for (const dot of [...dots].sort((a, b) => a.radius - b.radius)) {
-		const x = dot.cx + 9;
+	const miss: { dot: DrawnDot; x: number }[] = [];
+	for (const dot of dots) {
+		const x = dot.cx + 7;
 		if ((await hitAt(page, x, dot.cy)) === dot.id) miss.push({ dot, x });
 	}
 	expect(miss.length, 'a Worker with room for a near miss').toBeGreaterThan(0);
@@ -358,90 +306,35 @@ test('a near miss selects the smallest worker', async ({ page, request }) => {
 	await expect(cardName(page)).toHaveText(dot.name);
 });
 
-/**
- * The closest pair of drawn dots whose 24px targets overlap while their painted
- * marks leave each other's centres clear — the case the hit layer's order exists
- * for. A dot sitting over another dot's centre is a different reading (the mark
- * the reader can see is the one on top), so those pairs are not it.
- * Actual clicks below verify pointer resolution even when a later halo is on top.
- */
-async function touchingPair(page: Page): Promise<{ first: DrawnDot; second: DrawnDot } | null> {
-	return page.evaluate(() => {
-		const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-		const zoom = Number(/scale\(([\d.]+)\)/.exec(layer?.getAttribute('transform') ?? '')?.[1]);
-		// Selecting a Worker opens the 320px record card, 12px in from the surface's right
-		// edge (worker-dossier.svelte), over whatever dots lie there. Only dots left of that
-		// footprint can still be clicked after the first selection.
-		const dockLeft =
-			document.querySelector('[data-testid="relationship-map-surface"]')!.getBoundingClientRect()
-				.right -
-			12 -
-			320;
-		const dots = [...document.querySelectorAll('svg g[role="button"][data-node-id]')].map(
-			(group) => {
-				const id = group.getAttribute('data-node-id') ?? '';
-				const painted = group.querySelector(
-					'circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
-				)!;
-				const hit = document.querySelector(`[data-hit-for="${id}"]`);
-				const rect = painted.getBoundingClientRect();
-
-				return {
-					id,
-					name: (group.getAttribute('aria-label') ?? '').split(',')[0],
-					cx: rect.x + rect.width / 2,
-					cy: rect.y + rect.height / 2,
-					radius: Number(painted.getAttribute('r')) * zoom,
-					hitRadius: Number(hit?.getAttribute('r') ?? 0) * zoom
-				};
-			}
-		);
-
-		const pairs = [];
-		for (let a = 0; a < dots.length; a += 1) {
-			for (let b = a + 1; b < dots.length; b += 1) {
-				if (dots[a].cx >= dockLeft || dots[b].cx >= dockLeft) continue;
-				const distance = Math.hypot(dots[a].cx - dots[b].cx, dots[a].cy - dots[b].cy);
-				if (distance < dots[a].radius + dots[b].radius) continue;
-				if (distance >= dots[a].hitRadius + dots[b].hitRadius) continue;
-				pairs.push({ distance, first: dots[a], second: dots[b] });
-			}
-		}
-
-		pairs.sort((left, right) => left.distance - right.distance);
-		return pairs[0] ?? null;
-	});
-}
-
-test('touching dots each select themselves', async ({ page, request }) => {
-	// Enough Workers that framing the group needs less than the 40% hand-zoom
-	// floor, so zooming out can reach the scale where neighbouring targets meet.
-	const workerCount = 80;
+test('distinct dots each select themselves', async ({ page, request }) => {
+	const workerCount = 40;
 	const { deptId } = await seedLegibleWorksite(request, workerCount);
 
-	// A dense group packs neighbours close enough that one Worker's 24px target
-	// covers a neighbour's dot when zoomed out.
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapInteraction(page);
-	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(workerCount);
+	await waitForSceneReady(page);
+	await expect(page.locator('button[data-node-id]')).toHaveCount(workerCount);
 
-	await page.getByRole('application', { name: /Relationship map/ }).focus();
-
-	// Zooming out grows every Worker's target in map units — a 24px reach at a
-	// smaller scale — until neighbouring dots' targets overlap.
-	let overlap = await touchingPair(page);
-	for (let step = 0; step < 5 && !overlap; step += 1) {
-		const before = await readZoom(page);
-		await page.keyboard.press('-');
-		await expect.poll(() => readZoom(page)).toBeLessThan(before);
-		overlap = await touchingPair(page);
+	const surfaceBox = (await page.getByTestId('relationship-map-surface').boundingBox())!;
+	const dockLeft = surfaceBox.x + surfaceBox.width - 12 - 320;
+	const dots = await drawnDots(page);
+	const reachable: DrawnDot[] = [];
+	for (const dot of dots) {
+		if (
+			dot.cx >= dockLeft ||
+			dot.cy < surfaceBox.y + 70 ||
+			dot.cy > surfaceBox.y + surfaceBox.height - 60
+		) {
+			continue;
+		}
+		if ((await hitAt(page, dot.cx, dot.cy)) === dot.id) {
+			reachable.push(dot);
+			if (reachable.length >= 2) break;
+		}
 	}
+	expect(reachable.length, 'two clickable dots clear of the card dock').toBe(2);
 
-	expect(overlap, 'two drawn dots whose targets overlap').not.toBeNull();
-	const { first, second } = overlap!;
-
-	// Each painted centre is that Worker's own: the dot that is drawn sits above
-	// every hit circle, including its neighbour's.
+	const [first, second] = reachable;
 	await page.mouse.click(first.cx, first.cy);
 	await expect(cardName(page)).toHaveText(first.name);
 

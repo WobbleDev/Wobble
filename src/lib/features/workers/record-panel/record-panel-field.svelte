@@ -411,7 +411,7 @@
 				type="button"
 				size="sm"
 				variant="ghost"
-				class="min-h-tap lg:min-h-8"
+				tapTarget="wideCompact"
 				onclick={cancel}
 				disabled={saving}
 			>
@@ -442,8 +442,8 @@
 		class={cn(
 			'group/kv relative flex min-h-tap min-w-0 items-center gap-2 rounded-item px-2 transition-colors duration-(--motion-fast) motion-reduce:transition-none lg:min-h-8',
 			editing
-				? 'bg-panel outline-2 -outline-offset-1 outline-ring'
-				: 'hover:bg-hover has-[[data-value]:focus-visible]:outline-2 has-[[data-value]:focus-visible]:-outline-offset-1 has-[[data-value]:focus-visible]:outline-ring'
+				? 'bg-panel outline-2 -outline-offset-1 outline-focus'
+				: 'hover:bg-hover has-[[data-value]:focus-visible]:outline-2 has-[[data-value]:focus-visible]:-outline-offset-1 has-[[data-value]:focus-visible]:outline-focus'
 		)}
 	>
 		<span class="flex size-4 shrink-0 items-center justify-center text-ink-3"
@@ -542,7 +542,7 @@
 			<button
 				type="button"
 				bind:this={trigger}
-				class="flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
+				class="flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
 				aria-label={valueLabel}
 				onclick={startEditing}
 			>
@@ -556,7 +556,7 @@
 			<Popover.Trigger
 				bind:ref={trigger}
 				class={cn(
-					'flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none',
+					'flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none',
 					editing && 'bg-hover'
 				)}
 				aria-label={editing ? undefined : valueLabel}

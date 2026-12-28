@@ -25,7 +25,9 @@ test('navigation rail to Mapping stays responsive with 50 related Workers', asyn
 		await recordMark(page, 'rail click completed');
 		await expect(page).toHaveURL(/\/mapping$/);
 		await recordMark(page, 'mapping URL settled');
-		await expect(page.getByTestId('relationship-map-layer')).toBeAttached({ timeout: 30_000 });
+		await expect(page.locator('[data-testid="relationship-map-surface"] canvas')).toBeAttached({
+			timeout: 30_000
+		});
 		await recordMark(page, 'canvas layer attached');
 
 		const search = page.getByRole('searchbox', { name: 'Find a worker' });

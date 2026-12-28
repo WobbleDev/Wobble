@@ -136,7 +136,7 @@
 		<Button
 			variant="outline"
 			size="sm"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			data-testid="highlight-add-rule"
 			onclick={() => onChange(addClause(root, group.id))}
 		>
@@ -146,7 +146,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="min-h-tap md:min-h-9"
+				tapTarget="regular"
 				data-testid="highlight-add-group"
 				onclick={() => onChange(addGroup(root, group.id))}
 			>

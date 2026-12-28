@@ -186,11 +186,14 @@ async function relate(request: APIRequestContext, first: string, second: string)
 	expect(related.ok(), await related.text()).toBeTruthy();
 }
 
-const regionOutlines = 'svg path[stroke-linejoin="round"]';
+const hullCount = async (page: Page) =>
+	Number(
+		(await page.getByTestId('relationship-map-surface').getAttribute('data-hull-count')) ?? '0'
+	);
 
 const nodeIds = (page: Page) =>
 	page
-		.locator('svg g[role="button"][data-node-id]')
+		.locator('[data-testid="relationship-map-surface"] button[data-node-id]')
 		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id') ?? '').sort());
 
 const rowIds = (page: Page) =>
@@ -218,7 +221,7 @@ test('@ticket-07 an ambiguous Grouping stays visible, explains itself, and namin
 	await expect(page.getByRole('button', { name: /^Group/ })).toContainText('Job');
 	await expect(page.getByTestId('map-grouping-fallback')).toBeVisible();
 	await expect(page.getByTestId('map-grouping-fallback')).toContainText('Free layout');
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 	expect(await nodeIds(page)).toHaveLength(8);
 	expect(await rowIds(page)).toHaveLength(8);
 
@@ -266,7 +269,7 @@ test('@ticket-07 an unavailable choice is hidden, and an invalid restored view f
 	// A restored address naming it still falls back and keeps the choice.
 	await openMapping(page, '?group=' + seeded.ids.job);
 	await expect(page.getByTestId('map-grouping-fallback')).toBeVisible();
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 
 	// A reload keeps the choice and its explanation; the address is never rewritten to None.
 	await page.reload();
@@ -297,7 +300,7 @@ test('@ticket-07 narrowing that makes the active Grouping invalid falls back and
 		'?group=' + seeded.ids.job + '&f=' + seeded.ids.dept + ':' + seeded.answers.back
 	);
 	await expect(page.getByTestId('map-grouping-fallback')).toHaveCount(0);
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 	expect(await nodeIds(page)).toEqual(
 		[seeded.workers.erin, seeded.workers.frankie, seeded.workers.gray, seeded.workers.hana].sort()
 	);
@@ -314,7 +317,7 @@ test('@ticket-07 narrowing that makes the active Grouping invalid falls back and
 		.click();
 
 	await expect(page.getByTestId('map-grouping-fallback')).toBeVisible();
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 	await expect(page).not.toHaveURL(/[?&]f=/);
 	expect(new URL(page.url()).searchParams.get('group')).toBe(seeded.ids.job);
 	expect(new URL(page.url()).searchParams.has('layout')).toBe(false);

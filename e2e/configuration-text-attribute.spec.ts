@@ -90,7 +90,7 @@ test('a text field is added, filled in, renamed and deleted', async ({ page, req
 	await openWorkers(page);
 	const panel = await openAdaRecord(page);
 	await panel.getByRole('button', { name: `Edit ${FIELD}` }).click();
-	const popover = page.locator('[data-slot="popover-content"]');
+	const popover = page.locator('[data-overlay-kind="popover"]');
 	await popover.getByRole('textbox', { name: FIELD }).fill('Grace Example');
 	await popover.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(page.getByRole('row', { name: /Ada Example/ })).toContainText('Grace Example');

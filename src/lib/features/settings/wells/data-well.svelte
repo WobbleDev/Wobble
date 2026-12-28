@@ -136,7 +136,7 @@
 				<Button
 					type="button"
 					variant="outline"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					disabled={dataFilePath.length === 0}
 					onclick={() => void copyDataFilePath()}
 				>
@@ -146,7 +146,7 @@
 					<Button
 						type="button"
 						variant="outline"
-						class="min-h-tap md:min-h-9"
+						tapTarget="regular"
 						disabled={dataFilePath.length === 0 || revealing}
 						onclick={() => void showDataFile()}
 					>

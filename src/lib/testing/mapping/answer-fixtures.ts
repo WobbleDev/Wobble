@@ -4,7 +4,6 @@
  * it agree. Mapping code never reads these texts back; only test assertions do.
  */
 import type { WorkerAttributeDefinition, WorkerAttributeValues } from '#lib/domain-vocabulary.ts';
-import type { WorkerGraphNode } from '#lib/features/mapping/engine/graph.ts';
 
 /** The id a fixture gives the answer `text` within the Attribute `attributeId`. */
 export function answerIdOf(attributeId: string, text: string): string {
@@ -41,11 +40,4 @@ export function answerIdsFixture(values: Record<string, string | string[]>): Wor
 					: answerIdOf(attributeId, value)
 		])
 	);
-}
-
-/** The text a Category node holds for an Attribute, read back from its answer id. */
-export function answerText(node: Pick<WorkerGraphNode, 'attributes'>, attributeId: string): string {
-	const held = node.attributes?.[attributeId];
-	if (typeof held !== 'string' || held === '') return '';
-	return held.slice(`${attributeId}~`.length);
 }

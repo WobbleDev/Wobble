@@ -167,35 +167,6 @@
 		0 4px 6px -1px color-mix(in oklch, var(--z0) 10%, transparent),
 		0 2px 4px -2px color-mix(in oklch, var(--z0) 10%, transparent);
 
-	/* --- shadcn role compatibility ----------------------------------- */
-	--background: var(--page);
-	--foreground: var(--ink);
-	--card: var(--panel);
-	--card-foreground: var(--ink);
-	--popover: var(--panel);
-	--popover-foreground: var(--ink);
-	--primary: var(--action);
-	--primary-foreground: var(--on-action);
-	--secondary: var(--inset);
-	--secondary-foreground: var(--ink);
-	--muted: var(--inset);
-	--muted-foreground: var(--ink-3);
-	--accent: var(--hover);
-	--accent-foreground: var(--ink);
-	--destructive: var(--state-error);
-	--border: var(--rule);
-	--input: var(--rule-strong);
-	--ring: var(--focus);
-	--radius: var(--radius-control);
-	--sidebar: var(--nav);
-	--sidebar-foreground: var(--ink);
-	--sidebar-primary: var(--action);
-	--sidebar-primary-foreground: var(--on-action);
-	--sidebar-accent: var(--panel);
-	--sidebar-accent-foreground: var(--ink);
-	--sidebar-border: var(--rule);
-	--sidebar-ring: var(--focus);
-
 	color-scheme: light;
 }
 

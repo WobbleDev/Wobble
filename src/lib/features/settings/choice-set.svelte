@@ -28,24 +28,26 @@
 		aria-label={name}
 		value={selected}
 		onValueChange={apply}
-		class="grid w-full grid-cols-1 items-stretch sm:grid-cols-3"
+		class="grid w-full grid-cols-1 items-stretch @md:grid-cols-3"
 	>
 		{#each options as option (option.value)}
 			{@const keyId = `${id}-${option.value}-key`}
 			<ToggleGroup.Item
 				value={option.value}
 				aria-describedby={keyId}
-				class="group/cell relative flex h-auto min-h-tap min-w-0 flex-col items-start justify-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left whitespace-normal transition-colors duration-(--motion-fast) hover:bg-hover focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid data-[state=on]:border-action data-[state=on]:bg-inset data-[state=on]:text-ink data-[state=on]:hover:bg-inset max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-3 md:min-h-0"
+				class="group/cell relative flex h-auto min-h-tap min-w-0 flex-col items-start justify-start gap-1 rounded-control border border-rule-strong bg-panel px-4 py-3 text-left whitespace-normal transition-colors duration-(--motion-fast) hover:bg-hover focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid data-[state=on]:border-action data-[state=on]:bg-inset data-[state=on]:text-ink data-[state=on]:hover:bg-inset md:min-h-0 @max-md:grid @max-md:grid-cols-[auto_minmax(0,1fr)] @max-md:items-center @max-md:gap-x-3"
 			>
 				<PreferencePreview kind={id} value={option.value} />
 
-				<span class="flex w-full items-center justify-between gap-1 text-sm font-medium"
-					>{option.label}<Check
+				<span class="flex w-full min-w-0 items-center justify-between gap-1 text-sm font-medium"
+					><span class="min-w-0 break-words">{option.label}</span><Check
 						aria-hidden="true"
 						class="size-4 shrink-0 opacity-0 transition-opacity duration-(--motion-fast) group-data-[state=on]/cell:opacity-100"
 					/></span
 				>
-				<span id={keyId} class="text-xs leading-snug text-ink-3">{option.key}</span>
+				<span id={keyId} class="min-w-0 text-xs leading-snug break-words text-ink-3"
+					>{option.key}</span
+				>
 			</ToggleGroup.Item>
 		{/each}
 	</ToggleGroup.Root>

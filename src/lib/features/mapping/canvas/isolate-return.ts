@@ -1,5 +1,6 @@
 import { cameraForSize } from '../map-view-model.ts';
-import type { Camera } from '../labels/map-name-placement.ts';
+
+export type Camera = { zoom: number; panX: number; panY: number };
 
 export type IsolateReturnSnapshot = {
 	/** Base scene key: Worksite, base scope, grouping, view and base layout revision (excluding Isolate). */

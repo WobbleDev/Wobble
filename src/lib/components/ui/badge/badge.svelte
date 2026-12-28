@@ -2,17 +2,16 @@
 	import { type VariantProps, tv } from 'tailwind-variants';
 
 	export const badgeVariants = tv({
-		base: 'h-5 gap-1 rounded-full border border-transparent px-2 py-0.5 text-xs font-medium transition-all has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none',
+		base: 'h-5 gap-1 rounded-full border border-transparent px-2 py-0.5 text-xs font-medium transition-all has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap focus-visible:border-focus focus-visible:ring-[3px] focus-visible:ring-focus aria-invalid:border-state-error aria-invalid:ring-state-error/20 dark:aria-invalid:ring-state-error/40 [&>svg]:pointer-events-none',
 		variants: {
 			variant: {
-				default: 'bg-primary text-primary-foreground [a]:hover:bg-action-hover',
-				secondary: 'bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80',
+				default: 'bg-action text-on-action [a]:hover:bg-action-hover',
+				secondary: 'bg-inset text-ink [a]:hover:bg-inset/80',
 				destructive:
-					'bg-destructive/10 [a]:hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive',
-				outline:
-					'border-rule-strong text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
-				ghost: 'hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50',
-				link: 'text-primary underline-offset-4 hover:underline'
+					'bg-state-error/10 [a]:hover:bg-state-error/20 focus-visible:ring-state-error/20 dark:focus-visible:ring-state-error/40 text-state-error',
+				outline: 'border-rule-strong text-ink [a]:hover:bg-inset [a]:hover:text-ink-3',
+				ghost: 'hover:bg-inset hover:text-ink-3 dark:hover:bg-inset/50',
+				link: 'text-action underline-offset-4 hover:underline'
 			}
 		},
 		defaultVariants: {

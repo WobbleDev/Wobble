@@ -4,11 +4,14 @@
    after each start waited ~26s on this file. */
 @import 'tailwindcss' source('../');
 @import 'tw-animate-css';
-@import 'shadcn-svelte/tailwind.css';
+@import './styles/controls.css';
 @import './styles/fonts-and-theme.css';
 @import './styles/design-system.css';
 @import './styles/increase-contrast.css';
+@import './styles/theme.css';
 @import './styles/assessment-palette.css';
+@import './styles/typography.css';
+@import './styles/base.css';
 @import './styles/bullseye-base.css';
 @import './styles/reduced-motion.css';
 @import './styles/navigation.css';

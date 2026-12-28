@@ -145,7 +145,7 @@
 					<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
 					<FileReceipt path={form.status.conversion.recoveryPath} />
 				</div>
-				<Button type="button" class="min-h-tap md:min-h-9" onclick={() => void form.continueOpen()}
+				<Button type="button" tapTarget="regular" onclick={() => void form.continueOpen()}
 					>{copy.continue}</Button
 				>
 			</div>
@@ -169,7 +169,7 @@
 						class="prose-value max-h-[30dvh] overflow-y-auto py-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-ink-2">{copy.diagnostic}</pre>
 					<Button
 						type="button"
-						class="min-h-tap md:min-h-9"
+						tapTarget="regular"
 						variant="outline"
 						onclick={() => void recovery.copy(copy.diagnostic)}>{copy.copy}</Button
 					>

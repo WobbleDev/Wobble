@@ -146,7 +146,7 @@
      matrix below. The By list pages whole rows; the matrix scrolls vertically
      inside its card, so the page itself never scrolls on the no-scroll surface. -->
 <div
-	class="relative -mx-2 -mb-2 flex min-h-0 flex-1 flex-col lg:-mx-6 lg:-mb-6"
+	class="relative flex min-h-0 flex-1 flex-col"
 	data-dashboard-root
 	class:fitted-dashboard={!view.shown}
 	data-focused={focus.focused}
@@ -289,10 +289,15 @@
 	@media (width >= 64rem) and (height >= 40rem) {
 		.fitted-dashboard .dashboard {
 			flex: 2 1 0;
-			grid-template-rows: auto minmax(min-content, 1fr);
+			grid-template-rows: auto minmax(0, 1fr);
+		}
+		/* Guarantee at least one full breakdown row + header + pager before sharing height with the chart. */
+		.fitted-dashboard .dashboard:not([data-scroll-region]) {
+			min-height: min(27.5rem, calc(100% - 4rem));
 		}
 		.fitted-dashboard .no-scroll-chart {
 			flex: 1 1 0;
+			min-height: 0;
 			align-self: stretch;
 		}
 	}

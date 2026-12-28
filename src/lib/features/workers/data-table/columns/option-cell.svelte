@@ -200,7 +200,7 @@
 		class={cn(
 			// Extend into both negative margins to keep the full text width while
 			// preserving display padding, font, line height, alignment and row height.
-			'focus-visible:outline-focus -mx-1 h-auto min-h-tap w-[calc(100%+0.5rem)] min-w-0 justify-start gap-1.5 rounded-none px-1 text-left font-normal transition-[background-color] duration-(--motion-immediate) ease-out outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 aria-expanded:bg-inset motion-reduce:transition-none lg:min-h-7',
+			'-mx-1 h-auto min-h-tap w-[calc(100%+0.5rem)] min-w-0 justify-start gap-1.5 rounded-none px-1 text-left font-normal transition-[background-color] duration-(--motion-immediate) ease-out outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus aria-expanded:bg-inset motion-reduce:transition-none lg:min-h-7',
 			updateState.pending && 'cursor-progress'
 		)}
 		aria-label={props.type === 'multi' && props.selected.length > 0
@@ -311,8 +311,8 @@
 				that owns it rather than leaving the menu blank.
 			-->
 				<div class="grid gap-0.5 px-2 py-1.5">
-					<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-					<p class="text-sm text-muted-foreground">
+					<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
+					<p class="text-sm text-ink-3">
 						{m.workers_filter_add_in_configuration({ label: props.label })}
 					</p>
 				</div>

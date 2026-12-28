@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { appReady } from './page-ready.ts';
+import { waitForMapInteraction, waitForSceneReady } from './map.ts';
 import { expect, test } from './fixtures.ts';
 import { seedWorkers } from './workers-table-grid.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
@@ -109,6 +110,10 @@ test('mobile Mapping gives the map a full-width canvas and explains its visual k
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/mapping');
+	// The fitted scene sizes the dot key and shifts the colour key above it.
+	// Measure both after the layout and initial camera fit have settled.
+	await waitForMapInteraction(page);
+	await waitForSceneReady(page);
 
 	const mapCanvas = page.getByTestId('relationship-map-canvas');
 	// The surface is the map's keyboard-operable region: `application`, because
@@ -738,4 +743,66 @@ test('at 390x844 Settings search results meet the tap floor with no route overfl
 	await expect(results.first()).toBeVisible();
 	expect(await results.count()).toBeGreaterThan(0);
 	expect(await tapTargetOffenders(results)).toEqual([]);
+});
+
+test('keeps desktop navigation and Workers grid active at short desktop heights while preserving mobile crossings', async ({
+	page,
+	request
+}) => {
+	await seedWorkers(request);
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/workers');
+	await appReady(page);
+
+	const desktopSidebar = page.locator('[data-slot="sidebar"]');
+	const menuTrigger = page.locator('[data-nav-menu-trigger]');
+
+	for (const size of [
+		{ width: 1024, height: 640 },
+		{ width: 1024, height: 639 },
+		{ width: 1280, height: 600 }
+	]) {
+		await page.setViewportSize(size);
+		await expect(desktopSidebar, `${size.width}x${size.height} rail`).toBeVisible();
+		await expect(menuTrigger, `${size.width}x${size.height} menu hidden`).toBeHidden();
+		await expect(page.getByRole('grid'), `${size.width}x${size.height} Workers grid`).toBeVisible();
+	}
+
+	// Opening a worker at 1024x639 still opens the desktop record panel.
+	await page.setViewportSize({ width: 1024, height: 639 });
+	const firstRow = page.getByRole('grid').getByRole('row').nth(1);
+	await firstRow.locator('td').nth(1).click();
+	const card = page.getByTestId('record-card');
+	await expect(card).toBeVisible();
+	await expect(card.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(card).toHaveCount(0);
+
+	// A focused desktop link hands focus to the trigger when the rail disappears.
+	const mappingLink = desktopSidebar.getByRole('link', { name: 'Mapping', exact: true });
+	await mappingLink.focus();
+	await expect(mappingLink).toBeFocused();
+	await page.setViewportSize({ width: 1023, height: 640 });
+	await expect(desktopSidebar).toBeHidden();
+	await expect(menuTrigger).toBeVisible();
+	await expect(menuTrigger).toBeFocused();
+	await menuTrigger.click();
+	await expect(menuTrigger).toHaveAttribute('aria-expanded', 'true');
+
+	await mappingLink.focus();
+	await expect(mappingLink).toBeFocused();
+	// The drawer closes and focus follows the same destination back to desktop.
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await expect(desktopSidebar).toBeVisible();
+	await expect(menuTrigger).toBeHidden();
+	await expect(mappingLink).toBeFocused();
+
+	// Below the 640px fit floor, Overview still uses the in-page fitted chart instead of the backdrop.
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await page.setViewportSize({ width: 1024, height: 639 });
+	await page.goto('/overview');
+	await appReady(page);
+	await expect(desktopSidebar).toBeVisible();
+	await expect(page.locator('.no-scroll-chart')).toHaveCount(1);
+	await expect(page.locator('[data-bullseye-base]')).toHaveCount(0);
 });

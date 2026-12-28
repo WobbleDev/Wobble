@@ -10,6 +10,10 @@ import { call } from './calls.ts';
  * Ticket 11 — labels, contrast, explanations, and the Worksite-action scope.
  * The settled contrast numbers live in `src/routes/layout.spec.ts`, which
  * re-measures the tokens; here the behaviors that carry them are read.
+ *
+ * Typography role assertions below correspond directly to distinct roles in
+ * `DESIGN.md` (`field-label` 12px sentence sans, `title` / `.section-title`
+ * 16px, `label` / `.key` 11px uppercase mono, and `dialog-title` 18px 600).
  */
 /**
  * Workers with a real standing, which the bullseye plots. A new Worksite ships

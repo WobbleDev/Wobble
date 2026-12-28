@@ -20,7 +20,6 @@ import {
 import { normalizeExpansion } from '#lib/shared/workers/answer-hierarchy.ts';
 import { isIsolateInEffect } from './map-view-model.ts';
 import type { MapLayoutMode } from './engine/types.ts';
-import { groupGapDefault } from './layout/graph-group-physics.ts';
 import {
 	decodeHighlightQuery,
 	emptyHighlightQuery,
@@ -114,8 +113,6 @@ export class MapViewState {
 	layout = $state<MapLayoutMode>('grouped');
 	/** The Isolate focus over either layout; it moves no dot. */
 	isolated = $state(false);
-	/** The gap between group bodies, user-adjustable; the physics reads it. */
-	groupGap = $state(groupGapDefault);
 	/** The person-name search: private renderer memory, never in the address. */
 	get query() {
 		return this.#person.mapQuery;

@@ -33,15 +33,16 @@
 		createOverviewEntranceAnimationController,
 		setOverviewEntranceAnimationController
 	} from '#lib/features/overview/overview-entrance-animation.svelte.ts';
-	import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+	import { IsFittedDesktop } from '#lib/hooks/is-mobile.svelte.ts';
 	import { PanCapability } from '#lib/hooks/pan-capability.svelte.ts';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { cn } from '#lib/utils.ts';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
 	import type { Attachment } from 'svelte/attachments';
 	import { scrollFade } from '#lib/shared/app/scroll-fade.ts';
+	import PageFrame from '#lib/shell/page-frame.svelte';
+	import { layoutFor, scrollsUnderTitle } from '#lib/shell/page-frame.ts';
 	import PageHeader from '#lib/shell/page-header.svelte';
 	import { suppressContextMenu } from '#lib/shell/context-menu.ts';
 	import { createOverviewEffects } from '#lib/shell/overview-effects.svelte.ts';
@@ -79,28 +80,21 @@
 	// One report bar for the whole install view, so every edit path reports in it.
 	const editModel = setEditModel();
 	const firstWorksite = createShellFirstWorksite();
-	/* /workers is the one route whose panel is the Workers table itself, running
-	   full-bleed to its own edge. It shares every route's page gutter, so the
-	   breadcrumbs, title and content do not shift when switching views. */
-	const edgeToEdge = $derived(page.url.pathname === '/workers');
-	const noScrollSurface = $derived(
-		page.url.pathname === '/overview' || page.url.pathname === '/mapping'
-	);
+	const pageLayout = $derived(layoutFor(page.url.pathname, Boolean(data.worksite)));
 	/* The one route whose bullseye is a chart backdrop behind the shell, rather than a
 	   chart in the page beside the panels. */
 	const isOverview = $derived(page.url.pathname === '/overview');
-	const isMapping = $derived(page.url.pathname === '/mapping');
-	const isMobile = new IsMobile();
+	const isFittedDesktop = new IsFittedDesktop();
 	const panCapability = new PanCapability();
 	/* The draggable chart backdrop is shown only where it can be hovered and moved. Elsewhere
-	   — below the split, under reduced motion, or on a coarse pointer — the fitted
+	   — below the desktop fit floor, under reduced motion, or on a coarse pointer — the fitted
 	   chart is drawn in the page instead, so every dot stays reachable with no drag. */
 	/* The Overview reads the chart backdrop's state from context rather than re-deriving the
 	   same conditions, so the chart backdrop and its in-page stand-in can never both render or
 	   both vanish, and the chart is always sized by the one scale the shell holds. */
 	const chartBackdrop = createBullseyeChartBackdrop(
 		() => isOverview,
-		() => !isMobile.current && panCapability.allowed
+		() => isFittedDesktop.current && panCapability.allowed
 	);
 	const chartBackdropShown = $derived(chartBackdrop.shown);
 	/* The Overview's focus state: at rest the dashboard reads, focused the bullseye
@@ -110,11 +104,11 @@
 	setOverviewFocus(focus);
 	const isSettingsPage = $derived(page.url.pathname === '/settings');
 	const isConfigurationPage = $derived(page.url.pathname === '/configuration');
-	/* These two pages scroll under the title, so the viewport fades its top edge. Only they
-	   pay for the observers; the Workers table's churning rows never would. */
-	const scrollsUnderTitle = $derived(isConfigurationPage || isSettingsPage);
+	/* Document pages scroll under the title, so the viewport fades its top edge. Fitted
+	   and roster layouts skip the observers. */
+	const shouldFadeTopEdge = $derived(scrollsUnderTitle(pageLayout));
 	const fadeTopEdge: Attachment<HTMLElement> = (node) => {
-		if (!scrollsUnderTitle) return;
+		if (!shouldFadeTopEdge) return;
 		const fade = scrollFade(node);
 		return () => fade.destroy();
 	};
@@ -181,14 +175,17 @@
 <svelte:head>
 	<title>{documentTitle}</title>
 </svelte:head>
-<!-- --sidebar-width is the reserved column, not the rail card. The card is inset
-     within it by the rail's own outer margin, which it carries as padding
-     (navigation-rail.svelte), so 15rem here is 13.25rem of card plus 0.875rem all
-     round. Changing either number means changing the other. -->
+<!-- --shell-rail-width (rail-card.css) is the reserved desktop column (15rem = 240px at
+     Standard 100%). The floating card inside it takes asymmetric insets (--shell-rail-inset-start:
+     1rem, --shell-rail-inset-end: 0.75rem) for a 212px card starting at x=16, paired with
+     --shell-title-lead (0.25rem) on the header, title, and document/canvas frames (x=244). -->
 <!-- One tooltip clock for the app: a hover must rest before a tip opens, and a second tip
      opens at once while the reader is still sweeping across controls. -->
 <Tooltip.Provider delayDuration={500} skipDelayDuration={300}>
-	<Sidebar.Provider class="h-dvh min-h-0 w-full overflow-clip" style="--sidebar-width: 15rem;">
+	<Sidebar.Provider
+		class="h-dvh min-h-0 w-full overflow-clip"
+		style="--sidebar-width: var(--shell-rail-width);"
+	>
 		<a
 			href="#main-content"
 			class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-panel focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:ring-1 focus:ring-rule-strong focus:outline-none"
@@ -196,7 +193,7 @@
 			{m.shell_skip_to_content()}
 		</a>
 		<NavigationRail worksite={data.worksite} worksites={data.worksites} />
-		<!-- The vendored Inset paints `bg-background` because the provider fills the
+		<!-- The vendored Inset paints `bg-page` because the provider fills the
 	     gap behind it for the `inset` variant. The rail is `variant="floating"`,
 	     whose gutter is the page's own wash, so the Inset overrides that fill and
 	     the wash runs unbroken from the gutter into the content. -->
@@ -232,7 +229,9 @@
 			<!-- The lead above the page title is chrome a no-scroll surface buys
 		     height back from; layout.css tightens it through --page-header-lead. -->
 			<!-- Above the focused chart backdrop with the header, so the title row does too. -->
-			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:px-6">
+			<div
+				class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:pl-(--shell-title-lead)"
+			>
 				<!-- The chart help stands beside the Overview title rather than in the
 			     column's foot, where it spent height the Breakdown needs. Only that
 			     route hands PageHeader an accessory. -->
@@ -250,79 +249,13 @@
 				</PageHeader>
 			</div>
 
-			<div
-				data-testid="tab-scroll-viewport"
-				data-scroll-viewport
-				{@attach fadeTopEdge}
-				class={cn(
-					'z-0 min-h-0 min-w-0 flex-1 overflow-auto',
-					/* These pages scroll under the title; a fade gives the viewport a clean top edge. */
-					scrollsUnderTitle && 'scroll-fade',
-					noScrollSurface && 'no-scroll-enforced surface-no-scroll'
-				)}
-			>
-				<div
-					{@attach pageMotion}
-					class={cn(
-						'flex min-h-full flex-col px-4 pt-3 pb-4 lg:px-6 lg:pt-4 lg:pb-6',
-						edgeToEdge && 'h-full min-h-0',
-						noScrollSurface && 'no-scroll-fill',
-						isMapping && 'mapping-fill',
-						/* The map's canvas is the whole point of the surface: below the
-					   Shell tier the page gives up its own side and bottom gutter so
-					   the drawing area uses the available width while keeping title rhythm. */
-						(isMapping || isOverview) && 'max-lg:px-2 max-lg:pb-2'
-					)}
-				>
-					<Card.Root
-						class={cn(
-							'h-full min-h-0 min-w-0 flex-1',
-							(edgeToEdge || scrollsUnderTitle) && '[--card-spacing:0px]',
-							/* The card's own inset doubles the page gutter; on the map it
-						   goes below the Shell tier for the same reason. */
-							(isMapping || isOverview) && 'max-lg:[--card-spacing:0px]',
-							/* The Overview bullseye is a chart backdrop behind the pad, so the pad
-						   gives up its surface; the panels carry their own. Mapping and the
-						   Workers table do the same: each panel is its own surface on the page, so a
-						   gap of page ground and its shadow separate it from the glass rail
-						   beside it. */
-							(isOverview || isMapping || edgeToEdge || isConfigurationPage || isSettingsPage) &&
-								'bg-transparent',
-							/* The dashboard carries its own panels over the bullseye floor, so the
-							   card paints no surface of its own: no fill, no edge, no shadow. */
-							isOverview && 'border-transparent shadow-none',
-							/* Configuration's save bar is the one thing in the app that sticks to
-						   the foot of the pad. The card's overflow-hidden is what normally clips
-						   its corners, but it is also a nearer scrollport than the page scroller,
-						   which leaves `sticky bottom-0` with nothing to stick to — so on this
-						   route the clip is given up in exchange for the bar actually holding.
-						   Mapping and Workers give it up too, so a panel's own shadow is not
-						   clipped at the pad's edge. The dashboard runs to the rail, so its
-						   clip is given up as well. */
-							(isConfigurationPage || isSettingsPage || isMapping || edgeToEdge || isOverview) &&
-								'overflow-visible'
-						)}
-					>
-						<Card.Content
-							class={cn(
-								'flex min-h-0 min-w-0 flex-1 flex-col',
-								/* Configuration and Settings run their sections to the title's own
-							   leading edge instead of insetting a second time. */
-								(edgeToEdge || scrollsUnderTitle) && 'px-0',
-								/* Desktop keeps the card's own inset; below the Shell tier
-							   the map runs full-bleed like the Workers table does. */
-								(isMapping || isOverview) && 'max-lg:px-0'
-							)}
-						>
-							{#if data.worksite || isSettingsPage}
-								{@render children()}
-							{:else}
-								<NoWorksite {firstWorksite} />
-							{/if}
-						</Card.Content>
-					</Card.Root>
-				</div>
-			</div>
+			<PageFrame layout={pageLayout} viewportAttach={fadeTopEdge} motionAttach={pageMotion}>
+				{#if data.worksite || isSettingsPage}
+					{@render children()}
+				{:else}
+					<NoWorksite {firstWorksite} />
+				{/if}
+			</PageFrame>
 			<!-- The chart backdrop is mounted after the page so the Overview's own heading and
 		     controls come first in tab order; its absolute, negative stacking keeps it
 		     behind them with no visual change. -->

@@ -70,8 +70,8 @@
 					<DropdownMenu.SubContent class="w-[min(20rem,calc(100vw-24px))]">
 						{#if group.options.length === 0}
 							<div class="grid gap-0.5 px-3 py-2">
-								<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-								<p class="text-sm text-muted-foreground">
+								<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
+								<p class="text-sm text-ink-3">
 									{m.workers_filter_add_in_configuration({ label: group.label })}
 								</p>
 							</div>

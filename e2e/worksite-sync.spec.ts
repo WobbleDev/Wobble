@@ -1,3 +1,4 @@
+import { holdRootAppearance } from './appearance.ts';
 import { test, expect } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import { activeWorksiteHeaderName } from './api.ts';
@@ -767,3 +768,106 @@ for (const { locale, notice } of [
 		});
 	});
 }
+
+test.describe('mobile Sync status pill and menu trigger clearance, es-MX', () => {
+	test.use({ locale: 'es-MX', reducedMotion: 'reduce' });
+
+	test('keeps the mobile Sync pill clear of the navigation menu trigger at 125% and 150%', async ({
+		page,
+		request
+	}) => {
+		await syncReview.build(request);
+
+		const boxesOverlap = (
+			a: { x: number; y: number; width: number; height: number },
+			b: { x: number; y: number; width: number; height: number }
+		) =>
+			a.x < b.x + b.width - 0.5 &&
+			a.x + a.width > b.x + 0.5 &&
+			a.y < b.y + b.height - 0.5 &&
+			a.y + a.height > b.y + 0.5;
+
+		for (const profile of [
+			{ density: 'comfortable' as const, textSize: '125' as const },
+			{ density: 'standard' as const, textSize: '150' as const }
+		]) {
+			for (const size of [
+				{ width: 400, height: 800 },
+				{ width: 400, height: 710 }
+			]) {
+				await page.setViewportSize(size);
+				await page.goto(syncReview.path);
+				await holdRootAppearance(page, { ...profile, motion: 'reduce' });
+				await syncReview.shows(page);
+
+				const menu = page.locator('[data-nav-menu-trigger]');
+				const pill = page.locator('[data-mobile-sync-pill]');
+				await expect(menu).toBeVisible();
+				await expect(pill).toBeVisible();
+
+				const menuBox = (await menu.boundingBox())!;
+				const pillBox = (await pill.boundingBox())!;
+				expect(
+					boxesOverlap(menuBox, pillBox),
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height}`
+				).toBe(false);
+
+				// Pointer trial and real click open the drawer without interception.
+				await menu.click({ trial: true });
+				await menu.click();
+				await expect(menu).toHaveAttribute('aria-expanded', 'true');
+				await page.keyboard.press('Escape');
+				await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+				// Sync conflict well stays within the viewport with zero clipped buttons and both branches actionable.
+				const viewport = page.getByTestId('tab-scroll-viewport');
+				const metrics = await viewport.evaluate((node) => {
+					const syncButtons = Array.from(
+						document.querySelectorAll<HTMLButtonElement>('#sync button')
+					);
+					const clippedButtons = syncButtons
+						.filter(
+							(btn) =>
+								btn.getBoundingClientRect().width > 0 && btn.scrollWidth - btn.clientWidth > 1
+						)
+						.map((btn) => btn.textContent?.trim() ?? '');
+					return {
+						viewportExcess: node.scrollWidth - node.clientWidth,
+						documentExcess:
+							document.documentElement.scrollWidth - document.documentElement.clientWidth,
+						clippedButtons
+					};
+				});
+				expect(
+					metrics.viewportExcess,
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height} viewport`
+				).toBeLessThanOrEqual(1);
+				expect(
+					metrics.documentExcess,
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height} document`
+				).toBeLessThanOrEqual(1);
+				expect(
+					metrics.clippedButtons,
+					`${profile.density} ${profile.textSize} ${size.width}x${size.height} clipped`
+				).toEqual([]);
+				const branches = page.locator('[data-conflict-branch]');
+				await expect(branches).toHaveCount(2);
+				const vpBox = (await viewport.boundingBox())!;
+				for (const branch of await branches.all()) {
+					await expect(branch).toBeVisible();
+					const box = (await branch.boundingBox())!;
+					expect(box.x + box.width).toBeLessThanOrEqual(vpBox.x + vpBox.width + 1);
+				}
+				const branchActions = page.locator('[data-conflict-branch] [data-sync-decision-action]');
+				expect(await branchActions.count()).toBeGreaterThan(0);
+				for (const action of await branchActions.all()) {
+					await action.click({ trial: true });
+				}
+			}
+		}
+
+		// Sync popover remains interactive.
+		await page.locator('[data-mobile-sync-pill]').click();
+		await expect(page.getByRole('link', { name: 'Sincronización' }).first()).toBeVisible();
+	});
+});

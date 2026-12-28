@@ -10,14 +10,23 @@ import { MediaQuery } from 'svelte/reactivity';
 export const NARROW_BREAKPOINT = 640;
 export const COMPACT_BREAKPOINT = 768;
 export const SHELL_BREAKPOINT = 1024;
+export const FIT_HEIGHT_FLOOR = 640;
 
-// The Workers table and the shell read this tier: below it the navigation rail becomes a
-// drawer and the Workers table collapses to Name, Assessment, and the row
-// actions.
-// INTERIM: mobile breakpoint raised just below desktop floor (1024×640) so
-// mobile never appears when the desktop floor is met. Revisit in development.
+export const MOBILE_QUERY = `(max-width: ${SHELL_BREAKPOINT - 1}px)`;
+export const FITTED_DESKTOP_QUERY = `(min-width: ${SHELL_BREAKPOINT}px) and (min-height: ${FIT_HEIGHT_FLOOR}px)`;
+
+// The Workers table and the shell navigation rail read this width-only tier so
+// JavaScript matches Tailwind's `lg:` breakpoint at every viewport height.
 export class IsMobile extends MediaQuery {
 	constructor() {
-		super(`(max-width: ${SHELL_BREAKPOINT - 1}px) or (max-height: 639px)`);
+		super(MOBILE_QUERY);
+	}
+}
+
+// Fitted surfaces (such as Overview's chart backdrop) require both the desktop
+// width tier and the 640px height floor matching no-scroll.css.
+export class IsFittedDesktop extends MediaQuery {
+	constructor() {
+		super(FITTED_DESKTOP_QUERY);
 	}
 }

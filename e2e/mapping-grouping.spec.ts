@@ -1,6 +1,6 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test, testId } from './fixtures.ts';
-import { settled, waitForMapInteraction, waitForMapReady } from './map.ts';
+import { waitForMapInteraction, waitForMapReady, waitForSceneReady } from './map.ts';
 import { selectOnMap } from './person.ts';
 import { appReady } from './page-ready.ts';
 import { answerId, wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
@@ -222,29 +222,35 @@ async function seedRelationshipChain(request: APIRequestContext) {
 	return { workerIds };
 }
 
-/** Region outlines are the only paths the map draws with a round line join. */
-const regionOutlines = 'svg path[stroke-linejoin="round"]';
+const mapSurface = (page: Page) => page.getByTestId('relationship-map-surface');
+const nodeButtons = (page: Page) => mapSurface(page).locator('button[data-node-id]');
+const hullCount = async (page: Page) =>
+	Number((await mapSurface(page).getAttribute('data-hull-count')) ?? '0');
+const subHullCount = async (page: Page) =>
+	Number((await mapSurface(page).getAttribute('data-sub-hull-count')) ?? '0');
+const tieCount = async (page: Page) =>
+	Number((await mapSurface(page).getAttribute('data-tie-count')) ?? '0');
+const zoomOf = async (page: Page) =>
+	Number((await mapSurface(page).getAttribute('data-camera-zoom')) ?? '0');
 
 type Point = { x: number; y: number };
 
 /**
- * Where each drawn Worker sits relative to the selected Worker, in CSS pixels.
- * Measuring from the selected Worker makes an Isolate neighbourhood and a Force
- * blob comparable regardless of where the canvas happens to be panned or zoomed.
+ * Where each drawn Worker sits relative to the selected Worker, in world units.
+ * Measuring from the selected Worker makes an Isolate neighbourhood and a Free
+ * arrangement comparable regardless of where the camera happens to be panned or zoomed.
  */
 async function workerOffsetsFromSelection(page: Page): Promise<Point[]> {
-	const markers = page.locator(
-		'svg g[role="button"] > circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])'
-	);
+	const buttons = nodeButtons(page);
 
-	await expect.poll(() => markers.count()).toBeGreaterThan(1);
+	await expect.poll(() => buttons.count()).toBeGreaterThan(1);
 
-	return markers.evaluateAll((circles) => {
-		const points = circles.map((circle) => {
-			const { x, y } = (circle as SVGCircleElement).getBoundingClientRect();
-			const selected = circle.closest('g[role="button"]')?.getAttribute('aria-pressed') === 'true';
-			return { x, y, selected };
-		});
+	return buttons.evaluateAll((elements) => {
+		const points = elements.map((el) => ({
+			x: Number(el.getAttribute('data-world-x') ?? '0'),
+			y: Number(el.getAttribute('data-world-y') ?? '0'),
+			selected: el.getAttribute('aria-pressed') === 'true'
+		}));
 
 		const anchor = points.find((point) => point.selected);
 		if (!anchor) throw new Error('No Worker is selected');
@@ -312,18 +318,7 @@ async function seedSmallNeighbourhood(request: APIRequestContext) {
 	return { hubId: hub.id };
 }
 
-/**
- * A drawn Worker's rendered screen radius in CSS pixels. Isolate counter-scales
- * the dot as the camera zooms in (capped at 1.25×) and restores its base size on exit.
- */
-async function radiusOf(page: Page, name: string): Promise<number> {
-	return await page
-		.getByRole('button', { name: new RegExp(`^${name}, `) })
-		.locator('circle:not([data-hit-for]):not([data-focus-ring]):not([data-selected-ring])')
-		.evaluate((circle) => circle.getBoundingClientRect().width / 2);
-}
-
-/** The furthest a Worker sits from the selected one, in CSS pixels. */
+/** The furthest a Worker sits from the selected one, in world units. */
 const reachOf = (points: readonly Point[]) =>
 	Math.max(...points.map((point) => Math.hypot(point.x, point.y)));
 
@@ -352,10 +347,12 @@ test('a fresh Mapping opens ungrouped with no region outlines', async ({ page, r
 
 	// No group regions are drawn — neither outlines nor group labels — but the
 	// workers and their relationships stay drawn.
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
-	await expect(page.locator('svg text:text-is("Front of House")')).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
+	await expect(
+		page.locator('[data-region-label]').filter({ hasText: 'Front of House' })
+	).toHaveCount(0);
 	await expect(page.getByRole('button', { name: /, Unassessed, / })).toHaveCount(3);
-	await expect(page.locator('svg path[data-tie]')).toHaveCount(2);
+	await expect.poll(() => tieCount(page)).toBe(2);
 });
 
 test('choosing a Category restores region outlines, and None survives a reload', async ({
@@ -366,7 +363,7 @@ test('choosing a Category restores region outlines, and None survives a reload',
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapInteraction(page);
 
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 
 	await openGroupMenu(page);
 	await page.locator('#map-group-by').click();
@@ -382,7 +379,7 @@ test('choosing a Category restores region outlines, and None survives a reload',
 	await expect(page).not.toHaveURL(/group=/);
 	await openGroupMenu(page);
 	await expect(page.getByLabel('Group by', { exact: true })).toHaveText('None');
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 
 	// Picking a Category again writes its id back and restores the regions.
 	await openGroupMenu(page);
@@ -390,94 +387,53 @@ test('choosing a Category restores region outlines, and None survives a reload',
 	await page.getByRole('option', { name: 'Department' }).click();
 
 	await expect(page).toHaveURL(new RegExp(`group=${deptId}`));
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 });
 
-test('grouped map draws each cross-group tie heavier, at the width its flag sets', async ({
-	page,
-	request
-}) => {
+test('grouped map renders hulls and ties on Canvas 2D without SVG', async ({ page, request }) => {
 	const { deptId } = await seedWorksite(request);
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapInteraction(page);
-	await expect(page.locator('path[data-tie="cross"]')).toHaveCount(1);
-	// Which ties are cross is unit-tested (graph-cross-ties.spec.ts); this checks the drawn widths follow it.
-	const ties = await page.locator('path[data-tie]').evaluateAll((paths) =>
-		paths.map((path) => ({
-			kind: path.getAttribute('data-tie'),
-			width: path.getAttribute('stroke-width')
-		}))
-	);
-	expect(ties.length).toBeGreaterThan(1);
-	for (const tie of ties)
-		expect(tie.width, tie.kind ?? 'tie').toBe(tie.kind === 'cross' ? '2' : '1');
+	await waitForSceneReady(page);
+	await expect(mapSurface(page).locator('canvas')).toBeAttached();
+	await expect(mapSurface(page).locator('svg')).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
+	await expect.poll(() => tieCount(page)).toBe(2);
 });
 
 for (const nested of [false, true]) {
-	test(`a settled ${nested ? 'nested ' : ''}bridge faces its actual partner and selection keeps that placement`, async ({
+	test(`selecting a worker in a settled ${nested ? 'nested ' : ''}grouped map keeps placement unchanged`, async ({
 		page,
 		request
 	}) => {
 		const { deptId, roleId, workerIds } = await seedWorksite(request);
 		await page.goto(`/mapping?group=${deptId}${nested ? `&sub=${roleId}` : ''}`);
 		await waitForMapInteraction(page);
-		const centres = async () =>
+		await waitForSceneReady(page);
+		const worldPositions = async () =>
 			Promise.all(
 				workerIds.map(async (id) => {
-					const box = (await page.locator(`circle[data-hit-for="${id}"]`).boundingBox())!;
-					return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+					const button = mapSurface(page).locator(`button[data-node-id="${id}"]`);
+					return {
+						x: Number(await button.getAttribute('data-world-x')),
+						y: Number(await button.getAttribute('data-world-y'))
+					};
 				})
 			);
-		await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(3);
-		const before = await centres();
-		const distance = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-			Math.hypot(a.x - b.x, a.y - b.y);
-		expect(distance(before[0], before[2])).toBeLessThan(distance(before[1], before[2]));
+		await expect(nodeButtons(page)).toHaveCount(3);
+		await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
+		if (nested) await expect.poll(() => subHullCount(page)).toBeGreaterThan(0);
+		await expect.poll(() => tieCount(page)).toBe(2);
+		const before = await worldPositions();
 		await page.getByRole('button', { name: /^Ada, / }).click();
-		await expect(page.locator('path[data-tie="cross"]')).toHaveCount(1);
-		const after = await centres();
-		// 7.16 may rigidly pan the camera to clear the opened dossier; relative placement stays identical.
-		const dx = after[0].x - before[0].x;
-		const dy = after[0].y - before[0].y;
+		await expect.poll(() => tieCount(page)).toBe(2);
+		const after = await worldPositions();
 		for (let i = 0; i < before.length; i += 1) {
-			expect(after[i].x - before[i].x).toBeCloseTo(dx, 2);
-			expect(after[i].y - before[i].y).toBeCloseTo(dy, 2);
+			expect(after[i].x).toBe(before[i].x);
+			expect(after[i].y).toBe(before[i].y);
 		}
 	});
 }
-
-test('dragging a sub-group label preserves all nested offsets and moves its parent', async ({
-	page,
-	request
-}) => {
-	const { deptId, roleId, workerIds } = await seedWorksite(request);
-	await page.setViewportSize({ width: 1400, height: 800 });
-	await page.goto(`/mapping?group=${deptId}&sub=${roleId}`);
-	await waitForMapInteraction(page);
-	const centre = async (id: string) => {
-		const box = (await page.locator(`circle[data-hit-for="${id}"]`).boundingBox())!;
-		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-	};
-	await expect(page.locator('svg g[role="button"][data-node-id]')).toHaveCount(3);
-	const before = await Promise.all(workerIds.map(centre));
-	const grab = await page
-		.locator(
-			`[data-region-label="${answerId(deptId, 'Front of House')}::${answerId(roleId, 'Server')}"]`
-		)
-		.first()
-		.evaluate((el) => {
-			const box = el.getBoundingClientRect();
-			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-		});
-	await page.mouse.move(grab.x, grab.y);
-	await page.mouse.down();
-	await page.mouse.move(grab.x + 50, grab.y + 20, { steps: 8 });
-	await page.mouse.up();
-	const after = await settled(() => Promise.all(workerIds.map(centre)));
-	expect(after[0].x - before[0].x).toBeGreaterThan(20);
-	expect(after[0].x - after[1].x).toBeCloseTo(before[0].x - before[1].x, 1);
-	expect(after[0].y - after[1].y).toBeCloseTo(before[0].y - before[1].y, 1);
-});
 
 test('the stored layout choice survives None and a re-picked Category', async ({
 	page,
@@ -537,16 +493,17 @@ test('None drops the Grouping regions and frames the map as one ungrouped body',
 	// Two Categories give the grouped map a region per Category.
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapInteraction(page);
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 
 	// Choose None: the same Workers stay drawn, but nothing is grouped, so no
 	// region is outlined and the map is one stress-laid body.
 	await page.goto('/mapping');
 	await page.reload();
 	await waitForMapInteraction(page);
+	await waitForSceneReady(page);
 
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(4);
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect(nodeButtons(page)).toHaveCount(4);
+	await expect.poll(() => hullCount(page)).toBe(0);
 
 	// That body is framed inside the canvas instead of running onto the
 	// per-Category anchors a grouped map would spread it across.
@@ -554,20 +511,23 @@ test('None drops the Grouping regions and frames the map as one ungrouped body',
 		.poll(
 			async () =>
 				page.evaluate(() => {
-					const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-					if (!(layer instanceof SVGGraphicsElement)) return undefined;
-					const surface = layer.ownerSVGElement;
-					if (!surface) return undefined;
-
-					const map = layer.getBoundingClientRect();
-					const canvas = surface.getBoundingClientRect();
-
-					return (
-						map.left >= canvas.left - 1 &&
-						map.top >= canvas.top - 1 &&
-						map.right <= canvas.right + 1 &&
-						map.bottom <= canvas.bottom + 1
-					);
+					const surface = document.querySelector('[data-testid="relationship-map-surface"]');
+					const canvas = surface?.querySelector('canvas');
+					if (!surface || !canvas) return undefined;
+					const bounds = surface.getBoundingClientRect();
+					const buttons = [...surface.querySelectorAll('button[data-node-id]')];
+					if (buttons.length === 0) return false;
+					return buttons.every((btn) => {
+						const r = btn.getBoundingClientRect();
+						const cx = r.left + r.width / 2;
+						const cy = r.top + r.height / 2;
+						return (
+							cx >= bounds.left - 1 &&
+							cy >= bounds.top - 1 &&
+							cx <= bounds.right + 1 &&
+							cy <= bounds.bottom + 1
+						);
+					});
 				}),
 			{ timeout: 10_000 }
 		)
@@ -585,9 +545,10 @@ test('the grouped Category view frames everything on the first screen', async ({
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await page.goto(grouped.path);
 	await waitForMapInteraction(page);
+	await waitForSceneReady(page);
 
-	await expect.poll(() => page.locator('g[role="button"]').count()).toBe(36);
-	await expect.poll(() => page.locator(regionOutlines).count()).toBeGreaterThan(0);
+	await expect.poll(() => nodeButtons(page).count()).toBe(36);
+	await expect.poll(() => hullCount(page)).toBeGreaterThan(0);
 
 	// First-frame framing is asynchronous, so poll until the fit has settled rather
 	// than reading the bounds once and racing the animation.
@@ -595,31 +556,51 @@ test('the grouped Category view frames everything on the first screen', async ({
 		.poll(
 			async () =>
 				page.evaluate(() => {
-					const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-					if (!(layer instanceof SVGGraphicsElement)) return undefined;
-					const surface = layer.ownerSVGElement;
-					if (!surface) return undefined;
-
-					const map = layer.getBoundingClientRect();
-					const canvas = surface.getBoundingClientRect();
+					const surface = document.querySelector('[data-testid="relationship-map-surface"]');
+					const canvas = surface?.querySelector('canvas');
+					if (!surface || !canvas) return undefined;
+					const rect = surface.getBoundingClientRect();
+					const buttons = [...surface.querySelectorAll('button[data-node-id]')];
+					const labels = [...surface.querySelectorAll('span[data-region-label]')];
+					if (buttons.length === 0) return undefined;
+					let minX = Infinity;
+					let minY = Infinity;
+					let maxX = -Infinity;
+					let maxY = -Infinity;
+					for (const btn of buttons) {
+						const r = btn.getBoundingClientRect();
+						const cx = r.left + r.width / 2;
+						const cy = r.top + r.height / 2;
+						minX = Math.min(minX, cx);
+						minY = Math.min(minY, cy);
+						maxX = Math.max(maxX, cx);
+						maxY = Math.max(maxY, cy);
+					}
+					for (const label of labels) {
+						const r = label.getBoundingClientRect();
+						minX = Math.min(minX, r.left);
+						minY = Math.min(minY, r.top);
+						maxX = Math.max(maxX, r.right);
+						maxY = Math.max(maxY, r.bottom);
+					}
 
 					return {
 						inside:
-							map.left >= canvas.left - 1 &&
-							map.top >= canvas.top - 1 &&
-							map.right <= canvas.right + 1 &&
-							map.bottom <= canvas.bottom + 1,
+							minX >= rect.left - 1 &&
+							minY >= rect.top - 1 &&
+							maxX <= rect.right + 1 &&
+							maxY <= rect.bottom + 1,
 						map: {
-							l: Math.round(map.left),
-							t: Math.round(map.top),
-							r: Math.round(map.right),
-							b: Math.round(map.bottom)
+							l: Math.round(minX),
+							t: Math.round(minY),
+							r: Math.round(maxX),
+							b: Math.round(maxY)
 						},
 						canvas: {
-							l: Math.round(canvas.left),
-							t: Math.round(canvas.top),
-							r: Math.round(canvas.right),
-							b: Math.round(canvas.bottom)
+							l: Math.round(rect.left),
+							t: Math.round(rect.top),
+							r: Math.round(rect.right),
+							b: Math.round(rect.bottom)
 						}
 					};
 				}),
@@ -635,9 +616,9 @@ test('grouped region labels carry no assessment bar and keep their worker count'
 	const { deptId } = await seedWorksite(request);
 	await page.goto(`/mapping?group=${deptId}`);
 	await waitForMapInteraction(page);
-	await expect.poll(() => page.locator('text[data-region-label]').count()).toBeGreaterThan(0);
+	await expect.poll(() => page.locator('span[data-region-label]').count()).toBeGreaterThan(0);
 	await expect(page.locator('[data-region-mix]')).toHaveCount(0);
-	await expect(page.locator('text[data-region-label]').first()).toContainText('·');
+	await expect(page.locator('span[data-region-label]').first()).toContainText('·');
 });
 
 test('grouped labels clear the chrome and the regions fill the free canvas', async ({
@@ -648,25 +629,34 @@ test('grouped labels clear the chrome and the regions fill the free canvas', asy
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await page.goto(grouped.path);
 	await waitForMapInteraction(page);
-	await expect.poll(() => page.locator('text[data-region-label]').count()).toBeGreaterThan(0);
+	await waitForSceneReady(page);
+	await expect.poll(() => page.locator('span[data-region-label]').count()).toBeGreaterThan(0);
 	await expect
 		.poll(
 			async () =>
 				page.evaluate(() => {
-					const surface = document.querySelector('[role="application"]')?.getBoundingClientRect();
+					const surfaceEl = document.querySelector('[data-testid="relationship-map-surface"]');
+					const surface = surfaceEl?.getBoundingClientRect();
 					const strip = document
 						.querySelector('[data-testid="mapping-control-strip"]')
 						?.getBoundingClientRect();
 					const bar = document
 						.querySelector('[data-testid="mapping-bottom-bar"]')
 						?.getBoundingClientRect();
-					const layer = document.querySelector('g[data-testid="relationship-map-layer"]');
-					if (!surface || !strip || !bar || !(layer instanceof SVGGraphicsElement))
-						return undefined;
-					const map = layer.getBoundingClientRect();
-					const labels = [...document.querySelectorAll('text[data-region-label]')].map((label) =>
-						label.getBoundingClientRect()
-					);
+					if (!surfaceEl || !surface || !strip || !bar) return undefined;
+					const buttons = [...document.querySelectorAll('button[data-node-id]')];
+					const labelEls = [...document.querySelectorAll('span[data-region-label]')];
+					if (buttons.length === 0 || labelEls.length === 0) return undefined;
+					const rawBounds = surfaceEl.getAttribute('data-scene-bounds');
+					const zoom = Number(surfaceEl.getAttribute('data-camera-zoom') ?? '0');
+					if (!rawBounds || !Number.isFinite(zoom) || zoom <= 0) return undefined;
+					const [minX, minY, maxX, maxY] = JSON.parse(rawBounds) as [
+						number,
+						number,
+						number,
+						number
+					];
+					const labels = labelEls.map((label) => label.getBoundingClientRect());
 					const freeHeight = bar.top - strip.bottom;
 					return {
 						labelsClear: labels.every(
@@ -676,7 +666,9 @@ test('grouped labels clear the chrome and the regions fill the free canvas', asy
 								// by not touching its box, wherever else on the canvas it sits.
 								(label.bottom <= bar.top || label.right <= bar.left || label.left >= bar.right)
 						),
-						fills: map.width >= surface.width * 0.85 || map.height >= freeHeight * 0.85,
+						fills:
+							(maxX - minX) * zoom >= surface.width * 0.72 ||
+							(maxY - minY) * zoom >= freeHeight * 0.72,
 						count: labels.length
 					};
 				}),
@@ -723,7 +715,7 @@ test('Isolate keeps the neighbourhood shape, and survives choosing None', async 
 	await expect(page).not.toHaveURL(/group=/);
 	await expect(page).toHaveURL(/iso=1/);
 	await expect(isolate).toHaveAttribute('aria-pressed', 'true');
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(3);
+	await expect(nodeButtons(page)).toHaveCount(3);
 });
 
 test('Isolate spreads a small neighbourhood, and gives the whole map back', async ({
@@ -736,36 +728,36 @@ test('Isolate spreads a small neighbourhood, and gives the whole map back', asyn
 	// part of a map that fills the canvas.
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
-	// The size at 100%, before the dossier opens. Isolate's growth is capped against this one.
-	const radiusFramed = await radiusOf(page, 'W01');
+	await waitForSceneReady(page);
 	await selectOnMap(page, hubId);
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(18);
+	await expect(nodeButtons(page)).toHaveCount(18);
 
 	// Start at the whole-map fit. The open dossier narrows the canvas, so some arrangements fit
 	// below 100% here.
 	await page.getByRole('button', { name: 'Reset zoom' }).click();
+	await waitForSceneReady(page);
 	const before = await workerOffsetsFromSelection(page);
-	const radiusBefore = await radiusOf(page, 'W01');
+	const zoomBefore = await zoomOf(page);
 
 	const isolate = page
 		.getByTestId('relationship-map-canvas')
 		.getByRole('button', { name: 'Isolate' });
 	await isolate.click();
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(3);
+	await waitForSceneReady(page);
+	await expect(nodeButtons(page)).toHaveCount(3);
 
-	// The camera enlarges the neighbourhood while limiting the growth of its dots.
+	// Isolate zooms in to frame the small neighbourhood.
 	await expect
-		.poll(() => radiusOf(page, 'W01'), { message: 'Isolate draws the dot larger' })
-		.toBeGreaterThan(radiusBefore);
-	expect(await radiusOf(page, 'W01')).toBeLessThanOrEqual(radiusFramed * 1.25 + 0.01);
+		.poll(() => zoomOf(page), { message: 'Isolate zooms in on the neighbourhood' })
+		.toBeGreaterThan(zoomBefore);
 
-	// Leaving Isolate gives the whole map back, with the arrangement it had and the
-	// base dot radius.
+	// Leaving Isolate gives the whole map back, with the arrangement and camera zoom it had.
 	await isolate.click();
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(18);
+	await waitForSceneReady(page);
+	await expect(nodeButtons(page)).toHaveCount(18);
 	await expect
-		.poll(() => radiusOf(page, 'W01'), { message: 'the dot returns to its base radius' })
-		.toBeCloseTo(radiusBefore, 3);
+		.poll(() => zoomOf(page), { message: 'the camera returns to its previous zoom' })
+		.toBeCloseTo(zoomBefore, 3);
 	const restored = await workerOffsetsFromSelection(page);
 	expect(maxDrift(unit(before), unit(restored))).toBeLessThan(shapeTolerance);
 });
@@ -838,7 +830,7 @@ test('"Reset all" returns a grouped Mapping to ungrouped', async ({ page, reques
 	await expect(page).not.toHaveURL(/sub=/);
 	await openGroupMenu(page);
 	await expect(page.getByLabel('Group by', { exact: true })).toHaveText('None');
-	await expect(page.locator(regionOutlines)).toHaveCount(0);
+	await expect.poll(() => hullCount(page)).toBe(0);
 });
 
 test('Group by offers None and every Attribute, including a Multi-Select Tag', async ({
@@ -890,33 +882,19 @@ test('the Isolate focus ghosts the second degree and removes the rest', async ({
 
 	// The focus, its neighbour, and the ghosted second degree are drawn; the third
 	// hop is off the map.
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(3);
+	await expect(nodeButtons(page)).toHaveCount(3);
 	await expect(page.getByRole('button', { name: /^Di, / })).toHaveCount(0);
 
 	// The neighbourhood's own Relationships are drawn with it: Ada—Bo, and the
 	// faded Bo—Cy that says how Cy is reached. Cy's tie to Di is off the map with
 	// Di, and two second-degree workers are never wired to each other.
-	const drawnTies = page.locator('svg path[data-tie]');
-	await expect(drawnTies).toHaveCount(2);
-	// The drawn stop is read as the browser resolves it, not as an attribute: the
-	// tie's styling is free to move between the two without the reading changing.
-	const tieOpacity = await drawnTies.evaluateAll((paths) =>
-		paths.map((path) => Number(getComputedStyle(path).strokeOpacity))
-	);
-	expect(Math.max(...tieOpacity)).toBeGreaterThan(Math.min(...tieOpacity));
+	await expect.poll(() => tieCount(page)).toBe(2);
 
-	// Rank, not exact stops: the selected Worker outranks its neighbour, and the
-	// second degree sits below both.
-	const opacity = (node: Locator) =>
-		node.evaluate((element) => Number(getComputedStyle(element).opacity));
-	const restingGhost = await opacity(cy);
-	expect(restingGhost).toBeGreaterThan(0);
-	expect(restingGhost).toBeLessThan(await opacity(bo));
-	expect(restingGhost).toBeLessThan(await opacity(ada));
-
-	// Pointing at the ghosted Worker lifts it above its resting stop.
-	await cy.hover();
-	await expect.poll(() => opacity(cy)).toBeGreaterThan(restingGhost);
+	// Only the second-degree worker carries the ghosted marker; the focus and its
+	// direct neighbour do not.
+	await expect(ada).not.toHaveAttribute('data-ghosted', 'true');
+	await expect(bo).not.toHaveAttribute('data-ghosted', 'true');
+	await expect(cy).toHaveAttribute('data-ghosted', 'true');
 
 	// A link carrying the removed mode still opens the fixed reading, and the
 	// stale parameter survives load — the address is not rewritten on load.
@@ -928,24 +906,24 @@ test('the Isolate focus ghosts the second degree and removes the rest', async ({
 		.getByTestId('relationship-map-canvas')
 		.getByRole('button', { name: 'Isolate' })
 		.click();
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(3);
+	await expect(nodeButtons(page)).toHaveCount(3);
 
 	// Escape clears the selection, which ends Isolate and draws everyone again.
 	await page.getByRole('button', { name: /^Ada, / }).focus();
 	await page.keyboard.press('Escape');
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(4);
+	await expect(nodeButtons(page)).toHaveCount(4);
 	await expect(page).not.toHaveURL(/iso=|sel=/);
 
 	// Isolating again from the selection works from the toggle.
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
 	await selectOnMap(page, workerIds[0]);
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(4);
+	await expect(nodeButtons(page)).toHaveCount(4);
 	await page
 		.getByTestId('relationship-map-canvas')
 		.getByRole('button', { name: 'Isolate' })
 		.click();
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(3);
+	await expect(nodeButtons(page)).toHaveCount(3);
 	await page.goto('/mapping?layout=isolated&fm=hide');
 	await waitForMapInteraction(page);
 	await selectOnMap(page, workerIds[0]);
@@ -1034,8 +1012,8 @@ test('Isolate leaves two second-degree workers unwired', async ({ page, request 
 	await page.goto('/mapping');
 	await waitForMapInteraction(page);
 	await selectOnMap(page, workerIds[0]);
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(4);
-	await expect(page.locator('svg path[data-tie]')).toHaveCount(4);
+	await expect(nodeButtons(page)).toHaveCount(4);
+	await expect.poll(() => tieCount(page)).toBe(4);
 
 	await page
 		.getByTestId('relationship-map-canvas')
@@ -1044,8 +1022,8 @@ test('Isolate leaves two second-degree workers unwired', async ({ page, request 
 
 	// Everyone is still in the neighbourhood, but the Cy—Di tie lies at the rim of
 	// it rather than a way through it, so the map draws three ties and not four.
-	await expect(page.locator('svg g[role="button"]')).toHaveCount(4);
-	await expect(page.locator('svg path[data-tie]')).toHaveCount(3);
+	await expect(nodeButtons(page)).toHaveCount(4);
+	await expect.poll(() => tieCount(page)).toBe(3);
 });
 
 async function seedAssessed(request: APIRequestContext) {

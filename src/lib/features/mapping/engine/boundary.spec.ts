@@ -7,12 +7,12 @@ import { describe, expect, it } from 'vitest';
 // Mapping's layout code runs without the page around it. ESLint refuses a direct import of
 // the page (eslint.config.js); this follows imports all the way down.
 
-const LAYOUT_FOLDERS = ['engine', 'layout', 'composition', 'routing'].map(
+const LAYOUT_FOLDERS = ['engine', 'solver', 'renderer'].map(
 	(folder) => `src/lib/features/mapping/${folder}`
 );
 
-/** The only package the layout code may reach, so Svelte, `$app/` and Tauri are all refused. */
-const ALLOWED_PACKAGES = new Set(['d3-force']);
+/** Mapping's layout code may only reach relative/generated files, never page or runtime packages. */
+const ALLOWED_PACKAGES = new Set<string>();
 
 const PAGE_FILES = [
 	/\.svelte(\.(ts|js))?$/,
@@ -68,7 +68,12 @@ describe("Mapping's layout code", () => {
 	it('reaches nothing from the page', () => {
 		const starts = LAYOUT_FOLDERS.flatMap((folder) =>
 			readdirSync(folder, { recursive: true, encoding: 'utf8' })
-				.filter((name) => name.endsWith('.ts') && !name.endsWith('.spec.ts'))
+				.filter(
+					(name) =>
+						name.endsWith('.ts') &&
+						!name.endsWith('.spec.ts') &&
+						!name.split(path.sep).includes('wasm')
+				)
 				.map((name) => `${folder}/${name}`)
 		);
 		for (const folder of LAYOUT_FOLDERS) {
@@ -80,7 +85,7 @@ describe("Mapping's layout code", () => {
 });
 
 describe('the walk over imports', () => {
-	const start = 'src/lib/features/mapping/layout/start.ts';
+	const start = 'src/lib/features/mapping/solver/start.ts';
 	const walk = (files: Record<string, string>) => boundaryBreaks([start], (file) => files[file]);
 
 	it('refuses a direct forbidden import', () => {
@@ -92,12 +97,12 @@ describe('the walk over imports', () => {
 	it('names every file on the way to an import reached through two files', () => {
 		const files = {
 			[start]: "import { a } from './one.ts';",
-			'src/lib/features/mapping/layout/one.ts': "export * from '#lib/shared/two.ts';",
+			'src/lib/features/mapping/solver/one.ts': "export * from '#lib/shared/two.ts';",
 			'src/lib/shared/two.ts': "const panel = () => import('./panel.svelte');"
 		};
 
 		expect(walk(files)).toEqual([
-			`${start} -> src/lib/features/mapping/layout/one.ts -> src/lib/shared/two.ts -> src/lib/shared/panel.svelte`
+			`${start} -> src/lib/features/mapping/solver/one.ts -> src/lib/shared/two.ts -> src/lib/shared/panel.svelte`
 		]);
 	});
 
@@ -115,12 +120,13 @@ describe('the walk over imports', () => {
 		expect(walk({ [start]: `import x from '${specifier}';` })).toHaveLength(1);
 	});
 
-	it('allows d3-force, generated types and other files that stay clear', () => {
+	it('allows relative imports, generated types and other files that stay clear', () => {
 		const files = {
 			[start]: `
-				import { forceSimulation } from 'd3-force';
+				import { helper } from './helper.ts';
 				import type { Worker } from '#lib/client/generated/Worker.ts';
 			`,
+			'src/lib/features/mapping/solver/helper.ts': 'export const helper = 1;',
 			'src/lib/client/generated/Worker.ts': "import type { Held } from './Held';",
 			'src/lib/client/generated/Held.ts': 'export type Held = string;'
 		};

@@ -40,7 +40,8 @@ export default defineConfig(
 			'target/**',
 			'src-tauri/gen/**',
 			'src-tauri/icons/**',
-			'src/lib/paraglide/**'
+			'src/lib/paraglide/**',
+			'src/lib/features/mapping/solver/wasm/**'
 		]
 	},
 	js.configs.recommended,
@@ -67,8 +68,8 @@ export default defineConfig(
 		}
 	},
 	{
-		// Vendored shadcn-svelte primitives are generated and kept as upstream ships them.
-		ignores: ['src/lib/components/ui/**', 'src/lib/client/generated/**']
+		// Generated Rust-to-TypeScript client bindings are overwritten by ts-rs export.
+		ignores: ['src/lib/client/generated/**']
 	},
 	{
 		// Override or add rule settings here, such as:
@@ -139,6 +140,23 @@ export default defineConfig(
 		}
 	},
 	{
+		files: ['src/lib/components/ui/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						relativeImportsNameTheirExtension,
+						{
+							regex: '^(#lib/|(?:\\.\\./)+)shell/',
+							message: 'Pass shell behavior into controls through props.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
 		// One-way layer boundaries: shared -> features -> shell; client -> shared/generated only.
 		// Generated wire types and shared motion tokens are allowed until relocated out of shell/.
 		files: ['src/lib/shared/**/*.{ts,svelte}'],
@@ -188,7 +206,7 @@ export default defineConfig(
 	{
 		// Mapping's layout code runs without the page around it. This reads direct imports;
 		// `engine/boundary.spec.ts` follows the indirect ones.
-		files: ['src/lib/features/mapping/{engine,layout,composition,routing}/**/*.ts'],
+		files: ['src/lib/features/mapping/{engine,solver,renderer}/**/*.ts'],
 		ignores: ['**/*.spec.ts'],
 		rules: {
 			'no-restricted-imports': [

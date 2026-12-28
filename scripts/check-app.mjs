@@ -61,6 +61,7 @@ const contentTypes = {
 	'.png': 'image/png',
 	'.svg': 'image/svg+xml',
 	'.txt': 'text/plain',
+	'.wasm': 'application/wasm',
 	'.woff2': 'font/woff2'
 };
 

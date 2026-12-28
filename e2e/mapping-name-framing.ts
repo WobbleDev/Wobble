@@ -21,8 +21,9 @@ export async function readNames(page: Page): Promise<NameReading> {
 		const surface = document.querySelector<HTMLElement>(
 			'[data-testid="relationship-map-surface"]'
 		)!;
-		const layer = surface.querySelector<SVGGElement>('[data-testid="relationship-map-layer"]')!;
-		const matrix = layer.getScreenCTM()!;
+		const zoom = Number(surface.dataset.cameraZoom ?? '1');
+		const camX = Number(surface.dataset.cameraX ?? '0');
+		const camY = Number(surface.dataset.cameraY ?? '0');
 		const rectOf = (element: Element): Rect => {
 			const { left, top, right, bottom } = element.getBoundingClientRect();
 			return { left, top, right, bottom };
@@ -33,9 +34,9 @@ export async function readNames(page: Page): Promise<NameReading> {
 		const strip = document.querySelector('[data-testid="mapping-control-strip"]');
 		const stripBox = strip ? rectOf(strip) : undefined;
 		return {
-			scale: matrix.a,
-			camera: [matrix.a, matrix.e, matrix.f].map((value) => value.toFixed(3)).join(','),
-			layoutCanvas: surface.getAttribute('data-layout-canvas'),
+			scale: zoom,
+			camera: [zoom, camX, camY].map((value) => value.toFixed(3)).join(','),
+			layoutCanvas: `${Math.round(canvas.right - canvas.left)}x${Math.round(canvas.bottom - canvas.top)}`,
 			// The strip floats over the top edge; below `lg` it is in flow and still above the map.
 			usable: { ...canvas, top: Math.max(canvas.top, stripBox?.bottom ?? canvas.top) },
 			chrome: ['mapping-bottom-bar', 'mapping-dot-key'].flatMap((testId) => {
@@ -44,10 +45,10 @@ export async function readNames(page: Page): Promise<NameReading> {
 				const box = rectOf(element);
 				return box.top < canvas.bottom && box.bottom > canvas.top ? [{ id: testId, box }] : [];
 			}),
-			names: [...surface.querySelectorAll<SVGTextElement>('text[data-node-label]')].map((text) => ({
-				id: text.dataset.nodeLabel!,
-				text: text.textContent?.trim() ?? '',
-				box: rectOf(text)
+			names: [...surface.querySelectorAll<HTMLElement>('[data-node-label]')].map((label) => ({
+				id: label.dataset.nodeLabel!,
+				text: label.textContent?.trim() ?? '',
+				box: rectOf(label)
 			}))
 		};
 	});

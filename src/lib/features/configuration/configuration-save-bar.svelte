@@ -65,7 +65,7 @@
 -->
 <div
 	data-testid="configuration-save-bar"
-	class="sticky inset-x-0 bottom-0 -mx-(--card-spacing) flex flex-wrap items-center justify-between gap-3 rounded-surface border border-rule-strong bg-panel px-5 py-3 shadow-lg"
+	class="sticky inset-x-0 bottom-0 -mx-(--frame-inset-x,0px) flex flex-wrap items-center justify-between gap-3 rounded-surface border border-rule-strong bg-panel px-5 py-3 shadow-lg"
 >
 	<div class="grid min-w-0 gap-0.5">
 		<p class="flex flex-wrap items-baseline gap-2">
@@ -100,7 +100,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap md:min-h-(--control-h)"
+				tapTarget="control"
 				onclick={onDiscard}
 				disabled={saving}
 			>
@@ -108,7 +108,7 @@
 			</Button>
 			<Button
 				type="button"
-				class="min-h-tap md:min-h-(--control-h)"
+				tapTarget="control"
 				onclick={onSave}
 				data-save-all
 				disabled={saving || previewing || !canSave}
@@ -120,18 +120,15 @@
 		<Button
 			type="button"
 			variant="outline"
-			class="min-h-tap md:min-h-(--control-h)"
+			tapTarget="control"
 			onclick={onRetryRefresh}
 			disabled={saving}
 		>
 			{saving ? m.configuration_refreshing() : m.configuration_retry_refresh()}
 		</Button>
 	{:else if errorMessage}
-		<Button
-			type="button"
-			variant="outline"
-			class="min-h-tap md:min-h-(--control-h)"
-			onclick={onDismissError}>{m.configuration_dismiss()}</Button
+		<Button type="button" variant="outline" tapTarget="control" onclick={onDismissError}
+			>{m.configuration_dismiss()}</Button
 		>
 	{/if}
 </div>

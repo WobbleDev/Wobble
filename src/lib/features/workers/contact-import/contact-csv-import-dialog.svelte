@@ -251,7 +251,7 @@
 				<h2
 					bind:this={completeHeadingEl}
 					tabindex="-1"
-					class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+					class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
 				>
 					{m.workers_import_step_complete()}
 				</h2>
@@ -272,12 +272,12 @@
 				</div>
 				{#if model.refreshFailed}
 					<div class="flex flex-wrap items-center gap-3">
-						<p class="text-sm text-destructive" role="alert">{m.workers_import_refresh_failed()}</p>
+						<p class="text-sm text-state-error" role="alert">{m.workers_import_refresh_failed()}</p>
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
-							class="min-h-tap md:min-h-8"
+							tapTarget="compact"
 							disabled={model.refreshing}
 							onclick={() => void model.retryRefresh()}
 						>
@@ -289,30 +289,21 @@
 			<Dialog.Footer
 				class="shrink-0 flex-wrap gap-2 border-t border-rule px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))] sm:items-center"
 			>
-				<Button
-					type="button"
-					variant="outline"
-					class="min-h-tap md:min-h-8"
-					onclick={() => model.reset()}
-				>
+				<Button type="button" variant="outline" tapTarget="compact" onclick={() => model.reset()}>
 					{m.workers_import_another()}
 				</Button>
 				{#if model.committedDuplicateCount > 0 && !model.refreshFailed}
 					<Button
 						type="button"
 						variant="outline"
-						class="min-h-tap md:min-h-8"
+						tapTarget="compact"
 						onclick={() => void model.continueToDuplicates()}
 					>
 						{m.workers_import_view_duplicates()}
 					</Button>
 				{/if}
 				{#if (model.result?.created.length ?? 0) > 0 && !model.refreshFailed}
-					<Button
-						type="button"
-						class="min-h-tap md:min-h-8"
-						onclick={() => void model.continueToWorkers()}
-					>
+					<Button type="button" tapTarget="compact" onclick={() => void model.continueToWorkers()}>
 						{m.workers_import_view_workers()}
 					</Button>
 				{/if}
@@ -324,11 +315,11 @@
 					<h2
 						bind:this={uploadHeadingEl}
 						tabindex="-1"
-						class="mb-2 text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+						class="mb-2 text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
 					>
 						{m.workers_import_step_file()}
 					</h2>
-					<p class="mb-4 text-sm text-muted-foreground">{m.workers_import_description()}</p>
+					<p class="mb-4 text-sm text-ink-3">{m.workers_import_description()}</p>
 					<div class="grid gap-3">
 						<!-- The visible Button is the control; this label names and describes it, not the hidden input. -->
 						<p id="contact-csv-file-label" class="label leading-none">
@@ -354,7 +345,7 @@
 							<Button
 								type="button"
 								variant="outline"
-								class="min-h-tap md:min-h-8"
+								tapTarget="compact"
 								aria-describedby="contact-csv-file-label"
 								disabled={model.reading}
 								onclick={() => fileInput?.click()}
@@ -365,20 +356,20 @@
 								>{model.fileName || m.workers_import_no_file()}</span
 							>
 						</div>
-						<p class="text-sm text-muted-foreground">{m.workers_import_headers_hint()}</p>
+						<p class="text-sm text-ink-3">{m.workers_import_headers_hint()}</p>
 						<div>
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
-								class="min-h-tap md:min-h-8"
+								tapTarget="compact"
 								onclick={downloadTemplate}
 							>
 								{m.workers_import_template()}
 							</Button>
 						</div>
 						{#if model.reading}
-							<p class="text-sm text-muted-foreground" role="status">
+							<p class="text-sm text-ink-3" role="status">
 								{m.workers_import_reading()}
 							</p>
 						{/if}
@@ -427,7 +418,7 @@
 					/>
 				{/if}
 				{#if model.error}
-					<p class="mt-3 text-sm text-destructive" role="alert">{errorText(model.error)}</p>
+					<p class="mt-3 text-sm text-state-error" role="alert">{errorText(model.error)}</p>
 				{/if}
 			</div>
 
@@ -436,7 +427,7 @@
 			>
 				{#if model.stage === 'review'}
 					{#if model.undecidedCount > 0}
-						<p class="me-auto text-sm font-medium text-destructive tabular-nums" role="status">
+						<p class="me-auto text-sm font-medium text-state-error tabular-nums" role="status">
 							{model.undecidedCount === 1
 								? m.workers_import_undecided_one()
 								: m.workers_import_undecided_many({ count: model.undecidedCount })}
@@ -445,7 +436,7 @@
 					<Button
 						type="button"
 						variant="outline"
-						class="min-h-tap md:min-h-8"
+						tapTarget="compact"
 						onclick={() => model.back()}
 						disabled={model.importing}
 					>
@@ -453,7 +444,7 @@
 					</Button>
 					<Button
 						type="button"
-						class="min-h-tap md:min-h-8"
+						tapTarget="compact"
 						onclick={() => void model.commit()}
 						disabled={model.importing || model.acceptedCount === 0 || model.undecidedCount > 0}
 					>
@@ -466,23 +457,18 @@
 						<Button
 							type="button"
 							variant="outline"
-							class="min-h-tap md:min-h-8"
+							tapTarget="compact"
 							onclick={handleCancelMappingEdit}
 						>
 							{m.common_cancel()}
 						</Button>
 					{/if}
-					<Button
-						type="button"
-						variant="outline"
-						class="min-h-tap md:min-h-8"
-						onclick={() => model.back()}
-					>
+					<Button type="button" variant="outline" tapTarget="compact" onclick={() => model.back()}>
 						{m.workers_import_back()}
 					</Button>
 					<Button
 						type="button"
-						class="min-h-tap md:min-h-8"
+						tapTarget="compact"
 						onclick={handleReviewRows}
 						disabled={!model.canReview}
 					>
@@ -493,7 +479,7 @@
 					{#if model.hasFile}
 						<Button
 							type="button"
-							class="min-h-tap md:min-h-8"
+							tapTarget="compact"
 							disabled={model.reading}
 							onclick={() => model.continueToMapping()}
 						>

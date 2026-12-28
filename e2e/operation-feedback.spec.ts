@@ -299,7 +299,7 @@ test('a submenu closed and reopened keeps the parent in place and takes input', 
 	await checkbox(page, 'Grace Hopper').check();
 	await page.getByTestId('bulk-bar').getByRole('button', { name: 'Edit', exact: true }).click();
 
-	const parent = page.locator('[data-slot="dropdown-menu-content"]');
+	const parent = page.locator('[data-overlay-kind="dropdown-menu"]');
 	await expect(parent).toBeVisible();
 	await parent.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 	const parentBefore = (await parent.boundingBox())!;
@@ -307,7 +307,7 @@ test('a submenu closed and reopened keeps the parent in place and takes input', 
 	const trigger = page.getByRole('menuitem', { name: 'Set Department' });
 	await trigger.focus();
 	await page.keyboard.press('ArrowRight');
-	const submenu = page.locator('[data-slot="dropdown-menu-sub-content"]');
+	const submenu = page.locator('[data-overlay-kind="dropdown-menu-sub"]');
 	await expect(submenu).toBeVisible();
 
 	// Bits UI closes only the submenu on ArrowLeft (Escape dismisses the whole menu tree).

@@ -26,6 +26,7 @@
 		bind:ref
 		{@attach dialogOrigin}
 		data-slot="alert-dialog-content"
+		data-overlay-kind="alert-dialog"
 		data-size={size}
 		onCloseAutoFocus={onCloseFocusLanding(onCloseAutoFocus)}
 		class={cn(

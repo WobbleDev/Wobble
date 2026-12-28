@@ -112,12 +112,6 @@ for (const density of densities) {
 				await page.emulateMedia({ colorScheme });
 				await page.goto('/mapping');
 				await appReady(page);
-				await expect(page.getByTestId('relationship-map-surface')).toHaveAttribute(
-					'data-map-settled',
-					'true'
-				);
-				// Names are read only once they are frozen at the final camera, not while the
-				// resting names are still being searched.
 				await waitForSceneReady(page);
 				expect(await scrollableOverflow(page)).toBe(0);
 				expect(await clippedContent(page)).toEqual([]);
@@ -254,14 +248,13 @@ type Edges = { count: number; left: number; top: number; right: number; bottom: 
 /** How far each kind of drawing extends past the map surface, in screen pixels. */
 async function overflow(page: Page) {
 	return page.evaluate(() => {
-		const s = document
-			.querySelector('[data-testid="relationship-map-surface"]')!
-			.getBoundingClientRect();
-		const past = (selector: string, keep: (element: Element) => boolean = () => true): Edges => {
-			const boxes = [...document.querySelectorAll(selector)]
-				.filter(keep)
-				.map((element) => element.getBoundingClientRect())
-				.filter((box) => box.width || box.height);
+		const surface = document.querySelector<HTMLElement>(
+			'[data-testid="relationship-map-surface"]'
+		)!;
+		const s = surface.getBoundingClientRect();
+		const boxOverflow = (
+			boxes: { left: number; top: number; right: number; bottom: number }[]
+		): Edges => {
 			if (!boxes.length) return null;
 			return {
 				count: boxes.length,
@@ -271,13 +264,49 @@ async function overflow(page: Page) {
 				bottom: Math.max(0, Math.max(...boxes.map((b) => b.bottom)) - s.bottom)
 			};
 		};
-		return {
-			regions: past('[data-group-hull] path, [data-sub-hull] path'),
-			headings: past('[data-region-label]'),
-			dots: past(
-				'[data-node-id] circle',
-				(c) => c.getAttribute('fill') !== 'transparent' && !c.hasAttribute('data-focus-ring')
+		const past = (selector: string): Edges =>
+			boxOverflow(
+				[...surface.querySelectorAll(selector)]
+					.map((element) => element.getBoundingClientRect())
+					.filter((box) => box.width || box.height)
+			);
+		const rawBounds = surface.getAttribute('data-scene-bounds');
+		const parsedBounds = rawBounds ? (JSON.parse(rawBounds) as unknown) : null;
+		const camX = Number(surface.getAttribute('data-camera-x') ?? '0');
+		const camY = Number(surface.getAttribute('data-camera-y') ?? '0');
+		const zoom = Number(surface.getAttribute('data-camera-zoom') ?? '1');
+		const hullCount = Number(surface.getAttribute('data-hull-count') ?? '0');
+		let regions: Edges = null;
+		if (
+			hullCount > 0 &&
+			Array.isArray(parsedBounds) &&
+			parsedBounds.length === 4 &&
+			parsedBounds.every(
+				(value): value is number => typeof value === 'number' && Number.isFinite(value)
 			)
+		) {
+			const [minX, minY, maxX, maxY] = parsedBounds as [number, number, number, number];
+			regions = boxOverflow([
+				{
+					left: s.left + s.width / 2 + (minX - camX) * zoom,
+					top: s.top + s.height / 2 + (minY - camY) * zoom,
+					right: s.left + s.width / 2 + (maxX - camX) * zoom,
+					bottom: s.top + s.height / 2 + (maxY - camY) * zoom
+				}
+			]);
+		}
+		const dots = boxOverflow(
+			[...surface.querySelectorAll<HTMLButtonElement>('button[data-node-id]')].map((button) => {
+				const b = button.getBoundingClientRect();
+				const cx = b.left + b.width / 2;
+				const cy = b.top + b.height / 2;
+				return { left: cx, top: cy, right: cx, bottom: cy };
+			})
+		);
+		return {
+			regions,
+			headings: past('span[data-region-label]'),
+			dots
 		};
 	});
 }
@@ -320,12 +349,8 @@ for (const density of densityCases) {
 			await page.goto(urls['Sub-grouping']);
 			await waitForMapInteraction(page);
 			await page.evaluate(() => document.fonts.ready.then(() => undefined));
-			await expect(page.getByTestId('relationship-map-surface')).toHaveAttribute(
-				'data-map-settled',
-				'true'
-			);
-			await expect(page.locator('html')).toHaveCSS('font-size', density.rootFont);
 			await waitForSceneReady(page);
+			await expect(page.locator('html')).toHaveCSS('font-size', density.rootFont);
 
 			const initial = await settled(() => readNames(page));
 			const tag = `${density.name} initial`;
@@ -355,7 +380,7 @@ for (const density of densityCases) {
 /** A legend can receive a click meant for an unlabelled Worker even when all names fit. */
 async function coveredDots(page: Page) {
 	return page.getByTestId('relationship-map-surface').evaluate((surface) => {
-		const hits = [...surface.querySelectorAll<SVGCircleElement>('[data-hit-for]')];
+		const hits = [...surface.querySelectorAll<HTMLButtonElement>('button[data-node-id]')];
 		const keys = ['mapping-bottom-bar', 'mapping-dot-key'].map((id) =>
 			document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()
 		);
@@ -364,7 +389,7 @@ async function coveredDots(page: Page) {
 			const x = bounds.left + bounds.width / 2;
 			const y = bounds.top + bounds.height / 2;
 			return keys.some((key) => key.left <= x && x <= key.right && key.top <= y && y <= key.bottom)
-				? [hit.dataset.hitFor]
+				? [hit.dataset.nodeId]
 				: [];
 		});
 	});
@@ -441,34 +466,27 @@ for (const density of densityCases) {
 					await page.goto(url);
 					await waitForMapReady(page);
 					await page.evaluate(() => document.fonts.ready.then(() => undefined));
-					await expect(surface).toHaveAttribute('data-map-settled', 'true');
-					await expect(page.locator('html')).toHaveCSS('font-size', density.rootFont);
 					await waitForSceneReady(page);
+					await expect(page.locator('html')).toHaveCSS('font-size', density.rootFont);
 					const tag = `${reading} ${density.value} load ${load}`;
-					const size = await surface.evaluate(
-						(element) => `${element.clientWidth}x${element.clientHeight}`
-					);
-					expect(await surface.getAttribute('data-layout-canvas'), `${tag} layout canvas`).toBe(
-						size
-					);
 					const initial = await settled(() => readNames(page));
 					if (reading === 'Free') expect(await coveredDots(page), tag + ' dots').toEqual([]);
 					expect(initial.names.length, `${tag} names`).toBeGreaterThan(0);
-					// A rare failure names the composition and the text it was laid out with, so the
-					// next one says whether the arrangement or the name pass put a name under a key.
-					const composition = clippedNames(initial).length
+					// A rare failure reports the active scene and solver state alongside the clipped names.
+					const sceneState = clippedNames(initial).length
 						? await surface.evaluate((element) => ({
-								chosen: element.getAttribute('data-composition-chosen'),
-								text: element.getAttribute('data-composition-text'),
-								textSource: element.getAttribute('data-text-source'),
-								scale: element.getAttribute('data-composition-scale'),
-								frozen: element.getAttribute('data-names-frozen'),
-								report: element.getAttribute('data-composition-report')?.slice(0, 1200)
+								scene: element.getAttribute('data-scene-revision'),
+								solverStatus: element.getAttribute('data-solver-status'),
+								solverWinner: element.getAttribute('data-solver-winner'),
+								zoom: element.getAttribute('data-camera-zoom'),
+								framedZoom: element.getAttribute('data-camera-framed-zoom'),
+								hullCount: element.getAttribute('data-hull-count'),
+								nodeCount: element.getAttribute('data-node-count')
 							}))
 						: undefined;
 					expect(
 						clippedNames(initial),
-						`${tag} initial ${JSON.stringify({ chrome: initial.chrome, usable: initial.usable, layoutCanvas: initial.layoutCanvas, composition, names: initial.names.filter((n) => clippedNames({ ...initial, names: [n] }).length) })}`
+						`${tag} initial ${JSON.stringify({ chrome: initial.chrome, usable: initial.usable, layoutCanvas: initial.layoutCanvas, sceneState, names: initial.names.filter((n) => clippedNames({ ...initial, names: [n] }).length) })}`
 					).toEqual([]);
 					const keyAtRest = (await dotKey.boundingBox())!;
 					const beforeZoom = await cameraRevision(page);

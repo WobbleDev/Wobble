@@ -138,11 +138,11 @@
 					size="icon"
 					aria-label={m.workers_filter_aria({ title })}
 					aria-pressed={selected.length > 0}
-					class={`relative size-7 min-h-tap min-w-tap p-0 hover:bg-ink/10 aria-expanded:bg-ink/10 lg:min-h-7 lg:min-w-7 ${selected.length ? 'text-primary' : 'text-muted-foreground'}`}
+					class={`relative size-7 min-h-tap min-w-tap p-0 hover:bg-ink/10 aria-expanded:bg-ink/10 lg:min-h-7 lg:min-w-7 ${selected.length ? 'text-action' : 'text-ink-3'}`}
 				>
 					<FunnelIcon class="size-3" />
 					{#if selected.length}
-						<span class="absolute top-1 right-1 size-1.5 rounded-full bg-primary"></span>
+						<span class="absolute top-1 right-1 size-1.5 rounded-full bg-action"></span>
 					{/if}
 				</Button>
 			{/snippet}

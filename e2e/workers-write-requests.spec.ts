@@ -27,7 +27,9 @@ test('saving an Email or a Phone sends the save, one dataset read and one status
 	request
 }) => {
 	await openWorkersTable(page, request, { rows: 8 });
-	await page.locator('tbody tr[data-worker-id]').filter({ hasText: 'Ada Lovelace' }).click();
+	await page
+		.getByRole('gridcell', { name: 'Name for Ada Lovelace: Ada Lovelace', exact: true })
+		.click();
 	const panel = page.getByTestId('record-panel');
 	await expect(panel.getByRole('button', { name: 'Edit email' })).toBeVisible();
 

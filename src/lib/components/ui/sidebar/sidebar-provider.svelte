@@ -6,8 +6,8 @@
 		SIDEBAR_COOKIE_NAME,
 		SIDEBAR_WIDTH,
 		SIDEBAR_WIDTH_ICON
-	} from './constants.js';
-	import { setSidebar } from './context.svelte.js';
+	} from './constants.ts';
+	import { setSidebar } from './context.svelte.ts';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	let {
@@ -42,7 +42,7 @@
 		data-slot="sidebar-wrapper"
 		style="--sidebar-width: {SIDEBAR_WIDTH}; --sidebar-width-icon: {SIDEBAR_WIDTH_ICON}; {style}"
 		class={cn(
-			'group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar',
+			'group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-nav',
 			className
 		)}
 		bind:this={ref}

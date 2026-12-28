@@ -1,9 +1,11 @@
 import type { APIRequestContext, Page } from '@playwright/test';
+import { holdRootAppearance } from './appearance.ts';
 import { appReady } from './page-ready.ts';
 import { clippedContent, expect, scrollableOverflow, test } from './fixtures.ts';
 import { nextFrames } from './frames.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
 import { call } from './calls.ts';
+import { scenario as crowdedScenario } from './scenarios/overview-crowded.ts';
 
 /**
  * The Assessment bullseye as the reader drives it: a real pointer that drags the
@@ -169,6 +171,96 @@ test('falls back to the fitted chart when motion is reduced', async ({ page, req
 		await page.screenshot({
 			path: test.info().outputPath(`fitted-${size.width}x${size.height}.png`)
 		});
+	}
+
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+test('bounds a crowded Overview above the fitted chart under reduced motion across densities', async ({
+	page,
+	request
+}) => {
+	await crowdedScenario.build(request);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+
+	for (const density of ['standard', 'compact', 'comfortable'] as const) {
+		await page.setViewportSize({ width: 1024, height: 640 });
+		await page.goto(crowdedScenario.path);
+		await holdRootAppearance(page, { density, motion: 'reduce' });
+		await crowdedScenario.shows(page);
+
+		for (const size of [
+			{ width: 1024, height: 640 },
+			{ width: 1440, height: 900 },
+			{ width: 1024, height: 640 }
+		]) {
+			await page.setViewportSize(size);
+			await nextFrames(page, 4);
+
+			await expect(page.locator('.no-scroll-chart')).toHaveCount(1);
+			expect(await scrollableOverflow(page), `${density} ${size.width}x${size.height}`).toBe(0);
+			expect(await clippedContent(page), `${density} ${size.width}x${size.height}`).toEqual([]);
+
+			const bounds = await page.evaluate(() => {
+				const viewport = document.querySelector('[data-testid="tab-scroll-viewport"]')!;
+				const chart = document.querySelector('.no-scroll-chart')!.getBoundingClientRect();
+				const cards = [...document.querySelectorAll('[data-dashboard] > section')].map((card) => {
+					const box = card.getBoundingClientRect();
+					const visibleChildren = [
+						...card.querySelectorAll(
+							'[data-group-row]:not([inert]), [data-agitations-page-controls], .breakdown-header, [data-agitations-headers]'
+						)
+					].map((el) => el.getBoundingClientRect());
+					return {
+						height: box.height,
+						beforeChart: box.bottom <= chart.top + 1,
+						childrenInside: visibleChildren.every(
+							(child) => child.top >= box.top - 1 && child.bottom <= box.bottom + 1
+						)
+					};
+				});
+				return {
+					hiddenViewportOverflow: viewport.scrollHeight - viewport.clientHeight,
+					chartHeight: chart.height,
+					cards
+				};
+			});
+			expect(
+				bounds.hiddenViewportOverflow,
+				`${density} ${size.width}x${size.height} viewport hidden overflow`
+			).toBeLessThanOrEqual(1);
+			expect(
+				bounds.chartHeight,
+				`${density} ${size.width}x${size.height} chart height`
+			).toBeGreaterThan(64);
+			for (const card of bounds.cards) {
+				expect(card.height, `${density} ${size.width}x${size.height}`).toBeGreaterThan(64);
+				expect(card.beforeChart, `${density} ${size.width}x${size.height} before chart`).toBe(true);
+				expect(card.childrenInside, `${density} ${size.width}x${size.height} children inside`).toBe(
+					true
+				);
+			}
+
+			const visibleRows = await page
+				.locator('[data-breakdown-rows] [data-group-row]:not([inert])')
+				.count();
+			expect(visibleRows, `${density} ${size.width}x${size.height}`).toBeGreaterThanOrEqual(1);
+		}
+
+		// Both pagers stay reachable and advance cleanly at the floor.
+		const nextBreakdown = page.getByRole('button', { name: 'Next support breakdown page' });
+		await expect(nextBreakdown).toBeVisible();
+		await nextBreakdown.click();
+		const prevBreakdown = page.getByRole('button', { name: 'Previous support breakdown page' });
+		await expect(prevBreakdown).toBeEnabled();
+		await prevBreakdown.click();
+
+		const nextAgitations = page.getByRole('button', { name: 'Next Agitations page' });
+		await expect(nextAgitations).toBeVisible();
+		await nextAgitations.click();
+		const prevAgitations = page.getByRole('button', { name: 'Previous Agitations page' });
+		await expect(prevAgitations).toBeEnabled();
+		await prevAgitations.click();
 	}
 
 	await page.emulateMedia({ reducedMotion: 'no-preference' });

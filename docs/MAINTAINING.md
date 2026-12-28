@@ -38,10 +38,11 @@ The page folder is small. Almost everything you want is in the feature folder.
 If you are unsure where something belongs, put it in the view that uses it. If two views use it,
 it belongs in `shared/`.
 
-Two things not to touch:
+Two notes on shared foundations:
 
-- `src/lib/components/ui/` is a vendored copy of a component library, kept exactly as its authors
-  ship it. It is not ours.
+- `src/lib/components/ui/` holds Wobble's locally owned UI control primitives (originally adapted
+  from shadcn-svelte and Bits UI). They are linted and maintained as project code; keep upstream
+  provenance notices and stable `#lib/components/ui/*` import paths when editing them.
 - `contract/vocabulary.json` holds the choices and defaults that Rust and TypeScript share, and tests
   on both sides check it. Update it together with the Rust code it describes.
 
@@ -50,6 +51,28 @@ for browser runs and the Playwright suites, and `src-tauri/` is the desktop shel
 source files in `crates/wobble-core/src/` keep unit tests in sibling `*_tests.rs` / `tests.rs`
 files, and integration tests live in three Cargo binaries: `tests/core.rs`, `tests/sync.rs`, and
 `tests/storage.rs`.
+
+## Layout and control ownership
+
+Start with `src/lib/shell/page-frame.ts` for outer spacing and scroll behavior. `PageFrame`
+renders the selected dashboard, canvas, roster or document layout. Keep route-specific grids
+inside the frame. Desktop rail insets and the header lead share the variables in
+`src/routes/styles/rail-card.css`. Navigation owns breakpoint focus and passes `railReveal`
+to the sidebar.
+
+Follow the imports in `src/routes/layout.css`. The `styles/` directory separates palette
+values (`design-system.css`), utility exports (`theme.css`), headings and the type scale
+(`typography.css`), element defaults (`base.css`) and state variants (`controls.css`).
+Use semantic roles directly. The shared `SectionCard` surface supplies normal, compact
+and row spacing. Keep Settings row and danger rules in Settings.
+
+Read [the control contracts](../src/lib/README.md) before editing a primitive. Knip checks
+the whole control tree. For a namespace export used only in Svelte markup, check the actual
+component tags before changing its documented public export list.
+
+For a synthetic Settings preview, run
+`npm run preview:scenario -- settings-preferences --text-size 150 --increase-contrast true --viewport 400x800`.
+Add `--check` for a headless open, reset and CSS update check.
 
 ## Recipes
 

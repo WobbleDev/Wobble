@@ -267,7 +267,8 @@
 	}
 </script>
 
-<div class="@container border-b border-rule">
+<!-- When enlarged controls wrap, keep the grid header and a row reachable. -->
+<div class="@container overflow-y-auto border-b border-rule">
 	<div
 		data-testid="workers-toolbar"
 		class="workers-toolbar flex flex-wrap items-center gap-2 px-3 py-3 lg:px-4"
@@ -293,7 +294,7 @@
 						<!-- Kept raw: the mobile count is a link-styled text button inside the readout. -->
 						<button
 							type="button"
-							class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 							onclick={onOpenSummary}
 						>
 							{selectedCountLabel(selection?.count ?? 0)}
@@ -308,7 +309,9 @@
 				<span>{workerCountLabel(workerCount)}</span>
 			{/if}
 		</span>
-		<div class="toolbar-actions ml-auto flex shrink-0 items-center gap-2">
+		<div
+			class="toolbar-actions ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2"
+		>
 			<DataTableFiltersSheet
 				{table}
 				{groups}
@@ -333,7 +336,7 @@
 				class="hidden min-h-tap shrink-0 md:inline-flex lg:h-8 lg:min-h-8"
 			/>
 			<DataTableColumnsPopover {table} {visibilityOptions} />
-			<div class="grid shrink-0 items-center">
+			<div class="grid max-w-full min-w-0 shrink-0 items-center">
 				<div
 					class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
 					class:opacity-0={hasSelection}
@@ -381,11 +384,11 @@
 				>
 					<span class="font-medium">{condition.label}</span>
 					{#if condition.description}
-						<span class="text-muted-foreground">({condition.description})</span>
+						<span class="text-ink-3">({condition.description})</span>
 					{/if}
 					<button
 						type="button"
-						class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink/10 hover:text-ink"
+						class="grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/10 hover:text-ink"
 						aria-label={m.workers_remove_condition({
 							label:
 								condition.label + (condition.description ? ' (' + condition.description + ')' : '')
@@ -396,7 +399,7 @@
 					</button>
 				</span>
 			{/each}
-			<Button variant="ghost" size="sm" class="min-h-tap lg:min-h-8" onclick={clearAllFilters}>
+			<Button variant="ghost" size="sm" tapTarget="wideCompact" onclick={clearAllFilters}>
 				{m.workers_clear_filters()}
 			</Button>
 		</div>
@@ -436,24 +439,27 @@
 		}
 	}
 
-	/* Below 20rem: search owns line one; count moves beside actions on line two. */
+	/* Below 20rem: search, count, and actions each take a full row so enlarged
+	   localized controls never collide with the worker count. */
 	@container (width < 20rem) {
 		.workers-toolbar {
-			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-columns: minmax(0, 1fr);
 		}
 		.workers-toolbar :global(.toolbar-search) {
-			grid-column: 1 / -1;
+			grid-column: 1;
 			grid-row: 1;
 		}
 		.workers-toolbar :global(.toolbar-count) {
 			grid-column: 1;
 			grid-row: 2;
+			min-width: 0;
+			white-space: normal;
 		}
 		.workers-toolbar :global(.toolbar-actions) {
-			grid-column: 2;
-			grid-row: 2;
-			width: auto;
-			justify-content: flex-end;
+			grid-column: 1;
+			grid-row: 3;
+			width: 100%;
+			justify-content: space-between;
 		}
 	}
 </style>

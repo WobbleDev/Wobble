@@ -10,8 +10,9 @@ import MenuItem from './sidebar-menu-item.svelte';
 import Menu from './sidebar-menu.svelte';
 import Provider from './sidebar-provider.svelte';
 import Root from './sidebar.svelte';
-import { useSidebar } from './context.svelte.js';
+import { useSidebar } from './context.svelte.ts';
 
+/** @public Used as Sidebar.* in Svelte markup, which Knip cannot trace. */
 export {
 	Content,
 	Footer,
@@ -25,18 +26,5 @@ export {
 	MenuItem,
 	Provider,
 	Root,
-	//
-	Root as Sidebar,
-	Content as SidebarContent,
-	Footer as SidebarFooter,
-	Group as SidebarGroup,
-	GroupContent as SidebarGroupContent,
-	GroupLabel as SidebarGroupLabel,
-	Header as SidebarHeader,
-	Inset as SidebarInset,
-	Menu as SidebarMenu,
-	MenuButton as SidebarMenuButton,
-	MenuItem as SidebarMenuItem,
-	Provider as SidebarProvider,
 	useSidebar
 };

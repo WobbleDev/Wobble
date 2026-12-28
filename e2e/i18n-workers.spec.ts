@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { openWorkersTable, seedInspectorWorkers } from './workers-table-page.ts';
 import { call, offCall, onCall } from './calls.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 /**
  * The Workers view in Latin American Spanish: table and record reading, contact
@@ -13,7 +14,7 @@ import { call, offCall, onCall } from './calls.ts';
 test.use({ locale: 'es-MX', viewport: { width: 1440, height: 900 } });
 
 /** The editor popover of a field, wherever it opens. */
-const editor = (page: Page) => page.locator('[data-slot="popover-content"]');
+const editor = (page: Page) => page.locator('[data-overlay-kind="popover"]');
 /** Email and Phone edit in place inside the panel (or sheet), not in a popover. */
 const inlineField = (page: Page) => page.getByTestId('record-panel');
 
@@ -353,4 +354,88 @@ test('adding the first Worker confirms their name in Spanish', async ({ page }) 
 	await name.fill('María Díaz');
 	await name.press('Enter');
 	await expect(page.getByTestId('status-line')).toContainText('Se agregó a María Díaz');
+});
+
+test('the Spanish toolbar avoids clipping at 1024x640 150% and count overlap at 400x800', async ({
+	page,
+	request
+}) => {
+	await openWorkersTable(page, request, { seed: seedInspectorWorkers, rows: 3 });
+
+	const boxesOverlap = (
+		a: { x: number; y: number; width: number; height: number },
+		b: { x: number; y: number; width: number; height: number }
+	) =>
+		a.x < b.x + b.width - 0.5 &&
+		a.x + a.width > b.x + 0.5 &&
+		a.y < b.y + b.height - 0.5 &&
+		a.y + a.height > b.y + 0.5;
+
+	const toolbar = page.getByTestId('workers-toolbar');
+	const count = page.getByTestId('worker-count');
+	const newWorker = toolbar.locator('[data-new-worker-trigger]');
+
+	await page.getByRole('button', { name: 'Filtrar Department' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Front of House' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('active-condition')).toBeVisible();
+
+	// Desktop 1024x640 Spanish 150%: Nuevo trabajador wraps inside the table shell with zero clip.
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await holdRootAppearance(page, { density: 'standard', textSize: '150', motion: 'reduce' });
+	await expect(newWorker).toBeVisible();
+	const cardRight = await toolbar.evaluate((node) => {
+		const card = node.closest('.overflow-hidden') ?? node;
+		return card.getBoundingClientRect().right;
+	});
+	const newWorkerBox = (await newWorker.boundingBox())!;
+	expect(newWorkerBox.x + newWorkerBox.width).toBeLessThanOrEqual(cardRight + 1);
+	await newWorker.click({ trial: true });
+
+	// The sticky header must leave room to open a worker with the filter chip present.
+	await row(page, 'Ada Lovelace').locator('[data-pin="name"]').click({ trial: true });
+	await page.getByRole('button', { name: 'Borrar filtros' }).click();
+
+	// Phone 400x800 in Comfortable 125% and Standard 150%: count never overlaps Filters or New Worker.
+	for (const profile of [
+		{ density: 'comfortable' as const, textSize: '125' as const },
+		{ density: 'standard' as const, textSize: '150' as const }
+	]) {
+		await page.setViewportSize({ width: 400, height: 800 });
+		await holdRootAppearance(page, { ...profile, motion: 'reduce' });
+
+		const filters = toolbar.getByRole('button', { name: /^Filtros/ });
+		await expect(count).toBeVisible();
+		await expect(filters).toBeVisible();
+		await expect(newWorker).toBeVisible();
+
+		const toolbarBox = (await toolbar.boundingBox())!;
+		const countBox = (await count.boundingBox())!;
+		const filtersBox = (await filters.boundingBox())!;
+		const phoneNewWorkerBox = (await newWorker.boundingBox())!;
+
+		expect(boxesOverlap(countBox, filtersBox), `${profile.density} ${profile.textSize}`).toBe(
+			false
+		);
+		expect(
+			boxesOverlap(countBox, phoneNewWorkerBox),
+			`${profile.density} ${profile.textSize}`
+		).toBe(false);
+		expect(phoneNewWorkerBox.x + phoneNewWorkerBox.width).toBeLessThanOrEqual(
+			toolbarBox.x + toolbarBox.width + 1
+		);
+		await filters.click({ trial: true });
+		await newWorker.click({ trial: true });
+
+		// Bulk-selection mode stays clear of the selected count and inside the toolbar.
+		await page.getByRole('checkbox', { name: 'Seleccionar a Ada Lovelace' }).check();
+		const bulkBar = page.getByTestId('bulk-bar');
+		await expect(bulkBar).toBeVisible();
+		const selectedCountBox = (await count.boundingBox())!;
+		const bulkBox = (await bulkBar.boundingBox())!;
+		expect(boxesOverlap(selectedCountBox, bulkBox)).toBe(false);
+		expect(bulkBox.x + bulkBox.width).toBeLessThanOrEqual(toolbarBox.x + toolbarBox.width + 1);
+		await bulkBar.getByRole('button', { name: 'Borrar selección' }).click();
+		await expect(bulkBar).toHaveCount(0);
+	}
 });

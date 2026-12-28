@@ -12,13 +12,13 @@
 
 <!-- Vendored from the `sidebar` registry item, minus its inset shadow: shadow
      belongs to hardware and to overlays and to nothing else (DESIGN.md, The
-     Hardware Exception). `bg-background` is load-bearing — the provider paints
+     Hardware Exception). `bg-page` is load-bearing — the provider paints
      --rail behind the content for this variant. -->
 <main
 	bind:this={ref}
 	data-slot="sidebar-inset"
 	class={cn(
-		'relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
+		'relative flex w-full flex-1 flex-col bg-page md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
 		className
 	)}
 	{...restProps}

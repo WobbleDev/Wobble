@@ -233,7 +233,7 @@
 			style={columnStyle(meta)}
 			class={cn(
 				grid &&
-					'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+					'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
 				// A cell clips its own text and may shrink: a value wraps inside the cell
 				// instead of painting over the column beside it.
 				'min-w-0 overflow-hidden',

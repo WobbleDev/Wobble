@@ -21,7 +21,7 @@
 	<Button
 		type="button"
 		variant="outline"
-		class="min-h-tap md:min-h-9"
+		tapTarget="regular"
 		onclick={() => void receipt.copy.copy(path)}
 	>
 		<CopyLabel copied={receipt.copy.copied} label={m.settings_copy_path()} />
@@ -30,7 +30,7 @@
 		<Button
 			type="button"
 			variant="outline"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			disabled={receipt.revealing}
 			onclick={() => void receipt.reveal()}
 		>

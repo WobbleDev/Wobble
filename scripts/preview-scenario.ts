@@ -39,6 +39,7 @@ import {
 	densityPreferences,
 	languagePreferences,
 	reduceMotionPreferences,
+	textSizePreferences,
 	themePreferences,
 	type AppSettings
 } from '../src/lib/shared/app/app-settings.ts';
@@ -54,8 +55,12 @@ export type ScreenOptions = {
 	language?: AppSettings['language'];
 	theme?: AppSettings['theme'];
 	reducedMotion?: AppSettings['reduceMotion'];
+	textSize?: AppSettings['textSize'];
+	increaseContrast?: AppSettings['increaseContrast'];
 	viewport?: { width: number; height: number };
 };
+
+const booleanPreferences = ['true', 'false'] as const;
 
 /** The flags that save an app setting, and the values the app accepts for each. */
 const settingFlags = [
@@ -67,6 +72,13 @@ const settingFlags = [
 		option: 'reducedMotion',
 		setting: 'reduceMotion',
 		allowed: reduceMotionPreferences
+	},
+	{ flag: 'text-size', option: 'textSize', setting: 'textSize', allowed: textSizePreferences },
+	{
+		flag: 'increase-contrast',
+		option: 'increaseContrast',
+		setting: 'increaseContrast',
+		allowed: booleanPreferences
 	}
 ] as const;
 
@@ -79,7 +91,7 @@ function screenOptions(values: Record<string, unknown>): ScreenOptions {
 		if (!(allowed as readonly unknown[]).includes(value)) {
 			throw new Error(`--${flag} must be one of: ${allowed.join(', ')}.`);
 		}
-		options[option] = value;
+		options[option] = flag === 'increase-contrast' ? value === 'true' : value;
 	}
 	const { viewport } = values;
 	if (viewport !== undefined) {
@@ -90,6 +102,44 @@ function screenOptions(values: Record<string, unknown>): ScreenOptions {
 		options.viewport = { width: Number(size[1]), height: Number(size[2]) };
 	}
 	return options;
+}
+
+/** Verifies the loaded document root matches every explicitly requested screen preference. */
+async function verifyAppliedPreferences(
+	page: Page,
+	options: ScreenOptions,
+	timeout = 15_000
+): Promise<void> {
+	const expected = {
+		density: options.density ?? null,
+		theme: options.theme ?? null,
+		motion: options.reducedMotion ?? null,
+		textSize: options.textSize ?? null,
+		increaseContrast: options.increaseContrast ?? null,
+		language: options.language && options.language !== 'system' ? options.language : null
+	};
+	if (Object.values(expected).every((value) => value === null)) return;
+	await page.waitForFunction(
+		(want) => {
+			const root = document.documentElement;
+			if (want.density !== null && root.dataset.density !== want.density) return false;
+			if (want.theme !== null) {
+				if (root.dataset.theme !== want.theme) return false;
+				if (want.theme === 'dark' && !root.classList.contains('dark')) return false;
+				if (want.theme === 'light' && root.classList.contains('dark')) return false;
+			}
+			if (want.motion !== null && root.dataset.motion !== want.motion) return false;
+			if (want.textSize !== null && root.dataset.textSize !== want.textSize) return false;
+			if (want.increaseContrast !== null) {
+				const applied = root.dataset.contrast === 'on';
+				if (applied !== want.increaseContrast) return false;
+			}
+			if (want.language !== null && root.lang !== want.language) return false;
+			return true;
+		},
+		expected,
+		{ polling: 50, timeout }
+	);
 }
 
 /** Seeds the scenario's data through `request`, then saves the chosen app settings. */
@@ -127,6 +177,7 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 	}
 	await buildShim();
 
+	let activeOptions = options;
 	const start = async () => {
 		// Ids count up, so every reset gives back the same ones and the map lays out the same way.
 		const app = await ownedShim(playwrightRequest, undefined, {
@@ -143,7 +194,7 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 		try {
 			await app.start();
 			const worksite = await app.createWorksite();
-			await seed(scenario, app.request, options);
+			await seed(scenario, app.request, activeOptions);
 			console.log(
 				`Real core at ${app.url}, process ${app.pid}, temporary database ${app.database}`
 			);
@@ -172,7 +223,8 @@ async function coreSource(scenario: Scenario | CoreScenario, options: ScreenOpti
 			await followActiveWorksite(context, core.app.headers);
 		},
 		prepare: buildShim,
-		async reset(context: BrowserContext) {
+		async reset(context: BrowserContext, nextOptions?: ScreenOptions) {
+			if (nextOptions) activeOptions = nextOptions;
 			await core.dispose();
 			core = await start();
 			for (const proxy of proxies) proxy.target = core.app.url;
@@ -276,9 +328,16 @@ export async function openScenario(
 			dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()
 		);
 
+		let currentOptions: ScreenOptions = options;
 		const open = async (timeout?: number) => {
+			// Hash-only navigation on an already-loaded document can reuse stale preferences
+			// (e.g. /configuration#sync). Leave the document first so fresh settings load cleanly.
+			if (scenario.path.includes('#') && page.url() !== 'about:blank') {
+				await page.goto('about:blank');
+			}
 			await page.goto(scenario.path, { timeout: 60_000 });
 			await scenario.shows(page, timeout);
+			await verifyAppliedPreferences(page, currentOptions, timeout);
 		};
 		return {
 			url,
@@ -287,11 +346,12 @@ export async function openScenario(
 			open,
 			dataset: source.dataset,
 			core: source.core,
-			async reset() {
+			async reset(nextOptions?: ScreenOptions) {
+				if (nextOptions) currentOptions = nextOptions;
 				await source.prepare();
 				// Leave the screen first, so a save still on its way cannot land in the fresh data.
 				await page.goto('about:blank');
-				await source.reset(context);
+				await source.reset(context, nextOptions);
 				await open();
 			},
 			close

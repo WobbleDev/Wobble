@@ -186,7 +186,7 @@
 					<!-- Kept raw: the left half of a split chip, joined to its remove control. -->
 					<button
 						type="button"
-						class="flex h-full min-w-0 items-center gap-1.5 rounded-l-item pr-1 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+						class="flex h-full min-w-0 items-center gap-1.5 rounded-l-item pr-1 pl-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
 						aria-label={m.workers_relationship_chip({
 							name: other.name,
 							assessment: assessmentLabel(other.assessment)
@@ -199,7 +199,7 @@
 					<!-- Kept raw: the right half of a split chip, joined to the worker button. -->
 					<button
 						type="button"
-						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
 						aria-label={m.workers_relationship_remove({ name: other.name })}
 						disabled={removing !== null}
 						onclick={() => void remove(other)}
@@ -272,7 +272,7 @@
 										<!-- Kept raw: a full-width candidate row with a swatch, not a button variant. -->
 										<button
 											type="button"
-											class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 lg:min-h-8"
+											class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60 lg:min-h-8"
 											aria-label={detail
 												? `${m.workers_relationship_chip({ name: candidate.name, assessment: assessmentLabel(candidate.assessment) })}, ${detail}`
 												: m.workers_relationship_chip({

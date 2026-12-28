@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
  */
 export function readLayoutCss(entry = resolve('src/routes/layout.css')): string {
 	const text = readFileSync(entry, 'utf8');
-	return text.replace(/^@import '(\.[^']+)';\n?/gm, (_, path: string) =>
+	return text.replace(/^@import ['"](\.[^'"]+)['"];\n?/gm, (_, path: string) =>
 		readLayoutCss(resolve(dirname(entry), path))
 	);
 }

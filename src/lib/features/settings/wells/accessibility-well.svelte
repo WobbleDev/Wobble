@@ -55,7 +55,7 @@
 		title={m.settings_reduce_motion_title()}
 		description={m.settings_reduce_motion_description()}
 	>
-		<Button size="sm" variant="ghost" onclick={demonstrate} class="min-h-tap lg:min-h-8">
+		<Button size="sm" variant="ghost" onclick={demonstrate} tapTarget="wideCompact">
 			<span
 				aria-hidden="true"
 				class="flex w-8 rounded-full bg-inset p-0.5 ring-1 ring-rule-strong"

@@ -200,7 +200,7 @@
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"
-						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
 						aria-label={m.workers_agitation_remove({ text: agitation.text })}
 						disabled={removing !== null}
 						onclick={() => void remove(agitation)}
@@ -276,7 +276,7 @@
 							<!-- Kept raw: a full-width row with the add text, not a button variant. -->
 							<button
 								type="button"
-								class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm text-ink-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:text-ink-3 disabled:opacity-60 lg:min-h-8"
+								class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm text-ink-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-ink-3 disabled:opacity-60 lg:min-h-8"
 								disabled={saving || !query.trim()}
 								onclick={() => void addAgitation()}
 							>
@@ -295,7 +295,7 @@
 										<!-- Kept raw: a full-width candidate row, not a button variant. -->
 										<button
 											type="button"
-											class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 lg:min-h-8"
+											class="flex min-h-tap w-full items-center rounded-item px-2 py-1 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60 lg:min-h-8"
 											disabled={saving}
 											onclick={() => void addAgitation(agitation)}
 										>
@@ -320,7 +320,7 @@
 								type="button"
 								variant="ghost"
 								size="sm"
-								class="min-h-tap lg:min-h-8"
+								tapTarget="wideCompact"
 								onclick={() => void closeAdder()}
 							>
 								{m.common_done()}
@@ -333,7 +333,7 @@
 	{/snippet}
 	<!-- Below the section content, not tied to the panel: it outlives the panel's close. -->
 	{#if addedNotice}
-		<p class="text-xs text-muted-foreground">{m.workers_agitation_added_notice()}</p>
+		<p class="text-xs text-ink-3">{m.workers_agitation_added_notice()}</p>
 	{/if}
 	<p class="sr-only" aria-live="polite" aria-atomic="true">
 		{addedNotice ? m.workers_agitation_added_notice() : ''}

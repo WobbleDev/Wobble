@@ -1,8 +1,9 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
 	"entry": ["src/routes/**/*.{ts,svelte}", "e2e/**/*.ts"],
-	"project": ["src/lib/**/*.{ts,svelte}", "!src/lib/components/ui/**", "!src/lib/utils.ts"],
-	"ignore": ["src/lib/client/generated/**"],
+	"project": ["src/lib/**/*.{ts,svelte}"],
+	"ignore": ["src/lib/client/generated/**", "src/lib/features/mapping/solver/wasm/**"],
+	"ignoreBinaries": ["wasm-pack"],
 	"ignoreExportsUsedInFile": true,
 	"rules": {
 		"exports": "error",

@@ -244,12 +244,11 @@
 	type TableRow = ReturnType<typeof table.getRowModel>['rows'][number];
 	const mobileViewport = new IsMobile();
 	const reducedMotion = $derived(motionIsReduced());
-	/** How far the record card slides in from the right, in px: the rail's width, 21rem. */
-	const CARD_SLIDE_PX = 336;
 	// opacity stays 1: fly's default fade-in leaves the translucent glass see-through, so the
 	// Workers table shows through the card while it travels, and the backdrop blur pops at the end.
+	// x: '100%' resolves against the card's own border-box width (21rem at any root text size).
 	const cardMotion = $derived({
-		x: CARD_SLIDE_PX,
+		x: '100%',
 		opacity: 1,
 		...transitionParams(MOTION_MS.base, reducedMotion)
 	});
@@ -530,7 +529,7 @@
 {/snippet}
 
 <!-- Padding leaves room for the panel's ring and shadow; nothing above this clips overflow.
-     The record card overhangs the table card by the same 0.625rem at its top and its bottom.
+     The record card extends 0.625rem above the table and shares its bottom edge.
      The bottom edge sits where the Mapping canvas's does: flush with the shell's gutter. -->
 <div class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0">
 	<div
@@ -580,7 +579,7 @@
 			<SavedViewReviewDialog views={savedViews} {attributes} />
 			<!-- Keep each column in place when opening a Worker, but make the last
                  column reachable without closing the card. Only the scrollport narrows. -->
-			<div class="grid-frame relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:min-h-56">
+			<div class="grid-frame relative flex min-h-28 min-w-0 flex-1 flex-col">
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div
@@ -599,7 +598,7 @@
 					onfocus={onViewportFocus}
 					style="--workers-table-name-w: {nameRem}rem;"
 					class={cn(
-						'min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-none **:data-[slot=table-container]:overflow-visible! [&[data-overflow=true]_[data-pin=name]]:shadow-[inset_-1px_0_0_var(--rule)]',
+						'min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-none **:data-table-viewport:overflow-visible! [&[data-overflow=true]_[data-pin=name]]:shadow-[inset_-1px_0_0_var(--rule)]',
 						mobileViewport.current && rows.length === 0 && !newWorker.open && 'max-lg:flex-none'
 					)}
 				>
@@ -769,7 +768,7 @@
 		margin-inline-end: var(--workers-card-space);
 	}
 
-	.grid-frame :global([data-slot='table-container']) {
+	.grid-frame :global([data-table-viewport]) {
 		width: calc(100% + var(--workers-card-space));
 	}
 

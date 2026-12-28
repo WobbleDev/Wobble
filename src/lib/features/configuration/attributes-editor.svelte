@@ -314,12 +314,13 @@
 				<span></span>
 				<span class="flex min-w-0 items-center justify-between gap-2">
 					<span class="key min-w-0 truncate">{m.configuration_attribute_name()}</span>
-					<span class="key shrink-0 text-right whitespace-nowrap" data-testid="abbreviation-header"
+					<span class="key min-w-0 truncate text-right" data-testid="abbreviation-header"
 						>{m.configuration_column_abbreviation()}</span
 					>
 				</span>
-				<span class="key text-right leading-tight hyphens-auto" data-testid="worker-count-header"
-					>{m.configuration_column_workers()}</span
+				<span
+					class="key min-w-0 text-right leading-tight wrap-anywhere hyphens-auto"
+					data-testid="worker-count-header">{m.configuration_column_workers()}</span
 				>
 				<span></span>
 			</div>
@@ -383,7 +384,7 @@
 			<button
 				type="button"
 				data-testid="placement-promote-target"
-				class={`min-h-tap rounded-item px-3 text-left text-sm font-medium text-ink hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring md:min-h-9 ${placement.isDestination('', '', true) ? 'bg-hover' : ''}`}
+				class={`min-h-tap rounded-item px-3 text-left text-sm font-medium text-ink hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus md:min-h-9 ${placement.isDestination('', '', true) ? 'bg-hover' : ''}`}
 				disabled={saving}
 			>
 				{m.configuration_placement_promote({ name: placement.sourceLeafLabel })}

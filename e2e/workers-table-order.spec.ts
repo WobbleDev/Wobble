@@ -556,6 +556,7 @@ const scenarioNames = [
 	'configuration-hierarchy',
 	'mapping-grouped',
 	'overview-crowded',
+	'settings-preferences',
 	'sync-review',
 	'workers-filtered'
 ];
@@ -702,12 +703,12 @@ test.describe('npm run preview:scenario', () => {
 			});
 			try {
 				await opened.open();
-				return await opened.page.locator('circle[data-hit-for]').evaluateAll((circles) =>
-					circles
-						.map((circle) => ({
-							id: circle.getAttribute('data-hit-for')!,
-							x: circle.getAttribute('cx'),
-							y: circle.getAttribute('cy')
+				return await opened.page.locator('button[data-node-id]').evaluateAll((buttons) =>
+					buttons
+						.map((button) => ({
+							id: button.getAttribute('data-node-id')!,
+							x: button.getAttribute('data-world-x'),
+							y: button.getAttribute('data-world-y')
 						}))
 						.sort((a, b) => a.id.localeCompare(b.id))
 				);

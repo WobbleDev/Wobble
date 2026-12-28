@@ -35,7 +35,7 @@
 			{#if trigger}
 				{@render trigger({ props })}
 			{:else}
-				<Button {...props} variant="outline" size="sm" class="min-h-tap lg:min-h-8">
+				<Button {...props} variant="outline" size="sm" tapTarget="wideCompact">
 					{label}
 					{#if selected.length}
 						<Badge variant="secondary" class="num">{selected.length}</Badge>
@@ -48,8 +48,8 @@
 		{#if options.length === 0}
 			<DropdownMenu.Group>
 				<div class="grid gap-0.5 px-2 py-1.5">
-					<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-					<p class="text-sm text-muted-foreground">
+					<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
+					<p class="text-sm text-ink-3">
 						{m.workers_filter_add_in_configuration({ label })}
 					</p>
 				</div>

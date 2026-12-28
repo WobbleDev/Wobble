@@ -6,6 +6,7 @@ import { createWorker, readStoredActiveWorksiteId } from './api.ts';
 import { appReady } from './page-ready.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { call, isCall, offCall, onCall, waitForCall } from './calls.ts';
+import { holdRootAppearance } from './appearance.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -333,6 +334,35 @@ test('a failed preference save reports an error and restores the saved choice', 
 	expect(((await (await failedSave).json()) as { code?: string }).code).toBe('unexpected');
 	await expect(page.getByRole('alert')).toContainText('Could not save settings');
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('Settings stale-status banner appears after an aborted poll and clears on recovery', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+
+	const staleBanner = page.getByRole('status').filter({ hasText: 'Settings may be out of date' });
+	await expect(staleBanner).toHaveCount(0);
+
+	// Fail the next settings poll and trigger an immediate refresh via visibilitychange.
+	let aborted = false;
+	await onCall(page, 'readSettings', async (route) => {
+		if (!aborted) {
+			aborted = true;
+			await route.abort();
+			return;
+		}
+		await route.continue();
+	});
+
+	await dispatchVisibilityChange(page);
+	await expect(staleBanner).toBeVisible();
+
+	// Remove the abort and trigger recovery: the banner clears once readSettings succeeds.
+	await offCall(page, 'readSettings');
+	await dispatchVisibilityChange(page);
+	await expect(staleBanner).toHaveCount(0);
 });
 
 test('open browsers receive shared preference changes and retry after polling failures', async ({
@@ -1552,4 +1582,85 @@ test('search narrows the index and Enter jumps to the first match', async ({ pag
 	await expect(index.getByRole('link')).toHaveCount(0);
 	await search.press('Escape');
 	await expect(index.getByRole('link')).toHaveCount(13);
+});
+
+test('ChoiceSet and About adapt to the Settings column width without horizontal overflow at 150%', async ({
+	page,
+	request
+}) => {
+	const viewport = page.getByTestId('tab-scroll-viewport');
+
+	const distinctRows = async (locator: ReturnType<Page['locator']>) => {
+		const boxes = await Promise.all((await locator.all()).map((el) => el.boundingBox()));
+		const ys: number[] = [];
+		for (const box of boxes) {
+			expect(box).not.toBeNull();
+			if (!ys.some((y) => Math.abs(y - box!.y) <= 4)) ys.push(box!.y);
+		}
+		return ys.length;
+	};
+
+	const assertNoHorizontalOverflow = async (label: string) => {
+		const metrics = await viewport.evaluate((node) => {
+			const vpRight = node.getBoundingClientRect().right;
+			const overflowed: string[] = [];
+			for (const id of ['theme', 'density', 'about']) {
+				const section = document.getElementById(id);
+				if (!section) continue;
+				if (section.scrollWidth - section.clientWidth > 1) overflowed.push(`${id}:scroll`);
+				if (section.getBoundingClientRect().right > vpRight + 1) overflowed.push(`${id}:right`);
+			}
+			return {
+				viewportExcess: node.scrollWidth - node.clientWidth,
+				documentExcess: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+				overflowed
+			};
+		});
+		expect(metrics.viewportExcess, `${label} viewport`).toBeLessThanOrEqual(1);
+		expect(metrics.documentExcess, `${label} document`).toBeLessThanOrEqual(1);
+		expect(metrics.overflowed, `${label} wells`).toEqual([]);
+	};
+
+	// Standard 100% at 1024x640 and 1440x900: ChoiceSet keeps 3 columns, About keeps 4 columns.
+	for (const size of [
+		{ width: 1024, height: 640 },
+		{ width: 1440, height: 900 }
+	]) {
+		await page.setViewportSize(size);
+		await page.goto('/settings');
+		await appReady(page);
+		await expect(page.locator('#about dl dt')).toHaveCount(4);
+
+		expect(await distinctRows(page.locator('#theme [role="radio"]'))).toBe(1);
+		expect(await distinctRows(page.locator('#density [role="radio"]'))).toBe(1);
+		expect(await distinctRows(page.locator('#about dl dt'))).toBe(1);
+		await assertNoHorizontalOverflow(`100% ${size.width}x${size.height}`);
+	}
+
+	// Phone 400x800 Standard 100%: ChoiceSet is 1 column, About is 2 columns.
+	await page.setViewportSize({ width: 400, height: 800 });
+	await expect(page.locator('#about dl dt')).toHaveCount(4);
+	expect(await distinctRows(page.locator('#theme [role="radio"]'))).toBe(3);
+	expect(await distinctRows(page.locator('#about dl dt'))).toBe(2);
+	await assertNoHorizontalOverflow('100% 400x800');
+
+	// Narrow desktop 1024x640 at 150% EN, 150% ES, and Comfortable 125% ES: 0 px horizontal overflow.
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await holdRootAppearance(page, { density: 'standard', textSize: '150', motion: 'reduce' });
+	await assertNoHorizontalOverflow('150% EN 1024x640');
+
+	try {
+		await call(request, 'saveSettings', { language: 'es-419' });
+		await page.goto('/settings');
+		await appReady(page);
+		await expect(page.locator('#about dl dt')).toHaveCount(4);
+
+		await holdRootAppearance(page, { density: 'standard', textSize: '150', motion: 'reduce' });
+		await assertNoHorizontalOverflow('150% ES 1024x640');
+
+		await holdRootAppearance(page, { density: 'comfortable', textSize: '125', motion: 'reduce' });
+		await assertNoHorizontalOverflow('125% Comfortable ES 1024x640');
+	} finally {
+		await call(request, 'saveSettings', { language: 'system' });
+	}
 });

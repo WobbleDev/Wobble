@@ -13,7 +13,6 @@ import type { Agitation, Language } from '#lib/domain-vocabulary.ts';
 import { attributeDefinition } from '#lib/testing/builders.ts';
 import { emptyContextualFilters } from '#lib/shared/workers/contextual-filters.ts';
 import { answerIdOf, attributeFixture } from '#lib/testing/mapping/answer-fixtures.ts';
-import { groupGapDefault } from './layout/graph-group-physics.ts';
 import { PersonPartition } from '#lib/shared/workers/person-state.svelte.ts';
 import { emptyHighlightQuery, encodeHighlightQuery } from './map-highlight-query-codec.ts';
 import { MapViewState, type MapViewCapture } from './map-view-state.svelte.ts';
@@ -142,7 +141,6 @@ describe('constructor', () => {
 		expect(state.expandedSub).toEqual([]);
 		expect(state.layout).toBe('grouped');
 		expect(state.isolated).toBe(false);
-		expect(state.groupGap).toBe(groupGapDefault);
 		expect(state.query).toBe('');
 		expect(state.hiddenAssessments).toEqual([]);
 		expect(state.hiddenValues).toEqual({});
@@ -236,14 +234,12 @@ describe('constructor', () => {
 	});
 });
 
-describe('hover and gap', () => {
-	it('keeps the hovered Worker and the gap between group bodies', () => {
+describe('hover', () => {
+	it('keeps the hovered Worker', () => {
 		const state = view();
 		state.hoveredId = 'w2';
-		state.groupGap = 240;
 
 		expect(state.hoveredId).toBe('w2');
-		expect(state.groupGap).toBe(240);
 	});
 });
 

@@ -107,7 +107,7 @@
 
 {#if !isMobile && open}
 	<div
-		class="absolute -top-2.5 right-0 -bottom-2.5 z-30 flex min-h-0"
+		class="absolute -top-2.5 right-0 bottom-0 z-30 flex min-h-0"
 		data-testid="record-card"
 		transition:fly={motion}
 	>

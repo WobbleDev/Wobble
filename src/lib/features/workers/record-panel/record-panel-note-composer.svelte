@@ -147,8 +147,8 @@
 		bind:value={text}
 		rows={expanded ? 3 : 1}
 		class={expanded
-			? 'max-h-60 border-input bg-transparent transition-[max-height,min-height] duration-(--motion-base)'
-			: 'max-h-10 min-h-0 resize-none border-input bg-transparent py-2 leading-5 transition-[max-height,min-height] duration-(--motion-base)'}
+			? 'max-h-60 border-rule-strong bg-transparent transition-[max-height,min-height] duration-(--motion-base)'
+			: 'max-h-10 min-h-0 resize-none border-rule-strong bg-transparent py-2 leading-5 transition-[max-height,min-height] duration-(--motion-base)'}
 		placeholder={m.workers_note_placeholder()}
 		aria-label={m.workers_note_aria()}
 		disabled={saving}
@@ -168,7 +168,7 @@
 		}}
 	/>
 	{#if expanded}
-		<p id={hintId} class="text-xs text-muted-foreground">{hint}</p>
+		<p id={hintId} class="text-xs text-ink-3">{hint}</p>
 	{/if}
 	{#if errorMessage}
 		<p role="alert" class="text-sm text-state-error">{errorMessage}</p>

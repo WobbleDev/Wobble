@@ -13,7 +13,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import type { Language, Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
-	import { answerDisplay } from './layout/graph-analysis.ts';
+	import { answerDisplay } from './engine/graph.ts';
 	import { answerValueReading } from '#lib/shared/text/no-value-reading.ts';
 
 	type Neighbour = {
@@ -153,7 +153,7 @@
 							<!-- Kept raw: a full-width neighbour row with a swatch and a trailing count; no ui control is a list row. -->
 							<button
 								type="button"
-								class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-9"
+								class="flex min-h-tap w-full items-center gap-2 rounded-item px-2 py-1 text-left text-sm text-ink hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-9"
 								onpointermove={() => onPreview(neighbour.id)}
 								onmouseleave={() => onPreview('')}
 								onfocus={() => onPreview(neighbour.id)}
@@ -182,7 +182,7 @@
 		<Button
 			variant={isolated ? 'default' : 'outline'}
 			size="sm"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			aria-pressed={isolated}
 			onclick={onIsolate}
 		>
@@ -193,7 +193,7 @@
 		<Button
 			variant="ghost"
 			size="sm"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			href={resolve('/workers')}
 			onclick={onOpenInWorkers}
 		>

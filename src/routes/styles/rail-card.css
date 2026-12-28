@@ -1,4 +1,20 @@
 /* =====================================================================
+   Desktop shell rail & header spacing
+   ---------------------------------------------------------------------
+   One source of truth for the floating rail reservation, its asymmetric
+   insets (1rem leading/top/bottom, 0.75rem trailing -> 212px card inside
+   a 240px track at Standard 100%), and the 0.25rem page-side lead that
+   completes the 1rem gap between rail card and page content (x=244).
+   ===================================================================== */
+:root {
+	--shell-rail-width: 15rem;
+	--shell-rail-inset-block: 1rem;
+	--shell-rail-inset-start: 1rem;
+	--shell-rail-inset-end: 0.75rem;
+	--shell-title-lead: 0.25rem;
+}
+
+/* =====================================================================
    The rail card's shape
    ---------------------------------------------------------------------
    The floating card ships from the vendored primitive with an 8px
@@ -16,6 +32,6 @@
 [data-slot='sidebar-inner'] {
 	border-radius: 0.875rem;
 	box-shadow:
-		0 0 0 1px var(--sidebar-border),
+		0 0 0 1px var(--rule),
 		var(--rail-shadow);
 }

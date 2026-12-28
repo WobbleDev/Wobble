@@ -120,13 +120,13 @@
 				<Button
 					type="button"
 					variant="outline"
-					class="min-h-tap md:min-h-(--control-h)"
+					tapTarget="control"
 					onclick={startImport}
 					disabled={saving}
 				>
 					{m.onboarding_import_contacts()}
 				</Button>
-				<Button type="submit" class="min-h-tap md:min-h-(--control-h)" disabled={saving}>
+				<Button type="submit" tapTarget="control" disabled={saving}>
 					{saving ? m.onboarding_saving() : m.onboarding_finish_setup()}
 				</Button>
 			</Dialog.Footer>

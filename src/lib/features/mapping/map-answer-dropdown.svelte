@@ -37,13 +37,7 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="outline"
-				size="sm"
-				class="min-h-tap lg:min-h-8"
-				aria-label={ariaLabel}
-			>
+			<Button {...props} variant="outline" size="sm" tapTarget="wideCompact" aria-label={ariaLabel}>
 				{label}
 				{#if selected.length}
 					<Badge variant="secondary" class="num">{selected.length}</Badge>
@@ -55,8 +49,8 @@
 		{#if options.length === 0}
 			<DropdownMenu.Group>
 				<div class="grid gap-0.5 px-2 py-1.5">
-					<p class="text-sm text-muted-foreground">{m.mapping_nothing_set_up()}</p>
-					<p class="text-sm text-muted-foreground">
+					<p class="text-sm text-ink-3">{m.mapping_nothing_set_up()}</p>
+					<p class="text-sm text-ink-3">
 						{m.mapping_add_in_configuration({ attribute: label })}
 					</p>
 				</div>
@@ -79,7 +73,7 @@
 									: undefined}>{option.label}</span
 							>
 							{#if option.description}
-								<span class="text-xs text-muted-foreground">{option.description}</span>
+								<span class="text-xs text-ink-3">{option.description}</span>
 							{/if}
 						</span>
 					</DropdownMenu.CheckboxItem>

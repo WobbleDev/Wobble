@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sectionSurface } from '#lib/shared/ui/section-card.svelte';
 	import type { Snippet } from 'svelte';
 
 	/*
@@ -20,7 +21,7 @@
 	class:danger={id === 'reset'}
 	class:unavailable={id === 'unavailable'}
 	aria-labelledby="{id}-heading"
-	class="grid min-w-0 scroll-mt-16 rounded-surface bg-panel shadow-surface lg:scroll-mt-6"
+	class={sectionSurface({ spacing: 'rows', class: 'min-w-0 scroll-mt-16 lg:scroll-mt-6' })}
 >
 	<header class="grid gap-1 rounded-t-surface px-6 pt-5 pb-4">
 		<h2 id="{id}-heading" class="section-title">{title}</h2>

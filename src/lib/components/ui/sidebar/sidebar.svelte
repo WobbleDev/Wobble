@@ -1,14 +1,13 @@
 <script lang="ts">
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
-	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
-	import { createRailHandoff } from '#lib/shell/rail-handoff.svelte.ts';
 	import { cn, type WithElementRef } from '#lib/utils.ts';
-	import { SIDEBAR_WIDTH_MOBILE } from './constants.js';
-	import { useSidebar } from './context.svelte.js';
+	import { SIDEBAR_WIDTH_MOBILE } from './constants.ts';
+	import { useSidebar } from './context.svelte.ts';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	let {
 		ref = $bindable(null),
+		railReveal = false,
 		side = 'left',
 		variant = 'sidebar',
 		collapsible = 'offcanvas',
@@ -16,31 +15,18 @@
 		children,
 		...restProps
 	}: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
+		railReveal?: boolean;
 		side?: 'left' | 'right';
 		variant?: 'sidebar' | 'floating' | 'inset';
 		collapsible?: 'offcanvas' | 'icon' | 'none';
 	} = $props();
 
 	const sidebar = useSidebar();
-	const handoff = createRailHandoff(() => ({
-		isMobile: sidebar.isMobile,
-		openMobile: sidebar.openMobile,
-		closeDrawer: () => sidebar.setOpenMobile(false),
-		reducedMotion: reducedMotion()
-	}));
-	$effect(() => {
-		void sidebar.isMobile;
-		handoff.sync();
-	});
-	$effect(() => () => handoff.dispose());
 </script>
 
 {#if collapsible === 'none'}
 	<div
-		class={cn(
-			'flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground',
-			className
-		)}
+		class={cn('flex h-full w-(--sidebar-width) flex-col bg-nav text-ink', className)}
 		bind:this={ref}
 		{...restProps}
 	>
@@ -56,7 +42,7 @@
 			class={cn(
 				// The rail sheet keeps its close control: the scrim is the only other
 				// way out, and at 18rem a tap target it is not.
-				'w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground',
+				'w-(--sidebar-width) bg-nav p-0 text-ink',
 				className
 			)}
 			style="--sidebar-width: {SIDEBAR_WIDTH_MOBILE};"
@@ -74,13 +60,13 @@
 {:else}
 	<div
 		bind:this={ref}
-		class="group peer hidden text-sidebar-foreground lg:block"
+		class="group peer hidden text-ink lg:block"
 		data-state={sidebar.state}
 		data-collapsible={sidebar.state === 'collapsed' ? collapsible : ''}
 		data-variant={variant}
 		data-side={side}
 		data-slot="sidebar"
-		data-rail-enter={handoff.railReveal ? 'rail' : undefined}
+		data-rail-enter={railReveal ? 'rail' : undefined}
 	>
 		<!-- This is what handles the sidebar gap on desktop -->
 		<div
@@ -110,7 +96,7 @@
 			<div
 				data-sidebar="sidebar"
 				data-slot="sidebar-inner"
-				class="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-item group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+				class="flex size-full flex-col bg-nav group-data-[variant=floating]:rounded-item group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-rule"
 			>
 				{@render children?.()}
 			</div>

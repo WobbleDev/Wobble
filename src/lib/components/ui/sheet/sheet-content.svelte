@@ -35,6 +35,7 @@
 	<SheetPrimitive.Content
 		bind:ref
 		data-slot="sheet-content"
+		data-overlay-kind="sheet"
 		data-side={side}
 		onCloseAutoFocus={onCloseFocusLanding(onCloseAutoFocus)}
 		class={cn(

@@ -355,13 +355,59 @@ describe('routeChanges, row by row', () => {
 	});
 
 	it.each([
-		['src/lib/components/ui/button/button.svelte'],
 		['src/lib/shared/text/text.ts'],
 		['src/lib/domain-vocabulary.ts'],
 		['src/app.html'],
 		['src/app.css']
 	])('runs only @smoke in regular and ui for %s', (path) => {
 		expect(select(path)).toMatchObject({ files: {}, smokeFiles: smoke });
+	});
+
+	it.each([
+		['src/lib/components/ui/button/button.svelte'],
+		['src/lib/components/ui/dialog/dialog-content.svelte'],
+		['src/lib/shared/ui/section-card.svelte']
+	])('runs shared-controls-contract alongside @smoke for shared UI %s', (path) => {
+		expect(select(path)).toMatchObject({
+			files: { ui: ['shared-controls-contract.spec.ts'] },
+			smokeFiles: smoke
+		});
+	});
+
+	it('routes preview-scenario launcher and owned-shim changes to configuration-preview-scenarios', () => {
+		for (const path of ['scripts/preview-scenario.ts', 'e2e/owned-shim.ts']) {
+			expect(select(path)).toMatchObject({
+				files: { regular: ['configuration-preview-scenarios.spec.ts'] },
+				smokeFiles: {}
+			});
+		}
+	});
+
+	it('routes scenario changes to both all ui specs and configuration-preview-scenarios', () => {
+		const selection = select('e2e/scenarios/sync-review.ts');
+		expect(selection.files).toEqual({
+			regular: ['configuration-preview-scenarios.spec.ts'],
+			ui: all('ui')
+		});
+		expect(selection.smokeFiles).toEqual({});
+	});
+
+	it('merges mixed shared-UI, shell, and preview diffs without duplicating full and smoke specs', () => {
+		const selection = select(
+			'src/lib/components/ui/button/button.svelte',
+			'src/lib/shell/app-shell.svelte',
+			'scripts/preview-scenario.ts'
+		);
+		expect(selection.files.ui).toContain('shared-controls-contract.spec.ts');
+		expect(selection.files.ui).toContain('keyboard-shortcuts.spec.ts');
+		expect(selection.files.regular).toContain('configuration-preview-scenarios.spec.ts');
+		expect(selection.files.regular).toContain('startup-loading.spec.ts');
+		// Specs already selected in full must never repeat in smokeFiles.
+		for (const suite of ['regular', 'ui'] as const) {
+			const full = new Set(selection.files[suite] ?? []);
+			const dupes = (selection.smokeFiles[suite] ?? []).filter((file) => full.has(file));
+			expect(dupes).toEqual([]);
+		}
 	});
 
 	it('adds the layout specs for a stylesheet', () => {
@@ -499,6 +545,10 @@ describe('routeChanges, row by row', () => {
 			'src/lib/client/call.ts',
 			'e2e/fixtures.ts',
 			'src/lib/shared/text/text.ts',
+			'src/lib/components/ui/button/button.svelte',
+			'src/lib/shared/ui/section-card.svelte',
+			'scripts/preview-scenario.ts',
+			'e2e/scenarios/sync-review.ts',
 			'src/routes/styles/glass.css',
 			'src/lib/features/saved-views/x.ts',
 			'src/lib/features/configuration/configuration-sync-well.svelte',

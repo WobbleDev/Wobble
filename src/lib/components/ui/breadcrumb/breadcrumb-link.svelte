@@ -17,7 +17,7 @@
 	const attrs = $derived({
 		'data-slot': 'breadcrumb-link',
 		class: cn(
-			'inline-flex min-h-tap items-center rounded-item transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-0',
+			'inline-flex min-h-tap items-center rounded-item transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none md:min-h-0',
 			className
 		),
 		href,

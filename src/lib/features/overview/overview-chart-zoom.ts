@@ -8,15 +8,7 @@ import { zoomAfterWheel } from './bullseye/pan-mappings.ts';
  */
 
 /** An overlay keeps its own wheel: scrolling inside a dialog, drawer or menu must not rescale the chart. */
-export const OVERLAY_SELECTOR = [
-	'[role="dialog"]',
-	'[data-slot="dialog-content"]',
-	'[data-slot="alert-dialog-content"]',
-	'[data-slot="sheet-content"]',
-	'[data-slot="select-content"]',
-	'[data-slot="dropdown-menu-content"]',
-	'[data-slot="dropdown-menu-sub-content"]'
-].join(', ');
+const OVERLAY_SELECTOR = '[role="dialog"], [data-overlay-kind]';
 
 /** The no-scroll contract's own floor, matched to the layout.css media query. */
 export const NO_SCROLL_FLOOR = '(min-width: 64rem) and (min-height: 40rem)';

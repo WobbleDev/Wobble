@@ -22,6 +22,7 @@
 	<DropdownMenuPrimitive.Content
 		bind:ref
 		data-slot="dropdown-menu-content"
+		data-overlay-kind="dropdown-menu"
 		{sideOffset}
 		{align}
 		onCloseAutoFocus={onCloseFocusLanding(onCloseAutoFocus)}

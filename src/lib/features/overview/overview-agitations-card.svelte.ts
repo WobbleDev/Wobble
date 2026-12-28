@@ -112,7 +112,8 @@ export function createOverviewAgitationsCard(host: OverviewAgitationsCardHost) {
 		/** The single reset effect: a grouping move returns to the first page. */
 		syncGrouping: () => paging.syncGrouping(),
 		/** Font measurement for the column labels; watches the fixed scroller. */
-		observeHeaders: (scroller: HTMLElement | undefined) => headers.observe(scroller),
+		observeHeaders: (scroller: HTMLElement | undefined, titleElement?: HTMLElement) =>
+			headers.observe(scroller, titleElement),
 		/** Refit when the card resizes; watches the fixed scroller. */
 		observeFit: (scroller: HTMLElement | undefined) => paging.observe(scroller),
 		/** Refit when the grouping or font measurement changes the column minimum. */

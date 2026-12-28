@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures.ts';
+import { holdRootAppearance } from './appearance.ts';
 import { appReady } from './page-ready.ts';
 import { addAttributeForm, workerColumn } from './configuration-outline.ts';
 
@@ -95,4 +96,72 @@ test('edits an Attribute through Spanish labels and validation', async ({ page }
 	await expect(
 		page.getByRole('button', { name: 'Mostrar u ocultar valores de Turno' })
 	).toHaveCount(0);
+});
+
+test('wraps Sync heading and sticky Attributes header cleanly at 400x800 125% and 150%', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 400, height: 800 });
+	await page.goto('/configuration');
+	await appReady(page);
+
+	const viewport = page.getByTestId('tab-scroll-viewport');
+	const workerCol = workerColumn(page);
+	const outlineHead = workerCol.locator('[data-outline-head]');
+	const syncWell = page.getByTestId('sync-well');
+
+	for (const profile of [
+		{ density: 'comfortable' as const, textSize: '125' as const },
+		{ density: 'standard' as const, textSize: '150' as const }
+	]) {
+		await holdRootAppearance(page, { ...profile, motion: 'reduce' });
+		await expect(syncWell).toBeVisible();
+		await expect(outlineHead).toBeVisible();
+
+		// Wait for ResizeObserver to publish the wrapped --outline-head height.
+		await expect
+			.poll(async () =>
+				workerCol.evaluate((card) => {
+					const head = card.querySelector<HTMLElement>('[data-outline-head]');
+					const published = parseFloat(card.style.getPropertyValue('--outline-head') || '0');
+					return head ? Math.abs(published - head.offsetHeight) : 999;
+				})
+			)
+			.toBeLessThanOrEqual(1);
+
+		const overflow = await viewport.evaluate((node) => ({
+			viewportExcess: node.scrollWidth - node.clientWidth,
+			documentExcess: document.documentElement.scrollWidth - document.documentElement.clientWidth
+		}));
+		expect(
+			overflow.viewportExcess,
+			`${profile.density} ${profile.textSize} viewport`
+		).toBeLessThanOrEqual(1);
+		expect(
+			overflow.documentExcess,
+			`${profile.density} ${profile.textSize} document`
+		).toBeLessThanOrEqual(1);
+
+		const vpBox = (await viewport.boundingBox())!;
+		const headBox = (await outlineHead.boundingBox())!;
+		const syncBox = (await syncWell.boundingBox())!;
+		expect(headBox.x + headBox.width).toBeLessThanOrEqual(vpBox.x + vpBox.width + 1);
+		expect(syncBox.x + syncBox.width).toBeLessThanOrEqual(vpBox.x + vpBox.width + 1);
+	}
+
+	// Resizing up to desktop and back keeps --outline-head synchronized with zero horizontal overflow.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect
+		.poll(async () =>
+			workerCol.evaluate((card) => {
+				const head = card.querySelector<HTMLElement>('[data-outline-head]');
+				const published = parseFloat(card.style.getPropertyValue('--outline-head') || '0');
+				return head ? Math.abs(published - head.offsetHeight) : 999;
+			})
+		)
+		.toBeLessThanOrEqual(1);
+	await page.setViewportSize({ width: 400, height: 800 });
+	await expect
+		.poll(async () => viewport.evaluate((node) => node.scrollWidth - node.clientWidth))
+		.toBeLessThanOrEqual(1);
 });

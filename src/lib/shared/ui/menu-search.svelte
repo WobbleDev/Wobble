@@ -85,7 +85,7 @@
 				type="button"
 				aria-label={clearLabel}
 				onclick={clear}
-				class="absolute end-0.5 grid size-7 place-items-center rounded-item text-ink-3 transition-colors duration-(--motion-immediate) ease-(--ease-out) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring focus-visible:outline-solid"
+				class="absolute end-0.5 grid size-7 place-items-center rounded-item text-ink-3 transition-colors duration-(--motion-immediate) ease-(--ease-out) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus focus-visible:outline-solid"
 			>
 				<XIcon class="size-3.5" />
 			</button>

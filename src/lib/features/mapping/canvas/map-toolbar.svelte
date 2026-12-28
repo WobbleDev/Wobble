@@ -46,8 +46,7 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Separator } from '#lib/components/ui/separator/index.ts';
 	import { createToolbarSearch } from './toolbar-search.svelte.ts';
-	import { createToolbarZoom } from './toolbar-zoom.svelte.ts';
-	import type { PanZoom } from './map-pan-zoom.svelte.ts';
+	import { createToolbarZoom, type ToolbarZoomCamera } from './toolbar-zoom.svelte.ts';
 	import type { MapViewState } from '../map-view-state.svelte.ts';
 	import type { SearchResult } from '../map-search-results.ts';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
@@ -55,7 +54,11 @@
 	import type { SavedViews } from '#lib/features/saved-views/saved-views.svelte.ts';
 
 	type Props = {
-		panZoom: PanZoom;
+		panZoom: ToolbarZoomCamera & {
+			announcedZoom: number | undefined;
+			zoomIn: () => void;
+			zoomOut: () => void;
+		};
 		query: string;
 		matchCount: number;
 		/** The Workers the search names, each marked drawn or hidden by the current view. */
@@ -352,7 +355,7 @@
      covering the small drawing area. -->
 <div
 	data-testid="mapping-control-strip"
-	class="map-strip order-1 grid items-center gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
+	class="map-strip order-1 grid shrink-0 items-center gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
 	bind:offsetHeight={stripHeight}
 >
 	<div class="search pointer-events-auto relative min-w-0">
@@ -531,7 +534,7 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					onclick={onUndo}
 					onmouseenter={onPauseUndo}
 					onmouseleave={onResumeUndo}
@@ -543,7 +546,7 @@
 				<Button
 					variant="ghost"
 					size="sm"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					onclick={onDismissUndo}
 					aria-label={m.mapping_dismiss_report()}
 					onmouseenter={onPauseUndo}
@@ -761,7 +764,7 @@
 					<Button
 						variant="ghost"
 						size="sm"
-						class="min-h-tap md:min-h-9"
+						tapTarget="regular"
 						data-testid="highlight-clear"
 						onclick={() => {
 							view.clearHighlight();
@@ -926,7 +929,7 @@
 			class="pointer-events-auto col-span-full flex w-full items-center gap-2 rounded-item px-3 py-1 text-sm"
 		>
 			<span class="flex-1">{m.mapping_group_fallback({ attribute: groupingAttribute.name })}</span>
-			<Button variant="ghost" size="sm" class="min-h-tap md:min-h-9" onclick={onClearGrouping}>
+			<Button variant="ghost" size="sm" tapTarget="regular" onclick={onClearGrouping}>
 				{m.mapping_group_clear()}
 			</Button>
 		</div>

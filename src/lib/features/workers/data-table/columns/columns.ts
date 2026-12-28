@@ -110,7 +110,7 @@ export function pinClass(meta: DataTableColumnMeta | undefined): string | undefi
 
 /** A Workers table row: hover, the selected tint, and the selected marker on the first pinned cell. */
 export const workersRowClass =
-	'not-in-data-[keyboard-nav=true]:hover:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=selected]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&:has([aria-expanded=true])>td[data-pin]]:bg-inset not-in-data-[keyboard-nav=true]:[&:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] [&[data-state=selected]:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[data-state=selected]>td]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[aria-current=true]>td:first-child]:shadow-[inset_2px_0_0_var(--action)]';
+	'not-in-data-[keyboard-nav=true]:hover:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus data-[state=selected]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&:has([aria-expanded=true])>td[data-pin]]:bg-inset not-in-data-[keyboard-nav=true]:[&:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_5%,var(--panel))] [&[data-state=selected]:hover>td[data-pin]]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[data-state=selected]>td]:bg-[color-mix(in_oklab,var(--action)_12%,var(--panel))] [&[aria-current=true]>td:first-child]:shadow-[inset_2px_0_0_var(--action)]';
 
 // TanStack resolves the query once per filter and the name once per row.
 const matchesWorkerName = constructFilterFn<DataTableFeatures, Worker>({

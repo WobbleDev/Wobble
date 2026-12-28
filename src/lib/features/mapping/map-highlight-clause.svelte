@@ -123,7 +123,7 @@
 	<Button
 		variant="ghost"
 		size="icon"
-		class="min-h-tap md:min-h-9"
+		tapTarget="regular"
 		aria-label={m.mapping_highlight_remove_condition()}
 		data-testid="highlight-remove-rule"
 		onclick={onRemove}

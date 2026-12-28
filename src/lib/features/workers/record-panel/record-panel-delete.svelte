@@ -61,7 +61,7 @@
 	<Button
 		type="button"
 		variant="outline"
-		class="text-destructive"
+		class="text-state-error"
 		onclick={() => {
 			deletion.clearError();
 			alertOpen = true;

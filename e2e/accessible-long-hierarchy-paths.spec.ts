@@ -579,7 +579,7 @@ test('Mapping names long groups in its controls, detail and table without breaki
 
 	// The Map table is the same membership and names the same long regions.
 	const drawn = await page
-		.locator('svg g[role="button"][data-node-id]')
+		.locator('button[data-node-id]')
 		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-node-id')).sort());
 	const rows = await page
 		.locator('[data-map-table-row]')

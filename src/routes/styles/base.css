@@ -1,0 +1,148 @@
+@layer base {
+	* {
+		/* The ring is the focus indicator, so it is the one outline that cannot
+		   ride at an alpha: 30% measures well under the 3:1 that WCAG 1.4.11 asks
+		   for. The action ink clears it in light, and white clears it in dark. */
+		@apply border-rule outline-focus;
+	}
+	body {
+		@apply bg-page text-base text-ink;
+		/* Native feel: the page is chrome, not a document. The arrow stays on
+		   everything but text fields and pannable surfaces, and chrome text is not
+		   selectable — see the opt-ins below. */
+		cursor: default;
+		-webkit-user-select: none;
+		user-select: none;
+		/* The fixed wash: a radial bloom of the theme's wash tone at the
+	   leading corner, so glass chrome has something to filter while it blurs.
+	   Fixed, so it stays put under the floating surfaces. */
+		background-color: var(--page);
+		background-image: radial-gradient(
+			80rem 60rem at 0% 0%,
+			color-mix(in srgb, var(--wash) 55%, transparent),
+			transparent 60%
+		);
+		background-attachment: fixed;
+	}
+	html {
+		@apply font-sans;
+		/* The shell owns its scrollers; the document itself never rubber-bands. */
+		overscroll-behavior: none;
+		/* The caret and the native check are browser surfaces the palette still
+		   has to own; `color-scheme` alone leaves both at the UA default. */
+		caret-color: var(--action);
+		accent-color: var(--action);
+	}
+
+	/* Browser typographic surfaces. A selection is the reader's own mark on the
+	   text, so it takes the ramp's own extreme at a wash, not a system blue. */
+	::selection {
+		background-color: color-mix(in oklch, var(--ink) 22%, transparent);
+		color: var(--ink);
+	}
+
+	/* Text a reader may want to copy, and fields they type into. */
+	input,
+	textarea,
+	[contenteditable],
+	[data-selectable],
+	.prose-value,
+	[role='alert'] {
+		-webkit-user-select: text;
+		user-select: text;
+	}
+	input,
+	textarea {
+		cursor: text;
+	}
+	/* The arrow is the default, but whatever answers a click says so: the
+	   checkbox, and the Worker name that opens the record panel. */
+	input[type='checkbox'],
+	[data-name-cell] {
+		cursor: pointer;
+	}
+	a,
+	img,
+	svg {
+		-webkit-user-drag: none;
+	}
+	/* One scrollbar for every scroller, in the palette; inner scrollers keep
+	   their leftover scroll rather than handing it to the shell. */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--rule-strong) transparent;
+	}
+	[data-scroll-region],
+	.overflow-auto,
+	.overflow-y-auto,
+	.overflow-x-auto {
+		overscroll-behavior: contain;
+	}
+	/* Scrollers whose content must not shift when a bar appears. */
+	[data-scrollbar-stable] {
+		scrollbar-gutter: stable;
+	}
+	/* Low specificity so components that draw their own ring or outline win. */
+	:where(:focus-visible) {
+		outline: 2px solid var(--focus);
+		outline-offset: 2px;
+	}
+	/* The themed field draws its own affordances; WebKit's would double them. */
+	input[type='search']::-webkit-search-cancel-button,
+	input[type='search']::-webkit-search-decoration {
+		-webkit-appearance: none;
+		appearance: none;
+	}
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		text-wrap: balance;
+	}
+	p,
+	li,
+	dd,
+	figcaption {
+		text-wrap: pretty;
+	}
+
+	/* Density scales the rem base, so spacing and type move together. Text size
+	   multiplies that same base, so the two compose rather than overwrite each other. */
+	html {
+		--density-scale: 1;
+		--text-scale: 1;
+		font-size: calc(100% * var(--density-scale) * var(--text-scale));
+	}
+	[data-preview-density='compact'],
+	html[data-density='compact'] {
+		--density-scale: 0.9375;
+	}
+	[data-preview-density='standard'],
+	html[data-density='standard'] {
+		--density-scale: 1;
+	}
+	[data-preview-density='comfortable'],
+	html[data-density='comfortable'] {
+		--density-scale: 1.0625;
+	}
+	html[data-text-size='110'] {
+		--text-scale: 1.1;
+	}
+	html[data-text-size='125'] {
+		--text-scale: 1.25;
+	}
+	html[data-text-size='150'] {
+		--text-scale: 1.5;
+	}
+
+	/* iOS Safari zooms the page when a focused field's own text is under 16px,
+	   which breaks the form it was trying to help. Coarse pointers only. */
+	@media (pointer: coarse) {
+		input,
+		select,
+		textarea {
+			font-size: max(1rem, 16px);
+		}
+	}
+}

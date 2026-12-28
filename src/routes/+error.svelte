@@ -18,7 +18,7 @@
 <main class="flex min-h-dvh flex-col items-center justify-center gap-4 bg-page p-6 text-center">
 	<h1 class="text-2xl font-semibold tracking-headline">{m.error_start_title()}</h1>
 	<p role="alert" class="max-w-md text-sm text-ink-2">{m.error_start_body()}</p>
-	<Button type="button" class="min-h-tap md:min-h-9" onclick={() => recovery.retry()}
+	<Button type="button" tapTarget="regular" onclick={() => recovery.retry()}
 		>{m.error_start_retry()}</Button
 	>
 	<details class="w-full max-w-md text-left">

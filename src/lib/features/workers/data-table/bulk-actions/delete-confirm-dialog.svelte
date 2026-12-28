@@ -29,13 +29,13 @@
 			<AlertDialog.Description>{@render children()}</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if errorMessage}
-			<p class="text-sm text-destructive" role="alert">{errorMessage}</p>
+			<p class="text-sm text-state-error" role="alert">{errorMessage}</p>
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={pending}>{m.common_cancel()}</AlertDialog.Cancel>
 			<Button
 				variant="destructive"
-				class="bg-destructive text-on-action hover:bg-destructive/90"
+				class="bg-state-error text-on-action hover:bg-state-error/90"
 				disabled={pending}
 				onclick={onConfirm}
 			>

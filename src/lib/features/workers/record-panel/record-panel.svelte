@@ -555,7 +555,7 @@
 					{m.workers_cohort_return()}
 				</Button>
 			{:else}
-				<p class="max-w-56 text-sm text-muted-foreground">{m.workers_panel_empty()}</p>
+				<p class="max-w-56 text-sm text-ink-3">{m.workers_panel_empty()}</p>
 			{/if}
 		</div>
 	{/if}

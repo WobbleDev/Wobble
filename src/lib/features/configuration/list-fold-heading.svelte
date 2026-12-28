@@ -24,7 +24,7 @@
 <div class="sticky top-0 z-10 -mx-6 flex items-center gap-2 bg-panel px-6 pt-4">
 	<button
 		type="button"
-		class="-ms-2 flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
+		class="-ms-2 flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
 		aria-expanded={open}
 		aria-controls={controls}
 		aria-label={m.configuration_list_toggle({ name: title })}
