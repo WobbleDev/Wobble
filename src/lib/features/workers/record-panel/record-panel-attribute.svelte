@@ -355,14 +355,14 @@
 						<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
 					{/if}
 					<div class="flex items-center gap-2 border-t border-rule pt-2">
-						<Button type="submit" size="sm" class="min-h-tap lg:min-h-8" disabled={saving}
+						<Button type="submit" size="sm" tapTarget="wideCompact" disabled={saving}
 							>{m.common_save()}</Button
 						>
 						<Button
 							type="button"
 							size="sm"
 							variant="ghost"
-							class="min-h-tap lg:min-h-8"
+							tapTarget="wideCompact"
 							onclick={cancel}
 							disabled={saving}
 						>

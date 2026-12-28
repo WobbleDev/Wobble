@@ -42,11 +42,11 @@
 		</p>
 		<div class="mt-2 flex flex-wrap justify-center gap-2">
 			{#if nameSearchActive}
-				<Button variant="outline" class="min-h-tap lg:min-h-8" onclick={clearSearch}>
+				<Button variant="outline" tapTarget="wideCompact" onclick={clearSearch}>
 					{m.workers_clear_search()}
 				</Button>
 			{/if}
-			<Button variant="outline" class="min-h-tap lg:min-h-8" onclick={clearFilters}>
+			<Button variant="outline" tapTarget="wideCompact" onclick={clearFilters}>
 				{m.workers_clear_filters()}
 			</Button>
 		</div>

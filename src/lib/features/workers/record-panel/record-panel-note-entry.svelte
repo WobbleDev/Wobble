@@ -200,7 +200,7 @@
 			<Button
 				type="button"
 				size="sm"
-				class="min-h-tap lg:min-h-8"
+				tapTarget="wideCompact"
 				disabled={saving}
 				aria-busy={saving}
 				onclick={() => void commit()}
@@ -211,7 +211,7 @@
 				type="button"
 				size="sm"
 				variant="ghost"
-				class="min-h-tap lg:min-h-8"
+				tapTarget="wideCompact"
 				disabled={saving}
 				onclick={() => void close()}
 			>

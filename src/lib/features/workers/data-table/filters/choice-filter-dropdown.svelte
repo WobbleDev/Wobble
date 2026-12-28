@@ -35,7 +35,7 @@
 			{#if trigger}
 				{@render trigger({ props })}
 			{:else}
-				<Button {...props} variant="outline" size="sm" class="min-h-tap lg:min-h-8">
+				<Button {...props} variant="outline" size="sm" tapTarget="wideCompact">
 					{label}
 					{#if selected.length}
 						<Badge variant="secondary" class="num">{selected.length}</Badge>

@@ -411,7 +411,7 @@
 				type="button"
 				size="sm"
 				variant="ghost"
-				class="min-h-tap lg:min-h-8"
+				tapTarget="wideCompact"
 				onclick={cancel}
 				disabled={saving}
 			>

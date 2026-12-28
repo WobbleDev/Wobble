@@ -169,7 +169,7 @@
 			type="button"
 			size="sm"
 			variant="outline"
-			class="min-h-tap md:min-h-8"
+			tapTarget="compact"
 			onclick={onEditMapping}
 		>
 			{m.workers_import_edit_mapping()}
@@ -208,7 +208,7 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:min-h-8"
+				tapTarget="compact"
 				onclick={() => onDecideAllAttributes('omit')}
 			>
 				{m.workers_import_bulk_leave_out()}
@@ -217,7 +217,7 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:min-h-8"
+				tapTarget="compact"
 				onclick={() => onDecideAllAttributes('skip')}
 			>
 				{m.workers_import_bulk_skip()}
@@ -231,7 +231,7 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:min-h-8"
+				tapTarget="compact"
 				onclick={() => onDecideAllDuplicates('skip')}
 			>
 				{m.workers_import_bulk_skip()}
@@ -240,7 +240,7 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:min-h-8"
+				tapTarget="compact"
 				onclick={() => onDecideAllDuplicates('create')}
 			>
 				{m.workers_import_bulk_create()}
@@ -254,7 +254,7 @@
 				<Button
 					type="button"
 					size="sm"
-					class="min-h-tap md:min-h-8"
+					tapTarget="compact"
 					variant={filter === 'all' ? 'secondary' : 'outline'}
 					aria-pressed={filter === 'all'}
 					onclick={() => onFilter('all')}
@@ -264,7 +264,7 @@
 				<Button
 					type="button"
 					size="sm"
-					class="min-h-tap md:min-h-8"
+					tapTarget="compact"
 					variant={filter === 'problems' ? 'secondary' : 'outline'}
 					aria-pressed={filter === 'problems'}
 					onclick={() => onFilter('problems')}
@@ -391,7 +391,7 @@
 												type="button"
 												size="sm"
 												variant={row.decisions.attribute === decision ? 'secondary' : 'outline'}
-												class="min-h-tap md:min-h-8"
+												tapTarget="compact"
 												aria-pressed={row.decisions.attribute === decision}
 												aria-label={m.workers_import_action_row({
 													action: label,
@@ -423,7 +423,7 @@
 												type="button"
 												size="sm"
 												variant={row.decisions.duplicate === decision ? 'secondary' : 'outline'}
-												class="min-h-tap md:min-h-8"
+												tapTarget="compact"
 												aria-pressed={row.decisions.duplicate === decision}
 												aria-label={m.workers_import_action_row({
 													action: label,
@@ -459,7 +459,7 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:min-h-8"
+				tapTarget="compact"
 				disabled={view.page <= 1}
 				onclick={() => onPage(view.page - 1)}
 			>
@@ -472,7 +472,7 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:min-h-8"
+				tapTarget="compact"
 				disabled={view.page >= view.pageCount}
 				onclick={() => onPage(view.page + 1)}
 			>

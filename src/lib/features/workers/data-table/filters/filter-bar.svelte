@@ -398,7 +398,7 @@
 					</button>
 				</span>
 			{/each}
-			<Button variant="ghost" size="sm" class="min-h-tap lg:min-h-8" onclick={clearAllFilters}>
+			<Button variant="ghost" size="sm" tapTarget="wideCompact" onclick={clearAllFilters}>
 				{m.workers_clear_filters()}
 			</Button>
 		</div>

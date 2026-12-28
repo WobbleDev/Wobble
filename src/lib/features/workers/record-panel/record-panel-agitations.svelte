@@ -320,7 +320,7 @@
 								type="button"
 								variant="ghost"
 								size="sm"
-								class="min-h-tap lg:min-h-8"
+								tapTarget="wideCompact"
 								onclick={() => void closeAdder()}
 							>
 								{m.common_done()}

@@ -80,7 +80,7 @@
 
 <Button
 	variant="outline"
-	class="min-h-tap lg:min-h-8"
+	tapTarget="wideCompact"
 	disabled={activeCount === 0}
 	onclick={clearAllFilters}
 >
