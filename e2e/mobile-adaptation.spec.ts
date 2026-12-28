@@ -778,17 +778,24 @@ test('keeps desktop navigation and Workers grid active at short desktop heights 
 	await page.keyboard.press('Escape');
 	await expect(card).toHaveCount(0);
 
-	// Crossing below 1024px width switches cleanly to the mobile menu trigger and drawer.
+	// A focused desktop link hands focus to the trigger when the rail disappears.
+	const mappingLink = desktopSidebar.getByRole('link', { name: 'Mapping', exact: true });
+	await mappingLink.focus();
+	await expect(mappingLink).toBeFocused();
 	await page.setViewportSize({ width: 1023, height: 640 });
 	await expect(desktopSidebar).toBeHidden();
 	await expect(menuTrigger).toBeVisible();
+	await expect(menuTrigger).toBeFocused();
 	await menuTrigger.click();
 	await expect(menuTrigger).toHaveAttribute('aria-expanded', 'true');
 
-	// Returning to desktop restores the rail and closes the mobile drawer.
+	await mappingLink.focus();
+	await expect(mappingLink).toBeFocused();
+	// The drawer closes and focus follows the same destination back to desktop.
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await expect(desktopSidebar).toBeVisible();
 	await expect(menuTrigger).toBeHidden();
+	await expect(mappingLink).toBeFocused();
 
 	// Below the 640px fit floor, Overview still uses the in-page fitted chart instead of the backdrop.
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
