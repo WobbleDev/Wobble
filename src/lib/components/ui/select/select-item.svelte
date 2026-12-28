@@ -19,8 +19,8 @@
 	{label}
 	data-slot="select-item"
 	class={cn(
-		"relative flex min-h-tap w-full cursor-default items-center gap-2.5 rounded-none py-2 pr-8 pl-3 text-sm font-normal outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground lg:min-h-0 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
-		'data-highlighted:bg-accent data-highlighted:text-accent-foreground',
+		"relative flex min-h-tap w-full cursor-default items-center gap-2.5 rounded-none py-2 pr-8 pl-3 text-sm font-normal outline-hidden select-none focus:bg-hover focus:text-ink not-data-[variant=destructive]:focus:**:text-ink lg:min-h-0 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+		'data-highlighted:bg-hover data-highlighted:text-ink',
 		className
 	)}
 	{...restProps}
