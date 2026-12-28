@@ -134,6 +134,18 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 		expectRefused(push(root, 'work:new-branch'), 'src/people.ts: email');
 	});
 
+	it.each([
+		['phone', `call ${phone}`],
+		['email', `for ${email}`]
+	])('judges a commit message with a %s', (category, message) => {
+		const root = clone();
+		write(root, 'notes.txt', 'x\n');
+		own(root, 'add', '-A');
+		own(root, 'commit', '--quiet', '-m', 'Add notes', '-m', message);
+
+		expectRefused(push(root, 'work'), `commit message: ${category}`);
+	});
+
 	it('judges every ref of one push', () => {
 		const root = clone();
 		branch(root, 'clean', 'src/a.ts', 'a\n');
