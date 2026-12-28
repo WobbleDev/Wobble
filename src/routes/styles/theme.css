@@ -1,0 +1,78 @@
+@theme inline {
+	--radius-base: 0.125rem;
+	--radius-sm: var(--radius-base);
+	--radius-md: calc(var(--radius-base) * 1.5);
+	--radius-item: calc(var(--radius-base) * 4);
+	--radius-control: calc(var(--radius-base) * 2);
+	--radius-lg: calc(var(--radius-base) * 2);
+	--radius-xl: calc(var(--radius-base) * 3);
+	--radius-2xl: calc(var(--radius-base) * 4);
+	--radius-surface: calc(var(--radius-base) * 4);
+	--radius-3xl: calc(var(--radius-base) * 5);
+	--radius-4xl: calc(var(--radius-base) * 6);
+
+	/* Semantic surfaces, ink, rule, action, state */
+	--color-page: var(--page);
+	--color-panel: var(--panel);
+	--color-inset: var(--inset);
+	--color-chip: var(--chip);
+	--color-nav: var(--nav);
+	--color-hover: var(--hover);
+	--color-toolbar: var(--toolbar);
+	--color-ink: var(--ink);
+	--color-ink-2: var(--ink-2);
+	--color-ink-3: var(--ink-3);
+	--color-ink-inverse: var(--ink-inverse);
+	--color-rule: var(--rule);
+	--color-rule-strong: var(--rule-strong);
+	--color-action: var(--action);
+	--color-action-hover: var(--action-hover);
+	--color-on-action: var(--on-action);
+	--shadow-tooltip: var(--tooltip-shadow);
+	--color-state-success: var(--state-success);
+	--color-state-warning: var(--state-warning);
+	--color-state-error: var(--state-error);
+
+	/* Aggregate data roles */
+	--color-data-support: var(--data-support);
+	--color-data-other: var(--data-other);
+
+	/* Physical touch floor */
+	--spacing-tap: var(--tap-target);
+
+	/* Assessment roles */
+	--color-assessment-unassessed: var(--assessment-unassessed);
+	--color-assessment-leader: var(--assessment-leader);
+	--color-assessment-activist: var(--assessment-activist);
+	--color-assessment-supporter: var(--assessment-supporter);
+	--color-assessment-disengaged: var(--assessment-disengaged);
+	--color-assessment-hostile: var(--assessment-hostile);
+
+	/* shadcn role utilities */
+	--color-sidebar-ring: var(--sidebar-ring);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar: var(--sidebar);
+	--color-ring: var(--ring);
+	--color-input: var(--input);
+	--color-border: var(--border);
+	--color-destructive: var(--destructive);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-accent: var(--accent);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-muted: var(--muted);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-secondary: var(--secondary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-primary: var(--primary);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-popover: var(--popover);
+	--color-card-foreground: var(--card-foreground);
+	--color-card: var(--card);
+	--color-foreground: var(--foreground);
+	--color-background: var(--background);
+}

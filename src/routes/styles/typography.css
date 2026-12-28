@@ -1,0 +1,115 @@
+@theme inline {
+	/* Two roles, one family each. The sans carries names, prose and the values
+	   an organizer reads; the mono carries every label, key, count and time. */
+	/* System-first, with Public Sans as a local fallback: the reference's stack.
+	   The @font-face fallback blocks above still hold the line box at every size. */
+	--font-sans:
+		ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Public Sans Variable',
+		'Public Sans Fallback', sans-serif;
+	--font-mono:
+		'Roboto Mono Variable', 'Mono Fallback', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	/* Documented type scale. Body is 14px: a Workers table read between shifts is read
+	   comfortably or it is read wrong. The two smallest steps hold a legibility
+	   floor, so Compact stops shrinking them where mono labels start to lose
+	   their counters — the same reasoning as the touch floor, applied to type. */
+	--text-2xs: max(0.65625rem, 10.5px);
+	--text-2xs--line-height: max(0.9375rem, 15px);
+	--text-xs: max(0.6875rem, 11px);
+	--text-xs--line-height: max(1rem, 16px);
+	--text-sm: 0.875rem;
+	--text-sm--line-height: 1.3125rem;
+	--text-base: 0.875rem;
+	--text-base--line-height: 1.3125rem;
+	--text-lg: 1rem;
+	--text-lg--line-height: 1.5rem;
+	--text-xl: 1.25rem;
+	--text-xl--line-height: 1.75rem;
+	--text-2xl: 1.625rem;
+	--text-2xl--line-height: 2rem;
+	--text-3xl: 2rem;
+	--text-3xl--line-height: 2.25rem;
+
+	/* Tracking belongs to a role, not a size: a heading tightens as it grows, a
+	   mono label opens as it shrinks. The label needs the opening more than the
+	   heading needs the tightening — at 11px its counters close without it. */
+	--tracking-display: -0.022em;
+	--tracking-headline: -0.018em;
+	--tracking-title: -0.01em;
+	--tracking-key: 0.08em;
+}
+
+@layer utilities {
+	/* Figures that line up in a column. */
+	.num,
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+	/* The label role: every column header, field key, section eyebrow, count and
+	   time. Mono, opened as it shrinks, and the one role that is always upper
+	   case — which is what tells a label apart from a sentence at a glance. */
+	.label {
+		font-family: var(--font-mono);
+		font-size: var(--text-xs);
+		line-height: var(--text-xs--line-height);
+		font-weight: 500;
+		letter-spacing: var(--tracking-key);
+		text-transform: uppercase;
+		color: var(--ink-2);
+	}
+	/* A card or section heading: sentence-case sans at the Title step, where a
+	   .label eyebrow would read as machine labelling. The heading voice for
+	   Configuration and Settings cards — .label stays untouched as the eyebrow
+	   voice. At 16px it stands one role step above the 14px body its card holds,
+	   so a card reads as a titled section rather than a body paragraph whose
+	   first line happens to be bold. */
+	.section-title {
+		font-family: var(--font-sans);
+		font-size: var(--text-lg);
+		line-height: var(--text-lg--line-height);
+		font-weight: 600;
+		letter-spacing: var(--tracking-title);
+		color: var(--ink);
+	}
+	/* A key inside an open record reads one step down from a column label. */
+	.key {
+		font-family: var(--font-mono);
+		font-size: var(--text-2xs);
+		line-height: var(--text-2xs--line-height);
+		font-weight: 500;
+		letter-spacing: var(--tracking-key);
+		text-transform: uppercase;
+		color: var(--ink-3);
+	}
+	/* A key standing on the toolbar fill steps up one ink stop: ink-3 measures
+	   4.19:1 there and clears nothing, while ink-2 clears 4.5:1 in both themes.
+	   Scoped to the fill rather than redefining the role, because a key on a
+	   panel or an inset is fine where it is. */
+	.bg-toolbar .key {
+		color: var(--ink-2);
+	}
+	/* An essential field label: the label on a form control or a long
+	   interactive menu, set sentence-case in the sans at the 12px floor.
+	   Eyebrows, keys, counts and times stay mono uppercase in .label and .key —
+	   this role is only for text the reader must read as language. */
+	.field-label {
+		font-family: var(--font-sans);
+		font-size: max(0.75rem, 12px);
+		line-height: max(1.125rem, 18px);
+		font-weight: 500;
+		color: var(--ink-2);
+		/* The vendored Label this role composes onto carries `uppercase`, and
+		   `text-transform` inherits, so the role has to state the reset itself or
+		   a field label silently keeps the eyebrow's casing. */
+		text-transform: none;
+	}
+	/* A value the reader supplied: a Name, an address, a Note, an Attribute answer.
+	   Its length is the reader's business, not the layout's, so it breaks inside a
+	   word rather than pushing the page wider than the window or being clipped.
+	   `break-words` alone only helps where a break opportunity already exists. */
+	.prose-value {
+		overflow-wrap: anywhere;
+		word-break: normal;
+		min-width: 0;
+	}
+}

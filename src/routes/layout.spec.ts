@@ -495,3 +495,10 @@ describe('the color-blind Assessment palette', () => {
 		);
 	});
 });
+
+it('loads typography and base once after assessment colors in the layout cascade', () => {
+	expect(css.match(/\.section-title\s*\{/g)).toHaveLength(1);
+	expect(css.indexOf('--assessment-hostile:')).toBeGreaterThan(-1);
+	expect(css.indexOf('.section-title {')).toBeGreaterThan(css.indexOf('--assessment-hostile:'));
+	expect(css.indexOf('@layer base {')).toBeGreaterThan(css.indexOf('.section-title {'));
+});
