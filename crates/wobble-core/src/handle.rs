@@ -548,6 +548,25 @@ impl App {
     pub fn is_app_locked(&self) -> bool {
         self.state.borrow().is_app_locked()
     }
+    /// Locks the open encrypted app if `lockOnSleep` is enabled. Returns true if the app is
+    /// now locked because of this call (or was already locked with `lockOnSleep` enabled).
+    pub fn lock_if_sleep_enabled(&self) -> bool {
+        let mut state = self.state.borrow_mut();
+        let AppState::Encrypted { opened, locked } = &mut *state else {
+            return false;
+        };
+        let Ok(db) = opened.db() else {
+            return false;
+        };
+        let Ok(settings) = crate::app_settings::get_app_settings(db.conn()) else {
+            return false;
+        };
+        if !settings.lock_on_sleep {
+            return false;
+        }
+        *locked = true;
+        true
+    }
     /// Run synchronous sync work on the unlocked SQLCipher connection, never a legacy DB.
     pub fn with_sync_db<T>(&self, work: impl FnOnce(&Db) -> crate::Result<T>) -> crate::Result<T> {
         match &*self.state.borrow() {

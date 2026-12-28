@@ -33,6 +33,9 @@ pub(crate) enum SaveSettings {
     TimeFormat(String),
     #[cfg_attr(feature = "ts", ts(type = "'system' | 'en' | 'es-419'"))]
     Language(String),
+    #[cfg_attr(feature = "ts", ts(type = "'off' | '1' | '5' | '15' | '30' | '60'"))]
+    AutoLockIdle(String),
+    LockOnSleep(bool),
 }
 
 impl From<SaveSettings> for AppSettingsUpdate {
@@ -48,6 +51,8 @@ impl From<SaveSettings> for AppSettingsUpdate {
             SaveSettings::DateFormat(v) => ("dateFormat", json!(v)),
             SaveSettings::TimeFormat(v) => ("timeFormat", json!(v)),
             SaveSettings::Language(v) => ("language", json!(v)),
+            SaveSettings::AutoLockIdle(v) => ("autoLockIdle", json!(v)),
+            SaveSettings::LockOnSleep(v) => ("lockOnSleep", json!(v)),
         };
         Self {
             key: key.to_owned(),
@@ -141,6 +146,8 @@ mod tests {
             ("dateFormat", json!("iso")),
             ("timeFormat", json!("24")),
             ("language", json!("es-419")),
+            ("autoLockIdle", json!("15")),
+            ("lockOnSleep", json!(false)),
         ] {
             let reply = send(&db, &ids, "saveSettings", json!({ key: value }));
             assert_eq!(reply["value"][key], value, "{key}: {reply}");
@@ -174,6 +181,8 @@ mod tests {
             json!({ "language": "fr" }),
             json!({ "language": "es" }),
             json!({ "language": "en-US" }),
+            json!({ "autoLockIdle": "2" }),
+            json!({ "autoLockIdle": "never" }),
         ] {
             let reply = send(&db, &ids, "saveSettings", input.clone());
             assert_eq!(reply["code"], json!("invalid_input"), "{input}: {reply}");
@@ -240,6 +249,8 @@ mod tests {
             json!({ "theme": "dark" }),
             json!({ "density": "compact" }),
             json!({ "increaseContrast": true }),
+            json!({ "autoLockIdle": "5" }),
+            json!({ "lockOnSleep": false }),
         ] {
             let reply = send(&db, &ids, "saveSettings", input);
             assert!(reply.get("value").is_some(), "{reply}");

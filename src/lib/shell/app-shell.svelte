@@ -9,10 +9,12 @@
 	} from '#lib/features/settings/auto-backup.svelte.ts';
 	import { createShortcutHandler, hasCommandModifier } from '#lib/shell/shortcuts.svelte.ts';
 	import { appLockContextKey, createAppLock } from '#lib/shared/app/app-lock.svelte.ts';
+	import { createIdleLock } from '#lib/shared/app/idle-lock.svelte.ts';
+	import IdleLockWarning from '#lib/shell/idle-lock-warning.svelte';
 	import LockScreen from '#lib/shell/lock-screen.svelte';
 	import { core } from '#lib/client/generated/core.ts';
 	import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
-	import { onLockRequested } from '#lib/client/tauri-window.ts';
+	import { onLockRequested, onSystemLocked } from '#lib/client/tauri-window.ts';
 	import NavigationRail from '#lib/shell/navigation-rail.svelte';
 	import {
 		configurationDraftContextKey,
@@ -75,7 +77,10 @@
 		canLock: () => data.boot?.state === 'open' && Boolean(data.boot.encrypted),
 		lockCore: () => core.lock(null),
 		unlockCore: (passphrase) => core.unlockApp({ passphrase }),
-		onUnlocked: () => sync.flushAfterUnlock(),
+		onUnlocked: () => {
+			idleLock.onUnlocked();
+			sync.flushAfterUnlock();
+		},
 		clearSelection: () => window.getSelection()?.removeAllRanges()
 	});
 	setContext(appLockContextKey, appLock);
@@ -166,6 +171,14 @@
 	const settingsSync = createSettingsSync(untrack(() => data.settings));
 	const settingsContext = settingsSync.context;
 	setContext(appSettingsContextKey, settingsContext);
+	const idleLock = createIdleLock({
+		enabled: () => appLock.canLock,
+		isLocked: () => appLock.locked,
+		limit: () => settingsContext.autoLockIdle,
+		lock: () => {
+			void appLock.lock();
+		}
+	});
 	/* The scheduled backup: the keeper prompts the core to copy when one is due, and a failed
 	   copy shows in the banner below until a later copy works. */
 	const autoBackup = createAutoBackup();
@@ -193,11 +206,17 @@
 		const stopLockMenu = onLockRequested(() => {
 			void appLock.lock();
 		});
+		const stopSystemLocked = onSystemLocked(() => {
+			appLock.lockFromCore();
+		});
+		const stopIdleLock = idleLock.start();
 		const stopSettingsSync = settingsSync.start();
 		const stopAutoBackup = autoBackup.start();
 		return () => {
 			window.removeEventListener('keydown', onLockShortcut, true);
 			stopLockMenu();
+			stopSystemLocked();
+			stopIdleLock();
 			stopSettingsSync();
 			stopAutoBackup();
 			appLock.dispose();
@@ -319,4 +338,5 @@
 
 <UnsavedChangesDialog guard={unsaved} />
 <ShellJoinDialog host={joinHost} />
+<IdleLockWarning seconds={idleLock.warningSeconds} onStayUnlocked={() => idleLock.stayUnlocked()} />
 <LockScreen {appLock} />
