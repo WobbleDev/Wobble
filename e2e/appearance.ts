@@ -20,7 +20,9 @@ type RootAppearance = {
  *
  * Returns once the layout has settled. Reduced motion shortens transitions to 0.01ms rather
  * than removing them, so for a few frames after a change boxes still read their old or
- * halfway sizes (#725).
+ * halfway sizes (#725). Only rendered elements count: inside a closed `<details>`, Chromium
+ * can keep a transition listed for good, running or finished, and no box there is on screen
+ * to read (#727, #728).
  */
 export async function holdRootAppearance(page: Page, appearance: RootAppearance): Promise<void> {
 	await page.evaluate((wanted) => {
@@ -42,7 +44,14 @@ export async function holdRootAppearance(page: Page, appearance: RootAppearance)
 		apply();
 	}, appearance);
 	await page.waitForFunction(
-		() => !document.getAnimations().some((animation) => animation instanceof CSSTransition),
+		() =>
+			!document
+				.getAnimations()
+				.some(
+					(animation) =>
+						animation instanceof CSSTransition &&
+						(animation.effect as KeyframeEffect).target!.checkVisibility()
+				),
 		undefined,
 		{ polling: 'raf' }
 	);
