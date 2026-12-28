@@ -335,7 +335,7 @@ describe('the rail card', () => {
 		expect(rule, 'the rail card rule exists').not.toBe('');
 
 		expect(rule, 'the rail radius').toMatch(/border-radius:\s*0\.875rem/);
-		expect(rule, 'the ring layer survives').toMatch(/0 0 0 1px var\(--sidebar-border\)/);
+		expect(rule, 'the ring layer survives').toMatch(/0 0 0 1px var\(--rule\)/);
 		expect(rule, 'the rail shadow layer survives').toMatch(/var\(--rail-shadow\)/);
 	});
 });

@@ -3,10 +3,10 @@
 		/* The ring is the focus indicator, so it is the one outline that cannot
 		   ride at an alpha: 30% measures well under the 3:1 that WCAG 1.4.11 asks
 		   for. The action ink clears it in light, and white clears it in dark. */
-		@apply border-border outline-ring;
+		@apply border-rule outline-focus;
 	}
 	body {
-		@apply bg-background text-base text-foreground;
+		@apply bg-page text-base text-ink;
 		/* Native feel: the page is chrome, not a document. The arrow stays on
 		   everything but text fields and pannable surfaces, and chrome text is not
 		   selectable — see the opt-ins below. */
@@ -84,7 +84,7 @@
 	}
 	/* Low specificity so components that draw their own ring or outline win. */
 	:where(:focus-visible) {
-		outline: 2px solid var(--ring);
+		outline: 2px solid var(--focus);
 		outline-offset: 2px;
 	}
 	/* The themed field draws its own affordances; WebKit's would double them. */

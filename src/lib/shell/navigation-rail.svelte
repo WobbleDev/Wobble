@@ -254,7 +254,7 @@
 								bind:ref={switcherButton}
 								data-worksite-trigger
 								variant="outline"
-								class="min-h-tap w-full justify-between bg-panel text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
+								class="min-h-tap w-full justify-between bg-panel text-ink hover:bg-panel hover:text-ink lg:min-h-9"
 								aria-label={worksite
 									? m.nav_active_worksite({ name: worksite.name })
 									: m.nav_select_worksite()}
@@ -323,7 +323,7 @@
 						onclick={followSyncLink}
 						data-rail-sync-status
 						data-tone={tone}
-						class="flex min-h-tap min-w-0 items-center gap-2 rounded-control px-2 py-1 text-[0.8125rem] text-ink-3 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring lg:min-h-8"
+						class="flex min-h-tap min-w-0 items-center gap-2 rounded-control px-2 py-1 text-[0.8125rem] text-ink-3 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus lg:min-h-8"
 						class:font-semibold={tone === 'warning' || tone === 'error'}
 						class:bg-inset={tone === 'warning' || tone === 'error'}
 						title={syncLabel}
@@ -333,7 +333,7 @@
 					</a>
 				{/if}
 				{#if errorMessage}
-					<p role="alert" class="text-sm text-destructive">{errorMessage}</p>
+					<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
 				{/if}
 			</Sidebar.Header>
 		</Sidebar.Group>

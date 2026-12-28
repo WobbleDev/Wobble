@@ -193,7 +193,7 @@
 			{m.shell_skip_to_content()}
 		</a>
 		<NavigationRail worksite={data.worksite} worksites={data.worksites} />
-		<!-- The vendored Inset paints `bg-background` because the provider fills the
+		<!-- The vendored Inset paints `bg-page` because the provider fills the
 	     gap behind it for the `inset` variant. The rail is `variant="floating"`,
 	     whose gutter is the page's own wash, so the Inset overrides that fill and
 	     the wash runs unbroken from the gutter into the content. -->

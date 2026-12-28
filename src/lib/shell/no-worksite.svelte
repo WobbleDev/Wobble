@@ -41,7 +41,7 @@
 	<h2 class="text-2xl font-semibold tracking-headline">
 		{m.onboarding_create_title()}
 	</h2>
-	<p class="max-w-md text-sm text-muted-foreground">
+	<p class="max-w-md text-sm text-ink-3">
 		{m.empty_create_worksite_body()}
 	</p>
 	<Button

@@ -32,6 +32,6 @@
 [data-slot='sidebar-inner'] {
 	border-radius: 0.875rem;
 	box-shadow:
-		0 0 0 1px var(--sidebar-border),
+		0 0 0 1px var(--rule),
 		var(--rail-shadow);
 }
