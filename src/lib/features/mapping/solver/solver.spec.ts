@@ -110,6 +110,31 @@ describe('map solver WASM + composition', () => {
 		expect(first.winner.scene.nodes.find((n) => n.id === 'w7')?.degree).toBe(0);
 	});
 
+	it('moves dots apart when every grouped plan leaves them covering each other', () => {
+		const assessments = ['unassessed', 'leader', 'activist', 'supporter'] as const;
+		const nodes = Array.from({ length: 1000 }, (_, i) => ({
+			id: `w${i}`,
+			name: `Worker ${i}`,
+			assessment: assessments[i % assessments.length]!,
+			languages: ['en'],
+			attributes: {
+				dept: `Department ${i % 10 < 3 ? 0 : 1 + (i % 11)}`,
+				shift: `Shift ${i % 2}`
+			}
+		}));
+		const edges = nodes.slice(1).flatMap((node, at) => {
+			const i = at + 1;
+			const other = nodes[i % 11 === 0 ? Math.floor(i / 3) : i - 1]!;
+			return i % 7 ? [{ source: node.id, target: other.id, weight: 1, kind: 'coworker' }] : [];
+		});
+		const graph: NetworkGraph = { ...syntheticFreeGraph(), nodes, edges };
+		const config = { ...DEFAULT_LAYOUT_CONFIG, grouping_keys: ['dept', 'shift'] };
+		const { winner } = solveGraphPlans(graph, config, solve_graph_json);
+		expect(winner.scene.config.separate_dots).toBe(true);
+		expect(winner.scene.telemetry.node_overlaps).toBe(0);
+		expect(winner.scene.nodes).toHaveLength(1000);
+	});
+
 	it('handles empty graphs cleanly', () => {
 		const empty: NetworkGraph = {
 			id: 'empty',

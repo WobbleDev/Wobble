@@ -7,6 +7,7 @@ pub mod layout;
 pub mod model;
 mod neighborhoods;
 pub mod routing;
+mod separate;
 
 use model::{
     HullContour, LabelAlign, LayoutConfig, LayoutScene, NetworkGraph, PlacedLabel, PositionedNode,
