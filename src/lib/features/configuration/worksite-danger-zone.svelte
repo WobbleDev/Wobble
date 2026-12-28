@@ -130,6 +130,7 @@
 				type="button"
 				variant="destructive"
 				tapTarget="control"
+				class="whitespace-normal"
 				aria-describedby="worksite-danger-zone-description"
 				onclick={openConfirmation}
 			>

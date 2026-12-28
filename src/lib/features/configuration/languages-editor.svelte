@@ -154,6 +154,7 @@
 						type="button"
 						variant="outline"
 						tapTarget="control"
+						class="whitespace-normal"
 						disabled={saving}
 						onclick={openComposerFromInvitation}
 					>
