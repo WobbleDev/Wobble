@@ -83,6 +83,26 @@ export default defineConfig(
 		}
 	},
 	{
+		// Playwright's own `test` draws with whatever fonts the machine has.
+		files: ['e2e/**/*.{ts,js}'],
+		ignores: ['e2e/font.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [
+						{
+							name: '@playwright/test',
+							importNames: ['test'],
+							message: "Take `test` from './fixtures.ts' or './font.ts', which pin the font."
+						}
+					],
+					patterns: [relativeImportsNameTheirExtension]
+				}
+			]
+		}
+	},
+	{
 		files: ['src/**/*.{ts,js,svelte}'],
 		rules: {
 			'no-restricted-syntax': [

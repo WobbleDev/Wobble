@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './font.ts';
 import { activateWorksite, activeWorksiteHeaderName, followActiveWorksite } from './api.ts';
 import { call, callInPage, isCall, waitForCall } from './calls.ts';
 

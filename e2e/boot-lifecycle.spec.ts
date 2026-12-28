@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './font.ts';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ownedShim } from './owned-shim.ts';
