@@ -58,6 +58,16 @@ impl Secret {
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.0
     }
+    /// Constant-time comparison against another passphrase secret.
+    pub(crate) fn matches(&self, other: &Secret) -> bool {
+        let a = Sha256::digest(self.bytes());
+        let b = Sha256::digest(other.bytes());
+        let mut diff = 0_u8;
+        for (x, y) in a.iter().zip(b.iter()) {
+            diff |= x ^ y;
+        }
+        diff == 0
+    }
     /// This public, versioned prefix is part of Wobble's encrypted-file format.
     /// SQLCipher recognizes raw x'...' keys by their bytes even through sqlite3_key.
     /// Prefixing guarantees its normal PBKDF2 path for every accepted user phrase.
@@ -84,10 +94,12 @@ impl std::fmt::Debug for Secret {
 pub const WRONG_KEY_CODE: &str = "boot_wrong_key";
 pub const IO_CODE: &str = "boot_io_error";
 pub const BOOT_LOCKED_CODE: &str = "database_locked";
+pub const APP_LOCKED_CODE: &str = "app_locked";
 pub const DOWNGRADE_CODE: &str = "unsupported_encrypted_file";
 pub const DOWNGRADE_MESSAGE: &str =
     "This file cannot be opened by the unencrypted storage reader. It was left unchanged.";
 pub const LOCKED_MESSAGE: &str = "The database is locked. Unlock it to continue.";
+pub const APP_LOCKED_MESSAGE: &str = "Wobble is locked. Enter your passphrase to continue.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeFailure {
@@ -928,6 +940,7 @@ pub enum BootState {
         first_run: bool,
         legacy_plaintext: bool,
         marker_pending: bool,
+        app_locked: bool,
     },
     Open,
     Failed {
@@ -960,6 +973,9 @@ pub enum BootStatus {
         first_run: bool,
         legacy_plaintext: bool,
         marker_pending: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+        app_locked: bool,
     },
     #[serde(rename_all = "camelCase")]
     Failed {
@@ -985,6 +1001,7 @@ pub fn describe_boot_state(path: &str) -> BootState {
             first_run: !live.exists(),
             legacy_plaintext: live.exists() && classify_source(live) == SourceKind::PlaintextLegacy,
             marker_pending,
+            app_locked: false,
         };
     }
     match classify_source(live) {
@@ -993,12 +1010,14 @@ pub fn describe_boot_state(path: &str) -> BootState {
             first_run: false,
             legacy_plaintext: true,
             marker_pending: false,
+            app_locked: false,
         },
         SourceKind::EncryptedCandidate => BootState::Locked {
             path: path.to_owned(),
             first_run: false,
             legacy_plaintext: false,
             marker_pending: false,
+            app_locked: false,
         },
         SourceKind::Corrupt => BootState::Failed {
             reason: String::from("The database file is corrupt."),

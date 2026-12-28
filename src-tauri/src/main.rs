@@ -64,6 +64,7 @@ type Gate = QuitGate<TauriHost>;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NativeMenuLabels {
+    lock: String,
     edit: String,
     window: String,
     quit: String,
@@ -86,6 +87,7 @@ fn initialize_native_locale(
         return Err("The native locale must be en or es-419.".to_owned());
     }
     for (name, label) in [
+        ("lock", &labels.lock),
         ("edit", &labels.edit),
         ("window", &labels.window),
         ("quit", &labels.quit),
@@ -95,12 +97,18 @@ fn initialize_native_locale(
         }
     }
 
+    let lock = MenuItemBuilder::with_id("lock", labels.lock.trim())
+        .accelerator("CmdOrCtrl+L")
+        .build(&app)
+        .map_err(|error| error.to_string())?;
     let quit = MenuItemBuilder::with_id("quit", labels.quit.trim())
         .accelerator("CmdOrCtrl+Q")
         .build(&app)
         .map_err(|error| error.to_string())?;
     let app_menu = SubmenuBuilder::new(&app, "Wobble")
         .about(None)
+        .separator()
+        .item(&lock)
         .separator()
         .hide()
         .hide_others()
@@ -316,11 +324,16 @@ fn main() {
 
             // A native menu whose Quit asks the page first. The Edit items keep
             // copy/paste working in the webview on macOS.
+            let lock = MenuItemBuilder::with_id("lock", "Lock Wobble")
+                .accelerator("CmdOrCtrl+L")
+                .build(app)?;
             let quit = MenuItemBuilder::with_id("quit", "Quit Wobble")
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?;
             let app_menu = SubmenuBuilder::new(app, "Wobble")
                 .about(None)
+                .separator()
+                .item(&lock)
                 .separator()
                 .hide()
                 .hide_others()
@@ -362,6 +375,9 @@ fn main() {
         .on_menu_event(|app, event| {
             if event.id() == "quit" {
                 app.state::<Gate>().request();
+            } else if event.id() == "lock" {
+                use tauri::Emitter;
+                let _ = app.emit("lock-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![

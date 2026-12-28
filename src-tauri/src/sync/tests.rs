@@ -969,3 +969,72 @@ async fn quit_during_worksite_deletion_keeps_one_whole_database() {
 async fn quit_during_erase_keeps_one_whole_database() {
     quit_before_and_after_writing(Operation::Erase).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn sync_actions_are_refused_while_app_locked() {
+    let dir = Temp::new();
+    let path = dir.0.join("workers.sqlite");
+    let passphrase = "synthetic-sync-lock-passphrase";
+    let secret = Secret::from_passphrase(passphrase).unwrap();
+    let app = App::open_keyed(path.to_str().unwrap(), Some(&secret));
+    let desktop = Desktop::new(app);
+
+    let (lock_reply, _) = desktop
+        .call(Call {
+            action: "lock".to_owned(),
+            input: Value::Null,
+            worksite: None,
+            locale: None,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(lock_reply, Reply::Done { .. }), "{lock_reply:?}");
+
+    for (action, input) in [
+        ("syncAccount", Value::Null),
+        ("syncStatus", Value::Null),
+        ("sync", json!({ "command": "unlink" })),
+    ] {
+        let (reply, _) = desktop
+            .call(Call {
+                action: action.to_owned(),
+                input,
+                worksite: None,
+                locale: None,
+            })
+            .await
+            .unwrap();
+        assert!(
+            matches!(reply, Reply::Failed(ref failure) if failure.code == wobble_core::key::APP_LOCKED_CODE),
+            "{action} should be refused while app-locked, got {reply:?}"
+        );
+    }
+
+    let (unlock_reply, _) = desktop
+        .call(Call {
+            action: "unlockApp".to_owned(),
+            input: json!({ "passphrase": passphrase }),
+            worksite: None,
+            locale: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(unlock_reply, Reply::Done { .. }),
+        "{unlock_reply:?}"
+    );
+
+    let (account_reply, _) = desktop
+        .call(Call {
+            action: "syncAccount".to_owned(),
+            input: Value::Null,
+            worksite: None,
+            locale: None,
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(account_reply, Reply::Done { .. }),
+        "{account_reply:?}"
+    );
+}

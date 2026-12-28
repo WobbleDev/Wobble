@@ -1,3 +1,4 @@
+import { isAppLockedError } from './app-lock.svelte.ts';
 import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
 import type { SyncCommand } from '#lib/client/generated/SyncCommand.ts';
 import type { SyncReply } from '#lib/client/generated/SyncReply.ts';
@@ -18,13 +19,17 @@ export function createWorksiteSync(host: {
 	activate?: (id: string) => Promise<void>;
 	listen: (notify: (id: string, deliveryOnly?: boolean) => void) => Promise<() => void>;
 	refresh: (stillActive: () => boolean) => Promise<void>;
+	isLocked?: () => boolean;
 }) {
 	const joinProgress = createJoinProgress();
 	let status = $state.raw<SyncStatus>();
 	let account = $state.raw<SyncAccount>();
 	let failed = $state(false);
 	let generation = 0;
+	let pendingSyncReload = false;
+	let pendingDeliveryReload = false;
 	async function loadAccount() {
+		if (host.isLocked?.()) return;
 		try {
 			account = await host.account();
 		} catch {
@@ -32,6 +37,10 @@ export function createWorksiteSync(host: {
 		}
 	}
 	async function loadStatus(deliveryOnly = false) {
+		if (host.isLocked?.()) {
+			pendingDeliveryReload = true;
+			return;
+		}
 		const version = ++generation;
 		const id = host.active();
 		if (status?.worksiteId !== id) {
@@ -47,8 +56,28 @@ export function createWorksiteSync(host: {
 				failed = Boolean(id && next?.worksiteId !== id);
 				if (!failed) status = next;
 			}
-		} catch {
+		} catch (error) {
+			if (isAppLockedError(error)) {
+				pendingDeliveryReload = true;
+				return;
+			}
 			if (version === generation) failed = true;
+		}
+	}
+	function flushAfterUnlock() {
+		const needRefresh = pendingSyncReload;
+		const needDelivery = pendingDeliveryReload;
+		pendingSyncReload = false;
+		pendingDeliveryReload = false;
+		if (!needRefresh && !needDelivery) return;
+		const id = host.active();
+		void loadStatus(!needRefresh);
+		if (needRefresh && id) {
+			void host
+				.refresh(() => id === host.active())
+				.catch((error) => {
+					if (!isAppLockedError(error)) failed = true;
+				});
 		}
 	}
 	function start() {
@@ -58,6 +87,11 @@ export function createWorksiteSync(host: {
 		void loadAccount();
 		function notify(id: string, deliveryOnly = false) {
 			if (!id || id !== host.active() || stopped) return;
+			if (host.isLocked?.()) {
+				if (deliveryOnly) pendingDeliveryReload = true;
+				else pendingSyncReload = true;
+				return;
+			}
 			if (deliveryOnly) {
 				void loadStatus(true);
 				return;
@@ -65,10 +99,18 @@ export function createWorksiteSync(host: {
 			clearTimeout(timer);
 			timer = setTimeout(() => {
 				if (stopped || id !== host.active()) return;
+				if (host.isLocked?.()) {
+					pendingSyncReload = true;
+					return;
+				}
 				void loadStatus();
 				void host
 					.refresh(() => !stopped && id === host.active())
-					.catch(() => {
+					.catch((error) => {
+						if (isAppLockedError(error)) {
+							pendingSyncReload = true;
+							return;
+						}
 						failed = true;
 					});
 			}, 100);
@@ -102,6 +144,7 @@ export function createWorksiteSync(host: {
 		},
 		start,
 		load: () => loadStatus(),
+		flushAfterUnlock,
 		loadAccount,
 		readAccount() {
 			return host.account();

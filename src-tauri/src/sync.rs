@@ -26,6 +26,15 @@ struct Core {
     woken: Arc<Mutex<Vec<String>>>,
 }
 mod actions;
+impl Core {
+    pub(super) fn is_app_locked(&self) -> bool {
+        self.app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(App::is_app_locked)
+    }
+}
 impl Host for Core {
     fn retrying(&self, ws: &str, retry: bool) {
         let changed = {

@@ -30,6 +30,7 @@
 	import DiagnosticsWell from '#lib/features/settings/wells/diagnostics-well.svelte';
 	import GeneralWell from '#lib/features/settings/wells/general-well.svelte';
 	import PrivacyWell from '#lib/features/settings/wells/privacy-well.svelte';
+	import SecurityWell from '#lib/features/settings/wells/security-well.svelte';
 	import RegionWell from '#lib/features/settings/wells/region-well.svelte';
 	import ResetWell from '#lib/features/settings/wells/reset-well.svelte';
 	import ShortcutsWell from '#lib/features/settings/wells/shortcuts-well.svelte';
@@ -44,6 +45,7 @@
 		{ id: 'data', label: m.settings_data_title() },
 		{ id: 'backups', label: m.settings_backups_title() },
 		{ id: 'privacy', label: m.settings_privacy_title() },
+		{ id: 'security', label: m.settings_security_title() },
 		{ id: 'theme', label: m.settings_theme_title() },
 		{ id: 'density', label: m.settings_density_title() },
 		{ id: 'accessibility', label: m.settings_accessibility_title() },
@@ -357,6 +359,7 @@
 		<DataWell />
 		<BackupsWell />
 		<PrivacyWell encrypted={page.data.boot.state === 'open' && page.data.boot.encrypted} />
+		<SecurityWell />
 
 		<!-- ── Appearance and accessibility ── -->
 		<ThemeWell />

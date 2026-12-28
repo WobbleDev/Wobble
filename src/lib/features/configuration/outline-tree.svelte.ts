@@ -5,6 +5,7 @@
  * the visible rows and performs the focus, click and hit-test the behaviour asks for;
  * events arrive as arguments, as they do in map-drag.svelte.ts.
  */
+import { isAppLocked } from '#lib/shared/app/app-lock.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** One visible row of the outline, as the DOM shows it. */
@@ -123,6 +124,7 @@ export function createOutlineTree(host: OutlineTreeHost) {
 		const up = () => finish(true);
 		const cancel = () => finish(false);
 		const escape = (key: KeyboardEvent) => {
+			if (isAppLocked()) return;
 			if (key.key === 'Escape') finish(false);
 		};
 		window.addEventListener('pointermove', move);

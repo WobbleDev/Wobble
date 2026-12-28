@@ -14,6 +14,7 @@
 		ref = $bindable(null),
 		open = $bindable(true),
 		onOpenChange = () => {},
+		shortcutsDisabled,
 		class: className,
 		style,
 		children,
@@ -21,6 +22,7 @@
 	}: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		open?: boolean;
 		onOpenChange?: (open: boolean) => void;
+		shortcutsDisabled?: () => boolean;
 	} = $props();
 
 	const sidebar = setSidebar({
@@ -35,7 +37,12 @@
 	});
 </script>
 
-<svelte:window onkeydown={sidebar.handleShortcutKeydown} />
+<svelte:window
+	onkeydown={(event) => {
+		if (shortcutsDisabled?.()) return;
+		sidebar.handleShortcutKeydown(event);
+	}}
+/>
 
 <Tooltip.Provider delayDuration={0}>
 	<div

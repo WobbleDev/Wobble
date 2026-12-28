@@ -42,6 +42,9 @@ fn failed(code: &'static str) -> Reply {
 
 impl Desktop {
     pub(super) async fn sync_call(&self, call: Call) -> Reply {
+        if self.core.is_app_locked() {
+            return wobble_core::actions::app_locked_reply();
+        }
         match call.action.as_str() {
             "syncAccount" => match self
                 .core

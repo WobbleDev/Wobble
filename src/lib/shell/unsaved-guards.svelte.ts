@@ -22,7 +22,11 @@ async function quit(): Promise<void> {
  * Guards the ways out of a dirty Configuration draft: leaving the page, reloading, closing
  * the window and quitting. Call during the frame's initialisation: it registers effects.
  */
-export function guardUnsavedChanges(unsaved: UnsavedChanges, isDirty: () => boolean): void {
+export function guardUnsavedChanges(
+	unsaved: UnsavedChanges,
+	isDirty: () => boolean,
+	lock?: { isLocked: () => boolean; onQuitBlocked: (kind: 'quit' | 'close') => void }
+): void {
 	/* A dirty draft cancels the navigation and re-issues it once the reader has
 	   answered. Cancelling rather than merely warning is what makes Stay a real
 	   Stay: the destination is held as the intent's own callback, so nothing has
@@ -72,9 +76,15 @@ export function guardUnsavedChanges(unsaved: UnsavedChanges, isDirty: () => bool
 
 	/* Cmd+Q, the app menu's Quit and the Dock all arrive as one quit request, and the red
 	   button as a close request (WKWebView sends no beforeunload then). Clean, both quit once
-	   any draft write on the way has landed; dirty, they ask first. Stay leaves the app running. */
+	   any draft write on the way has landed; dirty, they ask first. While locked, clean quits
+	   and dirty stays locked with a notice rather than showing the dialog over the cover. */
 	$effect(() =>
 		onQuitRequested(() => {
+			if (lock?.isLocked()) {
+				if (isDirty()) lock.onQuitBlocked('quit');
+				else void quit();
+				return;
+			}
 			leave(unsaved, {
 				description: m.unsaved_quit(),
 				confirmLabel: m.unsaved_discard_and_quit(),
@@ -85,6 +95,11 @@ export function guardUnsavedChanges(unsaved: UnsavedChanges, isDirty: () => bool
 
 	$effect(() =>
 		onWindowCloseRequested(() => {
+			if (lock?.isLocked()) {
+				if (isDirty()) lock.onQuitBlocked('close');
+				else void quit();
+				return;
+			}
 			leave(unsaved, {
 				description: m.unsaved_close(),
 				confirmLabel: m.unsaved_discard_and_close(),

@@ -36,6 +36,7 @@
 		"**/no-scroll-surfaces.spec.ts",
 		"**/semantics-long-content.spec.ts",
 		"**/boot-lifecycle.spec.ts",
+		"**/app-lock.spec.ts",
 		"**/dark-surfaces.spec.ts",
 		"**/shared-controls-contract.spec.ts"
 	]

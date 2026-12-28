@@ -1,3 +1,4 @@
+import { isAppLocked, isAppLockedError } from '#lib/shared/app/app-lock.svelte.ts';
 import { core } from '#lib/client/generated/core.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { cacheAppearance } from '#lib/client/appearance-cache.ts';
@@ -102,8 +103,10 @@ export function createSettingsSync(initial: AppSettings) {
 					/* One refused write drops the batch: every queued value was optimistic. */
 					pendingUpdates = [];
 					appSettings = confirmedSettings;
-					saveError = m.shell_settings_save_failed();
-					console.error('Could not save app settings.', error);
+					if (!isAppLockedError(error)) {
+						saveError = m.shell_settings_save_failed();
+						console.error('Could not save app settings.', error);
+					}
 					return;
 				}
 			}
@@ -140,8 +143,10 @@ export function createSettingsSync(initial: AppSettings) {
 			cacheLanguage(nextSettings.language, appliedLocale());
 		} catch (error) {
 			appSettings = confirmedSettings;
-			saveError = m.shell_settings_reset_failed();
-			console.error('Could not reset app settings.', error);
+			if (!isAppLockedError(error)) {
+				saveError = m.shell_settings_reset_failed();
+				console.error('Could not reset app settings.', error);
+			}
 		} finally {
 			isSaving = false;
 		}
@@ -265,6 +270,10 @@ export function createSettingsSync(initial: AppSettings) {
 
 		async function pollSettings() {
 			if (document.visibilityState === 'hidden') return;
+			if (isAppLocked()) {
+				schedulePoll();
+				return;
+			}
 
 			const requestRevision = localChangeRevision;
 
@@ -280,6 +289,7 @@ export function createSettingsSync(initial: AppSettings) {
 				}
 				syncError = false;
 			} catch (error) {
+				if (isAppLockedError(error)) return;
 				if (!syncError) console.error('Could not refresh app settings.', error);
 				syncError = true;
 			} finally {

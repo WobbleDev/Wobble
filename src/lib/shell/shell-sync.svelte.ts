@@ -16,7 +16,7 @@ import { scrollToCurrentHash } from '#lib/shared/sync/scroll-to-section.ts';
  * they do when the active Worksite changes, and the scroll to a section named in the
  * address. Call during the frame's initialisation: it registers effects, in this order.
  */
-export function createShellSync(worksiteId: () => string | undefined) {
+export function createShellSync(worksiteId: () => string | undefined, isLocked?: () => boolean) {
 	const sync = createWorksiteSync({
 		active: () => worksiteId() ?? '',
 		loaded: () => worksiteId() ?? '',
@@ -25,7 +25,8 @@ export function createShellSync(worksiteId: () => string | undefined) {
 		account: () => core.syncAccount(null),
 		action: (command) => core.sync(command),
 		activate: (id) => activeWorksite.open(id),
-		refresh: () => activeWorksite.refresh()
+		refresh: () => activeWorksite.refresh(),
+		isLocked
 	});
 	function restoreJoinFocus(trigger: HTMLElement | null) {
 		void tick().then(() => {

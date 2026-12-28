@@ -25,6 +25,7 @@
 			create: (passphrase, confirm) => core.createData({ passphrase, confirm }),
 			unlock: (passphrase, confirm) =>
 				core.unlock({ passphrase, ...(confirm === undefined ? {} : { confirm }) }),
+			unlockApp: (passphrase) => core.unlockApp({ passphrase }),
 			refresh: () => core.bootStatus(null),
 			opened: invalidateAll
 		}

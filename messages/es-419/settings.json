@@ -156,6 +156,8 @@
 	"settings_export_logs_button": "Exportar registros…",
 	"settings_privacy_title": "Privacidad",
 	"settings_privacy_description": "Protección y acceso a la base de datos.",
+	"settings_security_title": "Seguridad",
+	"settings_lock_row_title": "Bloqueo de la aplicación",
 	"settings_lock_title": "Bloqueo automático",
 	"settings_lock_off": "Wobble permanece desbloqueado hasta que se cierra.",
 	"settings_password": "Frase de contraseña",
