@@ -829,3 +829,31 @@ fn undo_after_opposite_merges_leaves_both_devices_with_the_same_relationships() 
         assert_eq!(knows(peer, small), sorted([&d.third]));
     }
 }
+
+/// Someone else merged into the shown one of the two brought a phone number, which was emptied.
+#[test]
+fn opposite_merges_do_not_bring_back_what_a_third_worker_gave() {
+    let d = duplicates();
+    let (small, large) = if d.keep < d.fold {
+        (&d.keep, &d.fold)
+    } else {
+        (&d.fold, &d.keep)
+    };
+    d.a.patch(&d.fold, "phone", json!(""));
+    d.a.patch(&d.third, "phone", json!("555-010-0133"));
+    settle(&d.a, &d.b);
+    // Not having heard of what the other does.
+    merge(&d.a, small, &d.third);
+    d.a.patch(small, "phone", json!(""));
+    merge(&d.a, small, large);
+    d.b.patch(large, "email", json!("offline@example.test"));
+    merge(&d.b, large, small);
+    settle(&d.a, &d.b);
+
+    for peer in [&d.a, &d.b] {
+        assert_eq!(shown(peer).len(), 1);
+        assert_eq!(record(peer, small)["phone"], "");
+        // What only the other of the two holds is still filled in.
+        assert_eq!(record(peer, small)["email"], "offline@example.test");
+    }
+}
