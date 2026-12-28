@@ -37,13 +37,7 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="outline"
-				size="sm"
-				class="min-h-tap lg:min-h-8"
-				aria-label={ariaLabel}
-			>
+			<Button {...props} variant="outline" size="sm" tapTarget="wideCompact" aria-label={ariaLabel}>
 				{label}
 				{#if selected.length}
 					<Badge variant="secondary" class="num">{selected.length}</Badge>

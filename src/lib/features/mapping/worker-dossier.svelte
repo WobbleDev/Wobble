@@ -182,7 +182,7 @@
 		<Button
 			variant={isolated ? 'default' : 'outline'}
 			size="sm"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			aria-pressed={isolated}
 			onclick={onIsolate}
 		>
@@ -193,7 +193,7 @@
 		<Button
 			variant="ghost"
 			size="sm"
-			class="min-h-tap md:min-h-9"
+			tapTarget="regular"
 			href={resolve('/workers')}
 			onclick={onOpenInWorkers}
 		>

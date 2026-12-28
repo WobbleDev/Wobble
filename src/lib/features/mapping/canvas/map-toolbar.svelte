@@ -534,7 +534,7 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					onclick={onUndo}
 					onmouseenter={onPauseUndo}
 					onmouseleave={onResumeUndo}
@@ -546,7 +546,7 @@
 				<Button
 					variant="ghost"
 					size="sm"
-					class="min-h-tap md:min-h-9"
+					tapTarget="regular"
 					onclick={onDismissUndo}
 					aria-label={m.mapping_dismiss_report()}
 					onmouseenter={onPauseUndo}
@@ -764,7 +764,7 @@
 					<Button
 						variant="ghost"
 						size="sm"
-						class="min-h-tap md:min-h-9"
+						tapTarget="regular"
 						data-testid="highlight-clear"
 						onclick={() => {
 							view.clearHighlight();
@@ -929,7 +929,7 @@
 			class="pointer-events-auto col-span-full flex w-full items-center gap-2 rounded-item px-3 py-1 text-sm"
 		>
 			<span class="flex-1">{m.mapping_group_fallback({ attribute: groupingAttribute.name })}</span>
-			<Button variant="ghost" size="sm" class="min-h-tap md:min-h-9" onclick={onClearGrouping}>
+			<Button variant="ghost" size="sm" tapTarget="regular" onclick={onClearGrouping}>
 				{m.mapping_group_clear()}
 			</Button>
 		</div>
