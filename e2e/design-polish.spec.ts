@@ -288,12 +288,12 @@ test('the import dialog keeps one title, consistent inset, and compact stacking 
 
 test('the tests draw sans text in the bundled font, whatever the machine has', async ({ page }) => {
 	await page.goto('/');
-	await expect(page.locator('body')).toHaveCSS('font-family', /^"?Public Sans Variable/);
+	await expect(page.locator('body')).toHaveCSS('font-family', /^"?Public Sans"?,/);
 	await expect
 		.poll(() =>
 			page.evaluate(() =>
 				[...document.fonts].some(
-					(face) => face.family.includes('Public Sans Variable') && face.status === 'loaded'
+					(face) => face.family.replaceAll('"', '') === 'Public Sans' && face.status === 'loaded'
 				)
 			)
 		)
