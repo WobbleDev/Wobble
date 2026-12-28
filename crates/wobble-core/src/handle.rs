@@ -248,10 +248,7 @@ pub(crate) fn boot_status(
     Ok(status_output(ctx.state, ctx.path, None))
 }
 
-pub(crate) fn lock(
-    ctx: &mut actions::AppCtx,
-    _: (),
-) -> actions::Answer<crate::key::BootStatus> {
+pub(crate) fn lock(ctx: &mut actions::AppCtx, _: ()) -> actions::Answer<crate::key::BootStatus> {
     match ctx.state {
         AppState::Encrypted { opened, locked } => {
             if let Err(error) = opened.db() {

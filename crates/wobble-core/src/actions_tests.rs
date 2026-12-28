@@ -425,7 +425,8 @@ fn app_lock_refuses_every_unlisted_action_and_unlocks_only_with_exact_passphrase
     assert!(app.is_app_locked());
 
     // bootStatus reports locked (with appLocked: true), so a reloaded page shows the lock screen.
-    let status = serde_json::to_value(app.call(named("bootStatus", Value::Null, None), &ids)).unwrap();
+    let status =
+        serde_json::to_value(app.call(named("bootStatus", Value::Null, None), &ids)).unwrap();
     assert_eq!(status["value"]["state"], json!("locked"));
     assert_eq!(status["value"]["appLocked"], json!(true));
 
@@ -450,7 +451,10 @@ fn app_lock_refuses_every_unlisted_action_and_unlocks_only_with_exact_passphrase
     // Auto-backup actions keep working while locked.
     let read_auto = app.call(named("readAutoBackup", Value::Null, None), &ids);
     assert!(matches!(read_auto, Reply::Done { .. }), "{read_auto:?}");
-    let run_auto = app.call(named("runAutoBackup", json!({ "force": false }), None), &ids);
+    let run_auto = app.call(
+        named("runAutoBackup", json!({ "force": false }), None),
+        &ids,
+    );
     assert!(matches!(run_auto, Reply::Done { .. }), "{run_auto:?}");
 
     // with_sync_db keeps working while locked.
@@ -464,7 +468,10 @@ fn app_lock_refuses_every_unlisted_action_and_unlocks_only_with_exact_passphrase
 
     // Wrong passphrase and trimmed passphrase (spaces count) stay locked.
     for wrong in ["wrong passphrase", passphrase.trim()] {
-        let reply = app.call(named("unlockApp", json!({ "passphrase": wrong }), None), &ids);
+        let reply = app.call(
+            named("unlockApp", json!({ "passphrase": wrong }), None),
+            &ids,
+        );
         assert!(
             matches!(reply, Reply::Failed(ref failure) if failure.code == crate::key::WRONG_KEY_CODE),
             "{reply:?}"
