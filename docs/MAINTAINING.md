@@ -52,6 +52,28 @@ source files in `crates/wobble-core/src/` keep unit tests in sibling `*_tests.rs
 files, and integration tests live in three Cargo binaries: `tests/core.rs`, `tests/sync.rs`, and
 `tests/storage.rs`.
 
+## Layout and control ownership
+
+Start with `src/lib/shell/page-frame.ts` for outer spacing and scroll behavior. `PageFrame`
+renders the selected dashboard, canvas, roster or document layout. Keep route-specific grids
+inside the frame. Desktop rail insets and the header lead share the variables in
+`src/routes/styles/rail-card.css`. Navigation owns breakpoint focus and passes `railReveal`
+to the sidebar.
+
+Follow the imports in `src/routes/layout.css`. The `styles/` directory separates palette
+values (`design-system.css`), utility exports (`theme.css`), headings and the type scale
+(`typography.css`), element defaults (`base.css`) and state variants (`controls.css`).
+Use semantic roles directly. The shared `SectionCard` surface supplies normal, compact
+and row spacing. Keep Settings row and danger rules in Settings.
+
+Read [the control contracts](../src/lib/README.md) before editing a primitive. Knip checks
+the whole control tree. For a namespace export used only in Svelte markup, check the actual
+component tags before changing its documented public export list.
+
+For a synthetic Settings preview, run
+`npm run preview:scenario -- settings-preferences --text-size 150 --increase-contrast true --viewport 400x800`.
+Add `--check` for a headless open, reset and CSS update check.
+
 ## Recipes
 
 Each recipe is: what you want → the files to open → what to change.

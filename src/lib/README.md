@@ -21,3 +21,10 @@ Use `variant` for appearance and `size` for base geometry. Optional `tapTarget` 
 touch minimum and a responsive minimum. At `md`, `regular` uses 9, `compact` uses 8 and
 `control` uses `--control-h`. `wideCompact` waits until `lg` to use 8. Omit the prop for
 custom sizing. Caller classes win. Links keep their native `target` attribute.
+
+### Control contracts
+
+- Measure the Table scroll wrapper through `[data-table-viewport]`. The outer Workers scrollport can be narrower when a record is open.
+- Overlay content sets `data-overlay-kind`. Overview leaves wheel input to every marked overlay. Theme snapshots pause for dialog, alert-dialog, sheet and password fields. Keep those policies separate.
+- `NavigationRail` owns motion and focus transfer. `Sidebar.Root` accepts `railReveal` for desktop entry and has no shell imports.
+- Configuration uses `SectionCard` with normal or compact spacing. Settings uses the same `sectionSurface` recipe with row spacing on its own section.
