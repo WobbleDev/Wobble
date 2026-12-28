@@ -50,6 +50,9 @@ test('Button link resolves once without double base-pathing, tracks pressed stat
 test('Licences Dialog traps Tab/Shift+Tab focus, restores trigger focus on Escape, and honours reduced motion', async ({
 	page
 }) => {
+	// The dialog holds every bundled package, so each traced step snapshots a very large page.
+	// With tracing on, as in the full runs, the test takes about five times as long.
+	test.slow();
 	await page.goto('/settings');
 	await appReady(page);
 
@@ -84,7 +87,8 @@ test('Licences Dialog traps Tab/Shift+Tab focus, restores trigger focus on Escap
 				const active = document.activeElement;
 				return active !== null && node.contains(active);
 			});
-		expect(await focusInside()).toBe(true);
+		// The dialog moves focus in a frame after it opens.
+		await expect.poll(focusInside).toBe(true);
 		for (let step = 0; step < 3; step += 1) {
 			await page.keyboard.press('Tab');
 			expect(await focusInside()).toBe(true);
