@@ -22,6 +22,7 @@
 	<PopoverPrimitive.Content
 		bind:ref
 		data-slot="popover-content"
+		data-overlay-kind="popover"
 		{sideOffset}
 		{align}
 		onCloseAutoFocus={onCloseFocusLanding(onCloseAutoFocus)}

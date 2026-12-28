@@ -884,7 +884,7 @@ test('text field no-answer filter works alone, combined, from address, in a save
 		.getByRole('gridcell', { name: /^Name for Ada Example/ })
 		.click();
 	const reading = page.getByTestId('record-panel').getByRole('button', { name: 'Edit Shift note' });
-	const popover = page.locator('[data-slot="popover-content"]');
+	const popover = page.locator('[data-overlay-kind="popover"]');
 	const input = popover.getByRole('textbox', { name: 'Shift note' });
 	await reading.click();
 	await input.fill('Closes Fridays');

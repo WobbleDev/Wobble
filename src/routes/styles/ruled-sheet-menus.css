@@ -6,16 +6,16 @@
    rules take precedence over the utilities on the vendored primitives.
    Selection is a tint, a weight and a mark. Nothing else changes: no bar.
    ===================================================================== */
-[data-slot='dropdown-menu-content'],
-[data-slot='dropdown-menu-sub-content'],
-[data-slot='select-content'] {
+[data-overlay-kind='dropdown-menu'],
+[data-overlay-kind='dropdown-menu-sub'],
+[data-overlay-kind='select'] {
 	padding: 0;
 	overflow-x: hidden;
 	border: 1px solid var(--rule-strong);
 	border-radius: var(--radius-control);
 	background-color: var(--panel);
 }
-:is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content']):has(
+:is([data-overlay-kind='dropdown-menu'], [data-overlay-kind='dropdown-menu-sub']):has(
 	[data-slot='menu-search']
 ) {
 	scroll-padding-top: 3.25rem;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultAppSettings } from '#lib/shared/app/app-settings.ts';
 import {
+	hasSnapshotBlocker,
 	applyQueuedSettings,
 	POLL_DELAYS,
 	pollDelay,
@@ -62,5 +63,23 @@ describe('queued settings updates', () => {
 
 	it('returns the confirmed reply unchanged when nothing is queued', () => {
 		expect(applyQueuedSettings(defaultAppSettings, [])).toBe(defaultAppSettings);
+	});
+});
+
+describe('theme snapshot blockers', () => {
+	it.each([
+		['[data-overlay-kind="dialog"]', true],
+		['[data-overlay-kind="alert-dialog"]', true],
+		['[data-overlay-kind="sheet"]', true],
+		['input[type="password"]', true],
+		['[data-overlay-kind="dropdown-menu"]', false],
+		['[data-overlay-kind="popover"]', false],
+		['body', false]
+	] as const)('checks %s', (element, blocked) => {
+		const querySelector = (selectors: string) =>
+			selectors.split(', ').includes(element) ? {} : null;
+		expect(hasSnapshotBlocker({ querySelector: querySelector as Document['querySelector'] })).toBe(
+			blocked
+		);
 	});
 });

@@ -14,7 +14,7 @@ import { holdRootAppearance } from './appearance.ts';
 test.use({ locale: 'es-MX', viewport: { width: 1440, height: 900 } });
 
 /** The editor popover of a field, wherever it opens. */
-const editor = (page: Page) => page.locator('[data-slot="popover-content"]');
+const editor = (page: Page) => page.locator('[data-overlay-kind="popover"]');
 /** Email and Phone edit in place inside the panel (or sheet), not in a popover. */
 const inlineField = (page: Page) => page.getByTestId('record-panel');
 

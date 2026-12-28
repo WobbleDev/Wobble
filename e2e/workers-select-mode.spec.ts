@@ -59,7 +59,7 @@ const inspector = (page: Page, name: string) =>
 
 /** The record panel's Attributes section, and one Attribute's row and reading inside it. */
 /** The Attribute editor popover, wherever it opens inside the panel or sheet. */
-const editor = (page: Page) => page.locator('[data-slot="popover-content"]');
+const editor = (page: Page) => page.locator('[data-overlay-kind="popover"]');
 
 const attributeRow = (region: Locator, name: string) =>
 	region

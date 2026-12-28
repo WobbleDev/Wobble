@@ -67,7 +67,7 @@ test('Licences Dialog traps Tab/Shift+Tab focus, restores trigger focus on Escap
 		await expect(trigger).toBeFocused();
 		await page.keyboard.press('Enter');
 
-		const content = page.locator('[data-slot="dialog-content"]');
+		const content = page.locator('[data-overlay-kind="dialog"]');
 		await expect(content).toBeVisible();
 		await expect(content).toHaveAttribute('data-state', 'open');
 

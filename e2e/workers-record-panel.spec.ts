@@ -71,7 +71,7 @@ const noteItems = (region: Locator) =>
 const attributesSection = (region: Locator, id = 'record-attributes') =>
 	region.locator(`section[aria-labelledby="${id}"]`);
 /** The Attribute editor popover, wherever it opens inside the panel or sheet. */
-const editor = (page: Page) => page.locator('[data-slot="popover-content"]');
+const editor = (page: Page) => page.locator('[data-overlay-kind="popover"]');
 /** Email and Phone edit in place inside the panel (or sheet), not in a popover. */
 const inlineField = (page: Page) => page.getByTestId('record-panel');
 
@@ -2838,7 +2838,7 @@ test('editing an Email in place keeps the row, its icon and the rows around it w
 	const input = inlineField(page).getByLabel('Email', { exact: true });
 	await expect(input).toBeFocused();
 	// No popover: the editor is the row itself, with Save and Cancel inside it.
-	await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0);
+	await expect(page.locator('[data-overlay-kind="popover"]')).toHaveCount(0);
 	await expect(row.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
 	await expect(row.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
 

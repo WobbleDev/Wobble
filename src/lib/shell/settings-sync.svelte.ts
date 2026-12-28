@@ -202,15 +202,7 @@ export function createSettingsSync(initial: AppSettings) {
 		if (typeof document.startViewTransition !== 'function') return false;
 		if (document.visibilityState === 'hidden') return false;
 		if (root.dataset.booting !== undefined) return false;
-		// Skip snapshots while an overlay or password field is open.
-		if (
-			document.querySelector(
-				'[data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], input[type="password"]'
-			)
-		) {
-			return false;
-		}
-		return true;
+		return !hasSnapshotBlocker(document);
 	}
 
 	$effect(() => {
@@ -316,4 +308,13 @@ export function createSettingsSync(initial: AppSettings) {
 	}
 
 	return { context, start };
+}
+
+// Menus and popovers keep wheel input but do not block a theme change.
+export function hasSnapshotBlocker(root: Pick<Document, 'querySelector'>): boolean {
+	return Boolean(
+		root.querySelector(
+			'[data-overlay-kind="dialog"], [data-overlay-kind="alert-dialog"], [data-overlay-kind="sheet"], input[type="password"]'
+		)
+	);
 }

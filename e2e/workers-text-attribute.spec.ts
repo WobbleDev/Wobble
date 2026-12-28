@@ -30,7 +30,7 @@ async function openRecord(page: Page, name: string) {
 }
 
 function editor(page: Page) {
-	const popover = page.locator('[data-slot="popover-content"]');
+	const popover = page.locator('[data-overlay-kind="popover"]');
 	const input = popover.getByRole('textbox', { name: FIELD });
 	const reading = page.getByTestId('record-panel').getByRole('button', { name: `Edit ${FIELD}` });
 	const save = async (value: string) => {

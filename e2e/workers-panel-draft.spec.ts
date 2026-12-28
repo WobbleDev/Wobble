@@ -27,7 +27,7 @@ async function workerId(request: APIRequestContext, name: string): Promise<strin
 
 const row = (page: Page, name: string) => page.getByRole('row', { name: new RegExp(name) });
 /** The Attribute editor popover, wherever it opens inside the panel or sheet. */
-const editor = (page: Page) => page.locator('[data-slot="popover-content"]');
+const editor = (page: Page) => page.locator('[data-overlay-kind="popover"]');
 /** Email and Phone edit in place inside the panel (or sheet), not in a popover. */
 const inlineField = (page: Page) => page.getByTestId('record-panel');
 

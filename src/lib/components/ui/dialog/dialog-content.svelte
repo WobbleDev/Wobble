@@ -31,6 +31,7 @@
 		bind:ref
 		{@attach dialogOrigin}
 		data-slot="dialog-content"
+		data-overlay-kind="dialog"
 		onCloseAutoFocus={onCloseFocusLanding(onCloseAutoFocus)}
 		class={cn(
 			'fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-surface bg-panel p-(--overlay-inset) text-sm text-ink shadow-xl duration-(--motion-base) ease-out outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-98',
