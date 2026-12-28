@@ -10,7 +10,7 @@ use crate::assembly::{read_worker, read_workers};
 use crate::attribute_migration::{answers_from_json, PositionedWorkerAttributeDefinition};
 use crate::error::{Error, Result};
 use crate::saved_view_persistence::get_view;
-use crate::sync::canonicalize::canonicalize;
+use crate::sync::canonicalize::{canonicalize, CanonicalWorker};
 use crate::sync::capture::{
     capture_worksite_mutation, merged_into, project_document_workers, worker_to_update,
 };
@@ -131,16 +131,62 @@ fn tell_folds(crdt: &WorksiteCrdt, folds: &[Fold]) -> Result<()> {
     Ok(())
 }
 
-/// Clears the pointer of a Worker that came back from a merge. It would otherwise hide them
-/// again if an edit made them read as they were merged, or join them by mistake to a Worker
-/// merged into them. Two Workers merged into each other keep theirs, which is what joins them.
+/// Clears the pointer of a shown Worker who is edited or merged into. One that came back from a
+/// merge would otherwise be hidden again if an edit made them read as they were merged, or join
+/// them by mistake to a Worker merged into them. One of two merged into each other first keeps
+/// what they show of the other's, so that what is removed from them later stays removed.
 fn keep_apart(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
-    if merge_target(crdt, id).is_some()
-        && merged_both_ways(crdt, id, merge_target(crdt, id)).is_empty()
-    {
-        crdt.set_worker_field(id, "merged_into", "")?;
+    if merge_target(crdt, id).is_none() {
+        return Ok(());
     }
-    Ok(())
+    if !merged_both_ways(crdt, id, merge_target(crdt, id)).is_empty() {
+        take_over(crdt, id)?;
+        settle_merged_both_ways(crdt, id)?;
+    }
+    crdt.set_worker_field(id, "merged_into", "")
+}
+
+/// Writes into the document everything `id` is shown with that only the Workers merged into each
+/// other with them hold.
+fn take_over(crdt: &WorksiteCrdt, id: &str) -> Result<()> {
+    let mut raw = crdt.extract_raw_state_around(&BTreeSet::from([id.to_owned()]))?;
+    let read = canonicalize(&raw)?;
+    for tie in read.relationships.difference(&raw.relationships) {
+        if tie.0 == id || tie.1 == id {
+            crdt.set_relationship(&tie.0, &tie.1, true)?;
+        }
+    }
+    // The same Worker as if they had not been merged, so without what the others give them.
+    let alone = raw.workers.iter_mut().filter(|worker| worker.id == id);
+    alone.for_each(|worker| worker.merged_into = None);
+    let own = canonicalize(&raw)?.workers;
+    let find = |workers: Vec<CanonicalWorker>| workers.into_iter().find(|w| w.id == id);
+    let (Some(shown), Some(own)) = (find(read.workers), find(own)) else {
+        return Ok(());
+    };
+    for (field, shown, own) in [
+        ("email", &shown.email, &own.email),
+        ("phone", &shown.phone, &own.phone),
+        ("assessment", &shown.assessment, &own.assessment),
+    ] {
+        if shown != own {
+            crdt.set_worker_field(id, field, shown)?;
+        }
+    }
+    for (attribute, value) in &shown.attributes {
+        if own.attributes.get(attribute) != Some(value) {
+            crdt.set_worker_attribute_value(id, attribute, value)?;
+        }
+    }
+    for (part, shown, own) in [
+        ("agitations", &shown.agitations, &own.agitations),
+        ("languages", &shown.languages, &own.languages),
+    ] {
+        for entry in shown.iter().filter(|entry| !own.contains(entry)) {
+            crdt.set_worker_member(id, part, entry, true)?;
+        }
+    }
+    crdt.set_worker_notes(id, &own.notes, &shown.notes)
 }
 
 /// Before a Worker is deleted or merged on: whoever was merged into each other with them no
