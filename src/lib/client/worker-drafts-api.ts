@@ -30,6 +30,9 @@ const queues = new Map<string, Queue>();
 /** The newest write made for each Worker, to send again if an overtaken one turns up late. */
 const newest = new Map<string, Write>();
 
+/** Sends the newest write again, once an older one that may have landed over it is answered. */
+const resend = (key: string) => () => void enqueue(key, { ...newest.get(key)! }).catch(() => {});
+
 /** Sends the newest write until none is waiting, and ends as the last one did. */
 async function drain(key: string, queue: Queue): Promise<void> {
 	let failure: { error: unknown } | null;
@@ -48,12 +51,8 @@ async function drain(key: string, queue: Queue): Promise<void> {
 		}
 		clearTimeout(queue.stall);
 		queue.stall = undefined;
-		// The core may still handle an overtaken write, over the newer one. Once it is
-		// answered, the newest goes again.
-		if (!answered) {
-			const resend = () => void enqueue(key, { ...newest.get(key)! }).catch(() => {});
-			void flight?.then(resend, resend);
-		}
+		// The core may still handle an overtaken write, over the newer one.
+		if (!answered) void flight?.then(resend(key), resend(key));
 	} while (queue.latest !== queue.sent);
 	queues.delete(key);
 	if (failure) throw failure.error;
@@ -103,8 +102,15 @@ export function pendingDraftWrite(workerId: string): WorkerDraft | null | undefi
  */
 export function hurryDraftWrites(): Promise<unknown> {
 	const hurried: Promise<void>[] = [];
-	for (const { latest, sent } of queues.values()) {
-		if (latest !== sent) hurried.push(latest.send());
+	for (const [key, { latest, sent }] of queues) {
+		if (latest === sent) continue;
+		const copy = latest.send();
+		hurried.push(copy);
+		// Should the page live, the core may handle this copy after newer typing.
+		const settled = () => {
+			if (newest.get(key) !== latest) resend(key)();
+		};
+		void copy.then(settled, settled);
 	}
 	return Promise.allSettled(hurried);
 }
