@@ -119,7 +119,7 @@
 									<Tooltip.Root>
 										<Tooltip.Trigger
 											aria-label={`${row.value} (${row.workers})`}
-											class="inline-flex max-w-full min-w-0 items-baseline gap-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+											class="inline-flex max-w-full min-w-0 items-baseline gap-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 										>
 											<span
 												class="min-w-0 [overflow-wrap:anywhere] whitespace-normal"
@@ -189,7 +189,7 @@
 												count: column.count,
 												agitation: column.text
 											})}
-											class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
+											class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
 											>{column.count}</a
 										></td
 									>
@@ -211,7 +211,7 @@
 														agitation: column.text,
 														group: row.value
 													})}
-													class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
+													class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
 													>{n}</a
 												>{:else}{n}{/if}</td
 										>

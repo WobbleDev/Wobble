@@ -168,7 +168,7 @@
 			</div>
 			<Tooltip.Root>
 				<Tooltip.Trigger
-					class="block cursor-default rounded-sm text-start text-[length:var(--overview-figure-size,clamp(2rem,28cqw,3.75rem))] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					class="block cursor-default rounded-sm text-start text-[length:var(--overview-figure-size,clamp(2rem,28cqw,3.75rem))] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 					aria-label="{supportFinal}% — {m.overview_support_count({
 						support: overall.support,
 						total: overall.total
@@ -214,7 +214,7 @@
 						<Tooltip.Trigger
 							type="button"
 							data-focus-toggle
-							class="-mr-1.5 grid size-7 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none [@media(pointer:coarse)]:size-tap"
+							class="-mr-1.5 grid size-7 shrink-0 place-items-center rounded-control text-ink-3 transition-colors hover:bg-inset hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none motion-reduce:transition-none [@media(pointer:coarse)]:size-tap"
 							aria-label={m.overview_focus_bullseye()}
 							onclick={() => focus.toggle()}
 						>

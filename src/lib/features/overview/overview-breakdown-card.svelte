@@ -131,7 +131,7 @@
 							{#if group.expandable || group.expanded}
 								<button
 									type="button"
-									class="-my-1 -ml-1 flex size-6 shrink-0 translate-y-1 items-center justify-center rounded-sm text-ink-2 hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+									class="-my-1 -ml-1 flex size-6 shrink-0 translate-y-1 items-center justify-center rounded-sm text-ink-2 hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 									aria-expanded={group.expanded ? 'true' : 'false'}
 									aria-label={group.expanded
 										? m.mapping_collapse_branch({ answer: group.value })
@@ -155,7 +155,7 @@
 								<a
 									href={groupHref(group)}
 									aria-describedby={group.needed > 0 ? descId : undefined}
-									class="min-w-0 truncate text-base font-semibold text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+									class="min-w-0 truncate text-base font-semibold text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 									title={group.value}>{group.value}</a
 								>
 								<span class="font-mono text-xs text-ink-3 tabular-nums">{group.total}</span>

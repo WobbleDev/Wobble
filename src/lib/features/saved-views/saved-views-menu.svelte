@@ -134,7 +134,7 @@
 								<Button
 									variant="destructive"
 									size="sm"
-									class="bg-destructive text-on-action hover:bg-destructive/90"
+									class="bg-state-error text-on-action hover:bg-state-error/90"
 									disabled={views.busy}
 									onclick={() => remove(view.id)}
 								>
@@ -148,7 +148,7 @@
 							<div class="flex min-h-8 items-center gap-2 px-3 [@media(pointer:coarse)]:min-h-11">
 								<button
 									type="button"
-									class="flex min-h-8 min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm hover:text-ink focus-visible:outline-2 focus-visible:outline-ring [@media(pointer:coarse)]:min-h-11"
+									class="flex min-h-8 min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm hover:text-ink focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
 									aria-label={m.views_open_named({ name: view.name })}
 									aria-current={views.opened?.id === view.id ? 'true' : undefined}
 									onclick={() => {
@@ -193,12 +193,12 @@
 					</li>
 				{:else}
 					{#if views.loaded}
-						<li class="px-3 py-1.5 text-sm text-muted-foreground">{m.views_none()}</li>
+						<li class="px-3 py-1.5 text-sm text-ink-3">{m.views_none()}</li>
 					{/if}
 				{/each}
 			</ul>
 			{#if views.failure}
-				<p class="px-3 text-sm text-destructive" role="alert" data-testid="views-failure">
+				<p class="px-3 text-sm text-state-error" role="alert" data-testid="views-failure">
 					{failureCopy[views.failure]()}
 				</p>
 			{/if}

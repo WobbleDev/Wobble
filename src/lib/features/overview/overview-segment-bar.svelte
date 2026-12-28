@@ -87,7 +87,7 @@
 		filter: brightness(1.08);
 	}
 	:global(.seg:focus-visible) {
-		outline: 2px solid var(--ring);
+		outline: 2px solid var(--focus);
 		outline-offset: -2px;
 	}
 	/* Every segment, including Unassessed, keeps its share of the same
