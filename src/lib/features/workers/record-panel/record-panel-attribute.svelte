@@ -251,7 +251,7 @@
 				bind:ref={trigger}
 				class={cn(
 					'flex w-full min-w-0 items-center rounded-item px-2 py-1 text-left transition-colors duration-(--motion-fast) outline-none',
-					'hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none',
+					'hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none',
 					editing && 'bg-hover'
 				)}
 				aria-label={m.workers_edit_attribute({ field: attribute.name })}
@@ -318,7 +318,7 @@
 								{#each [{ value: '', label: m.common_none() }, ...choices] as choice (choice.value)}
 									<!-- A native radio laid transparently over its row: arrow keys and checked state come with it. -->
 									<label
-										class="relative flex min-h-tap cursor-pointer items-center gap-2 rounded-item px-2 text-sm hover:bg-hover has-[:checked]:bg-inset has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring lg:min-h-8"
+										class="relative flex min-h-tap cursor-pointer items-center gap-2 rounded-item px-2 text-sm hover:bg-hover has-[:checked]:bg-inset has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus lg:min-h-8"
 									>
 										<input
 											type="radio"

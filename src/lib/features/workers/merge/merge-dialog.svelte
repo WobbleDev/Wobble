@@ -173,7 +173,7 @@
 			{/if}
 
 			{#each model.blockedDrafts as workerId (workerId)}
-				<p class="text-sm text-destructive" role="alert">
+				<p class="text-sm text-state-error" role="alert">
 					{m.workers_merge_draft_blocked({ name: nameOf(workerId) })}
 				</p>
 			{/each}
@@ -218,7 +218,7 @@
 			{/if}
 
 			{#if model.errorMessage}
-				<p class="text-sm text-destructive" role="alert">{model.errorMessage}</p>
+				<p class="text-sm text-state-error" role="alert">{model.errorMessage}</p>
 			{/if}
 		</div>
 

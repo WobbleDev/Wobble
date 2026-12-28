@@ -130,7 +130,7 @@
 		width: 2px;
 	}
 	.resize-handle:focus-visible {
-		outline: 2px solid var(--ring);
+		outline: 2px solid var(--focus);
 		outline-offset: -2px;
 	}
 </style>

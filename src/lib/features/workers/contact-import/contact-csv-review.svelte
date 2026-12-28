@@ -151,12 +151,12 @@
 		<h2
 			bind:this={headingEl}
 			tabindex="-1"
-			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
 		>
 			{m.workers_import_review_step()}
 		</h2>
 		<p class="truncate text-sm font-medium" title={fileName}>{fileName}</p>
-		<p class="text-sm text-muted-foreground">
+		<p class="text-sm text-ink-3">
 			{m.workers_import_worksite({ worksite: worksiteName })}
 		</p>
 	</div>
@@ -177,13 +177,13 @@
 	</div>
 
 	{#if columns.name >= 0 && skippedCount > 0}
-		<p class="text-sm text-muted-foreground" role="status">
+		<p class="text-sm text-ink-3" role="status">
 			{skippedCount === 1
 				? m.workers_import_skipped_one()
 				: m.workers_import_skipped_many({ count: skippedCount })}
 		</p>
 	{/if}
-	<p class="text-sm text-muted-foreground">
+	<p class="text-sm text-ink-3">
 		{validContactCount === 0
 			? m.workers_import_valid_zero()
 			: validContactCount === 1
@@ -191,7 +191,7 @@
 				: m.workers_import_valid_many({ count: validContactCount })}
 	</p>
 	{#if phoneProblemCount > 0}
-		<p class="text-sm text-destructive" role="status">
+		<p class="text-sm text-state-error" role="status">
 			{phoneProblemCount === 1
 				? m.workers_import_phone_problem_one({ rows: phoneProblemRowList })
 				: m.workers_import_phone_problem_many({
@@ -329,9 +329,9 @@
 						<Table.Cell class="num">
 							{#if row.phoneProblem}
 								<span class="inline-flex items-center gap-1.5">
-									<AlertCircleIcon class="size-4 shrink-0 text-destructive" aria-hidden="true" />
-									<span class="text-muted-foreground">{row.phone}</span>
-									<span class="text-destructive">{m.workers_import_not_ten_digits()}</span>
+									<AlertCircleIcon class="size-4 shrink-0 text-state-error" aria-hidden="true" />
+									<span class="text-ink-3">{row.phone}</span>
+									<span class="text-state-error">{m.workers_import_not_ten_digits()}</span>
 								</span>
 							{:else}
 								{row.phone || '—'}
@@ -348,7 +348,7 @@
 								{/each}
 								{#each row.attributes as entry (entry.attributeId)}
 									{#each entry.reading.emptyPositions as position (position)}
-										<p class="text-muted-foreground">
+										<p class="text-ink-3">
 											{m.workers_import_attribute_empty_entry({
 												attribute: attributeName(entry.attributeId),
 												position
@@ -380,7 +380,7 @@
 									}))
 								)}
 								{#if cellProblems.length > 0}
-									<ul class="mt-1 grid gap-0.5 text-xs text-destructive">
+									<ul class="mt-1 grid gap-0.5 text-xs text-state-error">
 										{#each cellProblems as { attributeId, problem } (`${attributeId}:${problem.code}:${problem.position ?? ''}:${problem.text ?? ''}`)}
 											<li>{cellProblemLine(attributeId, problem)}</li>
 										{/each}
@@ -465,7 +465,7 @@
 			>
 				{m.workers_import_page_previous()}
 			</Button>
-			<p class="text-sm text-muted-foreground" role="status">
+			<p class="text-sm text-ink-3" role="status">
 				{m.workers_import_page({ page: view.page, pages: view.pageCount })}
 			</p>
 			<Button

@@ -71,7 +71,7 @@
 				<span class="min-w-0">{option.label}</span>
 			</span>
 			{#if option.description}
-				<span class="text-xs font-normal text-muted-foreground">{option.description}</span>
+				<span class="text-xs font-normal text-ink-3">{option.description}</span>
 			{/if}
 		</span>
 		{#if checked}<CheckIcon class="size-4" />{/if}
@@ -91,7 +91,7 @@
 	<fieldset class="grid gap-1">
 		<legend class="text-sm font-medium">{group.label}</legend>
 		{#if group.options.length === 0}
-			<p class="text-sm text-muted-foreground">
+			<p class="text-sm text-ink-3">
 				{m.workers_filter_nothing_set_up()}
 				{m.workers_filter_add_in_configuration({ label: group.label })}
 			</p>

@@ -192,7 +192,7 @@
 				}
 			}}
 		/>
-		<p id={hintId} class="text-xs text-muted-foreground">{hint}</p>
+		<p id={hintId} class="text-xs text-ink-3">{hint}</p>
 		{#if errorMessage}
 			<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
 		{/if}
@@ -247,7 +247,7 @@
 			type="button"
 			variant="ghost"
 			size="icon"
-			class="min-h-tap min-w-tap shrink-0 text-muted-foreground hover:text-state-error"
+			class="min-h-tap min-w-tap shrink-0 text-ink-3 hover:text-state-error"
 			aria-label={m.workers_note_delete_aria({
 				timestamp: formatTimestamp(note.timestamp, formats)
 			})}

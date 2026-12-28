@@ -27,7 +27,7 @@
 <div class="mx-auto flex max-w-prose flex-col items-center gap-1 text-center">
 	{#if workerCount === 0}
 		<p class="text-sm font-medium">{m.workers_empty_title()}</p>
-		<p class="text-sm text-muted-foreground">{m.workers_empty_body()}</p>
+		<p class="text-sm text-ink-3">{m.workers_empty_body()}</p>
 		<Button class="mt-2 min-h-tap lg:min-h-8" data-add-first-worker onclick={() => onAddFirst()}>
 			{m.workers_add_first_worker()}
 		</Button>
@@ -37,7 +37,7 @@
 				filters: formatList(activeFilterNames)
 			})}
 		</p>
-		<p class="text-sm text-muted-foreground">
+		<p class="text-sm text-ink-3">
 			{m.workers_clear_filters_hint({ count: workerCount })}
 		</p>
 		<div class="mt-2 flex flex-wrap justify-center gap-2">

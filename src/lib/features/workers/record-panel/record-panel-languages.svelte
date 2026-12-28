@@ -94,7 +94,7 @@
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"
-						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
 						aria-label={m.workers_language_remove({ name: language.name })}
 						disabled={saving}
 						onclick={() => void change(language, false)}

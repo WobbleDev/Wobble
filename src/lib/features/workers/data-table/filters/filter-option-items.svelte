@@ -46,13 +46,13 @@
 		<span class="flex min-w-0 flex-col">
 			<span>{option.label}</span>
 			{#if option.description}
-				<span class="text-xs font-normal text-muted-foreground">
+				<span class="text-xs font-normal text-ink-3">
 					{option.description}
 				</span>
 			{/if}
 		</span>
 		{#if counts}
-			<span class="num ml-auto font-mono text-xs text-muted-foreground">
+			<span class="num ml-auto font-mono text-xs text-ink-3">
 				{counts()[option.value] ?? 0}
 			</span>
 		{/if}

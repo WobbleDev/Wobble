@@ -362,8 +362,8 @@
 {#snippet languageItems()}
 	{#if languages.length === 0}
 		<div class="grid gap-0.5 px-2 py-1.5">
-			<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-			<p class="text-sm text-muted-foreground">{m.workers_bulk_add_languages()}</p>
+			<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
+			<p class="text-sm text-ink-3">{m.workers_bulk_add_languages()}</p>
 		</div>
 	{:else}
 		{#if languages.length > LANGUAGE_SEARCH_THRESHOLD}
@@ -390,7 +390,7 @@
 			</DropdownMenu.CheckboxItem>
 		{:else}
 			<div class="grid gap-0.5 px-2 py-1.5">
-				<p class="text-sm text-muted-foreground">
+				<p class="text-sm text-ink-3">
 					{m.workers_bulk_no_languages_match({ query: languageSearch.trim() })}
 				</p>
 			</div>
@@ -402,8 +402,8 @@
 {#snippet attributeActions(attribute: (typeof attributes)[number])}
 	{#if attribute.answers === undefined || attribute.answers.length === 0}
 		<div class="grid gap-0.5 px-2 py-1.5">
-			<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-			<p class="text-sm text-muted-foreground">
+			<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
+			<p class="text-sm text-ink-3">
 				{m.workers_bulk_add_field_in_configuration({ field: attribute.name })}
 			</p>
 		</div>
@@ -504,8 +504,8 @@
 {#snippet attributeChooser(withFields: boolean)}
 	{#if choices.length === 0 && !withFields}
 		<div class="grid gap-0.5 px-2 py-1.5">
-			<p class="text-sm text-muted-foreground">{m.workers_filter_nothing_set_up()}</p>
-			<p class="text-sm text-muted-foreground">{m.workers_bulk_add_attributes()}</p>
+			<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
+			<p class="text-sm text-ink-3">{m.workers_bulk_add_attributes()}</p>
 		</div>
 	{:else}
 		<MenuSearch label={m.workers_bulk_search_attributes()} bind:value={attributeSearch} />
@@ -539,7 +539,7 @@
 			{#if !withFields || !fieldEntries.some((entry) => matchesSearch(entry.name))}
 				<DropdownMenu.Group>
 					<div class="grid gap-0.5 px-2 py-1.5">
-						<p class="text-sm text-muted-foreground">
+						<p class="text-sm text-ink-3">
 							{m.workers_bulk_no_attributes_match({ query: attributeSearch.trim() })}
 						</p>
 					</div>
@@ -643,7 +643,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="min-h-tap border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive lg:h-8 lg:min-h-8"
+				class="min-h-tap border-state-error/40 text-state-error hover:bg-state-error/10 hover:text-state-error lg:h-8 lg:min-h-8"
 				disabled={actionState.pending}
 				onclick={openDelete}
 			>

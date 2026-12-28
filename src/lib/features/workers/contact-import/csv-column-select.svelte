@@ -52,7 +52,7 @@
 	</Select.Root>
 	{#if samples.length > 0}
 		<p
-			class="line-clamp-2 min-w-0 text-xs leading-relaxed wrap-anywhere text-muted-foreground"
+			class="line-clamp-2 min-w-0 text-xs leading-relaxed wrap-anywhere text-ink-3"
 			title={samples.join(' · ')}
 		>
 			{m.workers_import_sample({ samples: samples.join(' · ') })}

@@ -46,19 +46,19 @@
 		<h2
 			bind:this={headingEl}
 			tabindex="-1"
-			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
 		>
 			{m.workers_import_step_mapping()}
 		</h2>
 		<p class="truncate text-sm font-medium" title={fileName}>{fileName}</p>
-		<p class="text-sm text-muted-foreground">
+		<p class="text-sm text-ink-3">
 			{m.workers_import_worksite({ worksite: worksiteName })}
 		</p>
 	</div>
 
 	<div class="flex flex-wrap items-baseline justify-between gap-2">
-		<p class="text-sm text-muted-foreground">{m.workers_import_columns_hint()}</p>
-		<p class="text-xs font-medium text-muted-foreground tabular-nums">{mappedSummary}</p>
+		<p class="text-sm text-ink-3">{m.workers_import_columns_hint()}</p>
+		<p class="text-xs font-medium text-ink-3 tabular-nums">{mappedSummary}</p>
 	</div>
 
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">

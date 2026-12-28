@@ -293,7 +293,7 @@
 						<!-- Kept raw: the mobile count is a link-styled text button inside the readout. -->
 						<button
 							type="button"
-							class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							class="min-h-tap rounded-item font-medium underline decoration-ink-3 underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 							onclick={onOpenSummary}
 						>
 							{selectedCountLabel(selection?.count ?? 0)}
@@ -383,11 +383,11 @@
 				>
 					<span class="font-medium">{condition.label}</span>
 					{#if condition.description}
-						<span class="text-muted-foreground">({condition.description})</span>
+						<span class="text-ink-3">({condition.description})</span>
 					{/if}
 					<button
 						type="button"
-						class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-ink/10 hover:text-ink"
+						class="grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/10 hover:text-ink"
 						aria-label={m.workers_remove_condition({
 							label:
 								condition.label + (condition.description ? ' (' + condition.description + ')' : '')
