@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
 import { waitForMapReady, waitForSceneReady } from './map.ts';
@@ -650,19 +650,26 @@ test('the Filter popover hangs from its button and stays inside the canvas', asy
 });
 
 test.describe('the Isolate camera', () => {
-	const sampleZooms = (page: Page) =>
-		page.getByTestId('relationship-map-surface').evaluate(
-			(surface) =>
-				new Promise<number[]>((resolve) => {
-					const zooms: number[] = [];
-					const tick = () => {
-						zooms.push(Number(surface.getAttribute('data-camera-zoom')));
-						if (surface.hasAttribute('data-camera-idle')) resolve(zooms);
-						else requestAnimationFrame(tick);
-					};
-					requestAnimationFrame(tick);
-				})
-		);
+	/**
+	 * Clicks and steps a paused page clock through the camera move, one 16ms frame at a time.
+	 * Sampling in real time misses the whole glide where a frame takes longer than the glide.
+	 */
+	async function sampleZooms(page: Page, button: Locator) {
+		const surface = page.getByTestId('relationship-map-surface');
+		await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+		const start = await surface.getAttribute('data-camera-zoom');
+		await button.click();
+		const zooms: number[] = [];
+		await expect(async () => {
+			await page.clock.runFor(16);
+			const zoom = await surface.getAttribute('data-camera-zoom');
+			zooms.push(Number(zoom));
+			expect(zoom).not.toBe(start);
+			expect(await surface.getAttribute('data-camera-idle')).not.toBeNull();
+		}).toPass({ intervals: [0], timeout: 30_000 });
+		await page.clock.resume();
+		return zooms;
+	}
 
 	function expectGlide(zooms: number[], start: number, target: number) {
 		const direction = Math.sign(target - start);
@@ -687,6 +694,7 @@ test.describe('the Isolate camera', () => {
 		request
 	}) => {
 		await seedRelatedPair(request);
+		await page.clock.install();
 		await page.setViewportSize({ width: 1440, height: 900 });
 		const isolate = page
 			.getByTestId('relationship-map-canvas')
@@ -703,18 +711,18 @@ test.describe('the Isolate camera', () => {
 			const preIsolate = await readCamera(page);
 			const before = preIsolate.zoom;
 			expect(before).toBeGreaterThan(whole.zoom);
-			await isolate.click();
-			const entering = await sampleZooms(page);
+			const entering = await sampleZooms(page, isolate);
 			await expect(page.getByText('100%', { exact: true })).toBeVisible();
 			if (reduced) {
 				isolatedFit = entering.at(-1)!;
 				expect(isolatedFit).toBeGreaterThanOrEqual(whole.zoom);
+				expect(new Set(entering).size, 'no intermediate scale').toBe(1);
 			} else expectGlide(entering, before, isolatedFit);
 
-			await isolate.click();
-			const leaving = await sampleZooms(page);
+			const leaving = await sampleZooms(page, isolate);
 			if (reduced) {
 				expect(leaving.at(-1)!).toBeCloseTo(before, 3);
+				expect(new Set(leaving).size, 'no intermediate scale').toBe(1);
 			} else expectGlide(leaving, isolatedFit, before);
 			const restored = await readCamera(page);
 			expect(restored.x).toBeCloseTo(preIsolate.x, 1);
