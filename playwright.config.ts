@@ -72,7 +72,11 @@ const suiteDir = runDir ? join(runDir, suite) : undefined;
 // `mapping-touch` emulates touch through Chrome DevTools Protocol, which WebKit does not
 // have ("CDP session is only available in Chromium"), so the `regular` suite runs it on
 // Chromium only, like the four state-owning suites.
-const webkitIgnoredSpecs = [...regularIgnored, '**/mapping-touch.spec.ts'];
+const webkitIgnoredSpecs = ['**/mapping-touch.spec.ts'];
+
+// A project's own `testIgnore` replaces the top-level one, so each project repeats this list.
+// Without it WebKit ran the `ui` specs on the one shared database, where their fixed ids collide.
+const ignored = isRegular ? [...regularIgnored, ...uiSpecs] : [];
 
 export default defineConfig({
 	testDir: './e2e',
@@ -83,7 +87,7 @@ export default defineConfig({
 		(isUi
 			? specsFor('ui')
 			: (selectedSpec ?? (areas.length > 0 ? specsFor('regular') : '**/*.spec.ts'))),
-	...(isRegular ? { testIgnore: [...regularIgnored, ...uiSpecs] } : {}),
+	testIgnore: ignored,
 	...(flakyOnly ? { grep: /@flaky/ } : { ...(grep ? { grep } : {}), grepInvert: /@flaky/ }),
 	fullyParallel: true,
 	// `regular` gives each test its own Worksite on the one shim and `ui` its own database, so
@@ -119,22 +123,25 @@ export default defineConfig({
 		reuseExistingServer: !isUi && process.env.WOBBLE_E2E_REUSE === '1',
 		timeout: Number(process.env.WOBBLE_E2E_SERVER_TIMEOUT ?? 300_000)
 	},
+	// WebKit runs `regular` and `ui`; the state-owning suites and the CDP-driven touch suite stay
+	// Chromium-only (D02).
 	projects: isUi
-		? [{ name: 'ui', use: { ...devices['Desktop Chrome'] } }]
+		? [
+				{ name: 'ui', use: { ...devices['Desktop Chrome'] } },
+				...(includeWebkit ? [{ name: 'webkit', use: { ...devices['Desktop Safari'] } }] : [])
+			]
 		: [
 				{
 					name: 'chromium',
 					use: { ...devices['Desktop Chrome'] },
-					...(includeWebkit && isRegular ? { testIgnore: mappingSpecs } : {})
+					...(includeWebkit && isRegular ? { testIgnore: [...ignored, ...mappingSpecs] } : {})
 				},
 				...(includeWebkit
 					? [
 							{
 								name: 'webkit',
 								use: { ...devices['Desktop Safari'] },
-								// Only the `regular` suite runs on WebKit (D02); the four state-owning suites —
-								// and the CDP-driven touch suite — stay Chromium-only.
-								testIgnore: isRegular ? webkitIgnoredSpecs : '**/*'
+								testIgnore: isRegular ? [...ignored, ...webkitIgnoredSpecs] : '**/*'
 							}
 						]
 					: [])

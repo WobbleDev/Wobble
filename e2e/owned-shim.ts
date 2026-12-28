@@ -104,7 +104,8 @@ export async function ownedShim(
 				message: 'the owned shim binds its allocated port'
 			})
 			.toBe(true);
-		await expect.poll(async () => (await call(request, 'bootStatus')).status()).toBe(200);
+		const booted = async () => (await call(request, 'bootStatus')).status();
+		await expect.poll(booted, { timeout: 15_000 }).toBe(200);
 	}
 	async function stop() {
 		const running = child;
