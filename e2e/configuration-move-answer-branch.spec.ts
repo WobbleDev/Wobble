@@ -1060,8 +1060,9 @@ test.describe('phone Attribute placement feedback', () => {
 		const targetLabel = page.locator(
 			`[data-placement-attribute="${id.location}"][data-placement-parent="${id.central}"]`
 		);
-		// Scroll the handle into the phone viewport before measuring either end.
+		// Keep both endpoints clear of the sticky phone header and the drag auto-scroll zone.
 		await sourceHandle.hover();
+		await targetLabel.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
 		const sourceBox = await sourceHandle.boundingBox();
 		const targetBox = await targetLabel.boundingBox();
 		expect(sourceBox).not.toBeNull();
