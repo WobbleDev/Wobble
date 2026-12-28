@@ -375,6 +375,11 @@ test('the Spanish toolbar avoids clipping at 1024x640 150% and count overlap at 
 	const count = page.getByTestId('worker-count');
 	const newWorker = toolbar.locator('[data-new-worker-trigger]');
 
+	await page.getByRole('button', { name: 'Filtrar Department' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Front of House' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('active-condition')).toBeVisible();
+
 	// Desktop 1024x640 Spanish 150%: Nuevo trabajador wraps inside the table shell with zero clip.
 	await page.setViewportSize({ width: 1024, height: 640 });
 	await holdRootAppearance(page, { density: 'standard', textSize: '150', motion: 'reduce' });
@@ -386,6 +391,10 @@ test('the Spanish toolbar avoids clipping at 1024x640 150% and count overlap at 
 	const newWorkerBox = (await newWorker.boundingBox())!;
 	expect(newWorkerBox.x + newWorkerBox.width).toBeLessThanOrEqual(cardRight + 1);
 	await newWorker.click({ trial: true });
+
+	// The sticky header must leave room to open a worker with the filter chip present.
+	await row(page, 'Ada Lovelace').locator('[data-pin="name"]').click({ trial: true });
+	await page.getByRole('button', { name: 'Borrar filtros' }).click();
 
 	// Phone 400x800 in Comfortable 125% and Standard 150%: count never overlaps Filters or New Worker.
 	for (const profile of [

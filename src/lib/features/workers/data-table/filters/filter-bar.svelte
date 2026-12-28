@@ -267,7 +267,8 @@
 	}
 </script>
 
-<div class="@container border-b border-rule">
+<!-- When enlarged controls wrap, keep the grid header and a row reachable. -->
+<div class="@container overflow-y-auto border-b border-rule">
 	<div
 		data-testid="workers-toolbar"
 		class="workers-toolbar flex flex-wrap items-center gap-2 px-3 py-3 lg:px-4"
