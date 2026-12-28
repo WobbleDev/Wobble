@@ -1,5 +1,5 @@
 {
-	"count": 667,
+	"count": 668,
 	"packages": [
 		{
 			"name": "@floating-ui/core",
@@ -136,7 +136,7 @@
 		},
 		{
 			"name": "@sveltejs/kit",
-			"version": "3.1.0",
+			"version": "3.7.0",
 			"ecosystem": "npm",
 			"license": "MIT",
 			"texts": [
@@ -1471,6 +1471,15 @@
 		{
 			"name": "devalue",
 			"version": "5.9.4",
+			"ecosystem": "npm",
+			"license": "MIT",
+			"texts": [
+				"00bde6f2eced"
+			]
+		},
+		{
+			"name": "devalue",
+			"version": "6.0.4",
 			"ecosystem": "npm",
 			"license": "MIT",
 			"texts": [
