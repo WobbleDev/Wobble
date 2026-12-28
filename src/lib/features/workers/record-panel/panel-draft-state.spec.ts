@@ -587,6 +587,32 @@ describe('PanelDraftState', () => {
 		expect(core.stored()?.update.phone).toBe('555');
 	});
 
+	it('keeps typing newer than the copy sent as the page was hidden', async () => {
+		const core = unorderedCore();
+		const { next, saving } = await typeLeaveAndReturn(emailDraft);
+		next.markUnsaved();
+		const newer = next.save('w1', phoneDraft);
+		hurryDraftWrites();
+		// The page lives on, and the core is slow with that copy only.
+		const [copy] = core.held.splice(1, 1);
+		await core.handleNewestFirst();
+		await Promise.all([saving, newer]);
+		next.markUnsaved();
+		const last = next.save(
+			'w1',
+			storedDraft({ update: { ...base!, email: 'half@', phone: '55501' } })
+		);
+		await core.handleNewestFirst();
+		await last;
+		expect(core.stored()?.update.phone).toBe('55501');
+
+		copy.handle();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await core.handleNewestFirst();
+
+		expect(core.stored()?.update.phone).toBe('55501');
+	});
+
 	/** A first save with no answer yet, and newer typing waiting behind it. */
 	async function stalledSave() {
 		const core = unorderedCore();
