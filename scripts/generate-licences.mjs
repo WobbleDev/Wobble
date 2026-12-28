@@ -19,8 +19,8 @@ const CARGO_APP = 'wobble-tauri';
 const CARGO_TARGETS = ['aarch64-apple-darwin', 'x86_64-apple-darwin'];
 /* Packages the build always bundles without an import in src/ naming them. */
 const ALWAYS_BUNDLED = ['svelte', '@sveltejs/kit'];
-/* Imported by test helpers and the shadcn CSS, never shipped. */
-const NOT_SHIPPED = new Set(['vitest', 'vite', 'shadcn-svelte', '@playwright/test']);
+/* Imported by test helpers, never shipped. */
+const NOT_SHIPPED = new Set(['vitest', 'vite', '@playwright/test']);
 /* Native binaries for one operating system differ by machine; the tree must not. */
 const PLATFORM_PACKAGE = /-(linux|win32|darwin|freebsd|android|openbsd|sunos)-/;
 const LICENCE_FILE = /^(licen[sc]e|copying|unlicense|notice)([-_.].*)?$/i;

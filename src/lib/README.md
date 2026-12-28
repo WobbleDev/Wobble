@@ -9,8 +9,8 @@ Four layers, and a rule about which way imports may point:
 
 `components/ui/` holds Wobble's locally owned UI control primitives (originally adapted from
 shadcn-svelte and Bits UI; keep upstream provenance notices intact and keep `#lib/components/ui/*`
-import paths stable). ESLint checks them as normal project source. `utils.ts` and `hooks/` sit
-here alongside them (temporary `components.json` / Knip exclusions remain until follow-up cleanup).
+import paths stable). ESLint checks them as normal project source, and `src/routes/styles/controls.css`
+owns the interactive state variants they consume. `utils.ts` and `hooks/` sit here alongside them.
 
 `domain-vocabulary.ts` stays at this root on purpose. It is the shared Worker vocabulary,
 and the Rust core must agree with it, which `contract/vocabulary.json` checks for the Assessment values.

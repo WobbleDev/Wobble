@@ -1,6 +1,6 @@
 /**
  * Marks a scroller with `data-fade-top` / `data-fade-bottom` while rows lie
- * beyond that edge, so `.scroll-fade` (layout.css) can mask the edge only when
+ * beyond that edge, so `.shell-scroll-fade` (reading-sheet.css) can mask the edge only when
  * there is more to see. Re-measures on scroll and when the scroller or its
  * content changes size.
  */

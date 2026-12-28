@@ -62,11 +62,11 @@ describe('viewportClassesFor and frameClassesFor', () => {
 		expect(viewportClassesFor('document')).not.toContain('no-scroll-enforced');
 	});
 
-	it('attaches scroll-fade only to document viewports', () => {
-		expect(viewportClassesFor('document')).toContain('scroll-fade');
-		expect(viewportClassesFor('dashboard')).not.toContain('scroll-fade');
-		expect(viewportClassesFor('canvas')).not.toContain('scroll-fade');
-		expect(viewportClassesFor('roster')).not.toContain('scroll-fade');
+	it('attaches shell-scroll-fade only to document viewports', () => {
+		expect(viewportClassesFor('document')).toContain('shell-scroll-fade');
+		expect(viewportClassesFor('dashboard')).not.toContain('shell-scroll-fade');
+		expect(viewportClassesFor('canvas')).not.toContain('shell-scroll-fade');
+		expect(viewportClassesFor('roster')).not.toContain('shell-scroll-fade');
 	});
 
 	it('never clips sticky descendants or card shadows on any layout frame', () => {

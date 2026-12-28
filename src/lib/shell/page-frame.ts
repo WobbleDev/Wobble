@@ -42,7 +42,7 @@ export function scrollsUnderTitle(layout: PageLayout): boolean {
 /** Viewport (outer scrollport) utility classes for a given `PageLayout`. */
 export function viewportClassesFor(layout: PageLayout): string {
 	const classes = ['z-0 min-h-0 min-w-0 flex-1 overflow-auto'];
-	if (scrollsUnderTitle(layout)) classes.push('scroll-fade');
+	if (scrollsUnderTitle(layout)) classes.push('shell-scroll-fade');
 	if (isNoScrollLayout(layout)) classes.push('no-scroll-enforced surface-no-scroll');
 	return classes.join(' ');
 }
