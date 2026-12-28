@@ -1,6 +1,6 @@
 import { auditScales, comparePlans, needsSeparation, variants, type Plan } from './composition.ts';
 import type { LayoutConfig, LayoutScene } from './types.ts';
-import { solve_graph_json } from './wasm/wobble_map_engine.js';
+import { dots_stuck_json, solve_graph_json } from './wasm/wobble_map_engine.js';
 
 export interface Job {
 	graphJson: string;
@@ -36,9 +36,17 @@ export async function planCandidates(
 		const original = evaluate({ graphJson, config: solveConfig, index: 0 });
 		return [original, ...(await Promise.all(others)).reverse()];
 	};
-	let planned = await solveAll(config);
+	// Placement costs a fraction of a solve. When it already shows that no plan can come out
+	// clean, skip straight to moving the dots apart. Smaller Worksites are not worth the look.
+	const stuck =
+		count >= 1000 &&
+		config.grouping_keys.length > 0 &&
+		indices.every((index) =>
+			dots_stuck_json(graphJson, JSON.stringify({ ...config, composition: index }))
+		);
+	let planned = await solveAll(stuck ? { ...config, separate_dots: true } : config);
 	let candidates = comparePlans(planned);
-	if (needsSeparation(candidates)) {
+	if (!stuck && needsSeparation(candidates)) {
 		planned = await solveAll({ ...config, separate_dots: true });
 		candidates = comparePlans(planned);
 	}

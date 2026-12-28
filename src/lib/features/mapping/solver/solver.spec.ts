@@ -8,7 +8,7 @@ import { evaluate, planCandidates } from './plan.ts';
 import { PlanCache } from './plan-cache.ts';
 import { DEFAULT_LAYOUT_CONFIG } from './solver-client.ts';
 import type { LayoutConfig, NetworkGraph } from './types.ts';
-import { initSync } from './wasm/wobble_map_engine.js';
+import { dots_stuck_json, initSync } from './wasm/wobble_map_engine.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wasmPath = resolve(here, 'wasm', 'wobble_map_engine_bg.wasm');
@@ -141,6 +141,10 @@ describe('map solver WASM + composition', () => {
 		});
 		const graph: NetworkGraph = { ...syntheticFreeGraph(), nodes, edges };
 		const config = { ...DEFAULT_LAYOUT_CONFIG, grouping_keys: ['dept', 'shift'] };
+		const json = JSON.stringify(graph);
+		for (const composition of [0, 2]) {
+			expect(dots_stuck_json(json, JSON.stringify({ ...config, composition }))).toBe(true);
+		}
 		const { winner } = await solve(graph, config);
 		expect(winner.scene.config.separate_dots).toBe(true);
 		expect(winner.scene.telemetry.node_overlaps).toBe(0);

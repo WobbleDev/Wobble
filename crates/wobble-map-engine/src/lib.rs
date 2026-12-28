@@ -24,9 +24,7 @@ pub fn solve_layout(graph: &NetworkGraph, config: &LayoutConfig) -> LayoutScene 
     #[cfg(not(target_arch = "wasm32"))]
     let t0 = std::time::Instant::now();
 
-    let mut ctx = layout::run_layout(graph, config);
-    composition::improve(&mut ctx, config.composition);
-    clearance::marks::reserve(&mut ctx.nodes, ctx.floorplan.as_ref());
+    let mut ctx = place(graph, config);
     #[cfg(not(target_arch = "wasm32"))]
     let t1 = std::time::Instant::now();
 
@@ -138,6 +136,26 @@ pub fn solve_layout(graph: &NetworkGraph, config: &LayoutConfig) -> LayoutScene 
         profile,
         telemetry,
     }
+}
+
+/// Where the dots stand before the ties are routed.
+fn place(graph: &NetworkGraph, config: &LayoutConfig) -> layout::LayoutContext {
+    let mut ctx = layout::run_layout(graph, config);
+    composition::improve(&mut ctx, config.composition);
+    clearance::marks::reserve(&mut ctx.nodes, ctx.floorplan.as_ref());
+    ctx
+}
+
+/// Whether this plan is bound to leave dots covering each other. Routing never moves a docked or
+/// isolated dot, so two of them that overlap after placement still overlap in the finished scene.
+pub fn dots_stuck(graph: &NetworkGraph, config: &LayoutConfig) -> bool {
+    let (pos, radii): (Vec<_>, Vec<_>) = place(graph, config)
+        .nodes
+        .iter()
+        .filter(|n| n.is_pier_docked || n.is_isolated_component)
+        .map(|n| ([n.x, n.y], n.radius))
+        .unzip();
+    layout::count_overlaps(&pos, &radii) > 0
 }
 
 pub(crate) fn compute_scene_bounds(
@@ -382,6 +400,14 @@ pub fn solve_graph_json(graph_json: &str, config_json: &str) -> String {
     });
     let scene = solve_layout(&graph, &config);
     serde_json::to_string(&scene).unwrap_or_else(|_| r#"{"error":"serialize_failed"}"#.to_owned())
+}
+
+/// `dots_stuck` for the app. Anything it cannot read is left for the solve to report.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn dots_stuck_json(graph_json: &str, config_json: &str) -> bool {
+    let graph = serde_json::from_str::<NetworkGraph>(graph_json);
+    let config = serde_json::from_str::<LayoutConfig>(config_json);
+    matches!((graph, config), (Ok(g), Ok(c)) if dots_stuck(&g, &c))
 }
 
 #[cfg(test)]

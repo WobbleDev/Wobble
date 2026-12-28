@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use wobble_map_engine::model::{
     Assessment, AttributeDef, LayoutConfig, LayoutScene, NetworkGraph, PersonNode, TieEdge,
 };
-use wobble_map_engine::solve_graph_json;
+use wobble_map_engine::{dots_stuck, solve_graph_json, solve_layout};
 
 /// `groups` departments of two roles each. Six Workers in seven are tied to the one before them or,
 /// now and then, to someone further back, often in another department.
@@ -157,5 +157,20 @@ fn five_thousand_grouped_workers_give_a_map() {
         assert_eq!(scene.telemetry.node_overlaps, 0, "grouped by {grouping:?}");
         assert_eq!(scene.telemetry.members_outside_hull, 0);
         assert_eq!(scene.telemetry.foreign_in_hull, 0);
+    }
+}
+
+/// The app skips a plan's first solve when `dots_stuck` says so, so it must never be wrong.
+#[test]
+fn stuck_dots_are_still_covered_in_the_finished_map() {
+    let graph = graph(1_000, 12, 3);
+    for composition in 0..3 {
+        let config = LayoutConfig {
+            grouping_keys: vec!["department".to_owned(), "role".to_owned()],
+            composition,
+            ..LayoutConfig::default()
+        };
+        assert!(dots_stuck(&graph, &config));
+        assert!(overlapping_pairs(&solve_layout(&graph, &config)) > 0);
     }
 }
