@@ -65,8 +65,13 @@ fn graph(workers: usize, groups: usize, crowded_share: usize) -> NetworkGraph {
 
 /// Solves through the same JSON entry point the app calls.
 fn solve(graph: &NetworkGraph, grouping: &[&str]) -> LayoutScene {
+    solve_as(graph, grouping, false)
+}
+
+fn solve_as(graph: &NetworkGraph, grouping: &[&str], separate_dots: bool) -> LayoutScene {
     let config = LayoutConfig {
         grouping_keys: grouping.iter().map(|&key| key.to_owned()).collect(),
+        separate_dots,
         ..LayoutConfig::default()
     };
     let json = solve_graph_json(
@@ -142,10 +147,15 @@ fn crowded_groups_have_no_overlapping_dots() {
 }
 
 #[test]
-#[ignore = "fails today: dots overlap, so the app shows no map (#731)"]
 fn five_thousand_grouped_workers_give_a_map() {
     let graph = graph(5_000, 12, 3);
-    let scene = solve(&graph, &["department"]);
-    assert_every_worker_placed(&graph, &scene);
-    assert_eq!(overlapping_pairs(&scene), 0);
+    for grouping in &MODES[1..] {
+        // The app asks for this once every plan has failed.
+        let scene = solve_as(&graph, grouping, true);
+        assert_every_worker_placed(&graph, &scene);
+        assert_eq!(overlapping_pairs(&scene), 0, "grouped by {grouping:?}");
+        assert_eq!(scene.telemetry.node_overlaps, 0, "grouped by {grouping:?}");
+        assert_eq!(scene.telemetry.members_outside_hull, 0);
+        assert_eq!(scene.telemetry.foreign_in_hull, 0);
+    }
 }

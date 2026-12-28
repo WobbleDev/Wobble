@@ -94,6 +94,10 @@ pub struct LayoutConfig {
     pub bridge_gravity: f32,
     pub lane_spacing: f32,
     pub seed: u64,
+    /// Move dots that still cover each other to free places. The app asks for this only when
+    /// every plan failed, so that a map which already works keeps its shape.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub separate_dots: bool,
 }
 
 impl Default for LayoutConfig {
@@ -105,6 +109,7 @@ impl Default for LayoutConfig {
             bridge_gravity: 0.9,
             lane_spacing: 7.2,
             seed: 42,
+            separate_dots: false,
         }
     }
 }
