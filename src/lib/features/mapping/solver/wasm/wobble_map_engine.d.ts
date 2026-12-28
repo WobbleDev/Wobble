@@ -1,12 +1,18 @@
 /* tslint:disable */
 /* eslint-disable */
 
+/**
+ * `dots_stuck` for the app. Anything it cannot read is left for the solve to report.
+ */
+export function dots_stuck_json(graph_json: string, config_json: string): boolean;
+
 export function solve_graph_json(graph_json: string, config_json: string): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly dots_stuck_json: (a: number, b: number, c: number, d: number) => number;
     readonly solve_graph_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

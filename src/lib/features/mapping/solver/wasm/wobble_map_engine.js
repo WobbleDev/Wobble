@@ -1,6 +1,28 @@
 /* @ts-self-types="./wobble_map_engine.d.ts" */
 
 /**
+ * `dots_stuck` for the app. Anything it cannot read is left for the solve to report.
+ * @param {string} graph_json
+ * @param {string} config_json
+ * @returns {boolean}
+ */
+export function dots_stuck_json(graph_json, config_json) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(graph_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(config_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.dots_stuck_json(ptr0, len0, ptr1, len1);
+    return ret !== 0;
+}
+
+/**
  * @param {string} graph_json
  * @param {string} config_json
  * @returns {string}
