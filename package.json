@@ -32,7 +32,7 @@
 		"test:e2e:merge": "scripts/e2e-all.sh regular mapping ui",
 		"test:e2e:smoke": "WOBBLE_E2E_GREP=@smoke scripts/e2e-all.sh regular ui",
 		"test:e2e:flaky": "WOBBLE_E2E_FLAKY=1 scripts/e2e-all.sh regular mapping",
-		"test:e2e:webkit": "WOBBLE_E2E_WEBKIT=1 WOBBLE_E2E_SUITE=regular playwright test --project=webkit",
+		"test:e2e:webkit": "s=0; for suite in regular ui; do WOBBLE_E2E_WEBKIT=1 WOBBLE_E2E_SUITE=$suite playwright test --project=webkit || s=1; done; exit $s",
 		"test:e2e:isolated": "scripts/e2e-all.sh isolated",
 		"test:e2e:ui": "WOBBLE_E2E_SUITE=ui playwright test",
 		"test:e2e:regular": "WOBBLE_E2E_SUITE=regular playwright test",

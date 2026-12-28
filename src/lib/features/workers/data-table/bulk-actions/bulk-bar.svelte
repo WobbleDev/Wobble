@@ -64,7 +64,7 @@
 		barRef?: HTMLDivElement | null;
 		/** A delete is starting: the table records the row so focus can land on its replacement. */
 		onBeforeDelete?: (workerId: string) => void;
-		/** A delete landed: the table puts focus back in the grid instead of on `<body>`. */
+		/** A delete landed and its dialog closed: the table takes focus back from `<body>`. */
 		onAfterDelete?: () => void;
 		/** The bar is emptying itself (Clear): the table puts focus back in the grid. */
 		onFocusReturn?: () => void;
@@ -265,7 +265,11 @@
 		);
 	}
 
+	/** The deletion landed, so the closing dialog hands focus to the table. */
+	let deleted = false;
+
 	function openDelete() {
+		deleted = false;
 		actionState.clearError();
 		deleteCount = selected.length;
 		deleteOutside = selection.outsideFilterCount;
@@ -280,13 +284,18 @@
 		if (first) onBeforeDelete?.(first);
 		// The dialog stays open while the batch is in flight, then hands the outcome back to
 		// the bar, which surfaces it either way.
-		const removed = await commit(copy.deleteFailed(deleteCount), () =>
-			actions.deleteWorkers(targets)
-		).finally(() => {
+		try {
+			deleted = await commit(copy.deleteFailed(deleteCount), () => actions.deleteWorkers(targets));
+		} finally {
 			deleteOpen = false;
-		});
-		// The bar may have emptied with the batch: put focus back in the grid rather than on body.
-		if (removed) onAfterDelete?.();
+		}
+	}
+
+	/** The bar may have emptied with the batch: focus goes to the grid rather than to `<body>`. */
+	function focusAfterDelete(event: Event) {
+		if (!deleted) return;
+		event.preventDefault();
+		onAfterDelete?.();
 	}
 </script>
 
@@ -681,6 +690,7 @@
 	subject={copy.count(deleteCount)}
 	pending={actionState.pending}
 	onConfirm={confirmDelete}
+	onCloseAutoFocus={focusAfterDelete}
 >
 	{#if deleteOutside > 0}
 		{m.workers_delete_outside({ count: deleteOutside })}

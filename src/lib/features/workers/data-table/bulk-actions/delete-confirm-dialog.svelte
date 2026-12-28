@@ -14,16 +14,26 @@
 		subject: string;
 		pending: boolean;
 		onConfirm: () => void;
+		/** The dialog has left the page. Prevent the event to choose where focus goes. */
+		onCloseAutoFocus?: (event: Event) => void;
 		/** Shown in the dialog when the caller keeps failures here rather than elsewhere. */
 		errorMessage?: string | null;
 		children: Snippet;
 	};
 
-	let { open = $bindable(), subject, pending, onConfirm, errorMessage, children }: Props = $props();
+	let {
+		open = $bindable(),
+		subject,
+		pending,
+		onConfirm,
+		onCloseAutoFocus,
+		errorMessage,
+		children
+	}: Props = $props();
 </script>
 
 <AlertDialog.Root bind:open>
-	<AlertDialog.Content>
+	<AlertDialog.Content {onCloseAutoFocus}>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{m.workers_delete_title({ subject })}</AlertDialog.Title>
 			<AlertDialog.Description>{@render children()}</AlertDialog.Description>
