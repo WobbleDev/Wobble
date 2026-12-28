@@ -428,3 +428,57 @@ fn an_attribute_save_that_changes_nothing_sends_nothing() {
     assert_eq!(shown(&f.a), before);
     assert_eq!(f.a.drain().len(), 0);
 }
+
+/// Two devices whose Sync document has a gap in the order, which the stored Attributes do not:
+/// each removed another Attribute before hearing of what the other did.
+fn after_two_removals() -> (Peer, Peer) {
+    let (a, b) = pair_after(|a| {
+        let all = ["one", "two", "three", "four", "five"];
+        save(a, all.map(|id| definition(id, "category", &[])).into());
+    });
+    for (peer, id) in [(&a, "one"), (&b, "two")] {
+        save(peer, changed(peer, |all| all.retain(|one| one["id"] != id)));
+    }
+    exchange(&a, &b);
+    (a, b)
+}
+
+fn order(peer: &Peer) -> Vec<String> {
+    let id = |one: &Value| one["id"].as_str().unwrap().to_owned();
+    attributes(peer).iter().map(id).collect()
+}
+
+#[test]
+fn a_new_order_after_each_device_removed_an_attribute_is_the_same_on_both() {
+    let (a, b) = after_two_removals();
+    let extra = definition("extra", "category", &[]);
+    save(&a, changed(&a, |all| all.insert(1, extra)));
+    exchange(&a, &b);
+    for peer in [&a, &b] {
+        assert_eq!(order(peer), ["three", "extra", "four", "five"]);
+    }
+
+    let (a, b) = after_two_removals();
+    save(&a, changed(&a, |all| all.swap(1, 2)));
+    exchange(&a, &b);
+    for peer in [&a, &b] {
+        assert_eq!(order(peer), ["three", "five", "four"]);
+    }
+}
+
+#[test]
+fn a_rename_leaves_the_order_another_device_chose_meanwhile() {
+    let (a, b) = after_two_removals();
+    // More edits than B makes, so that whatever the rename says about the order would win.
+    for name in ["Ada Example", "Bea Example", "Cam Example"] {
+        a.add_worker(name);
+    }
+    save(&a, changed(&a, |all| all[0]["name"] = json!("Renamed")));
+    save(&b, changed(&b, |all| all.swap(1, 2)));
+    exchange(&a, &b);
+
+    for peer in [&a, &b] {
+        assert_eq!(order(peer), ["three", "five", "four"]);
+        assert_eq!(attributes(peer)[0]["name"], "Renamed");
+    }
+}
