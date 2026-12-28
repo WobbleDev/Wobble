@@ -29,7 +29,7 @@
 	import { mergeProps } from 'bits-ui';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import { cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils.ts';
-	import { useSidebar } from './context.svelte.js';
+	import { useSidebar } from './context.svelte.ts';
 	import type { ComponentProps, Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 

@@ -3,7 +3,7 @@
    ---------------------------------------------------------------------
    Dropdown and select menus are drawn like the rest of the app: a hairline
    frame, full-width rows split by rules, a mono caption. These unlayered
-   rules take precedence over the utilities on the vendored primitives.
+   rules take precedence over the utilities on the local primitives.
    Selection is a tint, a weight and a mark. Nothing else changes: no bar.
    ===================================================================== */
 [data-overlay-kind='dropdown-menu'],
@@ -43,8 +43,7 @@
 	border-bottom-width: 0;
 }
 /* A separator draws the line under the row before it. */
-[data-slot^='dropdown-menu-']:has(+ [data-slot='dropdown-menu-separator']),
-[data-slot^='select-']:has(+ [data-slot='select-separator']) {
+[data-slot^='dropdown-menu-']:has(+ [data-slot='dropdown-menu-separator']) {
 	border-bottom-width: 0;
 }
 @media (min-width: 64rem) {
@@ -68,11 +67,6 @@
 [data-slot='select-item'],
 [data-slot='dropdown-menu-radio-item'] {
 	padding-inline-end: 2.25rem;
-}
-[data-slot='dropdown-menu-shortcut'] {
-	font-family: var(--font-mono);
-	letter-spacing: normal;
-	padding-inline-start: 1rem;
 }
 
 :is([data-slot^='dropdown-menu-'], [data-slot='select-item']):is(
@@ -139,10 +133,7 @@
 }
 
 /* A caption names what the menu is about, in the label voice. */
-[data-slot='dropdown-menu-label'],
-[data-slot='dropdown-menu-group-heading'],
-[data-slot='select-label'],
-[data-slot='select-group-heading'] {
+[data-slot='dropdown-menu-label'] {
 	padding: 0.5rem 0.75rem;
 	border-bottom: 1px solid var(--rule);
 	color: var(--ink-3);
@@ -153,8 +144,7 @@
 }
 
 /* A separator is the same hairline a row draws, with no margin around it. */
-[data-slot='dropdown-menu-separator'],
-[data-slot='select-separator'] {
+[data-slot='dropdown-menu-separator'] {
 	margin: 0;
 	height: 1px;
 	background-color: var(--rule);

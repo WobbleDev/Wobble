@@ -5,7 +5,7 @@
 	import { dialogOrigin } from '../dialog-origin.ts';
 	import { onCloseFocusLanding } from '#lib/shared/focus-landing.ts';
 	import { cn, type WithoutChildrenOrChild } from '#lib/utils.ts';
-	import * as Dialog from './index.js';
+	import DialogOverlay from './dialog-overlay.svelte';
 	import DialogPortal from './dialog-portal.svelte';
 	import type { Snippet } from 'svelte';
 	import type { ComponentProps } from 'svelte';
@@ -26,7 +26,7 @@
 </script>
 
 <DialogPortal {...portalProps}>
-	<Dialog.Overlay />
+	<DialogOverlay />
 	<DialogPrimitive.Content
 		bind:ref
 		{@attach dialogOrigin}

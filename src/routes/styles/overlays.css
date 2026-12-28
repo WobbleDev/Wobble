@@ -93,7 +93,7 @@
 		overflow-y: visible;
 	}
 }
-:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer'], [data-slot='sheet-footer']) {
+:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
 	position: sticky;
 	bottom: 0;
 	z-index: 1;
@@ -104,8 +104,7 @@
 		0 -0.5rem var(--panel);
 }
 :is([data-overlay-kind='dialog'].p-0, [data-overlay-kind='alert-dialog'].p-0)
-	:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']),
-[data-slot='sheet-footer'] {
+	:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
 	padding-bottom: max(var(--overlay-inset), env(safe-area-inset-bottom, 0px));
 }
 
