@@ -19,6 +19,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { getUnsavedChanges } from '#lib/shared/app/unsaved-changes.svelte.ts';
 	import { worksiteSyncKey, type WorksiteSync } from '#lib/shared/app/worksite-sync.svelte.ts';
+	import { createRailHandoff } from './rail-handoff.svelte.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { createNavigationMarker } from '#lib/shell/navigation-marker.svelte.ts';
 	import { scrollToSection } from '#lib/shared/sync/scroll-to-section.ts';
@@ -44,6 +45,14 @@
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const joinHost = getContext<JoinDialogHost>(joinDialogHostKey);
 	const rail = Sidebar.useSidebar();
+	const handoff = createRailHandoff(() => ({
+		isMobile: rail.isMobile,
+		openMobile: rail.openMobile,
+		closeDrawer: () => rail.setOpenMobile(false),
+		reducedMotion: reducedMotion()
+	}));
+	$effect.pre(() => handoff.sync());
+	$effect(() => () => handoff.dispose());
 	let isPending = $state(false);
 	let errorMessage = $state('');
 	let switcherButton = $state<HTMLButtonElement | null>(null);
@@ -224,6 +233,7 @@
 <!-- Desktop rail insets live in rail-card.css (--shell-rail-inset-*); the page adds
      --shell-title-lead for panel shadows. The mobile drawer sits flush against the window. -->
 <Sidebar.Root
+	railReveal={handoff.railReveal}
 	data-tauri-drag-region
 	variant="floating"
 	class="lg:py-(--shell-rail-inset-block) lg:pr-(--shell-rail-inset-end) lg:pl-(--shell-rail-inset-start)"
@@ -244,7 +254,7 @@
 								bind:ref={switcherButton}
 								data-worksite-trigger
 								variant="outline"
-								class="min-h-tap w-full justify-between border-rule bg-panel text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
+								class="min-h-tap w-full justify-between bg-panel text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground lg:min-h-9"
 								aria-label={worksite
 									? m.nav_active_worksite({ name: worksite.name })
 									: m.nav_select_worksite()}

@@ -140,6 +140,23 @@ export default defineConfig(
 		}
 	},
 	{
+		files: ['src/lib/components/ui/**/*.{ts,svelte}'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						relativeImportsNameTheirExtension,
+						{
+							regex: '^(#lib/|(?:\\.\\./)+)shell/',
+							message: 'Pass shell behavior into controls through props.'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
 		// One-way layer boundaries: shared -> features -> shell; client -> shared/generated only.
 		// Generated wire types and shared motion tokens are allowed until relocated out of shell/.
 		files: ['src/lib/shared/**/*.{ts,svelte}'],
