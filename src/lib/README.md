@@ -14,3 +14,10 @@ owns the interactive state variants they consume. `utils.ts` and `hooks/` sit he
 
 `domain-vocabulary.ts` stays at this root on purpose. It is the shared Worker vocabulary,
 and the Rust core must agree with it, which `contract/vocabulary.json` checks for the Assessment values.
+
+### Button sizing
+
+Use `variant` for appearance and `size` for base geometry. Optional `tapTarget` adds the
+touch minimum and a responsive minimum. At `md`, `regular` uses 9, `compact` uses 8 and
+`control` uses `--control-h`. `wideCompact` waits until `lg` to use 8. Omit the prop for
+custom sizing. Caller classes win. Links keep their native `target` attribute.
