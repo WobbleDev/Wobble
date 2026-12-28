@@ -4,7 +4,7 @@
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
 	export const buttonVariants = tv({
-		base: "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive rounded-control border border-transparent bg-clip-padding text-sm font-normal focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring aria-invalid:ring-3 data-[pressed]:not-aria-[haspopup]:[transform:translateY(1px)] [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-(--motion-immediate) ease-(--ease-out) outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+		base: "focus-visible:border-focus focus-visible:ring-focus aria-invalid:ring-state-error/20 dark:aria-invalid:ring-state-error/40 aria-invalid:border-state-error rounded-control border border-transparent bg-clip-padding text-sm font-normal focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-focus aria-invalid:ring-3 data-[pressed]:not-aria-[haspopup]:[transform:translateY(1px)] [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-(--motion-immediate) ease-(--ease-out) outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
 		variants: {
 			tapTarget: {
 				regular: 'min-h-tap md:min-h-9',
@@ -13,13 +13,13 @@
 				wideCompact: 'min-h-tap lg:min-h-8'
 			},
 			variant: {
-				default: 'bg-primary text-primary-foreground hover:bg-action-hover',
+				default: 'bg-action text-on-action hover:bg-action-hover',
 				outline: 'border-rule-strong bg-panel hover:bg-hover aria-expanded:bg-hover',
 				secondary: 'bg-inset text-ink hover:bg-hover aria-expanded:bg-hover',
 				ghost: 'hover:bg-hover hover:text-ink aria-expanded:bg-hover aria-expanded:text-ink',
 				destructive:
-					'bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive focus-visible:border-destructive/40',
-				link: 'text-primary underline-offset-4 hover:underline'
+					'bg-state-error/10 hover:bg-state-error/20 focus-visible:ring-state-error/20 dark:focus-visible:ring-state-error/40 text-state-error focus-visible:border-state-error/40',
+				link: 'text-action underline-offset-4 hover:underline'
 			},
 			size: {
 				default:

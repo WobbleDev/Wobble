@@ -24,6 +24,7 @@
 	--color-ink-3: var(--ink-3);
 	--color-ink-inverse: var(--ink-inverse);
 	--color-rule: var(--rule);
+	--color-focus: var(--focus);
 	--color-rule-strong: var(--rule-strong);
 	--color-action: var(--action);
 	--color-action-hover: var(--action-hover);
