@@ -81,6 +81,13 @@ export function workersTableStyleFor(
 	return `width: ${workersTableWidth(ids, contentRem, minRem)}; --workers-table-slack: ${slack}; --workers-table-grow-rem: ${growRem || NO_GROW_SHARE_REM}; --workers-table-t: ${frameFit};`;
 }
 
+export function tableFrameWidth(viewport: {
+	readonly clientWidth: number;
+	querySelector(selector: string): { readonly clientWidth: number } | null;
+}): number {
+	return viewport.querySelector('[data-table-viewport]')?.clientWidth ?? viewport.clientWidth;
+}
+
 /** Call during component init: it registers effects. */
 export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 	/**
@@ -117,8 +124,7 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 		const { minPx, prefPx } = columnWidthsPx(host.columns(), namePx, rootFont);
 		// The table container keeps the full frame width when the record card
 		// covers part of it. Fit against that width, scroll against the visible part.
-		const frameWidth =
-			viewport.querySelector('[data-slot="table-container"]')?.clientWidth ?? viewport.clientWidth;
+		const frameWidth = tableFrameWidth(viewport);
 		const next = shrinkFactor(frameWidth, minPx, prefPx);
 		if (next !== frameFit) frameFit = next;
 		const nextSlack = Math.max(0, frameWidth - prefPx);

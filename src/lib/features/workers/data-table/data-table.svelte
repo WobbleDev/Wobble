@@ -598,7 +598,7 @@
 					onfocus={onViewportFocus}
 					style="--workers-table-name-w: {nameRem}rem;"
 					class={cn(
-						'min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-none **:data-[slot=table-container]:overflow-visible! [&[data-overflow=true]_[data-pin=name]]:shadow-[inset_-1px_0_0_var(--rule)]',
+						'min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-none **:data-table-viewport:overflow-visible! [&[data-overflow=true]_[data-pin=name]]:shadow-[inset_-1px_0_0_var(--rule)]',
 						mobileViewport.current && rows.length === 0 && !newWorker.open && 'max-lg:flex-none'
 					)}
 				>
@@ -768,7 +768,7 @@
 		margin-inline-end: var(--workers-card-space);
 	}
 
-	.grid-frame :global([data-slot='table-container']) {
+	.grid-frame :global([data-table-viewport]) {
 		width: calc(100% + var(--workers-card-space));
 	}
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { columnWidthsPx, namePxFrom, workersTableStyleFor } from './column-fit.svelte.ts';
+import {
+	tableFrameWidth,
+	columnWidthsPx,
+	namePxFrom,
+	workersTableStyleFor
+} from './column-fit.svelte.ts';
 
 describe('columnWidthsPx', () => {
 	it('sums rem widths and counts Name by its own pixel width', () => {
@@ -50,4 +55,14 @@ describe('workersTableStyleFor', () => {
 		expect(workersTableStyleFor(columns, 1)).toContain('--workers-table-slack: 0px;');
 		expect(workersTableStyleFor(columns, 1, 32.5)).toContain('--workers-table-slack: 32.5px;');
 	});
+});
+
+it('fits the full table while the record panel covers part of the scrollport', () => {
+	const viewport = {
+		clientWidth: 600,
+		querySelector: (selector: string) =>
+			selector === '[data-table-viewport]' ? { clientWidth: 960 } : null
+	};
+	expect(tableFrameWidth(viewport)).toBe(960);
+	expect(tableFrameWidth({ ...viewport, querySelector: () => null })).toBe(600);
 });

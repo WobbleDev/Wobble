@@ -87,13 +87,13 @@
 	tabindex="-1"
 	data-testid="mapping-table"
 	data-scroll-region
-	class="sr-only [&_[data-slot=table-container]]:overflow-visible"
+	class="sr-only [&_[data-table-viewport]]:overflow-visible"
 >
 	{#if rows.length === 0}
 		<p class="p-4 text-center text-sm text-ink-3">{m.mapping_no_workers_filters()}</p>
 	{:else}
 		<Table.Root>
-			<Table.Caption class="sr-only [&_[data-slot=table-container]]:overflow-visible"
+			<Table.Caption class="sr-only [&_[data-table-viewport]]:overflow-visible"
 				>{m.mapping_table_caption()}</Table.Caption
 			>
 			<Table.Header class="sticky top-0 z-10 bg-panel">

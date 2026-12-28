@@ -10,7 +10,8 @@
 	}: WithElementRef<HTMLTableAttributes> = $props();
 </script>
 
-<div data-slot="table-container" class="relative w-full overflow-x-auto">
+<!-- Consumers measure and style the scroll wrapper through data-table-viewport. -->
+<div data-slot="table-container" data-table-viewport class="relative w-full overflow-x-auto">
 	<table
 		bind:this={ref}
 		data-slot="table"
