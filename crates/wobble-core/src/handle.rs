@@ -24,14 +24,22 @@ pub(crate) enum AppState {
     /// Explicit compatibility constructor for ephemeral tests and intentional legacy
     /// fixtures. Native/shim startup use `locked` once 03–05 activate together.
     Legacy(Result<Db, Error>),
-    Encrypted(crate::open_database::OpenDatabase),
+    Encrypted {
+        opened: crate::open_database::OpenDatabase,
+        locked: bool,
+    },
 }
 
 impl AppState {
     /// Whether a passphrase opened this app. Its database can still be closed, after an operation
     /// that failed part-way.
     pub(crate) fn is_unlocked(&self) -> bool {
-        matches!(self, AppState::Encrypted(_))
+        matches!(self, AppState::Encrypted { .. })
+    }
+
+    /// Whether the open app is covered by the app lock.
+    pub(crate) fn is_app_locked(&self) -> bool {
+        matches!(self, AppState::Encrypted { locked: true, .. })
     }
 
     /// The open database with its passphrase, or why there is none.
@@ -49,7 +57,7 @@ impl AppState {
                 error.code().unwrap_or("unexpected"),
                 &error.to_string(),
             )),
-            AppState::Encrypted(opened) => Ok((opened.db()?, Some(opened.secret()))),
+            AppState::Encrypted { opened, .. } => Ok((opened.db()?, Some(opened.secret()))),
         }
     }
 }
@@ -98,6 +106,13 @@ pub(crate) struct Unlock {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub(crate) struct UnlockApp {
+    passphrase: SecretText,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub(crate) struct ChangePassphrase {
     current: SecretText,
     next: SecretText,
@@ -136,22 +151,25 @@ fn to_new_secret(value: &str, confirm: &str) -> crate::Result<crate::key::Secret
 
 fn status_output(
     state: &AppState,
+    path: &str,
     conversion: Option<crate::key::ConversionReceipt>,
 ) -> crate::key::BootStatus {
-    match App::status(state) {
+    match App::status(state, path) {
         crate::key::BootState::Open => crate::key::BootStatus::Open {
-            encrypted: matches!(state, AppState::Encrypted(_)),
+            encrypted: matches!(state, AppState::Encrypted { .. }),
             conversion,
         },
         crate::key::BootState::Locked {
             first_run,
             legacy_plaintext,
             marker_pending,
+            app_locked,
             ..
         } => crate::key::BootStatus::Locked {
             first_run,
             legacy_plaintext,
             marker_pending,
+            app_locked,
         },
         crate::key::BootState::Failed {
             reason,
@@ -197,7 +215,9 @@ fn operation_failure(state: &AppState, path: &str, error: &Error) -> actions::Fa
         return actions::Failure::new(code, &message);
     }
     let recovery = match state {
-        AppState::Encrypted(open) => open.retained_recovery().map(std::path::Path::to_owned),
+        AppState::Encrypted { opened, .. } => {
+            opened.retained_recovery().map(std::path::Path::to_owned)
+        }
         _ => crate::key::read_marker(std::path::Path::new(path))
             .ok()
             .flatten()
@@ -225,7 +245,62 @@ pub(crate) fn boot_status(
     ctx: &mut actions::AppCtx,
     _: (),
 ) -> actions::Answer<crate::key::BootStatus> {
-    Ok(status_output(ctx.state, None))
+    Ok(status_output(ctx.state, ctx.path, None))
+}
+
+pub(crate) fn lock(
+    ctx: &mut actions::AppCtx,
+    _: (),
+) -> actions::Answer<crate::key::BootStatus> {
+    match ctx.state {
+        AppState::Encrypted { opened, locked } => {
+            if let Err(error) = opened.db() {
+                return Err(operation_failure(ctx.state, ctx.path, &error));
+            }
+            *locked = true;
+            Ok(status_output(ctx.state, ctx.path, None))
+        }
+        AppState::Unavailable(crate::key::BootState::Locked { .. }) => Err(actions::Failure::new(
+            crate::key::BOOT_LOCKED_CODE,
+            crate::key::LOCKED_MESSAGE,
+        )),
+        AppState::Unavailable(_) => Err(actions::Failure::new(
+            "database_recovery_required",
+            "Database recovery is required.",
+        )),
+        AppState::Legacy(_) => Err(actions::Failure::new(
+            "boot_state_conflict",
+            "Wobble cannot lock without an encrypted database.",
+        )),
+    }
+}
+
+pub(crate) fn unlock_app(
+    ctx: &mut actions::AppCtx,
+    input: UnlockApp,
+) -> actions::Answer<crate::key::BootStatus> {
+    if !ctx.state.is_app_locked() {
+        return Err(actions::Failure::new(
+            "boot_state_conflict",
+            "Wobble is not locked.",
+        ));
+    }
+    let candidate = to_secret(&input.passphrase)
+        .map_err(|error| operation_failure(ctx.state, ctx.path, &error))?;
+    let AppState::Encrypted { opened, locked } = ctx.state else {
+        return Err(actions::Failure::new(
+            "boot_state_conflict",
+            "Wobble is not locked.",
+        ));
+    };
+    if !opened.secret().matches(&candidate) {
+        return Err(actions::Failure::new(
+            crate::key::WRONG_KEY_CODE,
+            "That passphrase did not unlock Wobble.",
+        ));
+    }
+    *locked = false;
+    Ok(status_output(ctx.state, ctx.path, None))
 }
 
 pub(crate) fn create_data(
@@ -233,7 +308,7 @@ pub(crate) fn create_data(
     input: CreateData,
 ) -> actions::Answer<crate::key::BootStatus> {
     let result = (|| -> crate::Result<crate::key::BootStatus> {
-        let status = App::status(ctx.state);
+        let status = App::status(ctx.state, ctx.path);
         if !matches!(
             status,
             crate::key::BootState::Locked {
@@ -250,8 +325,11 @@ pub(crate) fn create_data(
             std::path::Path::new(ctx.path),
             to_new_secret(&input.passphrase, &input.confirm)?,
         )?;
-        *ctx.state = AppState::Encrypted(opened);
-        Ok(status_output(ctx.state, None))
+        *ctx.state = AppState::Encrypted {
+            opened,
+            locked: false,
+        };
+        Ok(status_output(ctx.state, ctx.path, None))
     })();
     result.map_err(|error| {
         update_unavailable_on_boot_error(ctx.state, ctx.path, &error);
@@ -264,7 +342,7 @@ pub(crate) fn unlock(
     input: Unlock,
 ) -> actions::Answer<crate::key::BootStatus> {
     let result = (|| -> crate::Result<crate::key::BootStatus> {
-        let status = App::status(ctx.state);
+        let status = App::status(ctx.state, ctx.path);
         if matches!(status, crate::key::BootState::Open) {
             return Err(Error::coded(
                 "boot_state_conflict",
@@ -304,8 +382,11 @@ pub(crate) fn unlock(
         } else {
             None
         };
-        *ctx.state = AppState::Encrypted(opened);
-        Ok(status_output(ctx.state, receipt))
+        *ctx.state = AppState::Encrypted {
+            opened,
+            locked: false,
+        };
+        Ok(status_output(ctx.state, ctx.path, receipt))
     })();
     result.map_err(|error| {
         update_unavailable_on_boot_error(ctx.state, ctx.path, &error);
@@ -317,7 +398,7 @@ pub(crate) fn change_passphrase(
     ctx: &mut actions::AppCtx,
     input: ChangePassphrase,
 ) -> actions::Answer<SafetyCopyReceipt> {
-    let AppState::Encrypted(opened) = ctx.state else {
+    let AppState::Encrypted { opened, .. } = ctx.state else {
         return Err(actions::Failure::new(
             crate::key::BOOT_LOCKED_CODE,
             crate::key::LOCKED_MESSAGE,
@@ -339,7 +420,7 @@ pub(crate) fn restore(
     ctx: &mut actions::AppCtx,
     input: Restore,
 ) -> actions::Answer<SafetyCopyReceipt> {
-    let AppState::Encrypted(opened) = ctx.state else {
+    let AppState::Encrypted { opened, .. } = ctx.state else {
         return Err(actions::Failure::new(
             crate::key::BOOT_LOCKED_CODE,
             crate::key::LOCKED_MESSAGE,
@@ -422,7 +503,10 @@ impl App {
                     )
                 };
                 let state = match result {
-                    Ok(open) => AppState::Encrypted(open),
+                    Ok(opened) => AppState::Encrypted {
+                        opened,
+                        locked: false,
+                    },
                     Err(_) => AppState::Unavailable(crate::key::describe_boot_state(path)),
                 };
                 Self {
@@ -433,7 +517,7 @@ impl App {
             }
         }
     }
-    fn status(state: &AppState) -> crate::key::BootState {
+    fn status(state: &AppState, path: &str) -> crate::key::BootState {
         match state {
             AppState::Unavailable(status) => status.clone(),
             AppState::Legacy(Ok(_)) => crate::key::BootState::Open,
@@ -441,20 +525,36 @@ impl App {
                 reason: error.to_string(),
                 recovery_path: None,
             },
-            AppState::Encrypted(open) if open.db().is_ok() => crate::key::BootState::Open,
-            AppState::Encrypted(_) => crate::key::BootState::Failed {
+            AppState::Encrypted { opened, locked } if opened.db().is_ok() => {
+                if *locked {
+                    crate::key::BootState::Locked {
+                        path: path.to_owned(),
+                        first_run: false,
+                        legacy_plaintext: false,
+                        marker_pending: false,
+                        app_locked: true,
+                    }
+                } else {
+                    crate::key::BootState::Open
+                }
+            }
+            AppState::Encrypted { .. } => crate::key::BootState::Failed {
                 reason: "Database recovery is required.".to_owned(),
                 recovery_path: None,
             },
         }
     }
     pub fn boot_state(&self) -> crate::key::BootState {
-        Self::status(&self.state.borrow())
+        Self::status(&self.state.borrow(), &self.path)
+    }
+    /// Whether the open app is currently locked behind the passphrase cover.
+    pub fn is_app_locked(&self) -> bool {
+        self.state.borrow().is_app_locked()
     }
     /// Run synchronous sync work on the unlocked SQLCipher connection, never a legacy DB.
     pub fn with_sync_db<T>(&self, work: impl FnOnce(&Db) -> crate::Result<T>) -> crate::Result<T> {
         match &*self.state.borrow() {
-            AppState::Encrypted(open) => work(open.db()?),
+            AppState::Encrypted { opened, .. } => work(opened.db()?),
             _ => Err(Error::coded(
                 "sync_locked",
                 "Unlock the database before syncing.",
@@ -469,8 +569,8 @@ impl App {
     /// Native window restoration can consult preferences only after authentication.
     pub fn unlocked_window_preference(&self) -> crate::Result<Option<bool>> {
         match &*self.state.borrow() {
-            AppState::Encrypted(open) => Ok(Some(
-                crate::app_settings::get_app_settings(open.db()?.conn())?.remember_window,
+            AppState::Encrypted { opened, .. } => Ok(Some(
+                crate::app_settings::get_app_settings(opened.db()?.conn())?.remember_window,
             )),
             _ => Ok(None),
         }

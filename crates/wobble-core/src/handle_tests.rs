@@ -133,7 +133,7 @@ fn relaunch_locks_all_data_until_exact_passphrase_and_never_echoes_secret() {
         );
         assert!(is_done(&created), "{created}");
         let state = app.state.borrow();
-        if let AppState::Encrypted(open) = &*state {
+        if let AppState::Encrypted { opened: open, .. } = &*state {
             open.db()
                 .unwrap()
                 .conn()
@@ -899,7 +899,7 @@ fn an_unlocked_app_whose_data_is_closed_refuses_restore_and_can_still_change_the
     let ids = CounterId::new();
     let key = crate::key::Secret::from_passphrase("installation").unwrap();
     let app = App::open_keyed(&path, Some(&key));
-    if let AppState::Encrypted(open) = &mut *app.state.borrow_mut() {
+    if let AppState::Encrypted { opened: open, .. } = &mut *app.state.borrow_mut() {
         open.close_for_test();
     }
     let status = call_app(&app, "bootStatus", Value::Null, &ids);

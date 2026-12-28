@@ -114,6 +114,8 @@
 	"boot_language": "Idioma",
 	"boot_create_title": "Crear una frase de contraseña",
 	"boot_unlock_title": "Desbloquear Wobble",
+	"app_lock_quit_unsaved": "Desbloquea Wobble antes de salir para guardar o descartar los cambios sin guardar.",
+	"app_lock_close_unsaved": "Desbloquea Wobble antes de cerrar para guardar o descartar los cambios sin guardar.",
 	"boot_convert_title": "Cifrar los datos existentes",
 	"boot_passphrase": "Frase de contraseña",
 	"boot_confirm": "Confirmar frase de contraseña",

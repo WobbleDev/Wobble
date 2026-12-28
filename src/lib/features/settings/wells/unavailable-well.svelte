@@ -3,10 +3,7 @@
 	import SettingsWell from '../settings-well.svelte';
 
 	/* Features that do not exist yet: names only, so nothing here promises or holds state. */
-	const items = $derived([
-		{ id: 'upd', label: m.settings_updates_title() },
-		{ id: 'prv-lock', label: m.settings_lock_title() }
-	]);
+	const items = $derived([{ id: 'upd', label: m.settings_updates_title() }]);
 
 	let { open = $bindable(false) }: { open?: boolean } = $props();
 </script>

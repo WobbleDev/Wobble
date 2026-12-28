@@ -3,5 +3,11 @@ import type { ConversionReceipt } from './ConversionReceipt';
 
 export type BootStatus =
 	| { state: 'open'; encrypted: true; conversion?: ConversionReceipt }
-	| { state: 'locked'; firstRun: boolean; legacyPlaintext: boolean; markerPending: boolean }
+	| {
+			state: 'locked';
+			firstRun: boolean;
+			legacyPlaintext: boolean;
+			markerPending: boolean;
+			appLocked?: boolean;
+	  }
 	| { state: 'failed'; reason: string; recoveryPath: string | null };

@@ -1346,9 +1346,9 @@ test('@product-gap-14 disables unfinished operations and leaves live settings wo
 	expect(sectionIds.slice(0, 3)).toEqual(['data', 'backups', 'privacy']);
 	expect(sectionIds.slice(-2)).toEqual(['unavailable', 'reset']);
 	await expect(page.locator('#unavailable details')).not.toHaveAttribute('open', '');
-	await expect(page.locator('#unavailable details summary')).toHaveText('2 planned features');
+	await expect(page.locator('#unavailable details summary')).toHaveText('1 planned feature');
 	await expect(page.locator('#unavailable button, #unavailable input')).toHaveCount(0);
-	for (const row of ['upd', 'prv-lock']) {
+	for (const row of ['upd']) {
 		await expect(settingsRow(page, row)).toHaveAttribute('data-unavailable', 'true');
 	}
 	for (const name of ['Check for updates', 'Automatic locking', 'Open log folder']) {

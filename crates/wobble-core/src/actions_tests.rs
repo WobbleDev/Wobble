@@ -131,6 +131,9 @@ fn no_two_actions_have_the_same_name() {
         fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
             self.0.push(name);
         }
+        fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
         fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
             self.0.push(name);
         }
@@ -162,6 +165,9 @@ fn every_action() -> Vec<(&'static str, bool)> {
         }
         fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
             self.0.push((name, true));
+        }
+        fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push((name, false));
         }
         fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
             self.0.push((name, false));
@@ -367,4 +373,118 @@ fn a_change_that_writes_to_a_recorded_table_fails_and_names_it() {
         "{reply:?}"
     );
     assert_eq!(languages(&db, &ids), before);
+}
+
+#[test]
+fn app_lock_refuses_every_unlisted_action_and_unlocks_only_with_exact_passphrase() {
+    struct Names(Vec<&'static str>);
+    impl Actions for Names {
+        fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+            self.0.push(name);
+        }
+        fn read<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push(name);
+        }
+        fn save<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push(name);
+        }
+        fn change<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push(name);
+        }
+        fn replace<I: Input, O: Output>(&mut self, name: &'static str, _: Run<I, O>) {
+            self.0.push(name);
+        }
+    }
+
+    let path = crate::test_support::temp_db_path("app-lock-allowlist");
+    let _ = std::fs::remove_file(&path);
+    let ids = CounterId::new();
+    let passphrase = "  exact synthetic passphrase  ";
+    let key = Secret::from_passphrase(passphrase).unwrap();
+
+    // Nothing to lock before the database is open.
+    let unopened = handle::App::locked(&path);
+    let before_open = unopened.call(named("lock", Value::Null, None), &ids);
+    assert!(
+        matches!(before_open, Reply::Failed(ref failure) if failure.code == crate::key::BOOT_LOCKED_CODE),
+        "{before_open:?}"
+    );
+
+    let app = handle::App::open_keyed(&path, Some(&key));
+    let locked = app.call(named("lock", Value::Null, None), &ids);
+    assert!(matches!(locked, Reply::Done { .. }), "{locked:?}");
+    assert!(app.is_app_locked());
+
+    // bootStatus reports locked (with appLocked: true), so a reloaded page shows the lock screen.
+    let status = serde_json::to_value(app.call(named("bootStatus", Value::Null, None), &ids)).unwrap();
+    assert_eq!(status["value"]["state"], json!("locked"));
+    assert_eq!(status["value"]["appLocked"], json!(true));
+
+    // Walk every registered action: only the four listed actions pass while locked.
+    let mut names = Names(Vec::new());
+    actions(&mut names);
+    assert!(names.0.len() > 20, "expected full action list");
+    for name in &names.0 {
+        if matches!(
+            *name,
+            "bootStatus" | "unlockApp" | "readAutoBackup" | "runAutoBackup"
+        ) {
+            continue;
+        }
+        let reply = app.call(named(name, Value::Null, None), &ids);
+        assert!(
+            matches!(reply, Reply::Failed(ref failure) if failure.code == crate::key::APP_LOCKED_CODE),
+            "action {name} should be refused with app_locked while locked, got {reply:?}"
+        );
+    }
+
+    // Auto-backup actions keep working while locked.
+    let read_auto = app.call(named("readAutoBackup", Value::Null, None), &ids);
+    assert!(matches!(read_auto, Reply::Done { .. }), "{read_auto:?}");
+    let run_auto = app.call(named("runAutoBackup", json!({ "force": false }), None), &ids);
+    assert!(matches!(run_auto, Reply::Done { .. }), "{run_auto:?}");
+
+    // with_sync_db keeps working while locked.
+    let sync_ok = app.with_sync_db(|db| {
+        let count: i64 = db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM worksites", [], |row| row.get(0))?;
+        Ok(count)
+    });
+    assert!(sync_ok.is_ok(), "{sync_ok:?}");
+
+    // Wrong passphrase and trimmed passphrase (spaces count) stay locked.
+    for wrong in ["wrong passphrase", passphrase.trim()] {
+        let reply = app.call(named("unlockApp", json!({ "passphrase": wrong }), None), &ids);
+        assert!(
+            matches!(reply, Reply::Failed(ref failure) if failure.code == crate::key::WRONG_KEY_CODE),
+            "{reply:?}"
+        );
+        assert!(app.is_app_locked());
+    }
+
+    // Exact passphrase unlocks and restores normal access.
+    let unlocked = serde_json::to_value(app.call(
+        named("unlockApp", json!({ "passphrase": passphrase }), None),
+        &ids,
+    ))
+    .unwrap();
+    assert_eq!(unlocked["value"]["state"], json!("open"));
+    assert!(!app.is_app_locked());
+    let settings = app.call(named("readSettings", Value::Null, None), &ids);
+    assert!(matches!(settings, Reply::Done { .. }), "{settings:?}");
+
+    drop(app);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(format!("{path}-wal"));
+    let _ = std::fs::remove_file(format!("{path}-shm"));
 }

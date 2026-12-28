@@ -156,6 +156,8 @@
 	"settings_export_logs_button": "Export logs…",
 	"settings_privacy_title": "Privacy",
 	"settings_privacy_description": "Database protection and access.",
+	"settings_security_title": "Security",
+	"settings_lock_row_title": "App lock",
 	"settings_lock_title": "Automatic locking",
 	"settings_lock_off": "Wobble stays unlocked until it closes.",
 	"settings_password": "Passphrase",

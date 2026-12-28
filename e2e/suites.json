@@ -1,5 +1,6 @@
 {
 	"isolated": [
+		"**/app-lock.spec.ts",
 		"**/boot-lifecycle.spec.ts",
 		"**/create-first-worksite.spec.ts",
 		"**/settings.spec.ts",

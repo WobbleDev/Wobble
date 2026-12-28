@@ -32,6 +32,7 @@ export interface ShortcutContext {
 	pathname: () => string;
 	isConfigurationPage: () => boolean;
 	requestNewWorker: () => void;
+	isLocked?: () => boolean;
 }
 
 /**
@@ -47,6 +48,7 @@ export function createShortcutHandler(context: ShortcutContext): (event: Keyboar
 
 	return function onShortcut(event: KeyboardEvent) {
 		if (event.defaultPrevented) return;
+		if (context.isLocked?.()) return;
 		if (!hasCommandModifier(event, isMac)) return;
 
 		const target = event.target instanceof Element ? event.target : null;

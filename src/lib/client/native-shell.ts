@@ -9,6 +9,7 @@ import type { AppLocale } from '#lib/i18n/locale.ts';
 import { isDesktopApp } from './call.ts';
 
 export type NativeMenuLabels = {
+	lock: string;
 	edit: string;
 	window: string;
 	quit: string;
