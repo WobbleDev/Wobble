@@ -139,7 +139,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: node scripts/check-e2e-settings-writes.mjs && node scripts/check-fixture-pii.mjs && node scripts/check-old-names.mjs
+      - run: node scripts/check-e2e-settings-writes.mjs && node scripts/check-fixture-pii.mjs && node scripts/check-old-names.mjs && node scripts/check-map-wasm.mjs
   rust:
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.rust == 'true'
