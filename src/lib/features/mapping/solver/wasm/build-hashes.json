@@ -1,0 +1,19 @@
+{
+	"crates/wobble-map-engine/Cargo.toml": "eadd841dfd7eba918186a7c549b0416e07e7605a99f756500831a21c95639774",
+	"crates/wobble-map-engine/src/clearance.rs": "018e530fdf65006a30de2fa4a917a24f3016b186bbea051b067295643f035aed",
+	"crates/wobble-map-engine/src/clearance/bundles.rs": "a7ed54c67ecbee14ecf29ace86b02a11e121904364b80d9927a9b3de392b2b44",
+	"crates/wobble-map-engine/src/clearance/marks.rs": "f246e2c7708ccb69be7fa3d4b2806bbf00998b54f25856907825a73093a85e7d",
+	"crates/wobble-map-engine/src/composition.rs": "118422af379ded3c731bfa950d836b9f9f52d6008d2e3a574babc0ae1f9c3e8f",
+	"crates/wobble-map-engine/src/free.rs": "7161ebf9c2993cab5434fa8096d071061c48b885bc3f2384ddd193c23d8add81",
+	"crates/wobble-map-engine/src/hulls.rs": "51be3a436d6cb87b70d9fb63cff8afa1d30a47888b13b66034fbf6908e1faca9",
+	"crates/wobble-map-engine/src/labels.rs": "049caaa49ba0fb90cbd9b7a1504be51d251f62cf087174001939992a31ce7052",
+	"crates/wobble-map-engine/src/layout.rs": "8a194887ee0d8f72dc0e0f8ca9dbb4445f349474d089453376278f8aded838f2",
+	"crates/wobble-map-engine/src/lib.rs": "b7af5b35f21e3d415314bfe9f49febcb56dfcaa2128d98e63538b0dab3481c05",
+	"crates/wobble-map-engine/src/model.rs": "1a77791b83348cf271e02f3d179874b84fca0c855d3e27338c625b02218ab3cb",
+	"crates/wobble-map-engine/src/neighborhoods.rs": "851b29e488a730c19c5572393ecbe2ee175366750994d8a76c670b54cf7f343d",
+	"crates/wobble-map-engine/src/routing.rs": "b55507728663a800116167c6da1f00dca93c95259544d01527385dfb52a6c260",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine.d.ts": "11cc22874b17048a991286eabbc4212abbde0d7cdc31ec40a21854d9881399fd",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine.js": "8fd4acf69500c9a9adbbd196c6d4e5a66618f433c3a6be74b906a76fb7f89481",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine_bg.wasm": "043030a5710de2c4831be29b16a7cfd4395b4a1fc6a3a49d5ae5ba2ec64beef9",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine_bg.wasm.d.ts": "d68416dbfdf8e414c25647d2c6289331de41c403520270efb4d57668efd4e481"
+}
