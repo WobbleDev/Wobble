@@ -153,7 +153,7 @@
 						bind:ref={invitationButton}
 						type="button"
 						variant="outline"
-						class="min-h-tap md:min-h-(--control-h)"
+						tapTarget="control"
 						disabled={saving}
 						onclick={openComposerFromInvitation}
 					>
@@ -228,7 +228,7 @@
 					<Button
 						type="submit"
 						variant="outline"
-						class="min-h-tap md:min-h-(--control-h)"
+						tapTarget="control"
 						disabled={saving || !newLanguageName.trim()}
 					>
 						{m.common_add()}

@@ -100,7 +100,7 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap md:min-h-(--control-h)"
+				tapTarget="control"
 				onclick={onDiscard}
 				disabled={saving}
 			>
@@ -108,7 +108,7 @@
 			</Button>
 			<Button
 				type="button"
-				class="min-h-tap md:min-h-(--control-h)"
+				tapTarget="control"
 				onclick={onSave}
 				data-save-all
 				disabled={saving || previewing || !canSave}
@@ -120,18 +120,15 @@
 		<Button
 			type="button"
 			variant="outline"
-			class="min-h-tap md:min-h-(--control-h)"
+			tapTarget="control"
 			onclick={onRetryRefresh}
 			disabled={saving}
 		>
 			{saving ? m.configuration_refreshing() : m.configuration_retry_refresh()}
 		</Button>
 	{:else if errorMessage}
-		<Button
-			type="button"
-			variant="outline"
-			class="min-h-tap md:min-h-(--control-h)"
-			onclick={onDismissError}>{m.configuration_dismiss()}</Button
+		<Button type="button" variant="outline" tapTarget="control" onclick={onDismissError}
+			>{m.configuration_dismiss()}</Button
 		>
 	{/if}
 </div>

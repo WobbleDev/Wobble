@@ -65,15 +65,10 @@
 				/>
 			</Field.Field>
 			<div class="flex gap-2 max-md:flex-col-reverse md:justify-end">
-				<Button
-					type="button"
-					variant="outline"
-					class="min-h-tap md:min-h-(--control-h)"
-					onclick={onCancel}>{m.common_cancel()}</Button
+				<Button type="button" variant="outline" tapTarget="control" onclick={onCancel}
+					>{m.common_cancel()}</Button
 				>
-				<Button type="submit" class="min-h-tap md:min-h-(--control-h)"
-					>{m.configuration_add_attribute()}</Button
-				>
+				<Button type="submit" tapTarget="control">{m.configuration_add_attribute()}</Button>
 			</div>
 		</div>
 	</form>

@@ -129,7 +129,7 @@
 			<Button
 				type="button"
 				variant="destructive"
-				class="min-h-tap md:min-h-(--control-h)"
+				tapTarget="control"
 				aria-describedby="worksite-danger-zone-description"
 				onclick={openConfirmation}
 			>
