@@ -1,5 +1,7 @@
 import { expect, test } from './fixtures.ts';
 import { appReady } from './page-ready.ts';
+import { holdRootAppearance } from './appearance.ts';
+import { settledBox } from './settled-box.ts';
 
 test('the main content region paints nothing, so the wash reads continuously past the rail', async ({
 	page
@@ -86,4 +88,37 @@ test('PageFrame preserves desktop floor coordinates and explicit layouts across 
 			1
 		);
 	}
+});
+
+test('centralized rail and header spacing tokens hold 212px rail at x=16 and title at x=244 and scale with density', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/overview');
+	await appReady(page);
+
+	const rail = page.locator('[data-slot="sidebar-inner"]');
+	const title = page.getByRole('heading', { name: 'Overview', level: 1 });
+
+	const measure = async () => ({
+		rail: (await settledBox(rail))!,
+		title: (await settledBox(title))!
+	});
+
+	// Standard 100%: 15rem (240px) track, 1rem (16px) leading inset, 0.75rem (12px) trailing -> 212px card, title at x=244.
+	const standard = await measure();
+	expect(Math.abs(standard.rail.x - 16)).toBeLessThanOrEqual(1);
+	expect(Math.abs(standard.rail.width - 212)).toBeLessThanOrEqual(1);
+	expect(Math.abs(standard.title.x - 244)).toBeLessThanOrEqual(1);
+
+	// Compact (0.9375x) and Comfortable (1.0625x) scale rail and title lead together via rem tokens.
+	await holdRootAppearance(page, { density: 'compact', motion: 'reduce' });
+	const compact = await measure();
+	expect(compact.rail.width).toBeLessThan(standard.rail.width);
+	expect(compact.title.x).toBeLessThan(standard.title.x);
+
+	await holdRootAppearance(page, { density: 'comfortable', motion: 'reduce' });
+	const comfortable = await measure();
+	expect(comfortable.rail.width).toBeGreaterThan(standard.rail.width);
+	expect(comfortable.title.x).toBeGreaterThan(standard.title.x);
 });

@@ -79,10 +79,10 @@ describe('viewportClassesFor and frameClassesFor', () => {
 		expect(frameClassesFor('dashboard')).toContain('pt-3 lg:pt-4');
 		expect(frameClassesFor('dashboard')).not.toMatch(/\b(?:lg:)?p[xbl]-/);
 		expect(frameClassesFor('dashboard')).toContain('no-scroll-fill');
-		expect(frameClassesFor('canvas')).toContain('lg:pl-1');
+		expect(frameClassesFor('canvas')).toContain('lg:pl-(--shell-title-lead)');
 		expect(frameClassesFor('canvas')).toContain('mapping-fill');
 		expect(frameClassesFor('roster')).toContain('h-full min-h-0');
 		expect(frameClassesFor('roster')).toContain('lg:pl-0');
-		expect(frameClassesFor('document')).toContain('lg:pl-1');
+		expect(frameClassesFor('document')).toContain('lg:pl-(--shell-title-lead)');
 	});
 });

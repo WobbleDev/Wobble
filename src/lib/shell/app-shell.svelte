@@ -175,14 +175,17 @@
 <svelte:head>
 	<title>{documentTitle}</title>
 </svelte:head>
-<!-- --sidebar-width is the reserved column, not the rail card. The card is inset
-     within it by the rail's own outer margin, which it carries as padding
-     (navigation-rail.svelte), so 15rem here is 13.25rem of card plus 0.875rem all
-     round. Changing either number means changing the other. -->
+<!-- --shell-rail-width (rail-card.css) is the reserved desktop column (15rem = 240px at
+     Standard 100%). The floating card inside it takes asymmetric insets (--shell-rail-inset-start:
+     1rem, --shell-rail-inset-end: 0.75rem) for a 212px card starting at x=16, paired with
+     --shell-title-lead (0.25rem) on the header, title, and document/canvas frames (x=244). -->
 <!-- One tooltip clock for the app: a hover must rest before a tip opens, and a second tip
      opens at once while the reader is still sweeping across controls. -->
 <Tooltip.Provider delayDuration={500} skipDelayDuration={300}>
-	<Sidebar.Provider class="h-dvh min-h-0 w-full overflow-clip" style="--sidebar-width: 15rem;">
+	<Sidebar.Provider
+		class="h-dvh min-h-0 w-full overflow-clip"
+		style="--sidebar-width: var(--shell-rail-width);"
+	>
 		<a
 			href="#main-content"
 			class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-panel focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:ring-1 focus:ring-rule-strong focus:outline-none"
@@ -226,7 +229,9 @@
 			<!-- The lead above the page title is chrome a no-scroll surface buys
 		     height back from; layout.css tightens it through --page-header-lead. -->
 			<!-- Above the focused chart backdrop with the header, so the title row does too. -->
-			<div class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:pl-1">
+			<div
+				class="relative z-[4] shrink-0 px-4 pt-(--page-header-lead,0.5rem) lg:pl-(--shell-title-lead)"
+			>
 				<!-- The chart help stands beside the Overview title rather than in the
 			     column's foot, where it spent height the Breakdown needs. Only that
 			     route hands PageHeader an accessory. -->

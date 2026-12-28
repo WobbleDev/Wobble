@@ -58,10 +58,10 @@ export function frameClassesFor(layout: PageLayout): string {
 		case 'dashboard':
 			return 'flex min-h-full flex-col pt-3 lg:pt-4 no-scroll-fill';
 		case 'canvas':
-			return 'flex min-h-full flex-col px-2 pt-3 pb-2 lg:px-4 lg:pt-4 lg:pb-4 lg:pl-1 no-scroll-fill mapping-fill';
+			return 'flex min-h-full flex-col px-2 pt-3 pb-2 lg:px-4 lg:pt-4 lg:pb-4 lg:pl-(--shell-title-lead) no-scroll-fill mapping-fill';
 		case 'roster':
 			return 'flex h-full min-h-0 flex-col px-3 pt-3 pb-4 lg:pt-4 lg:pl-0';
 		case 'document':
-			return 'flex min-h-full flex-col px-4 pt-3 pb-4 lg:pt-4 lg:pl-1';
+			return 'flex min-h-full flex-col px-4 pt-3 pb-4 lg:pt-4 lg:pl-(--shell-title-lead)';
 	}
 }

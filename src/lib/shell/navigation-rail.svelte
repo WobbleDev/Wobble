@@ -221,12 +221,12 @@
 	}
 </script>
 
-<!-- The rail leaves 12px on the right. The page adds 4px for panel shadows.
-     The mobile drawer sits flush against the window. -->
+<!-- Desktop rail insets live in rail-card.css (--shell-rail-inset-*); the page adds
+     --shell-title-lead for panel shadows. The mobile drawer sits flush against the window. -->
 <Sidebar.Root
 	data-tauri-drag-region
 	variant="floating"
-	class="lg:p-4 lg:pr-3"
+	class="lg:py-(--shell-rail-inset-block) lg:pr-(--shell-rail-inset-end) lg:pl-(--shell-rail-inset-start)"
 	role="navigation"
 	aria-label={m.nav_worksite()}
 >
