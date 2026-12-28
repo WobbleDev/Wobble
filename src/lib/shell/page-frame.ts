@@ -56,7 +56,7 @@ export function viewportClassesFor(layout: PageLayout): string {
 export function frameClassesFor(layout: PageLayout): string {
 	switch (layout) {
 		case 'dashboard':
-			return 'flex min-h-full flex-col px-2 pt-3 pb-2 lg:px-6 lg:pt-4 lg:pb-6 no-scroll-fill';
+			return 'flex min-h-full flex-col pt-3 lg:pt-4 no-scroll-fill';
 		case 'canvas':
 			return 'flex min-h-full flex-col px-2 pt-3 pb-2 lg:px-4 lg:pt-4 lg:pb-4 lg:pl-1 no-scroll-fill mapping-fill';
 		case 'roster':

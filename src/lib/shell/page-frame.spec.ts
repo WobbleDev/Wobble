@@ -76,7 +76,8 @@ describe('viewportClassesFor and frameClassesFor', () => {
 	});
 
 	it('preserves exact desktop inset geometry and canvas/roster height contracts', () => {
-		expect(frameClassesFor('dashboard')).toContain('lg:px-6');
+		expect(frameClassesFor('dashboard')).toContain('pt-3 lg:pt-4');
+		expect(frameClassesFor('dashboard')).not.toMatch(/\b(?:lg:)?p[xbl]-/);
 		expect(frameClassesFor('dashboard')).toContain('no-scroll-fill');
 		expect(frameClassesFor('canvas')).toContain('lg:pl-1');
 		expect(frameClassesFor('canvas')).toContain('mapping-fill');

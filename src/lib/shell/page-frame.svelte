@@ -25,7 +25,7 @@
 		data-page-frame
 		data-page-layout={layout}
 		{@attach motionAttach}
-		style="--page-frame-inset: 0px;"
+		style="--frame-inset-x: 0px;"
 		class={frameClassesFor(layout)}
 	>
 		<div data-page-content class="flex min-h-0 min-w-0 flex-1 flex-col">

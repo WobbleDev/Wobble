@@ -39,19 +39,6 @@
 	.surface-no-scroll {
 		--page-header-lead: 0.5rem;
 	}
-	.surface-no-scroll [data-testid='tab-scroll-viewport'] > :first-child {
-		padding: 0;
-	}
-	.surface-no-scroll [data-slot='card'] {
-		--card-spacing: 0px;
-		padding-block: 0;
-	}
-	.surface-no-scroll [data-slot='card'] > :first-child {
-		padding-block: 0.5rem;
-	}
-	.surface-no-scroll [data-slot='card'] > :last-child {
-		padding: 0;
-	}
 	.no-scroll-fill {
 		height: 100%;
 		min-height: 0;

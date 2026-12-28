@@ -65,7 +65,7 @@
 -->
 <div
 	data-testid="configuration-save-bar"
-	class="sticky inset-x-0 bottom-0 -mx-(--card-spacing) flex flex-wrap items-center justify-between gap-3 rounded-surface border border-rule-strong bg-panel px-5 py-3 shadow-lg"
+	class="sticky inset-x-0 bottom-0 -mx-(--frame-inset-x,0px) flex flex-wrap items-center justify-between gap-3 rounded-surface border border-rule-strong bg-panel px-5 py-3 shadow-lg"
 >
 	<div class="grid min-w-0 gap-0.5">
 		<p class="flex flex-wrap items-baseline gap-2">
