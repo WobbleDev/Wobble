@@ -882,11 +882,24 @@ impl WorksiteCrdt {
         let tree = self.doc.get_tree(ROOT_ANSWER_TREE);
         let mut index = self.answer_tree_index();
 
+        // One that is stored here as "Name (2)", for another of the same name, goes by that name
+        // from when the other is removed or renamed.
+        let same_name = |a: &StoredAnswer, b: &StoredAnswer| a.id == b.id && a.value == b.value;
+        let frees_a_name = previous
+            .iter()
+            .any(|old| !answers.iter().any(|new| same_name(old, new)));
+        let held_as = |node| -> Result<Option<String>> {
+            Ok(get_str(&tree.get_meta(node).map_err(map_err)?, "value"))
+        };
+
         // Every answer gets a node, at the root until it is placed.
         for answer in answers {
             if let Some(&existing) = index.get(&answer.id) {
                 match previous.iter().find(|old| old.id == answer.id) {
-                    Some(old) if old == answer => {}
+                    Some(old)
+                        if old == answer
+                            && (!frees_a_name
+                                || held_as(existing)?.as_ref() == Some(&answer.value)) => {}
                     _ => Self::write_answer_meta(&tree, existing, attribute_id, answer)?,
                 }
             } else {
@@ -1013,6 +1026,25 @@ impl WorksiteCrdt {
             if !next_attr_ids.contains(old_attr.id.as_str()) {
                 self.delete_attribute(&old_attr.id)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Names an entry of the list stored in `table`, unless the document already calls it that.
+    pub(crate) fn set_shown_name(
+        &self,
+        table: &str,
+        id: &str,
+        column: &str,
+        name: &str,
+    ) -> Result<()> {
+        let root = match table {
+            "worker_attributes" => ROOT_ATTRIBUTES,
+            root => root,
+        };
+        let entry = get_or_create_submap(&self.doc.get_map(root), id)?;
+        if get_str(&entry, column).as_deref() != Some(name) {
+            entry.insert(column, name).map_err(map_err)?;
         }
         Ok(())
     }

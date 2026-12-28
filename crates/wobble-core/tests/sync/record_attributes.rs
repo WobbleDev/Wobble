@@ -482,3 +482,61 @@ fn a_rename_leaves_the_order_another_device_chose_meanwhile() {
         assert_eq!(attributes(peer)[0]["name"], "Renamed");
     }
 }
+
+/// Two devices that both show the answers "Stock" and "Stock (2)", with the ids of those two:
+/// each device added one before hearing of the other's.
+fn two_named_stock() -> (Fixture, [Value; 2]) {
+    let f = fixture();
+    for (peer, id) in [(&f.a, "from-a"), (&f.b, "from-b")] {
+        let stock = json!({ "id": id, "value": "Stock" });
+        save(peer, changed(peer, |all| options(all, JOB).push(stock)));
+    }
+    exchange(&f.a, &f.b);
+    let ids = ["Stock", "Stock (2)"].map(|name| {
+        let mut all = attributes(&f.a);
+        let mut found = options(&mut all, JOB).iter();
+        found.find(|one| one["value"] == name).unwrap()["id"].clone()
+    });
+    (f, ids)
+}
+
+fn answer_named(all: &mut [Value], id: &Value) -> Value {
+    let mut found = options(all, JOB).iter();
+    found.find(|one| one["id"] == *id).unwrap()["value"].clone()
+}
+
+#[test]
+fn an_answer_named_like_a_removed_one_keeps_the_name_both_devices_show() {
+    let (f, [first, second]) = two_named_stock();
+    let without = |all: &mut Vec<Value>| options(all, JOB).retain(|one| one["id"] != first);
+    save(&f.a, changed(&f.a, without));
+    exchange(&f.a, &f.b);
+
+    assert_eq!(answer_named(&mut attributes(&f.a), &second), "Stock (2)");
+    assert_eq!(shown(&f.b), shown(&f.a));
+}
+
+#[test]
+fn adding_an_answer_leaves_a_rename_of_the_second_of_two_named_like_each_other() {
+    let (f, [_, second]) = two_named_stock();
+    // More edits than B makes, so that whatever A says about the name would win.
+    for name in ["Di Example", "Eve Example", "Flo Example"] {
+        f.a.add_worker(name);
+    }
+    save(
+        &f.a,
+        changed(&f.a, |all| options(all, JOB).push(answer("till"))),
+    );
+    save(
+        &f.b,
+        changed(&f.b, |all| {
+            let mut all = options(all, JOB).iter_mut();
+            all.find(|one| one["id"] == second).unwrap()["value"] = json!("Back room");
+        }),
+    );
+    exchange(&f.a, &f.b);
+
+    for peer in [&f.a, &f.b] {
+        assert_eq!(answer_named(&mut attributes(peer), &second), "Back room");
+    }
+}
