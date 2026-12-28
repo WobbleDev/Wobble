@@ -9,7 +9,7 @@
 //        changes in those dirs, as committed: the pre-push hook)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { changedFiles, contents } from './git-content.mjs';
+import { changedFiles, contents, utf16Text } from './git-content.mjs';
 
 const DEFAULT_DIRS = ['src', 'e2e', 'crates', 'contract', 'messages', 'docs', 'static', 'scripts'];
 const SKIP_FILE =
@@ -55,9 +55,10 @@ const add = (file, category, line) => {
 /** `name` is the file, led by its commit when one is being judged. */
 const scan = (name, buf) => {
 	// Binary files (SQLite fixtures): scan the printable runs.
-	const text = buf.includes(0)
+	const plain = buf.includes(0)
 		? buf.toString('latin1').replace(/[^\x20-\x7e\n]+/g, '\n')
 		: buf.toString('utf8');
+	const text = `${utf16Text(buf) ?? ''}${plain}`;
 	text.split('\n').forEach((line, i) => {
 		const n = i + 1;
 		for (const m of line.matchAll(EMAIL)) {
