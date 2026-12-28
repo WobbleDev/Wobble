@@ -336,6 +336,35 @@ test('a failed preference save reports an error and restores the saved choice', 
 	await expect(option(page, 'System')).toHaveAttribute('aria-checked', 'true');
 });
 
+test('Settings stale-status banner appears after an aborted poll and clears on recovery', async ({
+	page
+}) => {
+	await page.goto('/overview');
+	await appReady(page);
+
+	const staleBanner = page.getByRole('status').filter({ hasText: 'Settings may be out of date' });
+	await expect(staleBanner).toHaveCount(0);
+
+	// Fail the next settings poll and trigger an immediate refresh via visibilitychange.
+	let aborted = false;
+	await onCall(page, 'readSettings', async (route) => {
+		if (!aborted) {
+			aborted = true;
+			await route.abort();
+			return;
+		}
+		await route.continue();
+	});
+
+	await dispatchVisibilityChange(page);
+	await expect(staleBanner).toBeVisible();
+
+	// Remove the abort and trigger recovery: the banner clears once readSettings succeeds.
+	await offCall(page, 'readSettings');
+	await dispatchVisibilityChange(page);
+	await expect(staleBanner).toHaveCount(0);
+});
+
 test('open browsers receive shared preference changes and retry after polling failures', async ({
 	page,
 	browser
