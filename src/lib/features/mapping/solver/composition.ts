@@ -1,4 +1,4 @@
-import type { LayoutConfig, LayoutScene, NetworkGraph, PositionedNode, Vec2 } from './types.ts';
+import type { LayoutScene, PositionedNode, Vec2 } from './types.ts';
 import { prepareAudit } from './route-audit.ts';
 
 export const plans = ['Original', 'Neighborhoods', 'Floor plan'] as const;
@@ -193,25 +193,13 @@ export function comparePlans(plans: Plan[]) {
 	return candidates;
 }
 
-export function compose(solve: (variant: number, separateDots: boolean) => LayoutScene) {
-	const solveAll = (separateDots: boolean) => {
-		const original = solve(0, separateDots);
-		return variants(original.nodes.length, original.config.grouping_keys.length === 0).map(
-			(index) => ({ index, scene: index === 0 ? original : solve(index, separateDots) })
-		);
-	};
-	const evaluate = (solved: ReturnType<typeof solveAll>) =>
-		comparePlans(solved.map((plan) => ({ ...plan, scales: auditScales(plan.scene) })));
-
-	// A crowded Worksite can leave dots covering each other in every plan. Only then solve again
-	// with them moved apart, so a map that already works keeps its shape.
-	const solved = solveAll(false);
-	const covered = (plan: (typeof solved)[number]) => plan.scene.telemetry.node_overlaps > 0;
-	// Plans that are all covered cannot be chosen, so their routes are not worth auditing.
-	let candidates = solved.every(covered) ? undefined : evaluate(solved);
-	if (!candidates || (!candidates.some((c) => c.report.eligible) && solved.some(covered)))
-		candidates = evaluate(solveAll(true));
-	return rank(candidates);
+// A crowded Worksite can leave dots covering each other in every plan. Only then are they solved
+// again with the dots moved apart, so a map that already works keeps its shape.
+export function needsSeparation(candidates: Candidate[]) {
+	return (
+		!candidates.some((c) => c.report.eligible) &&
+		candidates.some((c) => c.scene.telemetry.node_overlaps > 0)
+	);
 }
 
 export function rank(input: Candidate[]) {
@@ -221,19 +209,4 @@ export function rank(input: Candidate[]) {
 	const winner = eligible.reduce((a, b) => (b.report.quality > a.report.quality + 0.00001 ? b : a));
 	for (const c of eligible) c.report.decision = c === winner ? 'Selected' : 'Lower score';
 	return { winner, candidates };
-}
-
-export function solveGraphPlans(
-	graph: NetworkGraph,
-	config: LayoutConfig,
-	solveJson: (graphJson: string, configJson: string) => string
-) {
-	const graphJson = JSON.stringify(graph);
-	return compose((composition, separate_dots) => {
-		const scene = JSON.parse(
-			solveJson(graphJson, JSON.stringify({ ...config, composition, separate_dots }))
-		) as LayoutScene & { error?: string };
-		if (scene.error) throw new Error(scene.error);
-		return scene;
-	});
 }

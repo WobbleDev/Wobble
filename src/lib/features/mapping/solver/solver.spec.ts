@@ -3,14 +3,26 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { solveGraphPlans, variants } from './composition.ts';
+import { rank, variants } from './composition.ts';
+import { evaluate, planCandidates } from './plan.ts';
 import { PlanCache } from './plan-cache.ts';
 import { DEFAULT_LAYOUT_CONFIG } from './solver-client.ts';
 import type { LayoutConfig, NetworkGraph } from './types.ts';
-import { initSync, solve_graph_json } from './wasm/wobble_map_engine.js';
+import { initSync } from './wasm/wobble_map_engine.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wasmPath = resolve(here, 'wasm', 'wobble_map_engine_bg.wasm');
+
+// The plans the app's solver Worker would make, all solved on this thread.
+async function solve(graph: NetworkGraph, config: LayoutConfig) {
+	const { candidates } = await planCandidates(
+		JSON.stringify(graph),
+		graph.nodes.length,
+		config,
+		async (job) => evaluate(job)
+	);
+	return rank(candidates);
+}
 
 export function syntheticFreeGraph(): NetworkGraph {
 	return {
@@ -89,15 +101,15 @@ describe('map solver WASM + composition', () => {
 		initSync({ module: readFileSync(wasmPath) });
 	});
 
-	it('selects a deterministic valid Free candidate with intact positions, bounds and routes', () => {
+	it('selects a deterministic valid Free candidate with intact positions, bounds and routes', async () => {
 		const graph = syntheticFreeGraph();
 		const config: LayoutConfig = {
 			...DEFAULT_LAYOUT_CONFIG,
 			grouping_keys: [],
 			free_aspect: 1.75
 		};
-		const first = solveGraphPlans(graph, config, solve_graph_json);
-		const second = solveGraphPlans(graph, config, solve_graph_json);
+		const first = await solve(graph, config);
+		const second = await solve(graph, config);
 
 		expect(first.candidates.map((c) => c.report.index)).toEqual(variants(graph.nodes.length, true));
 		expect(first.winner.report.index).toBe(second.winner.report.index);
@@ -110,7 +122,7 @@ describe('map solver WASM + composition', () => {
 		expect(first.winner.scene.nodes.find((n) => n.id === 'w7')?.degree).toBe(0);
 	});
 
-	it('moves dots apart when every grouped plan leaves them covering each other', () => {
+	it('moves dots apart when every grouped plan leaves them covering each other', async () => {
 		const assessments = ['unassessed', 'leader', 'activist', 'supporter'] as const;
 		const nodes = Array.from({ length: 1000 }, (_, i) => ({
 			id: `w${i}`,
@@ -129,13 +141,13 @@ describe('map solver WASM + composition', () => {
 		});
 		const graph: NetworkGraph = { ...syntheticFreeGraph(), nodes, edges };
 		const config = { ...DEFAULT_LAYOUT_CONFIG, grouping_keys: ['dept', 'shift'] };
-		const { winner } = solveGraphPlans(graph, config, solve_graph_json);
+		const { winner } = await solve(graph, config);
 		expect(winner.scene.config.separate_dots).toBe(true);
 		expect(winner.scene.telemetry.node_overlaps).toBe(0);
 		expect(winner.scene.nodes).toHaveLength(1000);
 	});
 
-	it('handles empty graphs cleanly', () => {
+	it('handles empty graphs cleanly', async () => {
 		const empty: NetworkGraph = {
 			id: 'empty',
 			label: 'Empty',
@@ -149,7 +161,7 @@ describe('map solver WASM + composition', () => {
 			...DEFAULT_LAYOUT_CONFIG,
 			grouping_keys: []
 		};
-		const { winner } = solveGraphPlans(empty, config, solve_graph_json);
+		const { winner } = await solve(empty, config);
 		expect(winner.scene.nodes).toEqual([]);
 		expect(winner.scene.edges).toEqual([]);
 	});
