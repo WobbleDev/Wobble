@@ -263,15 +263,16 @@
 	$effect(() => {
 		// A re-run replaces the pending save; only leaving the page keeps it (see below).
 		pendingSave = null;
-		if (!worker || !panelDraft.ready || panelDraft.workerId !== worker.id) return;
+		const ready = panelDraft.ready;
+		if (!worker || panelDraft.workerId !== worker.id) return;
 		const id = worker.id;
 		const open = $state.snapshot(panelDraft.open);
 		if (!hasUnsavedInput(worker, open)) {
-			panelDraft.markClean();
+			if (ready) panelDraft.markClean();
 			return;
 		}
 		const payload = buildPanelDraft(worker, attributes, open);
-		panelDraft.markUnsaved();
+		if (ready) panelDraft.markUnsaved();
 		// The built draft, not the editors read again: a field that saves as the page
 		// leaves has already closed, and its typing is what this save must still hold.
 		const save = () => {
@@ -279,7 +280,8 @@
 			pendingSave = null;
 			void panelDraft.save(id, payload);
 		};
-		const timer = setTimeout(save, 1000);
+		// Until the stored draft has been read, only leaving saves.
+		const timer = ready ? setTimeout(save, 1000) : undefined;
 		pendingSave = save;
 		return () => clearTimeout(timer);
 	});

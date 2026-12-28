@@ -11,6 +11,7 @@ import type {
 } from '#lib/domain-vocabulary.ts';
 import { core } from '#lib/client/generated/core.ts';
 import {
+	addWorkerDraft,
 	deleteWorkerDraft,
 	pendingDraftWrite,
 	saveWorkerDraft,
@@ -140,8 +141,10 @@ export class PanelDraftState {
 		const revision = ++this.writeRevision;
 		// Set before the reply, so closing the editors meanwhile queues the delete behind it.
 		this.stored = true;
+		// Typed before the stored draft was read: that one stays, as nobody has seen it yet.
+		const write = this.ready ? saveWorkerDraft : addWorkerDraft;
 		try {
-			await saveWorkerDraft(id, payload);
+			await write(id, payload);
 		} catch {
 			if (this.visit === visit && this.writeRevision === revision) this.status = 'failed';
 			return;

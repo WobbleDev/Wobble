@@ -481,6 +481,29 @@ test('leaving the Workers page within the autosave window still stores the draft
 	}
 });
 
+test('typing before the stored draft is read is kept on leaving by the keyboard', async ({
+	page,
+	request
+}) => {
+	const { draftKeeper } = await seed(request);
+	await openWorkers(page);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await onCall(page, 'readDraft', async (route) => {
+		await held;
+		await route.continue();
+	});
+
+	await typeEmail(page, 'early@example.test');
+	await page.getByRole('link', { name: 'Overview' }).first().press('Enter');
+	await expect(row(page, 'Draft Keeper')).toHaveCount(0);
+	release();
+
+	await waitForDraft(request, draftKeeper);
+	const draft = (await storedDraft(request, draftKeeper)) as { update: { email: string } };
+	expect(draft.update.email).toBe('early@example.test');
+});
+
 test('a draft the core refuses is not reported as stored', async ({ page, request }) => {
 	const { draftKeeper } = await seed(request);
 	await onCall(page, 'saveDraft', (route) =>
