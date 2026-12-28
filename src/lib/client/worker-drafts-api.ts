@@ -137,18 +137,29 @@ export async function settleDraftWrites(limitMs = 2000): Promise<void> {
 	await within(hurryDraftWrites(), 500);
 }
 
+const store = (workerId: string, draft: WorkerDraftInput, worksite: string | null) =>
+	core.saveDraft(
+		{
+			id: workerId,
+			update: draft.update,
+			pendingNote: draft.pendingNote,
+			base: draft.base
+		},
+		{ worksite }
+	);
+
 /** Writes (or replaces) one Worker's draft. */
 export function saveWorkerDraft(workerId: string, draft: WorkerDraftInput): Promise<void> {
 	return writeDraft(workerId, draft, async (worksite) => {
-		await core.saveDraft(
-			{
-				id: workerId,
-				update: draft.update,
-				pendingNote: draft.pendingNote,
-				base: draft.base
-			},
-			{ worksite }
-		);
+		await store(workerId, draft, worksite);
+	});
+}
+
+/** Writes one Worker's draft when none is stored. A draft already there stays as it is. */
+export function addWorkerDraft(workerId: string, draft: WorkerDraftInput): Promise<void> {
+	return writeDraft(workerId, draft, async (worksite) => {
+		if (await core.readDraft({ id: workerId }, { worksite })) return;
+		await store(workerId, draft, worksite);
 	});
 }
 

@@ -350,6 +350,24 @@ describe('PanelDraftState', () => {
 		expect(state.status).toBe('unsaved');
 	});
 
+	it.each([
+		{ stored: null, sent: ['readDraft', 'saveDraft'] },
+		{ stored: storedDraft(), sent: ['readDraft'] }
+	])('saves typing from before the read only when no draft is stored', async ({ stored, sent }) => {
+		const { calls } = scriptFetch({
+			'CALL readDraft': () => draftReply(stored),
+			'CALL saveDraft': () => ({})
+		});
+		const state = new PanelDraftState();
+		void state.load(worker(), []);
+
+		const saving = state.save('w1', storedDraft({ update: { ...base!, phone: '555' } }));
+		state.leave();
+		await saving;
+
+		expect(calls.map((call) => call.path)).toEqual(sent);
+	});
+
 	it('cleans up a successful save acknowledged after the editor closes', async () => {
 		const { calls } = scriptFetch({
 			'CALL readDraft': () => draftReply(null),
