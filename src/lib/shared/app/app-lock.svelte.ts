@@ -51,6 +51,10 @@ export function createAppLock(host: AppLockHost) {
 	let touchIdFailure = $state<TouchIdFailure | null>(null);
 	let quitBlocked = $state<QuitBlockedKind | null>(null);
 
+	/* Counts the native shell's locks, so an unlock already on its way can tell that the
+	   Mac locked again after it was asked for. */
+	let nativeLocks = 0;
+
 	activeLockReaders += 1;
 
 	function setLocked(next: boolean) {
@@ -75,6 +79,20 @@ export function createAppLock(host: AppLockHost) {
 		}
 	}
 
+	/**
+	 * After a successful unlock: whether a native lock arrived meanwhile. The cover then
+	 * stays up, and the core is locked again in case the unlock reached it second.
+	 */
+	async function relockedSince(before: number): Promise<boolean> {
+		if (nativeLocks === before) return false;
+		try {
+			await host.lockCore();
+		} catch {
+			/* Already locked. The cover stays either way. */
+		}
+		return true;
+	}
+
 	async function unlock(): Promise<boolean> {
 		if (busy || !locked) return false;
 		const submitted = passphrase;
@@ -88,8 +106,10 @@ export function createAppLock(host: AppLockHost) {
 		}
 		passphrase = '';
 		busy = true;
+		const before = nativeLocks;
 		try {
 			await host.unlockCore(submitted);
+			if (await relockedSince(before)) return false;
 			setLocked(false);
 			host.onUnlocked?.();
 			return true;
@@ -107,9 +127,11 @@ export function createAppLock(host: AppLockHost) {
 		touchIdFailure = null;
 		quitBlocked = null;
 		busy = true;
+		const before = nativeLocks;
 		try {
 			const outcome = await host.unlockTouchId();
 			if (outcome === 'unlocked') {
+				if (await relockedSince(before)) return false;
 				setLocked(false);
 				host.onUnlocked?.();
 				return true;
@@ -155,7 +177,9 @@ export function createAppLock(host: AppLockHost) {
 		lock,
 		/** Covers the window immediately when the native shell has already locked the core. */
 		lockFromCore() {
-			if (locked || !host.canLock()) return;
+			if (!host.canLock()) return;
+			nativeLocks += 1;
+			if (locked) return;
 			setLocked(true);
 			passphrase = '';
 			failure = null;
