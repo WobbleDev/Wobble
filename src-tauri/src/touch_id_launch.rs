@@ -29,11 +29,10 @@ pub struct SealedBlob {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchError {
-    Cancelled,
-    Failed,
-    Lockout,
-    CorruptOrRejected,
-    Unavailable,
+    /// Keep the sealed file and report this Touch ID outcome.
+    Keep(TouchIdOutcome),
+    /// Delete the sealed file (corrupt blob or chip rejected the key) and fall back to passphrase.
+    DeleteFile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -85,7 +84,7 @@ pub fn encode_blob(blob: &SealedBlob) -> Result<Vec<u8>, LaunchError> {
         &blob.sealed_bytes,
     ] {
         if part.is_empty() || part.len() > MAX_PART_LEN {
-            return Err(LaunchError::CorruptOrRejected);
+            return Err(LaunchError::DeleteFile);
         }
     }
     let total = 4
@@ -112,17 +111,17 @@ pub fn encode_blob(blob: &SealedBlob) -> Result<Vec<u8>, LaunchError> {
 
 pub fn decode_blob(bytes: &[u8]) -> Result<SealedBlob, LaunchError> {
     if bytes.len() < 5 || &bytes[0..4] != FILE_MAGIC || bytes[4] != FILE_VERSION {
-        return Err(LaunchError::CorruptOrRejected);
+        return Err(LaunchError::DeleteFile);
     }
     let mut rest = &bytes[5..];
     let mut take_part = || -> Result<Vec<u8>, LaunchError> {
         if rest.len() < 4 {
-            return Err(LaunchError::CorruptOrRejected);
+            return Err(LaunchError::DeleteFile);
         }
         let len = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
         rest = &rest[4..];
         if len == 0 || len > MAX_PART_LEN || rest.len() < len {
-            return Err(LaunchError::CorruptOrRejected);
+            return Err(LaunchError::DeleteFile);
         }
         let part = rest[..len].to_vec();
         rest = &rest[len..];
@@ -132,7 +131,7 @@ pub fn decode_blob(bytes: &[u8]) -> Result<SealedBlob, LaunchError> {
     let ephemeral_public_key = take_part()?;
     let sealed_bytes = take_part()?;
     if !rest.is_empty() {
-        return Err(LaunchError::CorruptOrRejected);
+        return Err(LaunchError::DeleteFile);
     }
     Ok(SealedBlob {
         key_representation,
@@ -173,12 +172,13 @@ impl TouchIdLaunchStore {
 
     pub fn seal_and_write(&self, passphrase: &str) -> Result<(), LaunchError> {
         if !self.cipher.is_available() {
-            return Err(LaunchError::Unavailable);
+            return Err(LaunchError::Keep(TouchIdOutcome::Unavailable));
         }
         let blob = self.cipher.seal(passphrase.as_bytes())?;
         let encoded = encode_blob(&blob)?;
         if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).map_err(|_| LaunchError::Unavailable)?;
+            fs::create_dir_all(parent)
+                .map_err(|_| LaunchError::Keep(TouchIdOutcome::Unavailable))?;
         }
         let tmp_name = format!(".{}.tmp.{}", FILE_NAME, std::process::id());
         let tmp_path = self.path.with_file_name(tmp_name);
@@ -204,7 +204,7 @@ impl TouchIdLaunchStore {
         })();
         if write_result.is_err() {
             let _ = fs::remove_file(&tmp_path);
-            return Err(LaunchError::Unavailable);
+            return Err(LaunchError::Keep(TouchIdOutcome::Unavailable));
         }
         Ok(())
     }
@@ -240,14 +240,11 @@ impl TouchIdLaunchStore {
                     Err(TouchIdOutcome::Unavailable)
                 }
             },
-            Err(LaunchError::Cancelled) => Err(TouchIdOutcome::Cancelled),
-            Err(LaunchError::Failed) => Err(TouchIdOutcome::Failed),
-            Err(LaunchError::Lockout) => Err(TouchIdOutcome::Lockout),
-            Err(LaunchError::CorruptOrRejected) => {
+            Err(LaunchError::Keep(outcome)) => Err(outcome),
+            Err(LaunchError::DeleteFile) => {
                 self.delete_file();
                 Err(TouchIdOutcome::Unavailable)
             }
-            Err(LaunchError::Unavailable) => Err(TouchIdOutcome::Unavailable),
         }
     }
 }
@@ -255,6 +252,7 @@ impl TouchIdLaunchStore {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{LaunchCipher, LaunchError, SealedBlob};
+    use crate::touch_id::TouchIdOutcome;
     use zeroize::Zeroizing;
 
     const STATUS_OK: i32 = 0;
@@ -292,11 +290,11 @@ mod macos {
 
     fn map_status(code: i32) -> LaunchError {
         match code {
-            STATUS_CANCELLED => LaunchError::Cancelled,
-            STATUS_FAILED => LaunchError::Failed,
-            STATUS_LOCKOUT => LaunchError::Lockout,
-            STATUS_CORRUPT_OR_REJECTED => LaunchError::CorruptOrRejected,
-            _ => LaunchError::Unavailable,
+            STATUS_CANCELLED => LaunchError::Keep(TouchIdOutcome::Cancelled),
+            STATUS_FAILED => LaunchError::Keep(TouchIdOutcome::Failed),
+            STATUS_LOCKOUT => LaunchError::Keep(TouchIdOutcome::Lockout),
+            STATUS_CORRUPT_OR_REJECTED => LaunchError::DeleteFile,
+            _ => LaunchError::Keep(TouchIdOutcome::Unavailable),
         }
     }
 
@@ -392,10 +390,10 @@ impl LaunchCipher for UnavailableCipher {
         false
     }
     fn seal(&self, _secret: &[u8]) -> Result<SealedBlob, LaunchError> {
-        Err(LaunchError::Unavailable)
+        Err(LaunchError::Keep(TouchIdOutcome::Unavailable))
     }
     fn open(&self, _blob: &SealedBlob, _reason: &str) -> Result<Zeroizing<Vec<u8>>, LaunchError> {
-        Err(LaunchError::Unavailable)
+        Err(LaunchError::Keep(TouchIdOutcome::Unavailable))
     }
 }
 
@@ -458,7 +456,7 @@ mod tests {
                 return Err(err);
             }
             if blob.key_representation != b"fake-chip-key-rep" {
-                return Err(LaunchError::CorruptOrRejected);
+                return Err(LaunchError::DeleteFile);
             }
             let plain: Vec<u8> = blob.sealed_bytes.iter().map(|b| b ^ 0x5A).collect();
             Ok(Zeroizing::new(plain))
@@ -543,9 +541,18 @@ mod tests {
 
         // Cancel, wrong finger, and lockout all KEEP the file and leave DB locked.
         for (err, expected) in [
-            (LaunchError::Cancelled, TouchIdOutcome::Cancelled),
-            (LaunchError::Failed, TouchIdOutcome::Failed),
-            (LaunchError::Lockout, TouchIdOutcome::Lockout),
+            (
+                LaunchError::Keep(TouchIdOutcome::Cancelled),
+                TouchIdOutcome::Cancelled,
+            ),
+            (
+                LaunchError::Keep(TouchIdOutcome::Failed),
+                TouchIdOutcome::Failed,
+            ),
+            (
+                LaunchError::Keep(TouchIdOutcome::Lockout),
+                TouchIdOutcome::Lockout,
+            ),
         ] {
             cipher.fail_next_open(err);
             let (result, _) = desktop
@@ -609,7 +616,7 @@ mod tests {
         assert!(!sealed_path.exists());
 
         stale_store.seal_and_write(passphrase).unwrap();
-        cipher.fail_next_open(LaunchError::CorruptOrRejected);
+        cipher.fail_next_open(LaunchError::DeleteFile);
         let (rejected_result, _) = desktop
             .unlock_at_launch_with_touch_id("Unlock Wobble".to_owned())
             .await;
