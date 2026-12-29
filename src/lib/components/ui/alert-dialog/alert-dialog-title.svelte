@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overlayTitle } from '#lib/components/ui/overlay-styles.ts';
 	import { AlertDialog as AlertDialogPrimitive } from 'bits-ui';
 	import { cn } from '#lib/utils.ts';
 
@@ -13,7 +14,8 @@
 	bind:ref
 	data-slot="alert-dialog-title"
 	class={cn(
-		'text-[1.125rem] leading-[1.35] font-semibold tracking-tight sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2',
+		overlayTitle,
+		'sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2',
 		className
 	)}
 	{...restProps}
