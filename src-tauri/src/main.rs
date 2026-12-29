@@ -9,6 +9,7 @@ mod remembered_window;
 mod sync;
 mod system_lock;
 mod touch_id;
+mod touch_id_launch;
 
 use std::path::PathBuf;
 use std::sync::{
@@ -180,6 +181,50 @@ async fn touch_id_unlock(
     } else {
         Ok(touch_id::TouchIdOutcome::Cancelled)
     }
+}
+
+/// Whether this Mac has a Secure Enclave and Touch ID available for launch unlock.
+#[tauri::command]
+fn touch_id_launch_available(desktop: tauri::State<'_, Arc<Desktop>>) -> bool {
+    desktop.touch_id_launch_available()
+}
+
+/// Whether a sealed launch-unlock file exists beside the database and Touch ID is available.
+#[tauri::command]
+fn touch_id_launch_ready(desktop: tauri::State<'_, Arc<Desktop>>) -> bool {
+    desktop.touch_id_launch_ready()
+}
+
+/// Verifies the passphrase against the open database and seals it with a Secure Enclave key.
+#[tauri::command(async)]
+async fn touch_id_launch_enable(
+    desktop: tauri::State<'_, Arc<Desktop>>,
+    passphrase: String,
+) -> Result<touch_id_launch::TouchIdLaunchEnableOutcome, &'static str> {
+    let desktop = desktop.inner().clone();
+    let secret = zeroize::Zeroizing::new(passphrase);
+    tokio::task::spawn_blocking(move || desktop.enable_touch_id_launch(secret))
+        .await
+        .map_err(|_| "Could not enable Touch ID after launch.")
+}
+
+/// Deletes the sealed launch-unlock file beside the database.
+#[tauri::command]
+fn touch_id_launch_disable(desktop: tauri::State<'_, Arc<Desktop>>) {
+    desktop.disable_touch_id_launch();
+}
+
+/// Prompts for Touch ID on the start screen, opens the sealed passphrase in the host, and
+/// unlocks the database through the ordinary `unlock` action so Sync starts.
+#[tauri::command(async)]
+async fn touch_id_launch_unlock(
+    window: tauri::WebviewWindow,
+    reason: String,
+) -> Result<touch_id_launch::TouchIdLaunchUnlockResult, &'static str> {
+    let desktop = window.state::<Arc<Desktop>>().inner().clone();
+    let (result, preference) = desktop.unlock_at_launch_with_touch_id(reason).await;
+    apply_window_restoration(&window, preference);
+    Ok(result)
 }
 
 /// The page confirmed the quit (nothing unsaved, or the organizer chose to discard).
@@ -427,6 +472,11 @@ fn main() {
             touch_id_available,
             touch_id_verify,
             touch_id_unlock,
+            touch_id_launch_available,
+            touch_id_launch_ready,
+            touch_id_launch_enable,
+            touch_id_launch_disable,
+            touch_id_launch_unlock,
             exit_app,
             quit_ack,
             reset_window,

@@ -113,11 +113,26 @@ impl Host for Core {
 pub struct Desktop {
     core: Core,
     coordinator: SyncCoordinator<Core>,
+    launch_store: crate::touch_id_launch::TouchIdLaunchStore,
     exiting: AtomicBool,
     cancel_actions: tokio::sync::Notify,
 }
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
+        let launch_store = crate::touch_id_launch::TouchIdLaunchStore::platform(app.db_path());
+        Self::build(app, launch_store)
+    }
+
+    #[cfg(test)]
+    pub fn new_with_launch_cipher(
+        app: App,
+        cipher: Arc<dyn crate::touch_id_launch::LaunchCipher>,
+    ) -> Arc<Self> {
+        let launch_store = crate::touch_id_launch::TouchIdLaunchStore::new(app.db_path(), cipher);
+        Self::build(app, launch_store)
+    }
+
+    fn build(app: App, launch_store: crate::touch_id_launch::TouchIdLaunchStore) -> Arc<Self> {
         let state = std::path::Path::new(app.db_path()).with_file_name("arti-state");
         let core = Core {
             app: Arc::new(Mutex::new(Some(app))),
@@ -133,6 +148,7 @@ impl Desktop {
         Arc::new(Self {
             core,
             coordinator,
+            launch_store,
             exiting: AtomicBool::new(false),
             cancel_actions: Default::default(),
         })
@@ -188,13 +204,131 @@ impl Desktop {
             .as_ref()
             .is_some_and(|app| app.unlock_from_host(expected_generation))
     }
+
+    pub fn touch_id_launch_available(&self) -> bool {
+        self.launch_store.is_available()
+    }
+
+    pub fn touch_id_launch_ready(&self) -> bool {
+        self.launch_store.has_sealed_file()
+    }
+
+    /// Verifies `passphrase` against the open, unlocked encrypted database and seals it with a
+    /// Secure Enclave key beside the database. Writes no file if the passphrase is wrong.
+    pub fn enable_touch_id_launch(
+        &self,
+        passphrase: zeroize::Zeroizing<String>,
+    ) -> crate::touch_id_launch::TouchIdLaunchEnableOutcome {
+        if !self.launch_store.is_available() {
+            return crate::touch_id_launch::TouchIdLaunchEnableOutcome::Unavailable;
+        }
+        let verified = {
+            let state = self
+                .core
+                .app
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state
+                .as_ref()
+                .is_some_and(|app| app.verify_open_passphrase(&passphrase))
+        };
+        if !verified {
+            return crate::touch_id_launch::TouchIdLaunchEnableOutcome::WrongPassphrase;
+        }
+        match self.launch_store.seal_and_write(&passphrase) {
+            Ok(()) => crate::touch_id_launch::TouchIdLaunchEnableOutcome::Enabled,
+            Err(_) => crate::touch_id_launch::TouchIdLaunchEnableOutcome::Unavailable,
+        }
+    }
+
+    pub fn disable_touch_id_launch(&self) {
+        self.launch_store.delete_file();
+    }
+
+    /// Opens the sealed passphrase via Touch ID and runs the core's ordinary `unlock` action so
+    /// Sync starts and window restoration runs. The passphrase never reaches the page.
+    pub async fn unlock_at_launch_with_touch_id(
+        &self,
+        reason: String,
+    ) -> (
+        crate::touch_id_launch::TouchIdLaunchUnlockResult,
+        Option<bool>,
+    ) {
+        use crate::touch_id::TouchIdOutcome;
+        use crate::touch_id_launch::TouchIdLaunchUnlockResult;
+
+        let store = self.launch_store.clone();
+        let opened = tokio::task::spawn_blocking(move || store.open_secret(&reason))
+            .await
+            .unwrap_or(Err(TouchIdOutcome::Unavailable));
+        let passphrase = match opened {
+            Ok(secret) => secret,
+            Err(outcome) => {
+                return (
+                    TouchIdLaunchUnlockResult {
+                        outcome,
+                        status: None,
+                    },
+                    None,
+                );
+            }
+        };
+
+        let unlock_call = Call {
+            action: "unlock".to_owned(),
+            input: serde_json::json!({ "passphrase": passphrase.as_str() }),
+            worksite: None,
+            locale: None,
+        };
+        let reply = self.call(unlock_call).await;
+        drop(passphrase);
+
+        match reply {
+            Ok((Reply::Done { value, .. }, preference)) => (
+                TouchIdLaunchUnlockResult {
+                    outcome: TouchIdOutcome::Unlocked,
+                    status: Some(value),
+                },
+                preference,
+            ),
+            Ok((Reply::Failed(failure), _)) => {
+                if failure.code == wobble_core::key::WRONG_KEY_CODE {
+                    self.launch_store.delete_file();
+                }
+                (
+                    TouchIdLaunchUnlockResult {
+                        outcome: TouchIdOutcome::Unavailable,
+                        status: None,
+                    },
+                    None,
+                )
+            }
+            Err(_) => (
+                TouchIdLaunchUnlockResult {
+                    outcome: TouchIdOutcome::Unavailable,
+                    status: None,
+                },
+                None,
+            ),
+        }
+    }
+
     /// Runs one action, with the care for Sync that its effect asks.
     pub async fn call(&self, call: Call) -> Result<(Reply, Option<bool>), &'static str> {
         if matches!(call.action.as_str(), "syncAccount" | "syncStatus" | "sync") {
             return Ok((self.sync_call(call).await, None));
         }
-        self.call_with(call, |app, call| app.call(call, &RandomId))
-            .await
+        let delete_launch = crate::touch_id_launch::should_delete_launch_file_after_action(
+            &call.action,
+            &call.input,
+        );
+        let result = self
+            .call_with(call, |app, call| app.call(call, &RandomId))
+            .await;
+        if delete_launch && matches!(&result, Ok((Reply::Done { .. }, _))) {
+            self.launch_store.delete_file();
+        }
+        result
     }
 
     async fn call_with(

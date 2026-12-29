@@ -561,3 +561,33 @@ fn host_unlock_requires_touch_id_setting_and_current_lock_generation() {
     let _ = std::fs::remove_file(format!("{path}-wal"));
     let _ = std::fs::remove_file(format!("{path}-shm"));
 }
+
+#[test]
+fn verify_open_passphrase_requires_unlocked_encrypted_db_and_exact_match() {
+    let path = crate::test_support::temp_db_path("app-lock-verify-open-passphrase");
+    let _ = std::fs::remove_file(&path);
+    let ids = CounterId::new();
+    let passphrase = "  synthetic launch setup phrase  ";
+    let key = Secret::from_passphrase(passphrase).unwrap();
+
+    // Closed database refuses.
+    let closed = handle::App::locked(&path);
+    assert!(!closed.verify_open_passphrase(passphrase));
+
+    // Open unlocked database accepts only the exact passphrase.
+    let app = handle::App::open_keyed(&path, Some(&key));
+    assert!(app.verify_open_passphrase(passphrase));
+    assert!(!app.verify_open_passphrase(passphrase.trim()));
+    assert!(!app.verify_open_passphrase("wrong passphrase"));
+    assert!(!app.verify_open_passphrase(""));
+
+    // Locked database refuses even the right passphrase.
+    let locked = app.call(named("lock", Value::Null, None), &ids);
+    assert!(matches!(locked, Reply::Done { .. }), "{locked:?}");
+    assert!(!app.verify_open_passphrase(passphrase));
+
+    drop(app);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(format!("{path}-wal"));
+    let _ = std::fs::remove_file(format!("{path}-shm"));
+}

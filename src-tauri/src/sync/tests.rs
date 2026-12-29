@@ -205,6 +205,9 @@ async fn shell_fixture(file: PathBuf) -> (Arc<Desktop>, Mock) {
         Arc::new(Desktop {
             core,
             coordinator,
+            launch_store: crate::touch_id_launch::TouchIdLaunchStore::platform(
+                file.to_str().unwrap(),
+            ),
             exiting: AtomicBool::new(false),
             cancel_actions: Default::default(),
         }),
