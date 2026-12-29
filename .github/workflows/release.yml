@@ -75,7 +75,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: . -> target
+          workspaces: . -> /tmp/wobble-release-target
           key: release-macos
 
       - name: Check version is higher than latest release
@@ -102,6 +102,7 @@ jobs:
 
       - name: Build Apple Silicon app, DMG, and updater artifacts
         env:
+          CARGO_TARGET_DIR: /tmp/wobble-release-target
           WOBBLE_DROPBOX_CLIENT_ID: ${{ vars.WOBBLE_DROPBOX_CLIENT_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -114,7 +115,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          app_path="target/release/bundle/macos/Wobble.app"
+          app_path="/tmp/wobble-release-target/release/bundle/macos/Wobble.app"
           codesign --verify --deep --strict "${app_path}"
           plist_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app_path}/Contents/Info.plist")"
           if [ "${plist_version}" != "${RELEASE_VERSION}" ]; then
@@ -135,8 +136,8 @@ jobs:
             --version "${RELEASE_VERSION}" \
             --notes "${RELEASE_NOTES}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --dmg-dir target/release/bundle/dmg \
-            --macos-dir target/release/bundle/macos \
+            --dmg-dir /tmp/wobble-release-target/release/bundle/dmg \
+            --macos-dir /tmp/wobble-release-target/release/bundle/macos \
             --out-dir release-staging
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
