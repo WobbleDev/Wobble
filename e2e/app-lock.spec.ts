@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './font.ts';
 import { createWorker } from './api.ts';
 import { ownedShim } from './owned-shim.ts';
 import { call, waitForCall } from './calls.ts';

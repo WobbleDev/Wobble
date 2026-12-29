@@ -14,4 +14,6 @@ export type SaveSettings =
 	| { rememberWindow: boolean }
 	| { dateFormat: 'system' | 'dmy' | 'mdy' | 'iso' }
 	| { timeFormat: 'system' | '12' | '24' }
-	| { language: 'system' | 'en' | 'es-419' };
+	| { language: 'system' | 'en' | 'es-419' }
+	| { autoLockIdle: 'off' | '1' | '5' | '15' | '30' | '60' }
+	| { lockOnSleep: boolean };

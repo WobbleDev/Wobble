@@ -7,6 +7,7 @@
 mod quit;
 mod remembered_window;
 mod sync;
+mod system_lock;
 
 use std::path::PathBuf;
 use std::sync::{
@@ -309,6 +310,8 @@ fn main() {
             core.set_event_log(&logs);
             let desktop = Desktop::new(core);
             desktop.emit_to(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            system_lock::install(app.handle().clone(), desktop.clone());
             app.manage(desktop.clone());
             app.manage(WindowRestoration {
                 applied: AtomicBool::new(false),

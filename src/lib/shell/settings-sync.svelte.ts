@@ -183,6 +183,12 @@ export function createSettingsSync(initial: AppSettings) {
 		get language() {
 			return appSettings.language;
 		},
+		get autoLockIdle() {
+			return appSettings.autoLockIdle;
+		},
+		get lockOnSleep() {
+			return appSettings.lockOnSleep;
+		},
 		get isDark() {
 			return isDark;
 		},

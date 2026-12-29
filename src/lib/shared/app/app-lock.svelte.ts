@@ -116,6 +116,15 @@ export function createAppLock(host: AppLockHost) {
 			return quitBlocked;
 		},
 		lock,
+		/** Covers the window immediately when the native shell has already locked the core. */
+		lockFromCore() {
+			if (locked || !host.canLock()) return;
+			setLocked(true);
+			passphrase = '';
+			failure = null;
+			quitBlocked = null;
+			host.clearSelection?.();
+		},
 		unlock,
 		showQuitBlocked(kind: QuitBlockedKind) {
 			if (!locked) return;
