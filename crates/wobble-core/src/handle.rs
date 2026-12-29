@@ -579,6 +579,23 @@ impl App {
         };
         crate::app_settings::get_app_settings(db.conn()).is_ok_and(|s| s.touch_id_unlock)
     }
+    /// Host-only check that `passphrase` matches the open, unlocked encrypted database.
+    /// Never exposed as a core action.
+    pub fn verify_open_passphrase(&self, passphrase: &str) -> bool {
+        let state = self.state.borrow();
+        let AppState::Encrypted {
+            opened,
+            locked: false,
+            ..
+        } = &*state
+        else {
+            return false;
+        };
+        let Ok(candidate) = to_secret(passphrase) else {
+            return false;
+        };
+        opened.secret().matches(&candidate)
+    }
     /// Host-only unlock (used by native Touch ID after biometric verification).
     /// Refuses if a newer lock happened in between (`expected_generation` mismatch) or if
     /// `touchIdUnlock` is off. Never exposed as a core action.
