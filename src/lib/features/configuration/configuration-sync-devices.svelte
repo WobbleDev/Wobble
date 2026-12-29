@@ -36,9 +36,9 @@
 {#snippet deviceActivity(peer: SyncPeer)}
 	{#if peer.thisComputer}
 		{#if status?.confirmedAt !== null && status?.confirmedAt !== undefined}
-			<span class="text-xs text-ink-3" data-peer-activity
-				>{m.sync_last_synced({ time: relativeTimestamp(status.confirmedAt, ui.now) })}</span
-			>
+			<span class="text-xs text-ink-3" data-peer-activity>
+				{m.sync_last_synced({ time: relativeTimestamp(status.confirmedAt, ui.now) })}
+			</span>
 		{/if}
 	{:else}
 		<span class="text-xs text-ink-3" data-peer-activity>{peerActivityLabel(peer, ui.now)}</span>
@@ -68,15 +68,17 @@
 									maxlength={64}
 									class="min-w-0 flex-1"
 								/>
-								<Button size="sm" disabled={form.busy} onclick={() => void ui.saveRename()}
-									>{m.sync_rename_save()}</Button
-								>
+								<Button size="sm" disabled={form.busy} onclick={() => void ui.saveRename()}>
+									{m.sync_rename_save()}
+								</Button>
 								<Button
 									size="sm"
 									variant="outline"
 									disabled={form.busy}
-									onclick={() => (ui.renameOpen = false)}>{m.sync_rename_cancel()}</Button
+									onclick={() => (ui.renameOpen = false)}
 								>
+									{m.sync_rename_cancel()}
+								</Button>
 							</div>
 						{:else}
 							<strong class="min-w-0 text-sm wrap-anywhere">{peer.deviceName}</strong>
@@ -107,15 +109,19 @@
 									variant="ghost"
 									disabled={form.busy}
 									aria-label={m.sync_rename()}
-									onclick={ui.startRename}>{m.sync_rename()}</Button
+									onclick={ui.startRename}
 								>
+									{m.sync_rename()}
+								</Button>
 							{:else}
 								<Button
 									size="sm"
 									variant="outline"
 									disabled={form.busy}
-									onclick={() => ui.openRevoke(peer)}>{m.sync_revoke()}</Button
+									onclick={() => ui.openRevoke(peer)}
 								>
+									{m.sync_revoke()}
+								</Button>
 							{/if}
 						</div>
 					{/if}
@@ -156,9 +162,9 @@
 							class="grid gap-2 rounded-control border border-rule p-3"
 							data-open-invite={invite.inviteId}
 						>
-							<span class="text-sm break-all text-ink-2"
-								>{invite.target ?? m.sync_invitation_open()}</span
-							>
+							<span class="text-sm break-all text-ink-2">
+								{invite.target ?? m.sync_invitation_open()}
+							</span>
 							<span class="text-xs text-ink-3">{form.remaining(invite.expiresAt)}</span>
 							<div class="flex flex-wrap items-center gap-2">
 								{#if invite.ticket}
@@ -175,9 +181,9 @@
 											{/if}
 										</span>
 										<span>{m.sync_copy()}</span>
-										<span class="sr-only" role="status" aria-live="polite"
-											>{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : ''}</span
-										>
+										<span class="sr-only" role="status" aria-live="polite">
+											{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : ''}
+										</span>
 									</Button>
 								{/if}
 								<Button
@@ -185,8 +191,9 @@
 									variant="outline"
 									disabled={form.busy}
 									onclick={() => void form.run({ action: 'cancel', inviteId: invite.inviteId })}
-									>{m.sync_cancel()}</Button
 								>
+									{m.sync_cancel()}
+								</Button>
 							</div>
 						</li>
 					{/each}

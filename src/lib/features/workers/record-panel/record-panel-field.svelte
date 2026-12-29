@@ -408,8 +408,10 @@
 				type="submit"
 				size="sm"
 				class="min-h-tap focus-visible:border-transparent lg:min-h-8"
-				disabled={saving}>{m.common_save()}</Button
+				disabled={saving}
 			>
+				{m.common_save()}
+			</Button>
 			<Button
 				type="button"
 				size="sm"
@@ -449,9 +451,9 @@
 				: 'hover:bg-hover has-[[data-value]:focus-visible]:outline-2 has-[[data-value]:focus-visible]:-outline-offset-1 has-[[data-value]:focus-visible]:outline-focus'
 		)}
 	>
-		<span class="flex size-4 shrink-0 items-center justify-center text-ink-3"
-			>{@render lead?.()}</span
-		>
+		<span class="flex size-4 shrink-0 items-center justify-center text-ink-3">
+			{@render lead?.()}
+		</span>
 		{#if editing}
 			<!-- Escape is caught on the way up from the form's own controls. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

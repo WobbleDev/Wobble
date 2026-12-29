@@ -62,17 +62,22 @@
 			<h2 data-agitations-title class="section-title min-w-0 truncate">
 				{m.overview_tab_agitations()}
 			</h2>
-			<Tooltip.Root
-				><Tooltip.Trigger
+			<Tooltip.Root>
+				<Tooltip.Trigger
 					data-agitations-help
 					class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-7 [@media(pointer:coarse)]:size-tap"
 					aria-label={m.overview_agitations_help_label()}
-					><CircleHelpIcon class="size-4" aria-hidden="true" /></Tooltip.Trigger
-				><Tooltip.Content side="bottom" align="start" class="max-w-xs flex-col items-start gap-2"
-					><p>{m.overview_agitations_summary({ attribute: attribute?.name ?? '' })}</p>
-					<p>{m.overview_agitations_help()}</p></Tooltip.Content
-				></Tooltip.Root
-			>
+				>
+					<CircleHelpIcon class="size-4" aria-hidden="true" />
+				</Tooltip.Trigger><Tooltip.Content
+					side="bottom"
+					align="start"
+					class="max-w-xs flex-col items-start gap-2"
+				>
+					<p>{m.overview_agitations_summary({ attribute: attribute?.name ?? '' })}</p>
+					<p>{m.overview_agitations_help()}</p>
+				</Tooltip.Content>
+			</Tooltip.Root>
 		</div>
 	</div>
 	{#if matrix.columns.length === 0}
@@ -84,25 +89,26 @@
 			{m.overview_agitations_summary({ attribute: attribute?.name ?? '' })}
 		</p>
 		{#snippet agitationColumns()}
-			<colgroup
-				><col class="agitation-name-column" /><col
+			<colgroup>
+				<col class="agitation-name-column" /><col
 					class="w-18"
 				/>{#each card.visibleRows as row (agitationGroupIdentityKey(row))}<col
 					/>{/each}{#if card.shortPage}<col
 						span={card.paging.groupsPerPage - card.visibleRows.length}
-					/>{/if}</colgroup
-			>
+					/>{/if}
+			</colgroup>
 		{/snippet}
 		{#snippet agitationHeaders(semantic = false)}
 			<thead>
 				<tr>
 					<th></th>
-					<th class="label text-center align-bottom leading-tight"
-						><span
+					<th class="label text-center align-bottom leading-tight">
+						<span
 							class="flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0"
-							>{m.overview_dashboard_all()} ({workerCount})</span
-						></th
-					>
+						>
+							{m.overview_dashboard_all()} ({workerCount})
+						</span>
+					</th>
 					{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 						{@const label = card.headers.pageLabels.get(row.answerId) ?? row.value}
 						<th
@@ -123,17 +129,22 @@
 										>
 											<span
 												class="min-w-0 [overflow-wrap:anywhere] whitespace-normal"
-												data-group-name>{label}</span
+												data-group-name
 											>
+												{label}
+											</span>
 											<span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 										</Tooltip.Trigger>
 										<Tooltip.Content>{row.value}</Tooltip.Content>
 									</Tooltip.Root>
 								{:else}
 									<span class="inline-flex max-w-full min-w-0 items-baseline gap-1">
-										<span class="min-w-0 [overflow-wrap:anywhere] whitespace-normal" data-group-name
-											>{semantic ? row.value : label}</span
-										><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
+										<span
+											class="min-w-0 [overflow-wrap:anywhere] whitespace-normal"
+											data-group-name
+										>
+											{semantic ? row.value : label}
+										</span><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 									</span>
 								{/if}
 							</div>
@@ -178,10 +189,12 @@
 								<tr class="h-8">
 									<th
 										class="min-w-0 py-1.5 pr-3 text-left font-normal [overflow-wrap:anywhere] whitespace-normal"
-										title={column.text}>{column.text}</th
+										title={column.text}
 									>
-									<td class="rounded-[3px] text-center font-mono font-medium tabular-nums"
-										><a
+										{column.text}
+									</th>
+									<td class="rounded-[3px] text-center font-mono font-medium tabular-nums">
+										<a
 											href={matrixAllHref(column.id, attributes)}
 											aria-label={(column.count === 1
 												? m.overview_agitations_all_link_one
@@ -190,9 +203,10 @@
 												agitation: column.text
 											})}
 											class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
-											>{column.count}</a
-										></td
-									>
+										>
+											{column.count}
+										</a>
+									</td>
 									{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 										{@const n = row.counts[i]}
 										<td
@@ -202,7 +216,8 @@
 											class:reading-active={activeGroup === row.answerId}
 											class:text-ink-3={n === 0}
 											style="background: {cellShade(heat(n))}"
-											>{#if n > 0}<a
+										>
+											{#if n > 0}<a
 													href={matrixCellHref(row, column.id, attributes)}
 													aria-label={(n === 1
 														? m.overview_agitations_group_link_one
@@ -212,9 +227,10 @@
 														group: row.value
 													})}
 													class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
-													>{n}</a
-												>{:else}{n}{/if}</td
-										>
+												>
+													{n}
+												</a>{:else}{n}{/if}
+										</td>
 									{/each}
 								</tr>
 							{/each}

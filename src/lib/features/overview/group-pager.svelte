@@ -47,15 +47,15 @@
 	aria-hidden={!visible ? 'true' : undefined}
 >
 	<span class="font-mono text-xs text-ink-3 tabular-nums" aria-live="polite" aria-atomic="true">
-		<span class="sr-only"
-			>{pageLabel}
-			<span data-page-position
-				>{m.overview_agitations_page({ current: page + 1, total: pageCount })}</span
-			>.
+		<span class="sr-only">
+			{pageLabel}
+			<span data-page-position>
+				{m.overview_agitations_page({ current: page + 1, total: pageCount })}
+			</span>.
 		</span>
-		<span class="whitespace-nowrap uppercase" data-group-range
-			>{m.overview_groups_range({ start, end, total })}</span
-		>
+		<span class="whitespace-nowrap uppercase" data-group-range>
+			{m.overview_groups_range({ start, end, total })}
+		</span>
 	</span>
 	{#if pageCount > 1}
 		<div class="ml-auto flex shrink-0 items-center gap-1">
@@ -66,10 +66,11 @@
 				disabled={page === 0}
 				aria-label={previousLabel}
 				onclick={(event) => onprevious(event.currentTarget)}
-				><ChevronLeftIcon class="size-4" aria-hidden="true" /><span class="pager-label"
-					>{m.overview_groups_previous()}</span
-				></Button
 			>
+				<ChevronLeftIcon class="size-4" aria-hidden="true" /><span class="pager-label">
+					{m.overview_groups_previous()}
+				</span>
+			</Button>
 			<Button
 				variant="ghost"
 				size="sm"
@@ -77,11 +78,12 @@
 				disabled={page >= pageCount - 1}
 				aria-label={nextLabel}
 				onclick={(event) => onnext(event.currentTarget)}
-				><span class="pager-label">{m.overview_agitations_next()}</span><ChevronRightIcon
+			>
+				<span class="pager-label">{m.overview_agitations_next()}</span><ChevronRightIcon
 					class="size-4"
 					aria-hidden="true"
-				/></Button
-			>
+				/>
+			</Button>
 		</div>
 	{/if}
 </div>

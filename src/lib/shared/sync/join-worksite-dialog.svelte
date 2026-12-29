@@ -262,11 +262,9 @@
 						>
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<strong class="text-base wrap-anywhere">{preview.worksiteName}</strong>
-								<Badge variant="secondary"
-									>{preview.mode === 'always_available_dropbox'
-										? m.sync_dropbox()
-										: m.sync_direct()}</Badge
-								>
+								<Badge variant="secondary">
+									{preview.mode === 'always_available_dropbox' ? m.sync_dropbox() : m.sync_direct()}
+								</Badge>
 							</div>
 							<p class="text-sm wrap-anywhere text-ink-2">
 								{m.sync_preview_inviter()}: <strong>{preview.inviterName}</strong>
@@ -316,8 +314,10 @@
 					onclick={() => {
 						open = false;
 						onOpenChange?.(false);
-					}}>{m.sync_join_step_done()}</Button
+					}}
 				>
+					{m.sync_join_step_done()}
+				</Button>
 			{:else if pending}
 				<Button disabled={form.busy} onclick={() => void checkApproval()}>
 					{form.busy ? m.sync_working() : m.sync_check()}
@@ -352,8 +352,10 @@
 				onclick={() => {
 					confirmReplace = false;
 					void executeJoin();
-				}}>{m.sync_replace()}</AlertDialog.Action
+				}}
 			>
+				{m.sync_replace()}
+			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

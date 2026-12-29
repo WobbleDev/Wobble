@@ -38,9 +38,9 @@
 		</div>
 		<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_11rem_auto] md:items-end">
 			<Field.Field class="min-w-0">
-				<Field.Label for="new-attribute-name" class="field-label"
-					>{m.configuration_attribute_display_name()}</Field.Label
-				>
+				<Field.Label for="new-attribute-name" class="field-label">
+					{m.configuration_attribute_display_name()}
+				</Field.Label>
 				<Input
 					id="new-attribute-name"
 					bind:value={name}
@@ -55,9 +55,9 @@
 				{/if}
 			</Field.Field>
 			<Field.Field class="min-w-0">
-				<Field.Label for="new-attribute-type" class="field-label"
-					>{m.configuration_attribute_type()}</Field.Label
-				>
+				<Field.Label for="new-attribute-type" class="field-label">
+					{m.configuration_attribute_type()}
+				</Field.Label>
 				<AttributeTypeSelect
 					id="new-attribute-type"
 					label={m.configuration_attribute_type()}
@@ -65,9 +65,9 @@
 				/>
 			</Field.Field>
 			<div class="flex gap-2 max-md:flex-col-reverse md:justify-end">
-				<Button type="button" variant="outline" tapTarget="control" onclick={onCancel}
-					>{m.common_cancel()}</Button
-				>
+				<Button type="button" variant="outline" tapTarget="control" onclick={onCancel}>
+					{m.common_cancel()}
+				</Button>
 				<Button type="submit" tapTarget="control">{m.configuration_add_attribute()}</Button>
 			</div>
 		</div>

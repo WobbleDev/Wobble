@@ -53,8 +53,10 @@
 				onclick={() => {
 					confirmed = true;
 					onConfirm();
-				}}>{m.configuration_merge_action()}</AlertDialog.Action
+				}}
 			>
+				{m.configuration_merge_action()}
+			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

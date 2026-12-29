@@ -90,14 +90,14 @@
 						/>
 						<p class="text-xs text-ink-3">{m.sync_email_hint()}</p>
 					</div>
-					<Button disabled={busy || !inviteTarget.trim()} onclick={() => void onCreateInvite()}
-						>{busy ? m.sync_working() : m.sync_create()}</Button
-					>
+					<Button disabled={busy || !inviteTarget.trim()} onclick={() => void onCreateInvite()}>
+						{busy ? m.sync_working() : m.sync_create()}
+					</Button>
 				{:else}
 					<p class="text-sm text-ink-2">{m.sync_direct_both_open()}</p>
-					<Button disabled={busy} onclick={() => void onCreateInvite()}
-						>{busy ? m.sync_working() : m.sync_create()}</Button
-					>
+					<Button disabled={busy} onclick={() => void onCreateInvite()}>
+						{busy ? m.sync_working() : m.sync_create()}
+					</Button>
 				{/if}
 			{:else}
 				{#if qrMarkup}
@@ -129,9 +129,9 @@
 							{/if}
 						</span>
 						<span>{m.sync_copy()}</span>
-						<span class="sr-only" role="status" aria-live="polite"
-							>{copied ? m.sync_copied() : ''}</span
-						>
+						<span class="sr-only" role="status" aria-live="polite">
+							{copied ? m.sync_copied() : ''}
+						</span>
 					</Button>
 				</div>
 				{#if status?.mode === 'direct_arti'}
@@ -161,9 +161,12 @@
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action disabled={!adoptionFresh || busy} onclick={() => void onConfirmAdoption()}
-				>{m.sync_branch()}</AlertDialog.Action
+			<AlertDialog.Action
+				disabled={!adoptionFresh || busy}
+				onclick={() => void onConfirmAdoption()}
 			>
+				{m.sync_branch()}
+			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
@@ -189,9 +192,9 @@
 >
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title
-				>{m.sync_revoke_title({ name: revoking?.deviceName ?? '' })}</AlertDialog.Title
-			>
+			<AlertDialog.Title>
+				{m.sync_revoke_title({ name: revoking?.deviceName ?? '' })}
+			</AlertDialog.Title>
 			<AlertDialog.Description>{m.sync_revoke_body()}</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if revoking}
@@ -213,8 +216,10 @@
 				variant="destructive"
 				class="bg-state-error text-on-action hover:bg-state-error/90"
 				disabled={!revokeArmed || busy}
-				onclick={() => void onConfirmRevoke()}>{m.sync_revoke()}</AlertDialog.Action
+				onclick={() => void onConfirmRevoke()}
 			>
+				{m.sync_revoke()}
+			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

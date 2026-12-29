@@ -58,8 +58,10 @@
 			onclick={() => {
 				change.reset();
 				changeOpen = true;
-			}}>{m.settings_change_password()}</Button
+			}}
 		>
+			{m.settings_change_password()}
+		</Button>
 	</SettingsRow>
 	<div class="m-3 mt-0 min-w-0 rounded-control bg-inset"><DropboxAccount /></div>
 </SettingsWell>
@@ -83,8 +85,8 @@
 			if (change.busy) event.preventDefault();
 		}}
 	>
-		<Dialog.Header
-			><Dialog.Title>{m.settings_change_password()}</Dialog.Title>
+		<Dialog.Header>
+			<Dialog.Title>{m.settings_change_password()}</Dialog.Title>
 			<Dialog.Description>{m.boot_forgot()}</Dialog.Description>
 		</Dialog.Header>
 		{#if change.receipt}
@@ -97,8 +99,10 @@
 				type="button"
 				tapTarget="regular"
 				bind:ref={doneButton}
-				onclick={() => (changeOpen = false)}>{m.common_done()}</Button
+				onclick={() => (changeOpen = false)}
 			>
+				{m.common_done()}
+			</Button>
 		{:else}
 			<form
 				class="grid gap-4"
@@ -110,9 +114,9 @@
 				}}
 			>
 				<div class="grid gap-2">
-					<Label class="field-label" for="passphrase-current"
-						>{m.settings_passphrase_current()}</Label
-					><PassphraseInput
+					<Label class="field-label" for="passphrase-current">
+						{m.settings_passphrase_current()}
+					</Label><PassphraseInput
 						id="passphrase-current"
 						showLabel={m.passphrase_show()}
 						bind:value={change.current}
@@ -122,8 +126,9 @@
 					/>
 				</div>
 				<div class="grid gap-2">
-					<Label class="field-label" for="passphrase-next">{m.settings_passphrase_new()}</Label
-					><PassphraseInput
+					<Label class="field-label" for="passphrase-next">
+						{m.settings_passphrase_new()}
+					</Label><PassphraseInput
 						id="passphrase-next"
 						showLabel={m.passphrase_show()}
 						bind:value={change.next}
@@ -134,9 +139,9 @@
 					<p id="passphrase-spaces" class="text-sm text-ink-2">{m.passphrase_spaces_hint()}</p>
 				</div>
 				<div class="grid gap-2">
-					<Label class="field-label" for="passphrase-confirm"
-						>{m.settings_passphrase_confirm()}</Label
-					><PassphraseInput
+					<Label class="field-label" for="passphrase-confirm">
+						{m.settings_passphrase_confirm()}
+					</Label><PassphraseInput
 						id="passphrase-confirm"
 						showLabel={m.passphrase_show()}
 						bind:ref={confirmInput}
@@ -159,9 +164,9 @@
 						{m.settings_passphrase_recovery()}
 					</p>
 					<FileReceipt path={change.recoveryCopy} />{/if}
-				<Button tapTarget="regular" type="submit" disabled={change.busy}
-					>{change.busy ? m.settings_passphrase_changing() : m.settings_change_password()}</Button
-				>
+				<Button tapTarget="regular" type="submit" disabled={change.busy}>
+					{change.busy ? m.settings_passphrase_changing() : m.settings_change_password()}
+				</Button>
 			</form>
 		{/if}
 	</Dialog.Content>

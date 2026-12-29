@@ -260,9 +260,9 @@
 				>
 					{row.original.name}
 				</button>
-				<span data-name-cell class="hidden truncate lg:block" title={row.original.name}
-					>{row.original.name}</span
-				>
+				<span data-name-cell class="hidden truncate lg:block" title={row.original.name}>
+					{row.original.name}
+				</span>
 			{:else}
 				<FlexRender {cell} />
 			{/if}

@@ -575,8 +575,10 @@
 					onclick={(event) => {
 						event.preventDefault();
 						document.getElementById('mapping-table')?.focus();
-					}}>{m.mapping_skip_to_table()}</a
+					}}
 				>
+					{m.mapping_skip_to_table()}
+				</a>
 				<MapTable
 					nodes={projectedVisibleNodes}
 					links={visibleGraph.links}
@@ -754,8 +756,10 @@
 						x={step.x + step.r + 3}
 						y={dotSizeKey.height / 2}
 						dominant-baseline="middle"
-						class="num fill-ink-3">{step.label}</text
+						class="num fill-ink-3"
 					>
+						{step.label}
+					</text>
 				{/each}
 			</svg>
 		</div>
