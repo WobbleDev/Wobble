@@ -286,10 +286,9 @@ test.describe('readable Workers table', () => {
 		const box = (await viewportOf(page).boundingBox())!;
 		await viewportOf(page).evaluate((element) => (element.scrollTop = 300));
 		await page.waitForTimeout(120);
-		// WebKit can leave that one-pixel seam when it rounds the sticky top; push the
-		// header down a pixel to reproduce it.
+		// Allow one pixel of rounding each for the scrollport and sticky header.
 		await page.locator('thead').evaluate((element) => {
-			(element as HTMLElement).style.top = '1px';
+			(element as HTMLElement).style.top = '2px';
 		});
 		const clip = { x: box.x, y: box.y - 1, width: Math.min(box.width, 600), height: 12 };
 		// A standard row is 44px tall: stepping through one row's height puts every
