@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { choiceIndicator, choiceItem } from '#lib/components/ui/dropdown-menu/choice-styles.ts';
 	import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
 	import MinusIcon from '@lucide/svelte/icons/minus';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -22,17 +23,11 @@
 	bind:checked
 	bind:indeterminate
 	data-slot="dropdown-menu-checkbox-item"
-	class={cn(
-		"relative flex min-h-tap cursor-default items-center gap-2.5 rounded-none py-2 pr-8 pl-3 text-sm font-normal outline-hidden select-none focus:bg-hover focus:text-ink focus:**:text-ink data-inset:pl-9.5 lg:min-h-0 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-		className
-	)}
+	class={cn(choiceItem, className)}
 	{...restProps}
 >
 	{#snippet children({ checked, indeterminate })}
-		<span
-			class="pointer-events-none absolute right-2 flex items-center justify-center"
-			data-slot="dropdown-menu-checkbox-item-indicator"
-		>
+		<span class={choiceIndicator} data-slot="dropdown-menu-checkbox-item-indicator">
 			{#if indeterminate}
 				<MinusIcon />
 			{:else if checked}

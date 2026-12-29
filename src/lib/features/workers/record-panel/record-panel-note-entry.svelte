@@ -221,7 +221,8 @@
 				type="button"
 				size="sm"
 				variant="ghost"
-				class="ml-auto min-h-tap text-state-error hover:bg-state-error/10 lg:min-h-8"
+				tapTarget="wideCompact"
+				class="ml-auto text-state-error hover:bg-state-error/10"
 				disabled={saving}
 				onclick={() => void remove()}
 			>

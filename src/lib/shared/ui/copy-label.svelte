@@ -1,12 +1,8 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
 	import Copy from '@lucide/svelte/icons/copy';
-	import { m } from '#lib/paraglide/messages.js';
-	let {
-		copied,
-		label,
-		copiedLabel = m.settings_copied()
-	}: { copied: boolean; label: string; copiedLabel?: string } = $props();
+	let { copied, label, copiedLabel }: { copied: boolean; label: string; copiedLabel: string } =
+		$props();
 </script>
 
 <span class="inline-grid size-4 shrink-0 place-items-center" aria-hidden="true">

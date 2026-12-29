@@ -1,7 +1,7 @@
 //! Saved views and a Worksite's name and committee goal are sent to Sync from the record of
 //! what changed: one envelope with only the changed parts, or nothing at all.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
@@ -212,4 +212,83 @@ fn a_worksite_name_change_from_another_device_does_not_rewrite_workers() {
         written.is_empty(),
         "Worksite name change from another device rewrote Workers: {written:?}"
     );
+}
+
+/// What a device calls the entries of a list, by id.
+fn names(peer: &Peer, list: &str) -> BTreeMap<String, String> {
+    let all = match list {
+        "views" => peer.call("listViews", "", None),
+        _ => peer.call("loadDataset", "", None),
+    };
+    let word = if list == "agitations" { "text" } else { "name" };
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    all[list]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| (text(&one["id"]), text(&one[word])))
+        .collect()
+}
+
+/// Saves the list as this device shows it, with `change` made to it.
+fn save_list(peer: &Peer, list: &str, change: impl FnOnce(&mut Vec<Value>)) {
+    let mut all = peer.call("loadDataset", "", None)[list].take();
+    change(all.as_array_mut().unwrap());
+    let action = match list {
+        "agitations" => "saveAgitations",
+        "languages" => "saveLanguages",
+        _ => "saveAttributes",
+    };
+    peer.call(action, "", Some(all));
+}
+
+fn add_named(peer: &Peer, list: &str, id: &str, name: &str) {
+    match list {
+        "views" => drop(save_view(peer, name)),
+        "attributes" => save_list(peer, list, |all| {
+            all.push(json!({ "id": id, "name": name, "kind": "category", "options": [] }));
+        }),
+        _ => {
+            let (action, word) = match list {
+                "agitations" => ("addAgitation", "text"),
+                _ => ("addLanguage", "name"),
+            };
+            peer.call(action, "", Some(json!({ word: name })));
+        }
+    }
+}
+
+/// Each device named a new entry alike before hearing of the other, so both show the second one
+/// as "Mornings (2)". Nobody renamed that one, so it keeps the name once the first one is gone.
+#[test]
+fn an_entry_named_like_a_removed_or_renamed_one_keeps_the_name_both_devices_show() {
+    for list in ["views", "agitations", "languages", "attributes"] {
+        for removed in [true, false] {
+            let what = format!("{list}, removed={removed}");
+            let (a, b) = pair_after(|_| {});
+            add_named(&a, list, "from-a", "Mornings");
+            add_named(&b, list, "from-b", "Mornings");
+            exchange(&a, &b);
+            let before = names(&a, list);
+            let called = |name: &str| before.iter().find(|(_, n)| *n == name).unwrap().0;
+            let (first, second) = (called("Mornings"), called("Mornings (2)"));
+
+            match (list, removed) {
+                ("views", true) => drop(a.call("deleteView", first, None)),
+                ("views", false) => {
+                    a.call("changeView", first, Some(json!({ "name": "Evenings" })));
+                }
+                (_, true) => save_list(&a, list, |all| all.retain(|one| one["id"] != **first)),
+                (_, false) => save_list(&a, list, |all| {
+                    let one = all.iter_mut().find(|one| one["id"] == **first).unwrap();
+                    let word = if list == "agitations" { "text" } else { "name" };
+                    one[word] = json!("Evenings");
+                }),
+            }
+            exchange(&a, &b);
+
+            assert_eq!(names(&a, list)[second], "Mornings (2)", "{what}: A");
+            assert_eq!(names(&b, list), names(&a, list), "{what}");
+        }
+    }
 }

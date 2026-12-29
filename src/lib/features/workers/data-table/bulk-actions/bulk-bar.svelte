@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuMessage } from '#lib/shared/ui/menu-styles.ts';
 	import { choiceAttributes } from '#lib/domain-vocabulary.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	/**
@@ -64,7 +65,7 @@
 		barRef?: HTMLDivElement | null;
 		/** A delete is starting: the table records the row so focus can land on its replacement. */
 		onBeforeDelete?: (workerId: string) => void;
-		/** A delete landed: the table puts focus back in the grid instead of on `<body>`. */
+		/** A delete landed and its dialog closed: the table takes focus back from `<body>`. */
 		onAfterDelete?: () => void;
 		/** The bar is emptying itself (Clear): the table puts focus back in the grid. */
 		onFocusReturn?: () => void;
@@ -265,7 +266,11 @@
 		);
 	}
 
+	/** The deletion landed, so the closing dialog hands focus to the table. */
+	let deleted = false;
+
 	function openDelete() {
+		deleted = false;
 		actionState.clearError();
 		deleteCount = selected.length;
 		deleteOutside = selection.outsideFilterCount;
@@ -280,14 +285,23 @@
 		if (first) onBeforeDelete?.(first);
 		// The dialog stays open while the batch is in flight, then hands the outcome back to
 		// the bar, which surfaces it either way.
-		const removed = await commit(copy.deleteFailed(deleteCount), () =>
-			actions.deleteWorkers(targets)
-		).finally(() => {
+		try {
+			deleted = await commit(copy.deleteFailed(deleteCount), () => actions.deleteWorkers(targets));
+		} finally {
 			deleteOpen = false;
-		});
-		// The bar may have emptied with the batch: put focus back in the grid rather than on body.
-		if (removed) onAfterDelete?.();
+		}
 	}
+
+	/** The bar may have emptied with the batch: focus goes to the grid rather than to `<body>`. */
+	function focusAfterDelete(event: Event) {
+		if (!deleted) return;
+		event.preventDefault();
+		onAfterDelete?.();
+	}
+
+	const successFeedback = 'inline-flex items-center gap-1 font-medium text-state-success';
+
+	const errorFeedback = 'inline-flex items-center gap-1 font-medium text-state-error';
 </script>
 
 {#snippet assessmentItems()}
@@ -311,12 +325,12 @@
 	<span class="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
 		{#if singleDelta}
 			{#if singleDelta.gains > 0}
-				<span class="inline-flex items-center gap-1 font-medium text-state-success">
+				<span class={successFeedback}>
 					<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
 					{m.workers_bulk_preview_add({ n: singleDelta.gains })}
 				</span>
 			{:else if singleDelta.losses > 0}
-				<span class="inline-flex items-center gap-1 font-medium text-state-error">
+				<span class={errorFeedback}>
 					<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
 					{m.workers_bulk_preview_remove({ n: singleDelta.losses })}
 				</span>
@@ -324,12 +338,12 @@
 				<span class="text-ink-3">{m.workers_bulk_preview_unchanged()}</span>
 			{/if}
 		{:else if preview.kind === 'add'}
-			<span class="inline-flex items-center gap-1 font-medium text-state-success">
+			<span class={successFeedback}>
 				<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
 				{m.workers_bulk_preview_add({ n: preview.count })}
 			</span>
 		{:else if preview.kind === 'remove'}
-			<span class="inline-flex items-center gap-1 font-medium text-state-error">
+			<span class={errorFeedback}>
 				<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
 				{m.workers_bulk_preview_remove({ n: preview.count })}
 			</span>
@@ -361,7 +375,7 @@
 
 {#snippet languageItems()}
 	{#if languages.length === 0}
-		<div class="grid gap-0.5 px-2 py-1.5">
+		<div class={menuMessage}>
 			<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
 			<p class="text-sm text-ink-3">{m.workers_bulk_add_languages()}</p>
 		</div>
@@ -389,7 +403,7 @@
 				{@render previewBadge(preview)}
 			</DropdownMenu.CheckboxItem>
 		{:else}
-			<div class="grid gap-0.5 px-2 py-1.5">
+			<div class={menuMessage}>
 				<p class="text-sm text-ink-3">
 					{m.workers_bulk_no_languages_match({ query: languageSearch.trim() })}
 				</p>
@@ -401,7 +415,7 @@
 
 {#snippet attributeActions(attribute: (typeof attributes)[number])}
 	{#if attribute.answers === undefined || attribute.answers.length === 0}
-		<div class="grid gap-0.5 px-2 py-1.5">
+		<div class={menuMessage}>
 			<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
 			<p class="text-sm text-ink-3">
 				{m.workers_bulk_add_field_in_configuration({ field: attribute.name })}
@@ -503,7 +517,7 @@
 
 {#snippet attributeChooser(withFields: boolean)}
 	{#if choices.length === 0 && !withFields}
-		<div class="grid gap-0.5 px-2 py-1.5">
+		<div class={menuMessage}>
 			<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
 			<p class="text-sm text-ink-3">{m.workers_bulk_add_attributes()}</p>
 		</div>
@@ -538,7 +552,7 @@
 		{:else}
 			{#if !withFields || !fieldEntries.some((entry) => matchesSearch(entry.name))}
 				<DropdownMenu.Group>
-					<div class="grid gap-0.5 px-2 py-1.5">
+					<div class={menuMessage}>
 						<p class="text-sm text-ink-3">
 							{m.workers_bulk_no_attributes_match({ query: attributeSearch.trim() })}
 						</p>
@@ -566,7 +580,8 @@
 						{...props}
 						variant="outline"
 						size="sm"
-						class="min-h-tap shrink-0 lg:h-8 lg:min-h-8 @[56rem]:hidden"
+						tapTarget="wideCompact"
+						class="shrink-0 lg:h-8 @[56rem]:hidden"
 						disabled={actionState.pending}
 					>
 						{m.workers_bulk_actions()}
@@ -616,7 +631,8 @@
 							{...props}
 							variant="outline"
 							size="sm"
-							class="min-h-tap lg:h-8 lg:min-h-8"
+							tapTarget="wideCompact"
+							class="lg:h-8"
 							disabled={actionState.pending}
 						>
 							{m.workers_bulk_edit()}
@@ -632,7 +648,8 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="min-h-tap lg:h-8 lg:min-h-8"
+					tapTarget="wideCompact"
+					class="lg:h-8"
 					disabled={actionState.pending}
 					onclick={() => void openMerge()}
 				>
@@ -643,7 +660,8 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="min-h-tap border-state-error/40 text-state-error hover:bg-state-error/10 hover:text-state-error lg:h-8 lg:min-h-8"
+				tapTarget="wideCompact"
+				class="border-state-error/40 text-state-error hover:bg-state-error/10 hover:text-state-error lg:h-8"
 				disabled={actionState.pending}
 				onclick={openDelete}
 			>
@@ -654,7 +672,8 @@
 		<Button
 			variant="outline"
 			size="sm"
-			class="min-h-tap shrink-0 lg:h-8 lg:min-h-8"
+			tapTarget="wideCompact"
+			class="shrink-0 lg:h-8"
 			aria-label={m.workers_clear_selection()}
 			disabled={actionState.pending}
 			onclick={() => {
@@ -681,6 +700,7 @@
 	subject={copy.count(deleteCount)}
 	pending={actionState.pending}
 	onConfirm={confirmDelete}
+	onCloseAutoFocus={focusAfterDelete}
 >
 	{#if deleteOutside > 0}
 		{m.workers_delete_outside({ count: deleteOutside })}

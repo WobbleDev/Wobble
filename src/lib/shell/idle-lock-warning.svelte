@@ -1,0 +1,27 @@
+<script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { m } from '#lib/paraglide/messages.js';
+
+	let {
+		seconds,
+		onStayUnlocked
+	}: {
+		seconds: number | null;
+		onStayUnlocked: () => void;
+	} = $props();
+</script>
+
+{#if seconds !== null}
+	<div
+		data-idle-lock-warning=""
+		class="fixed right-4 bottom-20 z-40 flex items-center gap-3 rounded-surface border border-rule-strong bg-panel px-4 py-3 text-sm text-ink shadow-lg"
+	>
+		<p class="sr-only" role="status" aria-live="polite">{m.app_lock_idle_warning_sr()}</p>
+		<p class="font-medium tabular-nums" aria-hidden="true">
+			{m.app_lock_idle_warning({ seconds: String(seconds) })}
+		</p>
+		<Button type="button" variant="outline" size="sm" onclick={onStayUnlocked}>
+			{m.app_lock_stay_unlocked()}
+		</Button>
+	</div>
+{/if}

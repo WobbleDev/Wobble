@@ -1,5 +1,5 @@
-import { comparePlans, rank, variants, type Candidate } from './composition.ts';
-import { evaluate, type Job, type Solved } from './plan.ts';
+import { rank, type Candidate } from './composition.ts';
+import { evaluate, planCandidates, type Job, type Solved } from './plan.ts';
 import { PlanCache } from './plan-cache.ts';
 import {
 	isEngineRequest,
@@ -90,23 +90,13 @@ async function solve(
 	if (!work) {
 		work = (async () => {
 			const count = graph.nodes.length;
-			const graphJson = JSON.stringify(graph);
-			const indices = count === 0 ? [0] : variants(count, !config.grouping_keys.length);
-			const alternatives = indices
-				.slice(1)
-				.reverse()
-				.map((index) => {
-					const job: Job = { graphJson, config, index };
-					return count >= 200 ? dispatch(job) : Promise.resolve(evaluate(job));
-				});
-			const original = evaluate({ graphJson, config, index: 0 });
-			const planned = [original, ...(await Promise.all(alternatives)).reverse()];
-			const candidates = comparePlans(planned);
-			cache.put(
-				key,
-				candidates,
-				planned.reduce((sum, p) => sum + p.characters, 0)
+			const { candidates, characters } = await planCandidates(
+				JSON.stringify(graph),
+				count,
+				config,
+				(job) => (count >= 200 ? dispatch(job) : Promise.resolve(evaluate(job)))
 			);
+			cache.put(key, candidates, characters);
 			return candidates;
 		})().finally(() => pending.delete(key));
 		pending.set(key, work);

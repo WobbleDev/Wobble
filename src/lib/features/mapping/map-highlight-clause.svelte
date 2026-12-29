@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mapSelect } from '#lib/features/mapping/control-styles.ts';
 	/**
 	 * One rule row of the Highlight builder: a field, how its values match, the values
 	 * themselves, and a remove control. Changes go up through callbacks; the row keeps
@@ -71,7 +72,7 @@
 	<div class="min-w-0 flex-1 basis-32">
 		<Select.Root type="single" items={fieldItems} value={fieldValue} onValueChange={chooseField}>
 			<Select.Trigger
-				class="min-h-tap w-full md:min-h-9"
+				class={mapSelect}
 				aria-label={m.mapping_highlight_field()}
 				data-testid="highlight-field"
 			>
@@ -95,7 +96,7 @@
 			onValueChange={chooseOperator}
 		>
 			<Select.Trigger
-				class="min-h-tap w-full md:min-h-9"
+				class={mapSelect}
 				aria-label={m.mapping_highlight_operator()}
 				data-testid="highlight-operator"
 			>

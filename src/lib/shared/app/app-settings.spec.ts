@@ -12,6 +12,9 @@ import {
 	isThemePreference,
 	isTimeFormatPreference,
 	isLanguagePreference,
+	isAutoLockIdlePreference,
+	isLockOnSleep,
+	isTouchIdUnlock,
 	themePreferences,
 	type AppSettings
 } from './app-settings.ts';
@@ -26,7 +29,10 @@ const settings: AppSettings = {
 	rememberWindow: false,
 	dateFormat: 'iso',
 	timeFormat: '24',
-	language: 'es-419'
+	language: 'es-419',
+	autoLockIdle: '15',
+	lockOnSleep: false,
+	touchIdUnlock: true
 };
 
 describe('the defaults', () => {
@@ -41,7 +47,10 @@ describe('the defaults', () => {
 			rememberWindow: true,
 			dateFormat: 'system',
 			timeFormat: 'system',
-			language: 'system'
+			language: 'system',
+			autoLockIdle: 'off',
+			lockOnSleep: true,
+			touchIdUnlock: false
 		});
 		expect(isAppSettings(defaultAppSettings)).toBe(true);
 	});
@@ -86,10 +95,22 @@ describe('the per-key guards', () => {
 		}
 		expect(isLanguagePreference('es')).toBe(false);
 		expect(isLanguagePreference('en-US')).toBe(false);
+
+		for (const idle of ['off', '1', '5', '15', '30', '60']) {
+			expect(isAutoLockIdlePreference(idle)).toBe(true);
+		}
+		expect(isAutoLockIdlePreference('2')).toBe(false);
+		expect(isAutoLockIdlePreference(5)).toBe(false);
 	});
 
 	it('accept only a real boolean for an on/off setting', () => {
-		for (const guard of [isIncreaseContrast, isColorBlindAssessments, isRememberWindow]) {
+		for (const guard of [
+			isIncreaseContrast,
+			isColorBlindAssessments,
+			isRememberWindow,
+			isLockOnSleep,
+			isTouchIdUnlock
+		]) {
 			expect(guard(true)).toBe(true);
 			expect(guard(false)).toBe(true);
 			expect(guard('true')).toBe(false);

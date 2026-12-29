@@ -1,4 +1,15 @@
 <script lang="ts">
+	import {
+		chipGrid,
+		sectionHeading,
+		headingWithCount,
+		sectionTitle,
+		sectionCount,
+		recordChip,
+		removeChip,
+		addChip,
+		candidateList
+	} from '#lib/features/workers/record-panel/section-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Relationships as chips: the other Worker's Assessment dot and name. The chip
@@ -161,13 +172,13 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-2">
-	<div class="flex min-h-8 items-center justify-between gap-2">
-		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+<section aria-labelledby={headingId} class={chipGrid}>
+	<div class={sectionHeading}>
+		<div class={headingWithCount}>
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class={sectionTitle}>
 				{m.workers_relationships_heading()}
 			</h3>
-			<span class="num text-[0.8125rem] font-normal text-ink-3" data-testid="relationship-count">
+			<span class={sectionCount} data-testid="relationship-count">
 				{related.length}
 			</span>
 		</div>
@@ -181,7 +192,7 @@
 				<li
 					transition:chip={{ reduced: reducedMotion() }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
-					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
+					class={recordChip}
 				>
 					<!-- Kept raw: the left half of a split chip, joined to its remove control. -->
 					<button
@@ -199,7 +210,7 @@
 					<!-- Kept raw: the right half of a split chip, joined to the worker button. -->
 					<button
 						type="button"
-						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
+						class={removeChip}
 						aria-label={m.workers_relationship_remove({ name: other.name })}
 						disabled={removing !== null}
 						onclick={() => void remove(other)}
@@ -227,7 +238,8 @@
 						type="button"
 						variant="ghost"
 						size="sm"
-						class="min-h-tap shrink-0 justify-self-start lg:min-h-8"
+						tapTarget="wideCompact"
+						class={addChip}
 						bind:ref={openButton}
 					>
 						<PlusIcon class="size-4" />
@@ -246,7 +258,7 @@
 				onCloseAutoFocus={(event) => event.preventDefault()}
 			>
 				{#if candidates}
-					<div class="grid grid-cols-[minmax(0,1fr)] gap-2">
+					<div class={chipGrid}>
 						<Input
 							bind:ref={search}
 							bind:value={query}
@@ -263,10 +275,7 @@
 							}}
 						/>
 						{#if candidates.matches.length}
-							<ul
-								aria-label={m.workers_relationship_list_aria()}
-								class="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-0.5 overflow-y-auto overscroll-contain pb-1"
-							>
+							<ul aria-label={m.workers_relationship_list_aria()} class={candidateList}>
 								{#each candidates.matches as { worker: candidate, detail } (candidate.id)}
 									<li>
 										<!-- Kept raw: a full-width candidate row with a swatch, not a button variant. -->
@@ -307,7 +316,8 @@
 								type="button"
 								variant="ghost"
 								size="sm"
-								class="ml-auto min-h-tap lg:min-h-8"
+								tapTarget="wideCompact"
+								class="ml-auto"
 								onclick={() => void closeList()}
 							>
 								{m.common_done()}
@@ -323,7 +333,8 @@
 			type="button"
 			variant="ghost"
 			size="sm"
-			class="min-h-tap justify-self-start lg:min-h-8"
+			tapTarget="wideCompact"
+			class="justify-self-start"
 			onclick={() => onShowOnMapping(worker.id)}
 		>
 			{m.workers_relationships_mapping()}

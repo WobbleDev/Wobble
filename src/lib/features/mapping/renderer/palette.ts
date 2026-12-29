@@ -35,6 +35,7 @@ export interface CanvasThemeTokens {
 	ink3: string;
 	ink4: string;
 	grainColor: string;
+	unassessedOutline: string;
 	tie: string;
 	tieBridge: string;
 }
@@ -53,6 +54,7 @@ export function getCanvasTokens(theme: ThemeMode): CanvasThemeTokens {
 			ink3: '#8A919E',
 			ink4: '#5D6472',
 			grainColor: 'rgba(255, 255, 255, 0.011)',
+			unassessedOutline: 'rgba(255,255,255,0.22)',
 			tie: '#CDD3DE',
 			tieBridge: 'rgba(205, 211, 222, 0.45)'
 		};
@@ -69,6 +71,7 @@ export function getCanvasTokens(theme: ThemeMode): CanvasThemeTokens {
 		ink3: '#6C7382',
 		ink4: '#9AA1AE',
 		grainColor: 'rgba(17, 24, 39, 0.018)',
+		unassessedOutline: 'rgba(20,22,26,0.16)',
 		tie: '#3E4452',
 		tieBridge: 'rgba(62, 68, 82, 0.46)'
 	};

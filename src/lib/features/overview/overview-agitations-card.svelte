@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { helpTrigger } from '#lib/features/overview/help-styles.ts';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import CircleHelpIcon from '@lucide/svelte/icons/circle-help';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -45,6 +46,14 @@
 
 	// Refit when the grouping or font measurement changes the column minimum.
 	$effect(() => card.refit(agitationScroller));
+
+	const columnAlignment =
+		'flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0';
+
+	const wrappingLabel = 'min-w-0 [overflow-wrap:anywhere] whitespace-normal';
+
+	const heatCellAction =
+		'flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none';
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -65,7 +74,7 @@
 			<Tooltip.Root
 				><Tooltip.Trigger
 					data-agitations-help
-					class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-7 [@media(pointer:coarse)]:size-tap"
+					class={helpTrigger}
 					aria-label={m.overview_agitations_help_label()}
 					><CircleHelpIcon class="size-4" aria-hidden="true" /></Tooltip.Trigger
 				><Tooltip.Content side="bottom" align="start" class="max-w-xs flex-col items-start gap-2"
@@ -98,10 +107,7 @@
 				<tr>
 					<th></th>
 					<th class="label text-center align-bottom leading-tight"
-						><span
-							class="flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0"
-							>{m.overview_dashboard_all()} ({workerCount})</span
-						></th
+						><span class={columnAlignment}>{m.overview_dashboard_all()} ({workerCount})</span></th
 					>
 					{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 						{@const label = card.headers.pageLabels.get(row.answerId) ?? row.value}
@@ -112,27 +118,21 @@
 							class="agitation-group-header label px-1 text-center align-bottom leading-tight"
 							title={row.value}
 						>
-							<div
-								class="flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0"
-							>
+							<div class={columnAlignment}>
 								{#if !semantic && label !== row.value}
 									<Tooltip.Root>
 										<Tooltip.Trigger
 											aria-label={`${row.value} (${row.workers})`}
 											class="inline-flex max-w-full min-w-0 items-baseline gap-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 										>
-											<span
-												class="min-w-0 [overflow-wrap:anywhere] whitespace-normal"
-												data-group-name>{label}</span
-											>
+											<span class={wrappingLabel} data-group-name>{label}</span>
 											<span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 										</Tooltip.Trigger>
 										<Tooltip.Content>{row.value}</Tooltip.Content>
 									</Tooltip.Root>
 								{:else}
 									<span class="inline-flex max-w-full min-w-0 items-baseline gap-1">
-										<span class="min-w-0 [overflow-wrap:anywhere] whitespace-normal" data-group-name
-											>{semantic ? row.value : label}</span
+										<span class={wrappingLabel} data-group-name>{semantic ? row.value : label}</span
 										><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 									</span>
 								{/if}
@@ -189,8 +189,7 @@
 												count: column.count,
 												agitation: column.text
 											})}
-											class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
-											>{column.count}</a
+											class={heatCellAction}>{column.count}</a
 										></td
 									>
 									{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
@@ -211,8 +210,7 @@
 														agitation: column.text,
 														group: row.value
 													})}
-													class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
-													>{n}</a
+													class={heatCellAction}>{n}</a
 												>{:else}{n}{/if}</td
 										>
 									{/each}

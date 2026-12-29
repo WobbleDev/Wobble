@@ -15,6 +15,7 @@
 	"dateFormat": ["system", "dmy", "mdy", "iso"],
 	"timeFormat": ["system", "12", "24"],
 	"language": ["system", "en", "es-419"],
+	"autoLockIdle": ["off", "1", "5", "15", "30", "60"],
 	"defaults": {
 		"theme": "system",
 		"density": "standard",
@@ -25,6 +26,9 @@
 		"rememberWindow": true,
 		"dateFormat": "system",
 		"timeFormat": "system",
-		"language": "system"
+		"language": "system",
+		"autoLockIdle": "off",
+		"lockOnSleep": true,
+		"touchIdUnlock": false
 	}
 }

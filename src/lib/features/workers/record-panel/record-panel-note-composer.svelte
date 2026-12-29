@@ -177,7 +177,8 @@
 		<Button
 			type="button"
 			size="sm"
-			class="min-h-tap justify-self-start focus-visible:border-transparent lg:min-h-8"
+			tapTarget="wideCompact"
+			class="justify-self-start focus-visible:border-transparent"
 			disabled={saving || !typed}
 			aria-busy={saving}
 			onclick={() => void commit()}

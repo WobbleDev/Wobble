@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuMessage } from '#lib/shared/ui/menu-styles.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -310,7 +311,7 @@
 				The Workers table is not where that list is written, so point at the view
 				that owns it rather than leaving the menu blank.
 			-->
-				<div class="grid gap-0.5 px-2 py-1.5">
+				<div class={menuMessage}>
 					<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
 					<p class="text-sm text-ink-3">
 						{m.workers_filter_add_in_configuration({ label: props.label })}

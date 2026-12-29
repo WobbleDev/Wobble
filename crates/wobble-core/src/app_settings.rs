@@ -29,6 +29,9 @@ pub const TIME_FORMAT_PREFERENCES: [&str; 3] = ["system", "12", "24"];
 /// The interface languages: follow the computer, English, or Latin American Spanish.
 pub const LANGUAGE_PREFERENCES: [&str; 3] = ["system", "en", "es-419"];
 
+/// Idle auto-lock timeouts in minutes, or off.
+pub const AUTO_LOCK_IDLE_PREFERENCES: [&str; 6] = ["off", "1", "5", "15", "30", "60"];
+
 /// How a setting's value is typed, and the values a choice accepts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SettingKind {
@@ -48,7 +51,7 @@ pub struct SettingDefinition {
 
 /// The registry. Every key here is stored, validated and surfaced; a key not here is
 /// rejected on write and ignored on read.
-pub const APP_SETTINGS: [SettingDefinition; 10] = [
+pub const APP_SETTINGS: [SettingDefinition; 13] = [
     SettingDefinition {
         key: "theme",
         kind: SettingKind::Choice(&THEME_PREFERENCES),
@@ -98,6 +101,21 @@ pub const APP_SETTINGS: [SettingDefinition; 10] = [
         key: "language",
         kind: SettingKind::Choice(&LANGUAGE_PREFERENCES),
         default: "system",
+    },
+    SettingDefinition {
+        key: "autoLockIdle",
+        kind: SettingKind::Choice(&AUTO_LOCK_IDLE_PREFERENCES),
+        default: "off",
+    },
+    SettingDefinition {
+        key: "lockOnSleep",
+        kind: SettingKind::Boolean,
+        default: "true",
+    },
+    SettingDefinition {
+        key: "touchIdUnlock",
+        kind: SettingKind::Boolean,
+        default: "false",
     },
 ];
 
@@ -154,6 +172,10 @@ pub struct AppSettings {
     pub time_format: String,
     #[cfg_attr(feature = "ts", ts(type = "'system' | 'en' | 'es-419'"))]
     pub language: String,
+    #[cfg_attr(feature = "ts", ts(type = "'off' | '1' | '5' | '15' | '30' | '60'"))]
+    pub auto_lock_idle: String,
+    pub lock_on_sleep: bool,
+    pub touch_id_unlock: bool,
 }
 
 impl Default for AppSettings {
@@ -172,6 +194,9 @@ impl Default for AppSettings {
             date_format: text("dateFormat"),
             time_format: text("timeFormat"),
             language: text("language"),
+            auto_lock_idle: text("autoLockIdle"),
+            lock_on_sleep: definition("lockOnSleep").default == "true",
+            touch_id_unlock: definition("touchIdUnlock").default == "true",
         }
     }
 }
@@ -231,6 +256,9 @@ pub fn get_app_settings(conn: &Connection) -> Result<AppSettings> {
         date_format: stored_value(&stored, "dateFormat"),
         time_format: stored_value(&stored, "timeFormat"),
         language: stored_value(&stored, "language"),
+        auto_lock_idle: stored_value(&stored, "autoLockIdle"),
+        lock_on_sleep: stored_value(&stored, "lockOnSleep") == "true",
+        touch_id_unlock: stored_value(&stored, "touchIdUnlock") == "true",
     })
 }
 

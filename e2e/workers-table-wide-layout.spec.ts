@@ -275,6 +275,8 @@ test.describe('readable Workers table', () => {
 		page,
 		request
 	}) => {
+		// 44 screenshots take most of the default 30 s in WebKit on a software renderer.
+		test.slow();
 		await page.emulateMedia({ colorScheme: 'dark' });
 		await seedWideWorkers(request);
 		await page.goto('/workers');

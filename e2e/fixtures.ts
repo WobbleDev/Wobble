@@ -1,4 +1,4 @@
-import { expect, test as base } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
@@ -8,6 +8,7 @@ import {
 	shimDatabaseHeaderName
 } from './api.ts';
 import { call, nameOf } from './calls.ts';
+import { test as base } from './font.ts';
 
 /** Known credential for owned, disposable encrypted test databases only. */
 export const TEST_PASSPHRASE = 'Wobble isolated fixture passphrase';

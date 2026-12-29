@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rowInset } from '#lib/features/settings/row-styles.ts';
 	import type { Snippet } from 'svelte';
 	import { setContext } from 'svelte';
 	import { cn } from '#lib/utils.ts';
@@ -50,7 +51,8 @@
 	data-row={id}
 	data-unavailable={unavailable ? 'true' : undefined}
 	class={cn(
-		'grid min-w-0 gap-3 border-rule px-6 py-4',
+		'grid min-w-0 gap-3',
+		rowInset,
 		id !== 'prv-dropbox' && 'border-t',
 		id === 'prv-dropbox' && 'rounded-control px-3',
 		!stacked && 'sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8'

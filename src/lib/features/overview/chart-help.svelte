@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { helpTrigger } from '#lib/features/overview/help-styles.ts';
 	/**
 	 * How to read the Assessment bullseye, beside the Overview title.
 	 *
@@ -20,10 +21,7 @@
 </script>
 
 <Tooltip.Root>
-	<Tooltip.Trigger
-		class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-7 [@media(pointer:coarse)]:size-tap"
-		aria-label={m.overview_chart_help_label()}
-	>
+	<Tooltip.Trigger class={helpTrigger} aria-label={m.overview_chart_help_label()}>
 		<CircleHelpIcon class="size-4" aria-hidden="true" />
 	</Tooltip.Trigger>
 	<Tooltip.Content side="bottom" align="start" class="max-w-xs">

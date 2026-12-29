@@ -66,6 +66,14 @@ values (`design-system.css`), utility exports (`theme.css`), headings and the ty
 Use semantic roles directly. The shared `SectionCard` surface supplies normal, compact
 and row spacing. Keep Settings row and danger rules in Settings.
 
+For shared recipes, see [visual ownership](../src/lib/README.md#visual-ownership).
+Check the original merge order, data attributes, focus and disabled states when
+moving classes. Preserve touch minima across density and breakpoint changes.
+Use the existing synthetic scenarios for the affected views. Check wrapping,
+scroll ownership and focus return with a long label and enlarged text. In Workers,
+check the sticky header with a record open. In Mapping, keep toolbar measurements
+and pointer pass-through intact.
+
 Read [the control contracts](../src/lib/README.md) before editing a primitive. Knip checks
 the whole control tree. For a namespace export used only in Svelte markup, check the actual
 component tags before changing its documented public export list.

@@ -29,6 +29,12 @@
 </script>
 
 <script lang="ts">
+	import {
+		outlineMarker,
+		outlineDisclosure,
+		outlineRing,
+		outlineRail
+	} from '#lib/features/configuration/outline-styles.ts';
 	import { tick } from 'svelte';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -354,7 +360,7 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 -bottom-1 z-10 flex items-center gap-1 ${left}`}
 	>
-		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+		<span class={outlineMarker}></span>
 		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 	</span>
 {/snippet}
@@ -380,8 +386,7 @@
 		data-reorder-attribute={attributeId}
 		class={cn(
 			'group/row relative grid min-h-9 items-center gap-2 coarse:min-h-tap',
-			placement.isDestination(attributeId, answer.id) &&
-				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong',
+			placement.isDestination(attributeId, answer.id) && outlineRing,
 			detail
 				? `${detailColumns} min-h-[2.375rem] border-b border-rule`
 				: `${rowColumns} rounded-item px-1`
@@ -396,7 +401,7 @@
 				data-testid="placement-drop-indicator"
 				class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${detail ? 'left-[calc(2rem+var(--answer-indent))]' : 'left-[2.25rem]'} ${placement.dropEdge(answer.id) === 'top' ? '-top-1' : '-bottom-1'}`}
 			>
-				<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+				<span class={outlineMarker}></span>
 				<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 			</span>
 		{/if}
@@ -438,7 +443,7 @@
 			{#if expandable}
 				<button
 					type="button"
-					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:size-tap coarse:size-tap"
+					class={outlineDisclosure}
 					aria-label={m.configuration_answer_toggle({ name: label })}
 					aria-expanded={expanded}
 					aria-controls={`${answer.id}-answers`}
@@ -507,9 +512,7 @@
 			in:fold={{ floating: detail, reduced: reducedMotion() }}
 			id={`${answer.id}-answers`}
 			role="group"
-			class={cn(
-				!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
-			)}
+			class={cn(!detail && outlineRail)}
 		>
 			{#each children as child (child.id)}
 				<Self

@@ -16,6 +16,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		exit 1
 	fi
 	[ "$local_sha" = "$zero" ] && continue
+	if ! git rev-parse --quiet --verify "$local_sha^{commit}" >/dev/null; then
+		echo "pre-push: a tag of a file or a folder is not checked, so it cannot be pushed. Tag a commit." >&2
+		exit 1
+	fi
 	pushed="$pushed $local_sha"
 	git cat-file -e "$remote_sha^{commit}" 2>/dev/null && public="$public $remote_sha"
 	# What this remote does not have yet, whatever other remotes hold. Its old tip may be one this
@@ -25,15 +29,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	# shellcheck disable=SC2086
 	scripts/check-commit-identity.sh "$local_sha" --not --remotes="$remote_name" $known || exit 1
 	# shellcheck disable=SC2086
-	scripts/check-pushed-leaks.sh "$local_sha" --not --remotes="$remote_name" $known || exit 1
+	WOBBLE_PUSHED_REF="$remote_ref" scripts/check-pushed-leaks.sh "$local_sha" --not --remotes="$remote_name" $known || exit 1
 done
 # The guards. Personal data is looked for in every commit this remote does not have yet, since a
 # line removed again later is still published. The other two are code rules, judged on the tips.
 if [ -n "$pushed" ]; then
 	tips=
 	for sha in $pushed; do
-		# A tag of a file or a tree has no commit to judge.
-		tip=$(git rev-parse --quiet --verify "$sha^{commit}") && tips="$tips $tip"
+		tips="$tips $(git rev-parse --verify "$sha^{commit}")"
 	done
 	# shellcheck disable=SC2086
 	commits=$(git rev-list $pushed --not --remotes="$remote_name" $public) || exit 1

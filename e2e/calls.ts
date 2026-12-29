@@ -161,6 +161,7 @@ function failureStatus(code: string | undefined): number {
 		case 'worksite_not_found':
 			return 404;
 		case 'database_locked':
+		case 'app_locked':
 			return 423;
 		case 'database':
 		case 'stored_data_invalid':

@@ -39,6 +39,7 @@ export interface LayoutConfig {
 	bridge_gravity: number;
 	lane_spacing: number;
 	seed: number;
+	separate_dots?: boolean;
 }
 
 export type Vec2 = [number, number];

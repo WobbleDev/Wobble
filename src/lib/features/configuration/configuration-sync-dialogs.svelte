@@ -1,6 +1,5 @@
 <script lang="ts">
-	import Check from '@lucide/svelte/icons/check';
-	import Copy from '@lucide/svelte/icons/copy';
+	import CopyLabel from '#lib/shared/ui/copy-label.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -121,17 +120,7 @@
 						onclick={(event) => event.currentTarget.select()}
 					/>
 					<Button class="min-w-24" variant="outline" onclick={() => void onCopyTicket()}>
-						<span class="inline-grid size-4 shrink-0 place-items-center" aria-hidden="true">
-							{#if copied}
-								<Check class="size-4 text-state-success" />
-							{:else}
-								<Copy class="size-4" />
-							{/if}
-						</span>
-						<span>{m.sync_copy()}</span>
-						<span class="sr-only" role="status" aria-live="polite"
-							>{copied ? m.sync_copied() : ''}</span
-						>
+						<CopyLabel {copied} label={m.sync_copy()} copiedLabel={m.sync_copied()} />
 					</Button>
 				</div>
 				{#if status?.mode === 'direct_arti'}
@@ -210,8 +199,7 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
-				variant="destructive"
-				class="bg-state-error text-on-action hover:bg-state-error/90"
+				variant="solidDestructive"
 				disabled={!revokeArmed || busy}
 				onclick={() => void onConfirmRevoke()}>{m.sync_revoke()}</AlertDialog.Action
 			>

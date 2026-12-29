@@ -167,8 +167,11 @@ test('the active cell follows its Worker through a sort and falls back when filt
 
 test('moving past the rendered window scrolls, then focuses the right row', async ({
 	page,
-	request
+	request,
+	browserName
 }) => {
+	// WebKit on a CI runner can take half a second for each of the 40 key presses (#163).
+	test.slow(browserName === 'webkit');
 	await seedWideWorkers(request);
 	await page.goto('/workers');
 	await expect(rows(page).first()).toBeVisible();
@@ -178,8 +181,9 @@ test('moving past the rendered window scrolls, then focuses the right row', asyn
 	await tabIntoBody(page);
 	for (let step = 0; step < 40; step += 1) await page.keyboard.press('ArrowDown');
 	await expect
-		.poll(() =>
-			page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('data-index'))
+		.poll(
+			() => page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('data-index')),
+			{ timeout: 15_000 }
 		)
 		.toBe('40');
 	const inView = await page.evaluate(() => {

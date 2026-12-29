@@ -1,4 +1,4 @@
-import type { LayoutConfig, LayoutScene, NetworkGraph, PositionedNode, Vec2 } from './types.ts';
+import type { LayoutScene, PositionedNode, Vec2 } from './types.ts';
 import { prepareAudit } from './route-audit.ts';
 
 export const plans = ['Original', 'Neighborhoods', 'Floor plan'] as const;
@@ -193,15 +193,13 @@ export function comparePlans(plans: Plan[]) {
 	return candidates;
 }
 
-export function compose(solve: (variant: number) => LayoutScene) {
-	const original = solve(0);
-	const planned = variants(original.nodes.length, original.config.grouping_keys.length === 0).map(
-		(index) => {
-			const scene = index === 0 ? original : solve(index);
-			return { index, scene, scales: auditScales(scene) };
-		}
+// A crowded Worksite can leave dots covering each other in every plan. Only then are they solved
+// again with the dots moved apart, so a map that already works keeps its shape.
+export function needsSeparation(candidates: Candidate[]) {
+	return (
+		!candidates.some((c) => c.report.eligible) &&
+		candidates.some((c) => c.scene.telemetry.node_overlaps > 0)
 	);
-	return rank(comparePlans(planned));
 }
 
 export function rank(input: Candidate[]) {
@@ -211,19 +209,4 @@ export function rank(input: Candidate[]) {
 	const winner = eligible.reduce((a, b) => (b.report.quality > a.report.quality + 0.00001 ? b : a));
 	for (const c of eligible) c.report.decision = c === winner ? 'Selected' : 'Lower score';
 	return { winner, candidates };
-}
-
-export function solveGraphPlans(
-	graph: NetworkGraph,
-	config: LayoutConfig,
-	solveJson: (graphJson: string, configJson: string) => string
-) {
-	const graphJson = JSON.stringify(graph);
-	return compose((composition) => {
-		const scene = JSON.parse(
-			solveJson(graphJson, JSON.stringify({ ...config, composition }))
-		) as LayoutScene & { error?: string };
-		if (scene.error) throw new Error(scene.error);
-		return scene;
-	});
 }

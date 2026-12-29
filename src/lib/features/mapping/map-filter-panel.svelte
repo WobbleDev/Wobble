@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mapAction } from '#lib/features/mapping/control-styles.ts';
 	/**
 	 * The Filter disclosure: the button and its Popover. The popover is anchored to the
 	 * button and bounded by the canvas, so it never travels across the map.
@@ -117,7 +118,8 @@
 				size="sm"
 				data-material="glass"
 				data-active={hasFilters}
-				class="min-h-tap border-transparent px-2 md:min-h-9"
+				tapTarget="regular"
+				class={mapAction}
 			>
 				<FunnelIcon />
 				{m.mapping_filter()}

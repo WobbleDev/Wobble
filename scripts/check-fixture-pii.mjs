@@ -6,10 +6,10 @@
 // UK Ofcom drama ranges (+44 20 7946 0xxx), and made-up streets only in prose, not as "12 Name Street".
 // Usage: node scripts/check-fixture-pii.mjs [dir ...]   (the checked-out files; defaults to the dirs below)
 //        node scripts/check-fixture-pii.mjs --commits [commit ...]   (the files each commit adds or
-//        changes in those dirs, as committed: the pre-push hook)
+//        changes in those dirs, as committed, and its message: the pre-push hook)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { changedFiles, contents, utf16Text } from './git-content.mjs';
+import { changedFiles, contents, git, utf16Text } from './git-content.mjs';
 
 const DEFAULT_DIRS = ['src', 'e2e', 'crates', 'contract', 'messages', 'docs', 'static', 'scripts'];
 const SKIP_FILE =
@@ -84,6 +84,9 @@ if (args[0] === '--commits') {
 	const blobs = contents(files.map(({ object }) => object));
 	for (const { commit, file, object } of files) {
 		scan(`${commit.slice(0, 10)} ${file}`, blobs.get(object));
+	}
+	for (const commit of args.slice(1)) {
+		scan(`${commit.slice(0, 10)} commit message`, git(['log', '-1', '--format=%B', commit]));
 	}
 	scanned = files.length;
 } else {

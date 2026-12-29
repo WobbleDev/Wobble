@@ -1,0 +1,20 @@
+{
+	"crates/wobble-map-engine/Cargo.toml": "eadd841dfd7eba918186a7c549b0416e07e7605a99f756500831a21c95639774",
+	"crates/wobble-map-engine/src/clearance.rs": "018e530fdf65006a30de2fa4a917a24f3016b186bbea051b067295643f035aed",
+	"crates/wobble-map-engine/src/clearance/bundles.rs": "a7ed54c67ecbee14ecf29ace86b02a11e121904364b80d9927a9b3de392b2b44",
+	"crates/wobble-map-engine/src/clearance/marks.rs": "f246e2c7708ccb69be7fa3d4b2806bbf00998b54f25856907825a73093a85e7d",
+	"crates/wobble-map-engine/src/composition.rs": "118422af379ded3c731bfa950d836b9f9f52d6008d2e3a574babc0ae1f9c3e8f",
+	"crates/wobble-map-engine/src/free.rs": "7161ebf9c2993cab5434fa8096d071061c48b885bc3f2384ddd193c23d8add81",
+	"crates/wobble-map-engine/src/hulls.rs": "51be3a436d6cb87b70d9fb63cff8afa1d30a47888b13b66034fbf6908e1faca9",
+	"crates/wobble-map-engine/src/labels.rs": "049caaa49ba0fb90cbd9b7a1504be51d251f62cf087174001939992a31ce7052",
+	"crates/wobble-map-engine/src/layout.rs": "c4c5b52b13112a9006e67d3f95245e4aa452d7e7e5ae4a39cc137b4efd8daef5",
+	"crates/wobble-map-engine/src/lib.rs": "7515d8a180fd389d58721a769a7c8cecd130f102988831c958dfa3f053dd6b93",
+	"crates/wobble-map-engine/src/model.rs": "537266bcb5d7405a062ff2881ae18f6e7a15303ed5899040f0759ba84541b6ee",
+	"crates/wobble-map-engine/src/neighborhoods.rs": "851b29e488a730c19c5572393ecbe2ee175366750994d8a76c670b54cf7f343d",
+	"crates/wobble-map-engine/src/routing.rs": "b55507728663a800116167c6da1f00dca93c95259544d01527385dfb52a6c260",
+	"crates/wobble-map-engine/src/separate.rs": "3bbb2862e555e581dc3d128197a94772e5c0d68174e7fdcec7d259736aa74c06",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine.d.ts": "d4fd3c396a5926f71f8ced7fa5af5086c051a2aac4fe82acf0d310a3d05b28dc",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine.js": "a8dd26bf72a3797a7ba617f396dce75b71af04aa85969fe4e6ff3ef77eb615b1",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine_bg.wasm": "6532d93b984becf5f8b08b8b47ccd3cf3c88a0b3290f35e7ab0a9a4685c0508f",
+	"src/lib/features/mapping/solver/wasm/wobble_map_engine_bg.wasm.d.ts": "217a73ef5db3db7b2292e7a394f1086ac3c48e2e88ef0d64710ecf92e8a1ad2b"
+}

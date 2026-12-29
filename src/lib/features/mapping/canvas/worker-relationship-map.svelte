@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { panelSurface } from '#lib/shared/ui/panel-styles.ts';
 	/**
 	 * The Mapping page body: it builds the graph model, holds the view state, and hands
 	 * both to the canvas.
@@ -18,6 +19,7 @@
 	import { selectWorkerPopulation } from '#lib/shared/workers/worker-population.ts';
 	import { assessmentColorFor } from '../../../shared/workers/assessment.ts';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
+	import { isAppLocked } from '#lib/shared/app/app-lock.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { NO_VALUE_REGION } from '#lib/shared/workers/region-identity.ts';
 	import { assessmentCounts } from '../map-reading.ts';
@@ -495,7 +497,12 @@
 	const dotSizeKey = $derived(dotSizeKeyGeometry(solverController.scene, camera.framedZoom));
 </script>
 
-<svelte:window onkeydown={handleEscape} />
+<svelte:window
+	onkeydown={(event) => {
+		if (isAppLocked()) return;
+		handleEscape(event);
+	}}
+/>
 
 <div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
 	<p class="sr-only" aria-live="polite">
@@ -520,7 +527,7 @@
 		data-solver-status={solverController.status}
 		data-solver-winner={solverController.winnerIndex ?? undefined}
 		bind:this={canvasElement}
-		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface lg:min-h-0"
+		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden {panelSurface} lg:min-h-0"
 	>
 		<MapLabCanvas
 			{worksiteId}

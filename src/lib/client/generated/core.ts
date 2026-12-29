@@ -57,6 +57,7 @@ import type { SyncStatus } from './SyncStatus.ts';
 import type { Undo } from './Undo.ts';
 import type { Undone } from './Undone.ts';
 import type { Unlock } from './Unlock.ts';
+import type { UnlockApp } from './UnlockApp.ts';
 import type { Worker } from './Worker.ts';
 import type { WorkerAttributeDefinition } from './WorkerAttributeDefinition.ts';
 import type { WorkerDraft } from './WorkerDraft.ts';
@@ -70,6 +71,9 @@ export const core = {
 	createData: (input: CreateData, options?: CallOptions) =>
 		call<BootStatus>('createData', input, options),
 	unlock: (input: Unlock, options?: CallOptions) => call<BootStatus>('unlock', input, options),
+	lock: (input: null, options?: CallOptions) => call<BootStatus>('lock', input, options),
+	unlockApp: (input: UnlockApp, options?: CallOptions) =>
+		call<BootStatus>('unlockApp', input, options),
 	changePassphrase: (input: ChangePassphrase, options?: CallOptions) =>
 		call<SafetyCopyReceipt>('changePassphrase', input, options),
 	restore: (input: Restore, options?: CallOptions) =>

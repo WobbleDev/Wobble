@@ -265,6 +265,9 @@
 
 		column.setFilterValue(value || undefined);
 	}
+
+	const toolbarActionSlot =
+		'col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none';
 </script>
 
 <!-- When enlarged controls wrap, keep the grid header and a row reachable. -->
@@ -338,14 +341,15 @@
 			<DataTableColumnsPopover {table} {visibilityOptions} />
 			<div class="grid max-w-full min-w-0 shrink-0 items-center">
 				<div
-					class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+					class={toolbarActionSlot}
 					class:opacity-0={hasSelection}
 					class:pointer-events-none={hasSelection}
 					inert={hasSelection || undefined}
 				>
 					<Button
 						size="sm"
-						class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
+						tapTarget="wideCompact"
+						class="shrink-0 whitespace-nowrap lg:h-8"
 						data-new-worker-trigger
 						onclick={() => editModel.requestNewWorker()}
 					>
@@ -354,7 +358,7 @@
 				</div>
 				{#if bulkActions}
 					<div
-						class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+						class={toolbarActionSlot}
 						class:opacity-0={!hasSelection}
 						class:pointer-events-none={!hasSelection}
 						inert={!hasSelection || undefined}

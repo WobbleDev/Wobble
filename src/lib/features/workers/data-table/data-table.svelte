@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { panelSurface } from '#lib/shared/ui/panel-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The Workers table grid itself: the table, its filter bar, and the record panel (a rail on
@@ -541,7 +542,7 @@
 	>
 		<div
 			bind:clientWidth={frameWidth}
-			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface"
+			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden {panelSurface}"
 		>
 			<p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="workers-column-notice">
 				{columnOrder.columnMoveNotice}

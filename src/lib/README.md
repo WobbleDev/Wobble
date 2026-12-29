@@ -22,6 +22,26 @@ touch minimum and a responsive minimum. At `md`, `regular` uses 9, `compact` use
 `control` uses `--control-h`. `wideCompact` waits until `lg` to use 8. Omit the prop for
 custom sizing. Caller classes win. Links keep their native `target` attribute.
 
+Use `regular` for `min-h-tap md:min-h-9`, `compact` for `min-h-tap md:min-h-8` and
+`wideCompact` for `min-h-tap lg:min-h-8`. The minimum height and the explicit height
+are independent. Keep width, alignment and breakpoint-specific heights with the caller.
+Use `destructive` for a tinted action and `solidDestructive` for the filled treatment.
+Both Button and AlertDialog.Action use the same variant definitions.
+
+### Visual ownership
+
+- Keep a repeated class string in the component if only that component uses it.
+  Move it into a feature's style module when the same visual decision spans files.
+  Keep the conditions, keyboard semantics and event handlers at the use site.
+- `shared/ui/menu-styles.ts` owns the compact message inset and menu headings.
+  Workers owns the scroll body and choice-row geometry. Saved Views has its own footer.
+- `shared/ui/panel-styles.ts` supplies panel paint. SectionCard owns the grid and
+  spacing. The Workers and Mapping workspaces each own their flex layout and clipping.
+- `shared/ui/copy-label.svelte` renders copy feedback. Callers supply both translated
+  labels and own the copied state, clipboard action and timeout.
+- `shared/workers/assessment.ts` supplies the six CSS names for marks and Canvas.
+  Overview keeps its bar colors. Mapping owns fallback colors and drawing materials.
+
 ### Control contracts
 
 - Measure the Table scroll wrapper through `[data-table-viewport]`. The outer Workers scrollport can be narrower when a record is open.

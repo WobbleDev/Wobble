@@ -134,6 +134,18 @@ describe("a push's guards", { timeout: 60_000 }, () => {
 		expectRefused(push(root, 'work:new-branch'), 'src/people.ts: email');
 	});
 
+	it.each([
+		['phone', `call ${phone}`],
+		['email', `for ${email}`]
+	])('judges a commit message with a %s', (category, message) => {
+		const root = clone();
+		write(root, 'notes.txt', 'x\n');
+		own(root, 'add', '-A');
+		own(root, 'commit', '--quiet', '-m', 'Add notes', '-m', message);
+
+		expectRefused(push(root, 'work'), `commit message: ${category}`);
+	});
+
 	it('judges every ref of one push', () => {
 		const root = clone();
 		branch(root, 'clean', 'src/a.ts', 'a\n');
@@ -342,6 +354,30 @@ for arg; do case $arg in --log-opts=*) opts=\${arg#*=} ;; esac; done
 		denylist(root);
 
 		expectRefused(push(root, 'v1'), 'denylist hit in tag');
+	});
+
+	it.each(['branch', 'tag'])('checks the name of a pushed %s, without repeating it', (kind) => {
+		const root = clone();
+		const name = 'made-up-name';
+		denylist(root, `${name}\n`);
+		own(root, kind, `for-${name}`);
+
+		const { code, output } = push(root, `for-${name}`);
+		expect(code, output).not.toBe(0);
+		expect(output).toContain('denylist hit in the name of the branch or tag');
+		expect(
+			output
+				.split('\n')
+				.filter((line) => line.startsWith('pre-push:'))
+				.join()
+		).not.toContain(name);
+	});
+
+	it.each(['HEAD:src/people.ts', 'HEAD:src'])('refuses a tag of %s', (object) => {
+		const root = clone();
+		own(root, 'tag', 'v1', object);
+
+		expectRefused(push(root, 'v1'), 'a tag of a file or a folder is not checked');
 	});
 
 	it('checks author names', () => {

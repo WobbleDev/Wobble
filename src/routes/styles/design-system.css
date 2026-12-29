@@ -4,16 +4,14 @@
    Tier 1  primitives        the eleven-step grayscale ramp, named by stop
    Tier 2  semantic roles    what components consume
    Tier 3  component tokens  per-component decisions
-   Components never read Tier 1. Move a stop and every role moves with it.
+   Most neutral roles have their own values in each theme.
    ===================================================================== */
 
 [data-preview-theme='light'],
 :root {
 	/* --- Tier 1 · the eleven-step ramp ------------------------------- */
-	/* One achromatic ramp from the darkest stop (z0) to white (z10). Every
-	   surface in the app is one of these eleven stops: there is no second neutral
-	   family and no surface is drawn from an alpha, so a panel resting on the
-	   page always differs from it by a known number of stops, in either theme. */
+	/* The ramp runs from z0 to white. Data and shadow roles reference individual
+	   stops. Page, panel and inset surfaces are defined separately below. */
 	--z0: oklch(0.275 0 0);
 	--z1: oklch(0.351 0 0);
 	--z2: oklch(0.427 0 0);

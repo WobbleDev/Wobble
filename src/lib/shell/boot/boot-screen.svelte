@@ -6,6 +6,7 @@
 	import { Label } from '#lib/components/ui/label/index.ts';
 	import { core } from '#lib/client/generated/core.ts';
 	import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
+	import { isTouchIdLaunchReady, unlockAtLaunchWithTouchId } from '#lib/client/tauri-window.ts';
 	import { copyText } from '#lib/shared/text/clipboard.ts';
 	import FileReceipt from '#lib/features/settings/file-receipt.svelte';
 	import { applyAppLocale, appliedLocale, type AppLocale } from '#lib/i18n/locale.ts';
@@ -19,12 +20,15 @@
 	let shownLocale = $state(appliedLocale());
 	let passwordInput = $state<HTMLInputElement | null>(null);
 	let confirmInput = $state<HTMLInputElement | null>(null);
+	let touchIdReady = $state(false);
 	const form = createBootForm(
 		untrack(() => status),
 		{
 			create: (passphrase, confirm) => core.createData({ passphrase, confirm }),
 			unlock: (passphrase, confirm) =>
 				core.unlock({ passphrase, ...(confirm === undefined ? {} : { confirm }) }),
+			unlockApp: (passphrase) => core.unlockApp({ passphrase }),
+			touchIdUnlock: () => unlockAtLaunchWithTouchId<BootStatus>(m.app_lock_touch_id_reason()),
 			refresh: () => core.bootStatus(null),
 			opened: invalidateAll
 		}
@@ -84,6 +88,17 @@
 									: form.failure === 'too-new'
 										? m.boot_error_too_new()
 										: m.boot_error_failed(),
+			touchIdButton: m.app_lock_touch_id_button(),
+			touchIdFailure:
+				form.touchIdFailure === 'cancelled'
+					? m.app_lock_touch_id_cancelled()
+					: form.touchIdFailure === 'failed'
+						? m.app_lock_touch_id_failed()
+						: form.touchIdFailure === 'lockout'
+							? m.app_lock_touch_id_lockout()
+							: form.touchIdFailure === 'unavailable'
+								? m.app_lock_touch_id_unavailable()
+								: '',
 			recovery: form.status.state === 'open' ? m.error_start_title() : m.boot_recovery_failed(),
 			loadBody: m.error_start_body(),
 			retry: m.error_start_retry(),
@@ -100,7 +115,19 @@
 		applyAppLocale(locale);
 		shownLocale = locale;
 	}
-	onMount(() => passwordInput?.focus({ preventScroll: true }));
+	onMount(() => {
+		passwordInput?.focus({ preventScroll: true });
+		if (
+			form.status.state === 'locked' &&
+			!form.status.firstRun &&
+			!form.status.legacyPlaintext &&
+			!form.status.appLocked
+		) {
+			void isTouchIdLaunchReady().then((ready) => {
+				touchIdReady = ready;
+			});
+		}
+	});
 </script>
 
 <main class="boot flex min-h-dvh items-start justify-center bg-page px-5 pb-8 text-ink">
@@ -159,7 +186,8 @@
 					</p>{/if}
 				<Button
 					type="button"
-					class="min-h-tap justify-self-start md:min-h-9"
+					tapTarget="regular"
+					class="justify-self-start"
 					onclick={() => recovery.retry()}>{copy.retry}</Button
 				>
 				<details class="min-w-0 rounded-control bg-inset px-3 pb-2">
@@ -256,6 +284,10 @@
 						<p id="boot-error" role="alert" class="text-sm font-medium text-state-error">
 							{copy.failure}
 						</p>
+					{:else if copy.touchIdFailure}
+						<p id="boot-error" role="alert" class="text-sm font-medium text-state-error">
+							{copy.touchIdFailure}
+						</p>
 					{:else if newCredential && form.confirm && form.passphrase.trim()}
 						<p
 							class="flex items-center gap-1.5 text-sm font-medium text-ink-2"
@@ -274,9 +306,29 @@
 						<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
 						<FileReceipt path={form.recoveryPath} />
 					</div>{/if}
-				<Button type="submit" disabled={form.busy} class="min-h-tap w-full md:min-h-9"
-					>{copy.action}</Button
-				>
+				<div class="grid gap-2">
+					<Button type="submit" disabled={form.busy} tapTarget="regular" class="w-full"
+						>{copy.action}</Button
+					>
+					{#if touchIdReady && !newCredential && !form.status.appLocked}
+						<Button
+							type="button"
+							variant="outline"
+							disabled={form.busy}
+							tapTarget="regular"
+							class="w-full"
+							onclick={async () => {
+								const ok = await form.unlockWithTouchId();
+								if (!ok) {
+									touchIdReady = await isTouchIdLaunchReady();
+									passwordInput?.focus({ preventScroll: true });
+								}
+							}}
+						>
+							{copy.touchIdButton}
+						</Button>
+					{/if}
+				</div>
 			</form>
 		{/if}
 	</div>

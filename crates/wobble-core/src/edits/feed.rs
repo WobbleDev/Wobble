@@ -360,7 +360,42 @@ fn tell(
             table => return Err(not_sent(table)),
         }
     }
+    for (table, column) in [
+        ("agitations", "text"),
+        ("languages", "name"),
+        ("worker_attributes", "name"),
+        ("saved_views", "name"),
+    ] {
+        let frees_a_name = |row: &&Row| {
+            let renamed = || row.changed().any(|(changed, ..)| changed == column);
+            row.table() == table && row.old.is_some() && (row.new.is_none() || renamed())
+        };
+        if rows.iter().any(frees_a_name) {
+            tell_shown_names(conn, crdt, worksite, table, column)?;
+        }
+    }
     Ok(brought_back)
+}
+
+/// Two entries that devices gave the same name are stored as "Name" and "Name (2)", though the
+/// document holds "Name" for both. Once either is removed or renamed, only what is stored here
+/// says which name the other one goes by.
+fn tell_shown_names(
+    conn: &Connection,
+    crdt: &WorksiteCrdt,
+    worksite: &str,
+    table: &str,
+    column: &str,
+) -> Result<()> {
+    let mut stored = conn.prepare(&format!(
+        "SELECT id, {column} FROM {table} WHERE worksite_id = ?1"
+    ))?;
+    let mut stored = stored.query([worksite])?;
+    while let Some(entry) = stored.next()? {
+        let (id, name): (String, String) = (entry.get(0)?, entry.get(1)?);
+        crdt.set_shown_name(table, &id, column, &name)?;
+    }
+    Ok(())
 }
 
 /// The Relationships the document shows as one of `shown`: it keeps the one of a merged Worker

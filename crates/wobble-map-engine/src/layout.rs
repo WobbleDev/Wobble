@@ -1,6 +1,7 @@
 use crate::model::{
     dot_radius_for_degree, Assessment, LayoutConfig, NetworkGraph, PositionedNode, WorksiteProfile,
 };
+use crate::separate::separate;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 /// Exact axis-aligned architectural plate rectangle `[x0, y0, x1, y1]`.
@@ -257,6 +258,7 @@ pub fn run_layout(graph: &NetworkGraph, config: &LayoutConfig) -> LayoutContext 
             &profile,
             &mut is_pier_docked,
             &mut adaptations,
+            config.separate_dots,
         );
         (p, Some(fp), vec![None; n])
     };
@@ -331,6 +333,7 @@ fn layout_mondrian_campus(
     profile: &WorksiteProfile,
     is_pier_docked: &mut [bool],
     adaptations: &mut Vec<String>,
+    separate_dots: bool,
 ) -> (Vec<[f32; 2]>, FloorplanMeta) {
     let k = territory_order.len();
     let terr_idx: BTreeMap<&str, usize> = territory_order
@@ -1041,6 +1044,9 @@ fn layout_mondrian_campus(
                         p[1] = p[1].clamp((r.y0 + pad).min(r.cy()), (r.y1 - pad).max(r.cy()));
                     }
                 }
+                if separate_dots {
+                    separate(&mut local_p, &local_r, &r, coll_pad);
+                }
                 for (i, &u) in members.iter().enumerate() {
                     pos[u] = local_p[i];
                 }
@@ -1059,6 +1065,9 @@ fn layout_mondrian_campus(
                     p[0] = p[0].clamp((r.x0 + pad).min(r.cx()), (r.x1 - pad).max(r.cx()));
                     p[1] = p[1].clamp((r.y0 + pad).min(r.cy()), (r.y1 - pad).max(r.cy()));
                 }
+            }
+            if separate_dots {
+                separate(&mut local_p, &local_r, &r, coll_pad);
             }
             for (i, &u) in members.iter().enumerate() {
                 pos[u] = local_p[i];

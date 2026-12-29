@@ -1,4 +1,10 @@
 <script lang="ts">
+	import {
+		outlineMarker,
+		outlineDisclosure,
+		outlineRing,
+		outlineRail
+	} from '#lib/features/configuration/outline-styles.ts';
 	import { tick, untrack } from 'svelte';
 	import type { AnswerReorder } from './answer-reorder.svelte.ts';
 	import { createAttributeNameEdit } from './attribute-name-edit.svelte.ts';
@@ -374,7 +380,7 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${position}`}
 	>
-		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+		<span class={outlineMarker}></span>
 		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 	</span>
 {/snippet}
@@ -457,8 +463,7 @@
 				: `${rowColumns} gap-2 px-1`,
 			// List and detail: no dropdown arrow; the whole row selects and a soft fill marks the pick.
 			detail && (expanded ? 'bg-inset font-semibold' : 'hover:bg-hover'),
-			placement.isDestination(attribute.id, '') &&
-				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong'
+			placement.isDestination(attribute.id, '') && outlineRing
 		)}
 		onclick={selectFromRow}
 	>
@@ -516,7 +521,7 @@
 			{:else}
 				<button
 					type="button"
-					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:size-tap coarse:size-tap"
+					class={outlineDisclosure}
 					aria-label={m.configuration_attribute_toggle({ name: displayName })}
 					aria-expanded={expanded}
 					aria-controls={`${attribute.id}-answers`}
@@ -648,9 +653,7 @@
 					id={`${attribute.id}-answers`}
 					role="group"
 					data-testid="attribute-answers"
-					class={cn(
-						!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
-					)}
+					class={cn(!detail && outlineRail)}
 				>
 					{#each roots as answer (answer.id)}
 						<AnswerOutline

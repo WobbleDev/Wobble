@@ -159,7 +159,7 @@ const styleSpecs = ['**/no-scroll-*.spec.ts', '**/design-polish.spec.ts'];
 
 /** Paths that change what the `ui` suite runs or its data. */
 const isUiInput = (path: string) =>
-	/^e2e\/(ui-specs\.ts|fixtures\.ts|scenarios\/.+\.ts)$/.test(path) ||
+	/^e2e\/(ui-specs\.ts|fixtures\.ts|font\.ts|scenarios\/.+\.ts)$/.test(path) ||
 	/^src\/lib\/(client|contract)\//.test(path) ||
 	// The shim holds each `ui` test's database.
 	path.startsWith('crates/wobble-dev-shim/');

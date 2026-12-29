@@ -3,9 +3,11 @@
 	   an organizer reads; the mono carries every label, key, count and time. */
 	/* System-first, with Public Sans as a local fallback: the reference's stack.
 	   The @font-face fallback blocks above still hold the line box at every size. */
+	/* `--font-sans-first` is unset in the app, so the system fonts lead. The browser
+	   tests set it (e2e/font.ts) to draw with the same font on every machine. */
 	--font-sans:
-		ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Public Sans Variable',
-		'Public Sans Fallback', sans-serif;
+		var(--font-sans-first, ui-sans-serif, system-ui, -apple-system, 'Segoe UI'),
+		'Public Sans Variable', 'Public Sans Fallback', sans-serif;
 	--font-mono:
 		'Roboto Mono Variable', 'Mono Fallback', ui-monospace, SFMono-Regular, Menlo, monospace;
 

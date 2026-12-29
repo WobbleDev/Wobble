@@ -191,12 +191,7 @@
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={pending}>{m.common_cancel()}</AlertDialog.Cancel>
-			<Button
-				variant="destructive"
-				class="bg-state-error text-on-action hover:bg-state-error/90"
-				disabled={pending || !armed}
-				onclick={confirmDelete}
-			>
+			<Button variant="solidDestructive" disabled={pending || !armed} onclick={confirmDelete}>
 				{pending ? m.configuration_deleting() : deleteButtonLabel}
 			</Button>
 		</AlertDialog.Footer>

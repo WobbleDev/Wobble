@@ -107,7 +107,8 @@
 			<Button
 				variant="ghost"
 				size="icon"
-				class="ml-auto min-h-tap md:min-h-9"
+				tapTarget="regular"
+				class="ml-auto"
 				aria-label={m.mapping_highlight_remove_group()}
 				data-testid="highlight-remove-group"
 				onclick={() => onChange(removeRule(root, group.id))}

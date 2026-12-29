@@ -28,7 +28,7 @@
 	{#if workerCount === 0}
 		<p class="text-sm font-medium">{m.workers_empty_title()}</p>
 		<p class="text-sm text-ink-3">{m.workers_empty_body()}</p>
-		<Button class="mt-2 min-h-tap lg:min-h-8" data-add-first-worker onclick={() => onAddFirst()}>
+		<Button tapTarget="wideCompact" class="mt-2" data-add-first-worker onclick={() => onAddFirst()}>
 			{m.workers_add_first_worker()}
 		</Button>
 	{:else}

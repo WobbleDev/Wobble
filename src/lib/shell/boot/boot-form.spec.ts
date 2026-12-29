@@ -129,4 +129,29 @@ describe('boot credential submission', () => {
 		await form.continueOpen();
 		expect(events.opened).toHaveBeenCalledTimes(1);
 	});
+
+	it('unlocks at launch with Touch ID only on explicit click and keeps passphrase fallback working', async () => {
+		const touchIdUnlock = vi.fn();
+		const events = { ...host(), touchIdUnlock };
+		const form = createBootForm(locked, events);
+
+		// Never prompts automatically on creation.
+		expect(touchIdUnlock).not.toHaveBeenCalled();
+
+		for (const outcome of ['cancelled', 'failed', 'lockout', 'unavailable'] as const) {
+			touchIdUnlock.mockResolvedValueOnce({ outcome, status: null });
+			expect(await form.unlockWithTouchId()).toBe(false);
+			expect(form.touchIdFailure).toBe(outcome);
+			expect(form.status).toEqual(locked);
+			expect(events.opened).not.toHaveBeenCalled();
+		}
+
+		// Explicit Touch ID success opens the app without touching the passphrase input.
+		touchIdUnlock.mockResolvedValueOnce({ outcome: 'unlocked', status: open });
+		expect(await form.unlockWithTouchId()).toBe(true);
+		expect(form.touchIdFailure).toBeNull();
+		expect(form.status).toEqual(open);
+		expect(events.opened).toHaveBeenCalledTimes(1);
+		expect(events.unlock).not.toHaveBeenCalled();
+	});
 });
