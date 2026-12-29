@@ -20,6 +20,19 @@ if [ "${#bins[@]}" -ne 1 ] || [ ! -x "${bins[0]}" ]; then
 	exit 1
 fi
 
+dylibs="$(otool -L "${bins[0]}" | sed -n $'s/^\t\\(.*\\) (compatibility version .*)$/\\1/p')"
+if ! grep -qx '/usr/lib/libSystem.B.dylib' <<<"${dylibs}"; then
+	echo "Unexpected otool -L output for ${bins[0]}:"
+	otool -L "${bins[0]}"
+	exit 1
+fi
+bad_dylibs="$(grep -Ev '^(/System/Library/|/usr/lib/)' <<<"${dylibs}" || true)"
+if [ -n "${bad_dylibs}" ]; then
+	echo "Binary links non-system dylibs:"
+	echo "${bad_dylibs}"
+	exit 1
+fi
+
 work=$(mktemp -d)
 log="$work/app.log"
 pid=""

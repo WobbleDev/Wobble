@@ -111,7 +111,7 @@ jobs:
           export RUSTFLAGS="${RUSTFLAGS} --remap-path-prefix=${HOME}=/build"
           npm run tauri build -- --bundles app,dmg --ci --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
-      - name: Verify ad-hoc signature, version, and absence of home-folder paths
+      - name: Verify ad-hoc signature, version, dylibs, and absence of home-folder paths
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
@@ -120,6 +120,19 @@ jobs:
           plist_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app_path}/Contents/Info.plist")"
           if [ "${plist_version}" != "${RELEASE_VERSION}" ]; then
             echo "Bundle version mismatch: Info.plist has ${plist_version}, expected ${RELEASE_VERSION}."
+            exit 1
+          fi
+          bin_path="${app_path}/Contents/MacOS/wobble-tauri"
+          dylibs="$(otool -L "${bin_path}" | sed -n $'s/^\t\\(.*\\) (compatibility version .*)$/\\1/p')"
+          if ! grep -qx '/usr/lib/libSystem.B.dylib' <<<"${dylibs}"; then
+            echo "Unexpected otool -L output for ${bin_path}:"
+            otool -L "${bin_path}"
+            exit 1
+          fi
+          bad_dylibs="$(grep -Ev '^(/System/Library/|/usr/lib/)' <<<"${dylibs}" || true)"
+          if [ -n "${bad_dylibs}" ]; then
+            echo "Binary links non-system dylibs:"
+            echo "${bad_dylibs}"
             exit 1
           fi
           if grep -rqF "${HOME}" "${app_path}"; then
