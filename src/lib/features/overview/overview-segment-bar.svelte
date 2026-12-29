@@ -63,9 +63,9 @@
 						aria-label={name}
 						data-segment={s.option}
 					>
-						{#if labelled && showsSegmentCount(s.count, total)}<span class="seg-count"
-								>{s.count}</span
-							>{/if}
+						{#if labelled && showsSegmentCount(s.count, total)}<span class="seg-count">
+								{s.count}
+							</span>{/if}
 					</svelte:element>
 				{/snippet}
 			</Tooltip.Trigger>

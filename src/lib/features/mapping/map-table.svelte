@@ -93,9 +93,9 @@
 		<p class="p-4 text-center text-sm text-ink-3">{m.mapping_no_workers_filters()}</p>
 	{:else}
 		<Table.Root>
-			<Table.Caption class="sr-only [&_[data-table-viewport]]:overflow-visible"
-				>{m.mapping_table_caption()}</Table.Caption
-			>
+			<Table.Caption class="sr-only [&_[data-table-viewport]]:overflow-visible">
+				{m.mapping_table_caption()}
+			</Table.Caption>
 			<Table.Header class="sticky top-0 z-10 bg-panel">
 				<Table.Row>
 					{#each columns as column (column.key)}
@@ -109,9 +109,9 @@
 								onclick={() => sortBy(key)}
 							>
 								{column.label}
-								{#if sort.column === key}<span aria-hidden="true"
-										>{sort.direction === 'asc' ? ' ↑' : ' ↓'}</span
-									>{/if}
+								{#if sort.column === key}<span aria-hidden="true">
+										{sort.direction === 'asc' ? ' ↑' : ' ↓'}
+									</span>{/if}
 							</button>
 						</Table.Head>
 					{/each}
@@ -131,17 +131,17 @@
 									{assessmentLabel(row.assessment)}
 								{:else}
 									{value(row, column.key)}{#if column.key === 'name' && row.matchesHighlight}
-										<Badge variant="secondary" class="ml-2" data-testid="highlight-match-tag"
-											>{m.mapping_table_matches_highlight()}</Badge
-										>{/if}{#if column.key === 'group' && row.groupDescription}<span
+										<Badge variant="secondary" class="ml-2" data-testid="highlight-match-tag">
+											{m.mapping_table_matches_highlight()}
+										</Badge>{/if}{#if column.key === 'group' && row.groupDescription}<span
 											class="text-ink-3"
 										>
-											· {row.groupDescription}</span
-										>{:else if column.key === 'subGroup' && row.subGroupDescription}<span
+											· {row.groupDescription}
+										</span>{:else if column.key === 'subGroup' && row.subGroupDescription}<span
 											class="text-ink-3"
 										>
-											· {row.subGroupDescription}</span
-										>{/if}
+											· {row.subGroupDescription}
+										</span>{/if}
 								{/if}
 							</Table.Cell>
 						{/each}

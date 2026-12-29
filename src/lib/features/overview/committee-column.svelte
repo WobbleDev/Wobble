@@ -285,8 +285,10 @@
 									<span class="min-w-0 flex-1">
 										<span
 											class="block truncate text-sm leading-5 font-medium text-ink"
-											title={member.name}>{member.name}</span
+											title={member.name}
 										>
+											{member.name}
+										</span>
 										{#if member.reach.length > 0}
 											<!-- Who the ties reach, as the chart's own colours: a count per ring. -->
 											<span

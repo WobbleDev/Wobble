@@ -70,8 +70,10 @@
 							<span
 								style:padding-left={option.depth && option.depth > 0
 									? `${option.depth * 0.75}rem`
-									: undefined}>{option.label}</span
+									: undefined}
 							>
+								{option.label}
+							</span>
 							{#if option.description}
 								<span class="text-xs text-ink-3">{option.description}</span>
 							{/if}

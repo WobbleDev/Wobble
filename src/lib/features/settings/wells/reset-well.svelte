@@ -163,8 +163,9 @@
 			<AlertDialog.Title>{m.settings_erase_dialog_title()}</AlertDialog.Title>
 			<AlertDialog.Description
 				class="rounded-control border-s-2 border-state-error bg-inset px-3 py-2 font-medium text-ink"
-				>{m.settings_erase_dialog_description()}</AlertDialog.Description
 			>
+				{m.settings_erase_dialog_description()}
+			</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if eraseSafetyCopy}
 			<div class="grid gap-2">
@@ -174,8 +175,9 @@
 					<p class="text-sm text-state-error" role="alert">{m.sync_unstripped()}</p>
 					{#each unstripped as path (path)}<FileReceipt {path} />{/each}
 				{/if}
-				<Button type="button" tapTarget="regular" onclick={reloadPage}>{m.settings_reload()}</Button
-				>
+				<Button type="button" tapTarget="regular" onclick={reloadPage}>
+					{m.settings_reload()}
+				</Button>
 			</div>
 		{:else}
 			<div class="grid gap-2">

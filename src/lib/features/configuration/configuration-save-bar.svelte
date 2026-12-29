@@ -78,8 +78,10 @@
 							? 'saving'
 							: dirtySections.length
 								? 'unsaved'
-								: 'saved'}>{status}</SaveStatus
+								: 'saved'}
 				>
+					{status}
+				</SaveStatus>
 			</span>
 		</p>
 		{#if dirtySections.length}
@@ -127,8 +129,8 @@
 			{saving ? m.configuration_refreshing() : m.configuration_retry_refresh()}
 		</Button>
 	{:else if errorMessage}
-		<Button type="button" variant="outline" tapTarget="control" onclick={onDismissError}
-			>{m.configuration_dismiss()}</Button
-		>
+		<Button type="button" variant="outline" tapTarget="control" onclick={onDismissError}>
+			{m.configuration_dismiss()}
+		</Button>
 	{/if}
 </div>

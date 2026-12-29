@@ -22,9 +22,9 @@
 			class={cn(meta?.widthClass, pinClass(meta))}
 		>
 			{#if column.id === 'name'}
-				<span class="block leading-tight wrap-anywhere whitespace-normal text-ink-3"
-					>{m.workers_unnamed_worker()}</span
-				>
+				<span class="block leading-tight wrap-anywhere whitespace-normal text-ink-3">
+					{m.workers_unnamed_worker()}
+				</span>
 			{/if}
 		</Table.Cell>
 	{/each}

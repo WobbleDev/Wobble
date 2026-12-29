@@ -82,8 +82,9 @@
 	</SettingsRow>
 	{#if canCopy}
 		<details class="mx-6 mb-4 min-w-0 rounded-control bg-inset text-sm">
-			<summary class="cursor-pointer px-3 py-2 text-ink-2">{m.settings_diagnostics_title()}</summary
-			>
+			<summary class="cursor-pointer px-3 py-2 text-ink-2">
+				{m.settings_diagnostics_title()}
+			</summary>
 			<pre
 				class="max-w-full px-3 pb-3 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-ink tabular-nums select-text"
 				data-selectable>{diagnosticText(runtime.value, m.settings_unavailable_value())}</pre>

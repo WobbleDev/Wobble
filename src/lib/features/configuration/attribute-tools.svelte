@@ -73,8 +73,10 @@
 					kind: 'pending',
 					attributeId: attribute.id,
 					value: attribute.newOption.trim()
-				})}><GripVerticalIcon class="size-4" /></button
+				})}
 		>
+			<GripVerticalIcon class="size-4" />
+		</button>
 	{/if}
 {/snippet}
 

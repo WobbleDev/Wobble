@@ -17,10 +17,9 @@
 	});
 </script>
 
-<svelte:head
-	><link rel="icon" href={favicon} />{#if data.boot.state !== 'open'}<title>Wobble</title
-		>{/if}</svelte:head
->
+<svelte:head>
+	<link rel="icon" href={favicon} />{#if data.boot.state !== 'open'}<title>Wobble</title>{/if}
+</svelte:head>
 {#if data.boot.state === 'open'}
 	<AppShell {data} {children} />
 {:else}

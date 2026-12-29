@@ -573,8 +573,9 @@
 					dominant-baseline="middle"
 					dy={`${label.inset}em`}
 				>
-					<textPath href={`#${arcId}`} startOffset="50%" text-anchor="middle">{label.text}</textPath
-					>
+					<textPath href={`#${arcId}`} startOffset="50%" text-anchor="middle">
+						{label.text}
+					</textPath>
 				</text>
 			{/each}
 		</g>

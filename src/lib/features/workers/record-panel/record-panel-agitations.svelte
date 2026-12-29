@@ -194,9 +194,9 @@
 					animate:chipFlip={{ reduced: reducedMotion() }}
 					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
 				>
-					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={agitation.text}
-						>{agitation.text}</span
-					>
+					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={agitation.text}>
+						{agitation.text}
+					</span>
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"
@@ -299,9 +299,9 @@
 											disabled={saving}
 											onclick={() => void addAgitation(agitation)}
 										>
-											<span class="prose-value min-w-0 flex-1 truncate" title={agitation.text}
-												>{agitation.text}</span
-											>
+											<span class="prose-value min-w-0 flex-1 truncate" title={agitation.text}>
+												{agitation.text}
+											</span>
 										</button>
 									</li>
 								{/each}

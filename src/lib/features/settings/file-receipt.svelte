@@ -15,8 +15,9 @@
 <code
 	data-selectable
 	class="prose-value min-w-0 rounded-control bg-inset px-3 py-2 font-mono text-xs leading-5 break-all text-ink-2 select-text"
-	>{path}</code
 >
+	{path}
+</code>
 <div class="flex flex-wrap gap-2">
 	<Button
 		type="button"

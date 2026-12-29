@@ -184,9 +184,9 @@
 			>
 				{m.mapping_clear_filters()}
 			</Button>
-			<Button variant="outline" size="sm" class={panelButton} onclick={onReset}
-				>{m.mapping_reset_all()}</Button
-			>
+			<Button variant="outline" size="sm" class={panelButton} onclick={onReset}>
+				{m.mapping_reset_all()}
+			</Button>
 		</div>
 	</Popover.Content>
 </Popover.Root>
