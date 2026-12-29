@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { outlineMarker } from '#lib/features/configuration/outline-styles.ts';
 	import { animateOutline, snapshotOutline } from './outline-motion.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { tick, untrack } from 'svelte';
@@ -395,7 +396,7 @@
 					data-testid="placement-drop-indicator"
 					class="pointer-events-none mx-3 mb-1 flex items-center gap-1"
 				>
-					<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+					<span class={outlineMarker}></span>
 					<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 				</span>
 			{/if}

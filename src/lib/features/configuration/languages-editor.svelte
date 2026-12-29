@@ -1,4 +1,9 @@
 <script lang="ts">
+	import {
+		vocabularyForm,
+		vocabularyChip,
+		vocabularyInput
+	} from '#lib/features/configuration/vocabulary-styles.ts';
 	import { tick } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -163,14 +168,11 @@
 				</div>
 			{:else}
 				<Field.Description>{m.configuration_languages_description()}</Field.Description>
-				<form
-					class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-inset p-2"
-					onsubmit={handleSubmit}
-				>
+				<form class={vocabularyForm} onsubmit={handleSubmit}>
 					{#each languages as language (language.id)}
 						<span
 							data-chip-id={language.id}
-							class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-item"
+							class={vocabularyChip}
 							transition:chip={{ reduced: reducedMotion() }}
 							animate:chipFlip={{ reduced: reducedMotion() }}
 						>
@@ -201,7 +203,7 @@
 						placeholder={languages.length
 							? m.configuration_add_another()
 							: m.configuration_add_language()}
-						class="min-h-tap min-w-0 flex-[1_1_9rem] border-0 bg-transparent px-2 shadow-none md:min-h-(--control-h)"
+						class={vocabularyInput}
 						aria-label={m.configuration_add_language()}
 						aria-invalid={Boolean(error)}
 						aria-describedby={error ? 'language-error' : undefined}
