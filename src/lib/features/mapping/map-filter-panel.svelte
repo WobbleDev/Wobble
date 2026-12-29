@@ -117,7 +117,8 @@
 				size="sm"
 				data-material="glass"
 				data-active={hasFilters}
-				class="min-h-tap border-transparent px-2 md:min-h-9"
+				tapTarget="regular"
+				class="border-transparent px-2"
 			>
 				<FunnelIcon />
 				{m.mapping_filter()}

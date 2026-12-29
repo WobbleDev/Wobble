@@ -32,7 +32,8 @@
 			<Button
 				type="button"
 				variant="outline"
-				class="min-h-tap justify-self-start md:min-h-9"
+				tapTarget="regular"
+				class="justify-self-start"
 				onclick={() => void recovery.copy(details)}>{m.error_start_copy()}</Button
 			>
 			{#if recovery.copyState === 'copied'}<p role="status" class="text-sm text-ink-2">

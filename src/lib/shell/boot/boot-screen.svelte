@@ -186,7 +186,8 @@
 					</p>{/if}
 				<Button
 					type="button"
-					class="min-h-tap justify-self-start md:min-h-9"
+					tapTarget="regular"
+					class="justify-self-start"
 					onclick={() => recovery.retry()}>{copy.retry}</Button
 				>
 				<details class="min-w-0 rounded-control bg-inset px-3 pb-2">
@@ -306,7 +307,7 @@
 						<FileReceipt path={form.recoveryPath} />
 					</div>{/if}
 				<div class="grid gap-2">
-					<Button type="submit" disabled={form.busy} class="min-h-tap w-full md:min-h-9"
+					<Button type="submit" disabled={form.busy} tapTarget="regular" class="w-full"
 						>{copy.action}</Button
 					>
 					{#if touchIdReady && !newCredential && !form.status.appLocked}
@@ -314,7 +315,8 @@
 							type="button"
 							variant="outline"
 							disabled={form.busy}
-							class="min-h-tap w-full md:min-h-9"
+							tapTarget="regular"
+							class="w-full"
 							onclick={async () => {
 								const ok = await form.unlockWithTouchId();
 								if (!ok) {

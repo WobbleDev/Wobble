@@ -594,7 +594,8 @@
 							data-material="glass"
 							data-active={view.groupBy !== ''}
 							title={groupButtonLabel}
-							class="min-h-tap min-w-0 border-transparent px-2 md:min-h-9"
+							tapTarget="regular"
+							class="min-w-0 border-transparent px-2"
 						>
 							<GroupIcon />
 							<span class="max-w-52 truncate">{groupButtonLabel}</span>
@@ -660,7 +661,8 @@
 							<Button
 								variant="outline"
 								size="sm"
-								class="min-h-tap self-start md:min-h-9"
+								tapTarget="regular"
+								class="self-start"
 								onclick={onClearGrouping}>{m.mapping_group_clear()}</Button
 							>
 						</div>
@@ -746,7 +748,8 @@
 						data-material="glass"
 						data-testid="highlight-trigger"
 						data-active={highlightSummary !== ''}
-						class="min-h-tap border-transparent px-2 md:min-h-9"
+						tapTarget="regular"
+						class="border-transparent px-2"
 					>
 						<HighlighterIcon />
 						{m.mapping_highlight()}
