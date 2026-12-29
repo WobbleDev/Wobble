@@ -385,11 +385,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				variant="destructive"
-				class="bg-state-error text-on-action hover:bg-state-error/90"
-				onclick={confirmDeleteAttribute}
-			>
+			<AlertDialog.Action variant="solidDestructive" onclick={confirmDeleteAttribute}>
 				{m.configuration_delete_attribute_action()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

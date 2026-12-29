@@ -132,9 +132,8 @@
 									{m.views_delete_confirm({ name: view.name })}
 								</span>
 								<Button
-									variant="destructive"
+									variant="solidDestructive"
 									size="sm"
-									class="bg-state-error text-on-action hover:bg-state-error/90"
 									disabled={views.busy}
 									onclick={() => remove(view.id)}
 								>
