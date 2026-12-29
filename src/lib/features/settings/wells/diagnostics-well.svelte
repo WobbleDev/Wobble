@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import CopyLabel from '../copy-label.svelte';
+	import CopyLabel from '#lib/shared/ui/copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { dataErrorCopy, revealLogFolder, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import { core } from '#lib/client/generated/core.ts';
@@ -71,7 +71,11 @@
 			disabled={!canCopy}
 			onclick={() => void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
 		>
-			<CopyLabel copied={copy.copied} label={m.settings_copy_info()} />
+			<CopyLabel
+				copiedLabel={m.settings_copied()}
+				copied={copy.copied}
+				label={m.settings_copy_info()}
+			/>
 		</Button>
 		{#if copy.error}
 			<p role="alert" class="text-sm text-state-error">{copy.error}</p>
@@ -106,7 +110,11 @@
 			tapTarget="regular"
 			onclick={() => void copyRecentLogs()}
 		>
-			<CopyLabel copied={copyLogs.copied} label={m.settings_copy_logs()} />
+			<CopyLabel
+				copiedLabel={m.settings_copied()}
+				copied={copyLogs.copied}
+				label={m.settings_copy_logs()}
+			/>
 		</Button>
 		{#if logNotice}
 			<p class="w-full text-sm text-ink-2" data-testid="log-notice">{logNotice}</p>

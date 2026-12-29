@@ -1,5 +1,6 @@
 <script lang="ts">
-	import CopyLabel from '../copy-label.svelte';
+	import { rowInset } from '#lib/features/settings/row-styles.ts';
+	import CopyLabel from '#lib/shared/ui/copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { getContext, onDestroy } from 'svelte';
 	import { core } from '#lib/client/generated/core.ts';
@@ -103,25 +104,25 @@
 			revealing = false;
 		}
 	}
+
+	const fileMetric = 'num text-sm font-medium text-ink tabular-nums';
 </script>
 
 <SettingsWell id="data" title={m.settings_data_title()} description={m.settings_data_description()}>
-	<div id="data-file" data-row="data-file" class="grid gap-3 border-t border-rule px-6 py-4">
+	<div id="data-file" data-row="data-file" class="grid gap-3 border-t {rowInset}">
 		<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
 			<p id="data-file-title" class="text-sm font-medium text-ink">{m.settings_database_file()}</p>
 			<p class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span class="flex items-baseline gap-1.5">
 					<span class="key">{m.settings_data_size()}</span>
-					<span
-						class="num text-sm font-medium text-ink tabular-nums"
-						data-db-size-bytes={dataFileSizeBytes ?? undefined}>{dataFileSize}</span
+					<span class={fileMetric} data-db-size-bytes={dataFileSizeBytes ?? undefined}
+						>{dataFileSize}</span
 					>
 				</span>
 				<span class="flex items-baseline gap-1.5">
 					<span class="key">{m.settings_data_last_write()}</span>
-					<span
-						class="num text-sm font-medium text-ink tabular-nums"
-						data-db-modified-at={dataFileModifiedAt ?? undefined}>{dataFileModified}</span
+					<span class={fileMetric} data-db-modified-at={dataFileModifiedAt ?? undefined}
+						>{dataFileModified}</span
 					>
 				</span>
 			</p>
@@ -140,7 +141,11 @@
 					disabled={dataFilePath.length === 0}
 					onclick={() => void copyDataFilePath()}
 				>
-					<CopyLabel copied={pathCopy.copied} label={m.settings_copy_path()} />
+					<CopyLabel
+						copiedLabel={m.settings_copied()}
+						copied={pathCopy.copied}
+						label={m.settings_copy_path()}
+					/>
 				</Button>
 				{#if isDesktopApp()}
 					<Button

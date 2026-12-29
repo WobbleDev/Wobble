@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rowInset } from '#lib/features/settings/row-styles.ts';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { page } from '$app/state';
 	import { getContext } from 'svelte';
@@ -68,7 +69,7 @@
 		{#if resetWindowError}
 			<div class="px-6 pb-4"><DataErrorNotice error={resetWindowError} /></div>
 		{/if}
-		<div class="grid gap-2 border-t border-rule px-6 py-4 text-sm">
+		<div class="grid gap-2 border-t {rowInset} text-sm">
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<span class="text-ink-3">{m.settings_on_launch()}</span>
 				<span class="font-medium text-ink">
@@ -91,7 +92,7 @@
 			</div>
 		</div>
 	{:else}
-		<p class="border-t border-rule px-6 py-4 text-sm text-ink-3">
+		<p class="border-t {rowInset} text-sm text-ink-3">
 			{m.settings_window_desktop_only()}
 		</p>
 	{/if}

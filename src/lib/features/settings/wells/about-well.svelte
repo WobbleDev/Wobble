@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { rowInset } from '#lib/features/settings/row-styles.ts';
 	import { onDestroy } from 'svelte';
-	import CopyLabel from '../copy-label.svelte';
+	import CopyLabel from '#lib/shared/ui/copy-label.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { CopyFeedback } from '#lib/shared/text/copy-feedback.svelte.ts';
@@ -56,7 +57,7 @@
 	<div
 		id="about-licences"
 		data-row="about-licences"
-		class="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-6 py-4"
+		class="flex flex-wrap items-center justify-between gap-3 border-t {rowInset}"
 	>
 		<div class="grid min-w-0 gap-0.5">
 			<p id="about-licences-title" class="text-sm font-medium text-ink">
@@ -83,7 +84,11 @@
 				onclick={() =>
 					void copy.copy(diagnosticText(runtime.value, m.settings_unavailable_value()))}
 			>
-				<CopyLabel copied={copy.copied} label={m.settings_copy_details()} />
+				<CopyLabel
+					copiedLabel={m.settings_copied()}
+					copied={copy.copied}
+					label={m.settings_copy_details()}
+				/>
 			</Button>
 		</div>
 	</div>
