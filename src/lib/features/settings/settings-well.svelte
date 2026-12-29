@@ -19,7 +19,6 @@
 	{id}
 	data-well
 	class:danger={id === 'reset'}
-	class:unavailable={id === 'unavailable'}
 	aria-labelledby="{id}-heading"
 	class={sectionSurface({ spacing: 'rows', class: 'min-w-0 scroll-mt-16 lg:scroll-mt-6' })}
 >
@@ -33,15 +32,6 @@
 </section>
 
 <style>
-	.unavailable {
-		background: transparent;
-		box-shadow: none;
-		border: 1px solid var(--rule-strong);
-	}
-	.unavailable h2 {
-		color: var(--ink-3);
-		font-size: var(--text-sm);
-	}
 	.danger {
 		margin-top: 0.75rem;
 		border: 1px solid color-mix(in oklab, var(--state-error) 38%, var(--rule));

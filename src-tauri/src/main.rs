@@ -10,6 +10,7 @@ mod sync;
 mod system_lock;
 mod touch_id;
 mod touch_id_launch;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::{
@@ -227,6 +228,25 @@ async fn touch_id_launch_unlock(
     Ok(result)
 }
 
+type AppUpdater = Arc<updater::UpdateController<updater::TauriUpdateHost>>;
+
+/// Checks GitHub Releases for a newer version without downloading it.
+#[tauri::command(async)]
+async fn check_for_update(
+    controller: tauri::State<'_, AppUpdater>,
+) -> Result<updater::CheckReply, &'static str> {
+    Ok(controller.inner().check().await)
+}
+
+/// Downloads, verifies, backs up, shuts down, installs, and restarts into the checked update.
+#[tauri::command(async)]
+async fn install_update(
+    controller: tauri::State<'_, AppUpdater>,
+    expected_version: Option<String>,
+) -> Result<updater::InstallReply, &'static str> {
+    Ok(controller.inner().install(expected_version).await)
+}
+
 /// The page confirmed the quit (nothing unsaved, or the organizer chose to discard).
 #[tauri::command(async)]
 fn exit_app(gate: tauri::State<'_, Gate>) {
@@ -386,6 +406,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(window_state.build())
         .setup(move |app| {
             // No database open or preference read occurs before explicit authentication.
@@ -396,6 +417,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             system_lock::install(app.handle().clone(), desktop.clone());
             app.manage(desktop.clone());
+            app.manage(Arc::new(updater::UpdateController::new(
+                updater::TauriUpdateHost::new(app.handle().clone(), desktop.clone()),
+            )));
             app.manage(WindowRestoration {
                 applied: AtomicBool::new(false),
                 snapshot: remembered_window::RememberedWindow::snapshot(app.handle()),
@@ -477,6 +501,8 @@ fn main() {
             touch_id_launch_enable,
             touch_id_launch_disable,
             touch_id_launch_unlock,
+            check_for_update,
+            install_update,
             exit_app,
             quit_ack,
             reset_window,

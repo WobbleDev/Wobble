@@ -7,12 +7,21 @@
 		autoBackupContextKey,
 		createAutoBackup
 	} from '#lib/features/settings/auto-backup.svelte.ts';
+	import { createUpdates, updatesContextKey } from '#lib/features/settings/updates.svelte.ts';
+	import {
+		checkForUpdate,
+		installUpdate,
+		onUpdateProgress,
+		updatesSupported
+	} from '#lib/client/updates.ts';
+	import { settleDraftWrites } from '#lib/client/worker-drafts-api.ts';
 	import { createShortcutHandler, hasCommandModifier } from '#lib/shell/shortcuts.svelte.ts';
 	import { appLockContextKey, createAppLock } from '#lib/shared/app/app-lock.svelte.ts';
 	import { createIdleLock } from '#lib/shared/app/idle-lock.svelte.ts';
 	import IdleLockWarning from '#lib/shell/idle-lock-warning.svelte';
 	import LockScreen from '#lib/shell/lock-screen.svelte';
 	import { core } from '#lib/client/generated/core.ts';
+	import { storeTyping } from '#lib/client/worker-drafts-api.ts';
 	import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
 	import {
 		isTouchIdAvailable,
@@ -81,13 +90,19 @@
 	let touchIdAvailable = $state(false);
 	const appLock = createAppLock({
 		canLock: () => data.boot?.state === 'open' && Boolean(data.boot.encrypted),
-		lockCore: () => core.lock(null),
+		lockCore: () => {
+			// Typing not yet autosaved goes first: the core refuses it once locked.
+			storeTyping();
+			return core.lock(null);
+		},
 		unlockCore: (passphrase) => core.unlockApp({ passphrase }),
 		touchIdEnabled: () => touchIdAvailable && settingsContext.touchIdUnlock,
 		unlockTouchId: () => unlockWithTouchId(m.app_lock_touch_id_reason()),
 		onUnlocked: () => {
 			idleLock.onUnlocked();
 			sync.flushAfterUnlock();
+			// A draft save the lock refused (the Mac locked before it was sent) goes again.
+			storeTyping();
 		},
 		clearSelection: () => window.getSelection()?.removeAllRanges()
 	});
@@ -191,6 +206,25 @@
 	   copy shows in the banner below until a later copy works. */
 	const autoBackup = createAutoBackup();
 	setContext(autoBackupContextKey, autoBackup);
+	const updates = createUpdates({
+		enabled: updatesSupported,
+		isLocked: () => appLock.locked,
+		check: checkForUpdate,
+		install: installUpdate,
+		onProgress: onUpdateProgress,
+		confirmInstall: async (proceed) => {
+			await unsaved.request({
+				title: m.unsaved_title(),
+				description: m.unsaved_update_restart(),
+				confirmLabel: m.unsaved_discard_and_restart(),
+				run: async () => {
+					await settleDraftWrites();
+					await proceed();
+				}
+			});
+		}
+	});
+	setContext(updatesContextKey, updates);
 
 	onMount(() => {
 		void isTouchIdAvailable().then((available) => {
@@ -223,6 +257,7 @@
 		const stopIdleLock = idleLock.start();
 		const stopSettingsSync = settingsSync.start();
 		const stopAutoBackup = autoBackup.start();
+		void updates.checkOnLaunch();
 		return () => {
 			window.removeEventListener('keydown', onLockShortcut, true);
 			stopLockMenu();
@@ -230,6 +265,7 @@
 			stopIdleLock();
 			stopSettingsSync();
 			stopAutoBackup();
+			updates.dispose();
 			appLock.dispose();
 		};
 	});

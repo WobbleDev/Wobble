@@ -4,6 +4,7 @@
 	 * unsaved Configuration changes.
 	 */
 	import { getContext } from 'svelte';
+	import { updatesContextKey, type Updates } from '#lib/features/settings/updates.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { withQuery } from '#lib/shared/app/navigation.ts';
@@ -45,6 +46,7 @@
 	const sync = getContext<WorksiteSync>(worksiteSyncKey);
 	const joinHost = getContext<JoinDialogHost>(joinDialogHostKey);
 	const rail = Sidebar.useSidebar();
+	const updates = getContext<Updates | undefined>(updatesContextKey);
 	const handoff = createRailHandoff(() => ({
 		isMobile: rail.isMobile,
 		openMobile: rail.openMobile,
@@ -367,6 +369,14 @@
 										>
 											<item.icon class="size-4 shrink-0" strokeWidth={1.75} />
 											<span>{item.title}</span>
+											{#if item.id === 'settings' && updates?.hasUpdate}
+												<span
+													class="ml-auto size-2 shrink-0 rounded-full bg-action"
+													aria-hidden="true"
+													data-update-dot
+												></span>
+												<span class="sr-only"> — {m.nav_settings_update_available()}</span>
+											{/if}
 										</a>
 									{/snippet}
 								</Sidebar.MenuButton>
@@ -403,6 +413,14 @@
 										>
 											<item.icon class="size-4 shrink-0" strokeWidth={1.75} />
 											<span>{item.title}</span>
+											{#if item.id === 'settings' && updates?.hasUpdate}
+												<span
+													class="ml-auto size-2 shrink-0 rounded-full bg-action"
+													aria-hidden="true"
+													data-update-dot
+												></span>
+												<span class="sr-only"> — {m.nav_settings_update_available()}</span>
+											{/if}
 										</a>
 									{/snippet}
 								</Sidebar.MenuButton>
