@@ -14,7 +14,12 @@
 	import LockScreen from '#lib/shell/lock-screen.svelte';
 	import { core } from '#lib/client/generated/core.ts';
 	import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
-	import { onLockRequested, onSystemLocked } from '#lib/client/tauri-window.ts';
+	import {
+		isTouchIdAvailable,
+		onLockRequested,
+		onSystemLocked,
+		unlockWithTouchId
+	} from '#lib/client/tauri-window.ts';
 	import NavigationRail from '#lib/shell/navigation-rail.svelte';
 	import {
 		configurationDraftContextKey,
@@ -73,10 +78,13 @@
 		$props();
 	setActiveWorksiteContext(activeWorksite);
 	afterNavigate(() => void activeWorksite.afterNavigation());
+	let touchIdAvailable = $state(false);
 	const appLock = createAppLock({
 		canLock: () => data.boot?.state === 'open' && Boolean(data.boot.encrypted),
 		lockCore: () => core.lock(null),
 		unlockCore: (passphrase) => core.unlockApp({ passphrase }),
+		touchIdEnabled: () => touchIdAvailable && settingsContext.touchIdUnlock,
+		unlockTouchId: () => unlockWithTouchId(m.app_lock_touch_id_reason()),
 		onUnlocked: () => {
 			idleLock.onUnlocked();
 			sync.flushAfterUnlock();
@@ -185,6 +193,9 @@
 	setContext(autoBackupContextKey, autoBackup);
 
 	onMount(() => {
+		void isTouchIdAvailable().then((available) => {
+			touchIdAvailable = available;
+		});
 		// One native handoff per document initialization. A preference save never runs
 		// this; a post-Restore reload does, with the new resolved locale.
 		void initializeNativeLocale(appliedLocale(), {

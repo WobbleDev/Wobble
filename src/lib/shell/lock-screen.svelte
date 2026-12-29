@@ -18,7 +18,15 @@
 				? m.boot_error_wrong()
 				: appLock.failure === 'failed'
 					? m.boot_error_failed()
-					: ''
+					: appLock.touchIdFailure === 'cancelled'
+						? m.app_lock_touch_id_cancelled()
+						: appLock.touchIdFailure === 'failed'
+							? m.app_lock_touch_id_failed()
+							: appLock.touchIdFailure === 'lockout'
+								? m.app_lock_touch_id_lockout()
+								: appLock.touchIdFailure === 'unavailable'
+									? m.app_lock_touch_id_unavailable()
+									: ''
 	);
 
 	const quitBlockedCopy = $derived(
@@ -183,9 +191,25 @@
 							</p>
 						{/if}
 					</div>
-					<Button type="submit" disabled={appLock.busy} class="min-h-tap w-full md:min-h-9">
-						{appLock.busy ? m.boot_opening() : m.boot_unlock_action()}
-					</Button>
+					<div class="grid gap-2">
+						<Button type="submit" disabled={appLock.busy} class="min-h-tap w-full md:min-h-9">
+							{appLock.busy ? m.boot_opening() : m.boot_unlock_action()}
+						</Button>
+						{#if appLock.showTouchId}
+							<Button
+								type="button"
+								variant="outline"
+								disabled={appLock.busy}
+								class="min-h-tap w-full md:min-h-9"
+								onclick={async () => {
+									const unlocked = await appLock.unlockWithTouchId();
+									if (!unlocked) passwordInput?.focus({ preventScroll: true });
+								}}
+							>
+								{m.app_lock_touch_id_button()}
+							</Button>
+						{/if}
+					</div>
 				</form>
 			</div>
 		</div>

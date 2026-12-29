@@ -39,7 +39,8 @@ export const defaultAppSettings: AppSettings = {
 	timeFormat: 'system',
 	language: 'system',
 	autoLockIdle: 'off',
-	lockOnSleep: true
+	lockOnSleep: true,
+	touchIdUnlock: false
 };
 
 export const appSettingsContextKey = Symbol('app-settings');
@@ -105,6 +106,10 @@ export function isLockOnSleep(value: unknown): value is boolean {
 	return typeof value === 'boolean';
 }
 
+export function isTouchIdUnlock(value: unknown): value is boolean {
+	return typeof value === 'boolean';
+}
+
 /** Validates every registered key, so an older or malformed reply is rejected whole. */
 export function isAppSettings(value: unknown): value is AppSettings {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -121,6 +126,7 @@ export function isAppSettings(value: unknown): value is AppSettings {
 		isTimeFormatPreference(Reflect.get(value, 'timeFormat')) &&
 		isLanguagePreference(Reflect.get(value, 'language')) &&
 		isAutoLockIdlePreference(Reflect.get(value, 'autoLockIdle')) &&
-		isLockOnSleep(Reflect.get(value, 'lockOnSleep'))
+		isLockOnSleep(Reflect.get(value, 'lockOnSleep')) &&
+		isTouchIdUnlock(Reflect.get(value, 'touchIdUnlock'))
 	);
 }

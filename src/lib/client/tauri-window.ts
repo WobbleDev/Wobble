@@ -142,3 +142,38 @@ export async function exitApp(): Promise<void> {
 	const { invoke } = await import('@tauri-apps/api/core');
 	await invoke('exit_app');
 }
+
+export type TouchIdOutcome = 'unlocked' | 'cancelled' | 'failed' | 'lockout' | 'unavailable';
+
+/** Whether Touch ID is available and enrolled on this Mac. Always false outside the desktop shell. */
+export async function isTouchIdAvailable(): Promise<boolean> {
+	if (!isDesktopApp()) return false;
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<boolean>('touch_id_available');
+	} catch {
+		return false;
+	}
+}
+
+/** Prompts for Touch ID once without unlocking the core (used when turning the setting on). */
+export async function verifyTouchId(reason: string): Promise<TouchIdOutcome> {
+	if (!isDesktopApp()) return 'unavailable';
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<TouchIdOutcome>('touch_id_verify', { reason });
+	} catch {
+		return 'unavailable';
+	}
+}
+
+/** Prompts for Touch ID and unlocks the running, locked core on success. */
+export async function unlockWithTouchId(reason: string): Promise<TouchIdOutcome> {
+	if (!isDesktopApp()) return 'unavailable';
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<TouchIdOutcome>('touch_id_unlock', { reason });
+	} catch {
+		return 'unavailable';
+	}
+}

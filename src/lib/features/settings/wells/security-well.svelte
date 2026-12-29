@@ -1,6 +1,11 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import {
+		isTouchIdAvailable,
+		verifyTouchId,
+		type TouchIdOutcome
+	} from '#lib/client/tauri-window.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { appLockContextKey, type AppLock } from '#lib/shared/app/app-lock.svelte.ts';
 	import {
@@ -16,6 +21,43 @@
 
 	const appLock = getContext<AppLock>(appLockContextKey);
 	const settings = getContext<AppSettingsContext>(appSettingsContextKey);
+
+	let touchIdAvailable = $state(false);
+	let touchIdBusy = $state(false);
+	let touchIdError = $state('');
+
+	onMount(() => {
+		void isTouchIdAvailable().then((available) => {
+			touchIdAvailable = available;
+		});
+	});
+
+	function touchIdOutcomeMessage(outcome: Exclude<TouchIdOutcome, 'unlocked'>): string {
+		if (outcome === 'cancelled') return m.settings_touch_id_cancelled();
+		if (outcome === 'failed') return m.settings_touch_id_failed();
+		if (outcome === 'lockout') return m.settings_touch_id_lockout();
+		return m.settings_touch_id_unavailable();
+	}
+
+	async function toggleTouchId(checked: boolean): Promise<void> {
+		if (touchIdBusy) return;
+		touchIdError = '';
+		if (!checked) {
+			await settings.update({ touchIdUnlock: false });
+			return;
+		}
+		touchIdBusy = true;
+		try {
+			const outcome = await verifyTouchId(m.settings_touch_id_verify_reason());
+			if (outcome === 'unlocked') {
+				await settings.update({ touchIdUnlock: true });
+			} else {
+				touchIdError = touchIdOutcomeMessage(outcome);
+			}
+		} finally {
+			touchIdBusy = false;
+		}
+	}
 
 	const idleChoices: Choice[] = $derived([
 		{ value: 'off', label: m.settings_lock_after_off() },
@@ -46,6 +88,20 @@
 			onchange={(checked) => void settings.update({ lockOnSleep: checked })}
 		/>
 	</SettingsRow>
+	{#if touchIdAvailable}
+		<SettingsRow
+			id="sec-touch-id"
+			title={m.settings_touch_id_title()}
+			description={touchIdError || undefined}
+		>
+			<SettingsSwitch
+				labelledby="sec-touch-id-title"
+				checked={settings.touchIdUnlock}
+				disabled={touchIdBusy || !appLock.canLock}
+				onchange={(checked) => void toggleTouchId(checked)}
+			/>
+		</SettingsRow>
+	{/if}
 	<SettingsRow id="sec-lock" title={m.settings_lock_row_title()}>
 		<Button
 			type="button"

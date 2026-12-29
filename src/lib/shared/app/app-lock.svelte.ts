@@ -1,12 +1,16 @@
 export const appLockContextKey = Symbol('app-lock');
 
 export type AppLockFailure = 'required' | 'wrong' | 'failed';
+export type TouchIdOutcome = 'unlocked' | 'cancelled' | 'failed' | 'lockout' | 'unavailable';
+export type TouchIdFailure = Exclude<TouchIdOutcome, 'unlocked'>;
 export type QuitBlockedKind = 'quit' | 'close';
 
 export interface AppLockHost {
 	canLock: () => boolean;
 	lockCore: () => Promise<unknown>;
 	unlockCore: (passphrase: string) => Promise<unknown>;
+	touchIdEnabled?: () => boolean;
+	unlockTouchId?: () => Promise<TouchIdOutcome>;
 	onUnlocked?: () => void;
 	clearSelection?: () => void;
 }
@@ -34,15 +38,17 @@ export function isAppLocked(): boolean {
 }
 
 /**
- * Owns the open app's lock state, passphrase verification, and quit-blocked notice.
- * Locking covers the window immediately without waiting for saves or dialogs, and tells
- * the core to refuse data requests until the exact passphrase unlocks it again.
+ * Owns the open app's lock state, passphrase verification, Touch ID unlock, and quit-blocked
+ * notice. Locking covers the window immediately without waiting for saves or dialogs, and tells
+ * the core to refuse data requests until the exact passphrase (or an explicit Touch ID click)
+ * unlocks it again.
  */
 export function createAppLock(host: AppLockHost) {
 	let locked = $state(false);
 	let passphrase = $state('');
 	let busy = $state(false);
 	let failure = $state<AppLockFailure | null>(null);
+	let touchIdFailure = $state<TouchIdFailure | null>(null);
 	let quitBlocked = $state<QuitBlockedKind | null>(null);
 
 	activeLockReaders += 1;
@@ -57,6 +63,7 @@ export function createAppLock(host: AppLockHost) {
 		setLocked(true);
 		passphrase = '';
 		failure = null;
+		touchIdFailure = null;
 		quitBlocked = null;
 		host.clearSelection?.();
 		try {
@@ -72,6 +79,7 @@ export function createAppLock(host: AppLockHost) {
 		if (busy || !locked) return false;
 		const submitted = passphrase;
 		failure = null;
+		touchIdFailure = null;
 		quitBlocked = null;
 		if (!submitted.trim() || submitted.includes('\0')) {
 			passphrase = '';
@@ -93,12 +101,38 @@ export function createAppLock(host: AppLockHost) {
 		}
 	}
 
+	async function unlockWithTouchId(): Promise<boolean> {
+		if (busy || !locked || !host.touchIdEnabled?.() || !host.unlockTouchId) return false;
+		failure = null;
+		touchIdFailure = null;
+		quitBlocked = null;
+		busy = true;
+		try {
+			const outcome = await host.unlockTouchId();
+			if (outcome === 'unlocked') {
+				setLocked(false);
+				host.onUnlocked?.();
+				return true;
+			}
+			touchIdFailure = outcome;
+			return false;
+		} catch {
+			touchIdFailure = 'unavailable';
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
 	return {
 		get locked() {
 			return locked;
 		},
 		get canLock() {
 			return host.canLock();
+		},
+		get showTouchId() {
+			return Boolean(host.touchIdEnabled?.() && host.unlockTouchId);
 		},
 		get passphrase() {
 			return passphrase;
@@ -112,6 +146,9 @@ export function createAppLock(host: AppLockHost) {
 		get failure() {
 			return failure;
 		},
+		get touchIdFailure() {
+			return touchIdFailure;
+		},
 		get quitBlocked() {
 			return quitBlocked;
 		},
@@ -122,10 +159,12 @@ export function createAppLock(host: AppLockHost) {
 			setLocked(true);
 			passphrase = '';
 			failure = null;
+			touchIdFailure = null;
 			quitBlocked = null;
 			host.clearSelection?.();
 		},
 		unlock,
+		unlockWithTouchId,
 		showQuitBlocked(kind: QuitBlockedKind) {
 			if (!locked) return;
 			quitBlocked = kind;

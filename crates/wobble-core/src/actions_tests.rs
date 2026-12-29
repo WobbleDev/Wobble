@@ -495,3 +495,69 @@ fn app_lock_refuses_every_unlisted_action_and_unlocks_only_with_exact_passphrase
     let _ = std::fs::remove_file(format!("{path}-wal"));
     let _ = std::fs::remove_file(format!("{path}-shm"));
 }
+
+#[test]
+fn host_unlock_requires_touch_id_setting_and_current_lock_generation() {
+    let path = crate::test_support::temp_db_path("app-lock-host-unlock");
+    let _ = std::fs::remove_file(&path);
+    let ids = CounterId::new();
+    let passphrase = "synthetic touch id unlock passphrase";
+    let key = Secret::from_passphrase(passphrase).unwrap();
+
+    let app = handle::App::open_keyed(&path, Some(&key));
+    assert!(!app.touch_id_unlock_enabled());
+    assert_eq!(app.app_lock_generation(), None);
+
+    // Lock with touchIdUnlock off: host unlock is refused even with the current generation.
+    let locked = app.call(named("lock", Value::Null, None), &ids);
+    assert!(matches!(locked, Reply::Done { .. }), "{locked:?}");
+    let gen0 = app
+        .app_lock_generation()
+        .expect("locked app reports generation");
+    assert!(!app.unlock_from_host(gen0));
+    assert!(app.is_app_locked());
+
+    // Unlock with passphrase and enable touchIdUnlock.
+    let unlocked = app.call(
+        named("unlockApp", json!({ "passphrase": passphrase }), None),
+        &ids,
+    );
+    assert!(matches!(unlocked, Reply::Done { .. }), "{unlocked:?}");
+    let saved = app.call(
+        named("saveSettings", json!({ "touchIdUnlock": true }), None),
+        &ids,
+    );
+    assert!(matches!(saved, Reply::Done { .. }), "{saved:?}");
+    assert!(app.touch_id_unlock_enabled());
+
+    // Lock again: a wrong generation is refused, the current generation unlocks.
+    let locked = app.call(named("lock", Value::Null, None), &ids);
+    assert!(matches!(locked, Reply::Done { .. }), "{locked:?}");
+    let gen1 = app.app_lock_generation().expect("generation after lock");
+    assert!(gen1 > gen0);
+    assert!(!app.unlock_from_host(gen0));
+    assert!(!app.unlock_from_host(gen1 + 1));
+    assert!(app.is_app_locked());
+
+    assert!(app.unlock_from_host(gen1));
+    assert!(!app.is_app_locked());
+    assert_eq!(app.app_lock_generation(), None);
+
+    // A stale success from before the latest lock is refused.
+    let locked = app.call(named("lock", Value::Null, None), &ids);
+    assert!(matches!(locked, Reply::Done { .. }), "{locked:?}");
+    let gen2 = app.app_lock_generation().expect("generation after relock");
+    assert!(gen2 > gen1);
+    assert!(
+        !app.unlock_from_host(gen1),
+        "stale lock generation from before the latest lock must be refused"
+    );
+    assert!(app.is_app_locked());
+    assert!(app.unlock_from_host(gen2));
+    assert!(!app.is_app_locked());
+
+    drop(app);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(format!("{path}-wal"));
+    let _ = std::fs::remove_file(format!("{path}-shm"));
+}

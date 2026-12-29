@@ -51,7 +51,7 @@ pub struct SettingDefinition {
 
 /// The registry. Every key here is stored, validated and surfaced; a key not here is
 /// rejected on write and ignored on read.
-pub const APP_SETTINGS: [SettingDefinition; 12] = [
+pub const APP_SETTINGS: [SettingDefinition; 13] = [
     SettingDefinition {
         key: "theme",
         kind: SettingKind::Choice(&THEME_PREFERENCES),
@@ -112,6 +112,11 @@ pub const APP_SETTINGS: [SettingDefinition; 12] = [
         kind: SettingKind::Boolean,
         default: "true",
     },
+    SettingDefinition {
+        key: "touchIdUnlock",
+        kind: SettingKind::Boolean,
+        default: "false",
+    },
 ];
 
 /// The two settings that predate the registry: a fresh database still stores their
@@ -170,6 +175,7 @@ pub struct AppSettings {
     #[cfg_attr(feature = "ts", ts(type = "'off' | '1' | '5' | '15' | '30' | '60'"))]
     pub auto_lock_idle: String,
     pub lock_on_sleep: bool,
+    pub touch_id_unlock: bool,
 }
 
 impl Default for AppSettings {
@@ -190,6 +196,7 @@ impl Default for AppSettings {
             language: text("language"),
             auto_lock_idle: text("autoLockIdle"),
             lock_on_sleep: definition("lockOnSleep").default == "true",
+            touch_id_unlock: definition("touchIdUnlock").default == "true",
         }
     }
 }
@@ -251,6 +258,7 @@ pub fn get_app_settings(conn: &Connection) -> Result<AppSettings> {
         language: stored_value(&stored, "language"),
         auto_lock_idle: stored_value(&stored, "autoLockIdle"),
         lock_on_sleep: stored_value(&stored, "lockOnSleep") == "true",
+        touch_id_unlock: stored_value(&stored, "touchIdUnlock") == "true",
     })
 }
 

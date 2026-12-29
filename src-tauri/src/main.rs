@@ -8,6 +8,7 @@ mod quit;
 mod remembered_window;
 mod sync;
 mod system_lock;
+mod touch_id;
 
 use std::path::PathBuf;
 use std::sync::{
@@ -142,6 +143,43 @@ fn initialize_native_locale(
     )
     .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// Whether Touch ID is available and enrolled on this Mac.
+#[tauri::command]
+fn touch_id_available() -> bool {
+    touch_id::is_available()
+}
+
+/// Prompts for Touch ID once (for example, when enabling Touch ID in Settings -> Security).
+/// Does not unlock the core.
+#[tauri::command(async)]
+async fn touch_id_verify(reason: String) -> touch_id::TouchIdOutcome {
+    touch_id::evaluate(reason).await
+}
+
+/// Prompts for Touch ID and unlocks the running, locked core only if the prompt succeeds for
+/// the exact lock generation captured before the prompt started and the setting is enabled.
+#[tauri::command(async)]
+async fn touch_id_unlock(
+    desktop: tauri::State<'_, Arc<Desktop>>,
+    reason: String,
+) -> Result<touch_id::TouchIdOutcome, &'static str> {
+    let Some(generation) = desktop.app_lock_generation() else {
+        return Ok(touch_id::TouchIdOutcome::Unavailable);
+    };
+    if !desktop.touch_id_unlock_enabled() {
+        return Ok(touch_id::TouchIdOutcome::Unavailable);
+    }
+    let outcome = touch_id::evaluate(reason).await;
+    if outcome != touch_id::TouchIdOutcome::Unlocked {
+        return Ok(outcome);
+    }
+    if desktop.unlock_from_host(generation) {
+        Ok(touch_id::TouchIdOutcome::Unlocked)
+    } else {
+        Ok(touch_id::TouchIdOutcome::Cancelled)
+    }
 }
 
 /// The page confirmed the quit (nothing unsaved, or the organizer chose to discard).
@@ -386,6 +424,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             call,
             initialize_native_locale,
+            touch_id_available,
+            touch_id_verify,
+            touch_id_unlock,
             exit_app,
             quit_ack,
             reset_window,
