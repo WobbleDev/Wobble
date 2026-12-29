@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuMessage } from '#lib/shared/ui/menu-styles.ts';
 	/**
 	 * The column filter menu for the Workers table: one checkbox per choice, keyed by its
 	 * value (an answer id for an Attribute) and labelled with its text. The shared
@@ -47,7 +48,7 @@
 	<DropdownMenu.Content align="start">
 		{#if options.length === 0}
 			<DropdownMenu.Group>
-				<div class="grid gap-0.5 px-2 py-1.5">
+				<div class={menuMessage}>
 					<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
 					<p class="text-sm text-ink-3">
 						{m.workers_filter_add_in_configuration({ label })}

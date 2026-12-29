@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuHeader, menuTitle } from '#lib/shared/ui/menu-styles.ts';
 	/**
 	 * The Views control of a view host: the Worksite's saved views of this kind, each opened
 	 * as an editable copy, with Update for the open one, Save as, Rename and Delete. Nothing
@@ -57,6 +58,10 @@
 	async function remove(id: string) {
 		if (await views.remove(id)) deletingId = null;
 	}
+
+	const viewRow = 'flex min-h-8 items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11';
+
+	const viewNameInput = 'min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8';
 </script>
 
 <Popover.Root {open} {onOpenChange}>
@@ -93,8 +98,8 @@
 		class="grid max-h-[min(32rem,70vh)] w-[min(20rem,calc(100vw-24px))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-surface bg-panel p-0 shadow-[var(--surface-shadow)]"
 		data-testid="views-panel"
 	>
-		<div class="flex min-h-9 items-center border-b border-rule px-3 py-1.5">
-			<span class="text-sm font-semibold text-ink">{m.views_menu()}</span>
+		<div class={menuHeader}>
+			<span class={menuTitle}>{m.views_menu()}</span>
 		</div>
 		<div class="grid min-h-0 gap-2 overflow-y-auto overscroll-contain py-2">
 			{#if views.openedChanged && views.opened}
@@ -110,14 +115,11 @@
 						class="border-b border-rule last:border-b-0"
 					>
 						{#if renamingId === view.id}
-							<form
-								class="flex min-h-8 items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11"
-								onsubmit={(event) => rename(event, view.id)}
-							>
+							<form class={viewRow} onsubmit={(event) => rename(event, view.id)}>
 								<Input
 									aria-label={m.views_rename_named({ name: view.name })}
 									bind:value={renameValue}
-									class="min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8"
+									class={viewNameInput}
 								/>
 								<Button type="submit" size="sm" disabled={views.busy}>{m.views_save()}</Button>
 								<Button type="button" variant="ghost" size="sm" onclick={() => (renamingId = null)}>
@@ -125,9 +127,7 @@
 								</Button>
 							</form>
 						{:else if deletingId === view.id}
-							<div
-								class="flex min-h-8 items-center gap-1 px-2 py-1 [@media(pointer:coarse)]:min-h-11"
-							>
+							<div class={viewRow}>
 								<span class="min-w-0 flex-1 truncate text-sm">
 									{m.views_delete_confirm({ name: view.name })}
 								</span>
@@ -223,7 +223,7 @@
 					placeholder={m.views_name_label()}
 					bind:value={newName}
 					data-testid="view-name"
-					class="min-h-tap min-w-0 flex-1 lg:h-8 lg:min-h-8"
+					class={viewNameInput}
 				/>
 				<Button
 					type="submit"

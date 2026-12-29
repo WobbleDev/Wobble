@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuMessage } from '#lib/shared/ui/menu-styles.ts';
 	/**
 	 * The Filter panel's dropdown for one Attribute: each answer is listed by its
 	 * text, but checked and toggled by its id.
@@ -48,7 +49,7 @@
 	<DropdownMenu.Content align="start">
 		{#if options.length === 0}
 			<DropdownMenu.Group>
-				<div class="grid gap-0.5 px-2 py-1.5">
+				<div class={menuMessage}>
 					<p class="text-sm text-ink-3">{m.mapping_nothing_set_up()}</p>
 					<p class="text-sm text-ink-3">
 						{m.mapping_add_in_configuration({ attribute: label })}

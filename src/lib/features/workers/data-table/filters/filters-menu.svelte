@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { menuScrollBody, menuChoiceRow } from '#lib/features/workers/data-table/menu-styles.ts';
+	import { menuHeader, menuTitle } from '#lib/shared/ui/menu-styles.ts';
 	/**
 	 * The desktop toolbar Filters menu: one submenu per filter group (Languages,
 	 * Assessment, Agitations, every Attribute). It reads and writes the same column
@@ -55,14 +57,14 @@
 		align="end"
 		class="grid max-h-[min(32rem,70vh)] w-[min(20rem,calc(100vw-24px))] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0"
 	>
-		<div class="flex min-h-9 items-center border-b border-rule px-3 py-1.5">
-			<span class="text-sm font-semibold text-ink">{m.workers_filters()}</span>
+		<div class={menuHeader}>
+			<span class={menuTitle}>{m.workers_filters()}</span>
 		</div>
-		<div class="min-h-0 overflow-y-auto overscroll-contain">
+		<div class={menuScrollBody}>
 			{#each groups as group (group.id)}
 				{@const selected = readFilterValues(group.id)}
 				<DropdownMenu.Sub>
-					<DropdownMenu.SubTrigger class="min-h-8 gap-2 [@media(pointer:coarse)]:min-h-11">
+					<DropdownMenu.SubTrigger class={menuChoiceRow}>
 						<span class="min-w-0 flex-1 truncate">{group.label}</span>
 						{#if selected.length}
 							<Badge variant="secondary" class="num ml-auto shrink-0">{selected.length}</Badge>
