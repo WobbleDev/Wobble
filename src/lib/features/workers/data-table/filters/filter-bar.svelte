@@ -302,8 +302,9 @@
 					{:else}
 						<span>{selectedCountLabel(selection?.count ?? 0)}</span>
 					{/if}{#if (selection?.outsideFilterCount ?? 0) > 0}
-						<span>· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}</span
-						>{/if}
+						<span>
+							· {m.workers_outside_filters({ count: selection?.outsideFilterCount ?? 0 })}
+						</span>{/if}
 				</span>
 			{:else}
 				<span>{workerCountLabel(workerCount)}</span>

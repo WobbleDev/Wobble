@@ -283,9 +283,9 @@
 											onclick={() => void add(candidate)}
 										>
 											<SwatchDot color={`var(--${assessmentColorKey(candidate.assessment)})`} />
-											<span class="prose-value min-w-0 flex-1 truncate" title={candidate.name}
-												>{candidate.name}</span
-											>
+											<span class="prose-value min-w-0 flex-1 truncate" title={candidate.name}>
+												{candidate.name}
+											</span>
 											{#if detail}
 												<span class="shrink-0 text-xs text-ink-3">{detail}</span>
 											{/if}

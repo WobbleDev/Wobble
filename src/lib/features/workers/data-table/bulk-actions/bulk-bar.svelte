@@ -585,21 +585,21 @@
 			<DropdownMenu.Content align="end" collisionPadding={12} class="w-56">
 				<DropdownMenu.Sub>
 					<DropdownMenu.SubTrigger>{m.workers_bulk_set_assessment()}</DropdownMenu.SubTrigger>
-					<DropdownMenu.SubContent collisionPadding={12}
-						>{@render assessmentItems()}</DropdownMenu.SubContent
-					>
+					<DropdownMenu.SubContent collisionPadding={12}>
+						{@render assessmentItems()}
+					</DropdownMenu.SubContent>
 				</DropdownMenu.Sub>
 				<DropdownMenu.Sub>
 					<DropdownMenu.SubTrigger>{m.workers_bulk_edit_languages()}</DropdownMenu.SubTrigger>
-					<DropdownMenu.SubContent collisionPadding={12}
-						>{@render languageItems()}</DropdownMenu.SubContent
-					>
+					<DropdownMenu.SubContent collisionPadding={12}>
+						{@render languageItems()}
+					</DropdownMenu.SubContent>
 				</DropdownMenu.Sub>
 				<DropdownMenu.Sub>
 					<DropdownMenu.SubTrigger>{m.workers_bulk_attribute()}</DropdownMenu.SubTrigger>
-					<DropdownMenu.SubContent collisionPadding={12} class="w-64"
-						>{@render attributeChooser(false)}</DropdownMenu.SubContent
-					>
+					<DropdownMenu.SubContent collisionPadding={12} class="w-64">
+						{@render attributeChooser(false)}
+					</DropdownMenu.SubContent>
 				</DropdownMenu.Sub>
 				{#if selected.length === 2}
 					<DropdownMenu.Item disabled={actionState.pending} onSelect={() => void openMerge()}>
@@ -672,9 +672,9 @@
 				onFocusReturn?.();
 			}}
 		>
-			<span class="@[56rem]:hidden">{m.workers_clear()}</span><span class="hidden @[56rem]:inline"
-				>{m.workers_clear_selection()}</span
-			>
+			<span class="@[56rem]:hidden">{m.workers_clear()}</span><span class="hidden @[56rem]:inline">
+				{m.workers_clear_selection()}
+			</span>
 		</Button>
 
 		{#if actionState.errorMessage && !onErrorChange}

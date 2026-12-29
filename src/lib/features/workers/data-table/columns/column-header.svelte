@@ -165,9 +165,9 @@
 			class="-mx-1.5 h-7 min-h-tap min-w-tap shrink gap-1 px-1.5 font-mono text-xs font-medium tracking-key uppercase lg:min-h-7 lg:min-w-0"
 			onclick={onToggleSort}
 		>
-			<span class="column-title min-w-0 truncate" class:text-ink={!!column.getIsSorted()} {title}
-				>{title}</span
-			>
+			<span class="column-title min-w-0 truncate" class:text-ink={!!column.getIsSorted()} {title}>
+				{title}
+			</span>
 			{#if column.getIsSorted()}
 				<ArrowUpIcon
 					class={cn(

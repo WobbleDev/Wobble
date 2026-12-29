@@ -77,12 +77,13 @@
 		class="hidden h-12 max-h-12 flex-1 items-center gap-x-4 overflow-hidden border-t border-rule px-4 py-1 text-xs whitespace-nowrap text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
 	>
 		{#each activeShortcutHints as hint (hint.id)}
-			<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
-				><kbd
+			<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+				<kbd
 					class="inline-flex h-5 items-center rounded-sm border border-rule bg-inset px-1 font-mono text-[0.6875rem] leading-none text-ink"
-					>{hint.keys}</kbd
-				><span>{hint.label}</span></span
-			>
+				>
+					{hint.keys}
+				</kbd><span>{hint.label}</span>
+			</span>
 		{/each}
 	</p>
 {/if}

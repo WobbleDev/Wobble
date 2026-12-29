@@ -57,8 +57,9 @@
 									<span class="font-mono text-xs text-ink-3 tabular-nums">{pkg.version}</span>
 									<span
 										class="ms-auto max-w-full rounded-item bg-inset px-2 py-0.5 text-xs wrap-anywhere text-ink-2"
-										>{pkg.license}</span
 									>
+										{pkg.license}
+									</span>
 								</summary>
 								<div class="grid gap-3 pb-3">
 									{#each pkg.texts as id (id)}

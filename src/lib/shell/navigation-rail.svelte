@@ -291,8 +291,10 @@
 										<span
 											id={subtitleId}
 											class="truncate text-xs font-normal text-ink-3"
-											data-worksite-sync-subtitle>{switcherSyncSubtitle(summary)}</span
+											data-worksite-sync-subtitle
 										>
+											{switcherSyncSubtitle(summary)}
+										</span>
 									{/if}
 								</span>
 								{#if item.id in counts}
@@ -300,8 +302,10 @@
 										id="{countsId}-{item.id}"
 										aria-hidden="true"
 										class="num ml-auto text-ink-3"
-										data-worksite-count>{counts[item.id]}</span
+										data-worksite-count
 									>
+										{counts[item.id]}
+									</span>
 								{/if}
 								{#if item.id === worksite?.id}
 									<Check class={item.id in counts ? '' : 'ml-auto'} />

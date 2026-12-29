@@ -246,8 +246,10 @@
 			class="pointer-events-none absolute top-0 left-0 whitespace-nowrap text-transparent select-none"
 			style:transform={`translate3d(${rect.left}px, ${rect.top}px, 0)`}
 			style:width={`${rect.width}px`}
-			style:height={`${rect.height}px`}>{item.text}{item.countText}</span
+			style:height={`${rect.height}px`}
 		>
+			{item.text}{item.countText}
+		</span>
 	{/each}
 	{#each workerLabelSpans as lbl (lbl.nodeId)}
 		{@const rect = worldBoxToScreen(lbl.box)}
@@ -259,7 +261,9 @@
 			class="pointer-events-none absolute top-0 left-0 whitespace-nowrap text-transparent select-none"
 			style:transform={`translate3d(${rect.left}px, ${rect.top}px, 0)`}
 			style:width={`${rect.width}px`}
-			style:height={`${rect.height}px`}>{lbl.text}</span
+			style:height={`${rect.height}px`}
 		>
+			{lbl.text}
+		</span>
 	{/each}
 </div>

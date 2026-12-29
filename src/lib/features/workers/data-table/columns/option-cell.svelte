@@ -186,9 +186,9 @@
 		data-cell-text
 		data-cell-empty
 	>
-		{props.emptyLabel ?? '—'}{#if props.emptyDescription}<span class="ml-1 text-xs"
-				>· {props.emptyDescription}</span
-			>{/if}
+		{props.emptyLabel ?? '—'}{#if props.emptyDescription}<span class="ml-1 text-xs">
+				· {props.emptyDescription}
+			</span>{/if}
 	</span>
 {/snippet}
 
@@ -223,8 +223,10 @@
 						<span
 							class="break-words whitespace-normal"
 							title={labelOf(props.selected)}
-							data-cell-text>{labelOf(props.selected)}</span
+							data-cell-text
 						>
+							{labelOf(props.selected)}
+						</span>
 						{#if props.showChevron}<ChevronDownIcon class="mt-0.5 size-3.5 text-ink-3" />{/if}
 					</span>
 				{:else if props.showBadge}
@@ -239,8 +241,10 @@
 					<span
 						class="min-w-0 break-words whitespace-normal"
 						title={labelOf(props.selected)}
-						data-cell-text>{labelOf(props.selected)}</span
+						data-cell-text
 					>
+						{labelOf(props.selected)}
+					</span>
 				{/if}
 			{:else}
 				{@render emptyValue()}
@@ -251,14 +255,18 @@
 					<span
 						title={labelOf(value)}
 						class="h-5 min-w-0 truncate rounded-item bg-inset px-1.5 text-sm leading-5 whitespace-nowrap"
-						data-cell-text>{labelOf(value)}</span
+						data-cell-text
 					>
+						{labelOf(value)}
+					</span>
 				{/each}
 				{#if props.selected.length > 2}
 					<span
 						class="h-5 shrink-0 rounded-item bg-inset px-1.5 text-sm leading-5 whitespace-nowrap text-ink-3"
-						data-cell-text>+{props.selected.length - 2}</span
+						data-cell-text
 					>
+						+{props.selected.length - 2}
+					</span>
 				{/if}
 			</span>
 		{:else}

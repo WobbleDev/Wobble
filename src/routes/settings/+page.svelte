@@ -349,8 +349,9 @@
 					<a
 						href={resolve('/configuration#sync')}
 						class="inline-flex min-h-tap items-center rounded-control bg-action px-3 py-2 text-sm font-medium text-on-action hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid md:min-h-0"
-						>{m.settings_sync_signpost_action()}</a
 					>
+						{m.settings_sync_signpost_action()}
+					</a>
 				</div>
 			</section>
 		{/if}

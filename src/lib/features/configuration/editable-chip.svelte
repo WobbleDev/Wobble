@@ -193,8 +193,10 @@
 				<!-- The full text stays on the title and in the DOM while the row shows what fits. -->
 				<span
 					class={cn('block max-w-full truncate', destination && 'w-fit rounded-sm bg-hover px-1')}
-					title={path || text}>{text}</span
+					title={path || text}
 				>
+					{text}
+				</span>
 			{:else}
 				{text}
 			{/if}
@@ -222,7 +224,9 @@
 				'text-xs text-state-error',
 				variant === 'row' ? 'col-span-1' : 'col-span-2 @max-[28rem]:col-span-1'
 			)}
-			role="alert">{message}</span
+			role="alert"
 		>
+			{message}
+		</span>
 	{/if}
 </span>

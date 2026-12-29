@@ -141,8 +141,10 @@
 					{#if unitCaption}
 						<span
 							class="shrink-0 text-xs whitespace-nowrap text-ink-3 tabular-nums"
-							data-coverage-unit-caption>{unitCaption}</span
+							data-coverage-unit-caption
 						>
+							{unitCaption}
+						</span>
 					{/if}
 				</div>
 			</Tooltip.Trigger>

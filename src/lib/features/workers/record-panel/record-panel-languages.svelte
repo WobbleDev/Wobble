@@ -88,9 +88,9 @@
 					animate:chipFlip={{ reduced: reducedMotion() }}
 					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
 				>
-					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={language.name}
-						>{language.name}</span
-					>
+					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={language.name}>
+						{language.name}
+					</span>
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"

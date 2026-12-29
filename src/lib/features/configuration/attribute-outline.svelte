@@ -493,8 +493,10 @@
 						expanded && 'font-semibold',
 						placement.isDestination(attribute.id, '') && 'w-fit rounded-sm bg-hover'
 					)}
-					title={displayName}>{displayName}</span
+					title={displayName}
 				>
+					{displayName}
+				</span>
 				{#if placement.source && placement.eligible({ attributeId: attribute.id, parentId: '' })}
 					<button
 						type="button"
@@ -535,9 +537,9 @@
 				<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					{@render nameEditor(false)}
 					{#if !nameEdit.editing && typeOptions.length === 1}
-						<span class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2"
-							>{attributeType}</span
-						>
+						<span class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2">
+							{attributeType}
+						</span>
 					{:else if !nameEdit.editing}
 						<button
 							type="button"
@@ -633,12 +635,12 @@
 				>
 					<span></span>
 					<span class="key min-w-0 truncate">{m.configuration_values_heading()}</span>
-					<span class="key text-center" data-testid="abbreviation-header"
-						>{m.configuration_column_abbreviation()}</span
-					>
-					<span class="key text-right" data-testid="worker-count-header"
-						>{m.configuration_column_workers()}</span
-					>
+					<span class="key text-center" data-testid="abbreviation-header">
+						{m.configuration_column_abbreviation()}
+					</span>
+					<span class="key text-right" data-testid="worker-count-header">
+						{m.configuration_column_workers()}
+					</span>
 					<span></span>
 				</div>
 			{/if}
@@ -682,12 +684,12 @@
 						: 'ml-4'}"
 					data-testid="placement-preview"
 				>
-					<span class="truncate font-medium" title={placement.destinationLabel}
-						>{placement.destinationLabel}</span
-					>
-					<span class="min-w-0 pl-2 break-words"
-						>{m.configuration_placement_preview({ name: placement.sourceLeafLabel })}</span
-					>
+					<span class="truncate font-medium" title={placement.destinationLabel}>
+						{placement.destinationLabel}
+					</span>
+					<span class="min-w-0 pl-2 break-words">
+						{m.configuration_placement_preview({ name: placement.sourceLeafLabel })}
+					</span>
 				</div>
 			{/if}
 			{#if attribute.moveError}
@@ -720,12 +722,12 @@
 			)}
 			data-testid="placement-preview"
 		>
-			<span class="truncate font-medium" title={placement.destinationLabel}
-				>{placement.destinationLabel}</span
-			>
-			<span class="min-w-0 pl-2 break-words"
-				>{m.configuration_placement_preview({ name: placement.sourceLeafLabel })}</span
-			>
+			<span class="truncate font-medium" title={placement.destinationLabel}>
+				{placement.destinationLabel}
+			</span>
+			<span class="min-w-0 pl-2 break-words">
+				{m.configuration_placement_preview({ name: placement.sourceLeafLabel })}
+			</span>
 		</div>
 	{/if}
 </div>

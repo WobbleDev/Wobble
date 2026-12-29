@@ -39,15 +39,15 @@
 			>
 				<PreferencePreview kind={id} value={option.value} />
 
-				<span class="flex w-full min-w-0 items-center justify-between gap-1 text-sm font-medium"
-					><span class="min-w-0 break-words">{option.label}</span><Check
+				<span class="flex w-full min-w-0 items-center justify-between gap-1 text-sm font-medium">
+					<span class="min-w-0 break-words">{option.label}</span><Check
 						aria-hidden="true"
 						class="size-4 shrink-0 opacity-0 transition-opacity duration-(--motion-fast) group-data-[state=on]/cell:opacity-100"
-					/></span
-				>
-				<span id={keyId} class="min-w-0 text-xs leading-snug break-words text-ink-3"
-					>{option.key}</span
-				>
+					/>
+				</span>
+				<span id={keyId} class="min-w-0 text-xs leading-snug break-words text-ink-3">
+					{option.key}
+				</span>
 			</ToggleGroup.Item>
 		{/each}
 	</ToggleGroup.Root>

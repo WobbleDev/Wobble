@@ -206,8 +206,10 @@
 			type="button"
 			variant="outline"
 			disabled={!appLock.canLock}
-			onclick={() => void appLock.lock()}>{m.settings_lock_now()}</Button
+			onclick={() => void appLock.lock()}
 		>
+			{m.settings_lock_now()}
+		</Button>
 	</SettingsRow>
 </SettingsWell>
 
