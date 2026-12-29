@@ -132,3 +132,39 @@ describe('createAppLock', () => {
 		appLock.dispose();
 	});
 });
+
+describe('createAppLock and a lock from the Mac', () => {
+	it.each(['passphrase', 'Touch ID'])(
+		'stays covered when the Mac locks while a %s unlock is on its way',
+		async (way) => {
+			let answer = () => {};
+			const onItsWay = new Promise<'unlocked'>((resolve) => {
+				answer = () => resolve('unlocked');
+			});
+			const lockCore = vi.fn().mockResolvedValue({ state: 'locked', appLocked: true });
+			const onUnlocked = vi.fn();
+			const appLock = createAppLock({
+				canLock: () => true,
+				lockCore,
+				unlockCore: () => onItsWay,
+				touchIdEnabled: () => true,
+				unlockTouchId: () => onItsWay,
+				onUnlocked
+			});
+			await appLock.lock();
+
+			appLock.passphrase = 'synthetic passphrase';
+			const unlocking = way === 'passphrase' ? appLock.unlock() : appLock.unlockWithTouchId();
+			appLock.lockFromCore();
+			answer();
+
+			expect(await unlocking).toBe(false);
+			expect(appLock.locked).toBe(true);
+			expect(onUnlocked).not.toHaveBeenCalled();
+			// The core is locked again, whichever of the two reached it first.
+			expect(lockCore).toHaveBeenCalledTimes(2);
+
+			appLock.dispose();
+		}
+	);
+});

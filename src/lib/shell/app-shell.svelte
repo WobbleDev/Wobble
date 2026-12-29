@@ -13,6 +13,7 @@
 	import IdleLockWarning from '#lib/shell/idle-lock-warning.svelte';
 	import LockScreen from '#lib/shell/lock-screen.svelte';
 	import { core } from '#lib/client/generated/core.ts';
+	import { storeTyping } from '#lib/client/worker-drafts-api.ts';
 	import type { BootStatus } from '#lib/client/generated/BootStatus.ts';
 	import {
 		isTouchIdAvailable,
@@ -81,13 +82,19 @@
 	let touchIdAvailable = $state(false);
 	const appLock = createAppLock({
 		canLock: () => data.boot?.state === 'open' && Boolean(data.boot.encrypted),
-		lockCore: () => core.lock(null),
+		lockCore: () => {
+			// Typing not yet autosaved goes first: the core refuses it once locked.
+			storeTyping();
+			return core.lock(null);
+		},
 		unlockCore: (passphrase) => core.unlockApp({ passphrase }),
 		touchIdEnabled: () => touchIdAvailable && settingsContext.touchIdUnlock,
 		unlockTouchId: () => unlockWithTouchId(m.app_lock_touch_id_reason()),
 		onUnlocked: () => {
 			idleLock.onUnlocked();
 			sync.flushAfterUnlock();
+			// A draft save the lock refused (the Mac locked before it was sent) goes again.
+			storeTyping();
 		},
 		clearSelection: () => window.getSelection()?.removeAllRanges()
 	});
