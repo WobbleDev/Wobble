@@ -1,5 +1,16 @@
 <script lang="ts">
-	import * as styles from '#lib/features/workers/record-panel/section-styles.ts';
+	import {
+		chipGrid,
+		sectionHeading,
+		headingWithCount,
+		sectionTitle,
+		sectionCount,
+		recordChip,
+		chipText,
+		removeChip,
+		addChip,
+		candidateList
+	} from '#lib/features/workers/record-panel/section-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Agitations as chips, in the same style as Relationships. A chip's inline ×
@@ -175,13 +186,13 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class={styles.chipGrid}>
-	<div class={styles.sectionHeading}>
-		<div class={styles.headingWithCount}>
-			<h3 id={headingId} bind:this={heading} tabindex="-1" class={styles.sectionTitle}>
+<section aria-labelledby={headingId} class={chipGrid}>
+	<div class={sectionHeading}>
+		<div class={headingWithCount}>
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class={sectionTitle}>
 				{m.workers_agitations_heading()}
 			</h3>
-			<span class={styles.sectionCount}>{texts.length}</span>
+			<span class={sectionCount}>{texts.length}</span>
 		</div>
 		{#if !texts.length}
 			{@render addAgitationTrigger()}
@@ -193,13 +204,13 @@
 				<li
 					transition:chip={{ reduced: reducedMotion() }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
-					class={styles.recordChip}
+					class={recordChip}
 				>
-					<span class={styles.chipText} title={agitation.text}>{agitation.text}</span>
+					<span class={chipText} title={agitation.text}>{agitation.text}</span>
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"
-						class={styles.removeChip}
+						class={removeChip}
 						aria-label={m.workers_agitation_remove({ text: agitation.text })}
 						disabled={removing !== null}
 						onclick={() => void remove(agitation)}
@@ -228,7 +239,7 @@
 						variant="ghost"
 						size="sm"
 						tapTarget="wideCompact"
-						class={styles.addChip}
+						class={addChip}
 						bind:ref={addButton}
 					>
 						<PlusIcon class="size-4" />
@@ -251,7 +262,7 @@
 				}}
 			>
 				{#if candidates}
-					<div class={styles.chipGrid}>
+					<div class={chipGrid}>
 						<Input
 							bind:ref={search}
 							bind:value={query}
@@ -286,7 +297,7 @@
 							</button>
 						{/if}
 						{#if candidates.matches.length}
-							<ul aria-label={m.workers_agitation_list_aria()} class={styles.candidateList}>
+							<ul aria-label={m.workers_agitation_list_aria()} class={candidateList}>
 								{#each candidates.matches as agitation (agitation.id)}
 									<li>
 										<!-- Kept raw: a full-width candidate row, not a button variant. -->

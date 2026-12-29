@@ -1,5 +1,15 @@
 <script lang="ts">
-	import * as styles from '#lib/features/workers/record-panel/section-styles.ts';
+	import {
+		chipGrid,
+		sectionHeading,
+		headingWithCount,
+		sectionTitle,
+		sectionCount,
+		recordChip,
+		chipText,
+		removeChip,
+		addChip
+	} from '#lib/features/workers/record-panel/section-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Languages as chips, in the same style as Agitations: only the ones this Worker
@@ -69,13 +79,13 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class={styles.chipGrid}>
-	<div class={styles.sectionHeading}>
-		<div class={styles.headingWithCount}>
-			<h3 id={headingId} bind:this={heading} tabindex="-1" class={styles.sectionTitle}>
+<section aria-labelledby={headingId} class={chipGrid}>
+	<div class={sectionHeading}>
+		<div class={headingWithCount}>
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class={sectionTitle}>
 				{m.workers_languages_heading()}
 			</h3>
-			<span class={styles.sectionCount}>{spoken.length}</span>
+			<span class={sectionCount}>{spoken.length}</span>
 		</div>
 		{#if !spoken.length && languages.length > 0 && available.length > 0}
 			{@render addLanguageTrigger()}
@@ -87,13 +97,13 @@
 				<li
 					transition:chip={{ reduced: reducedMotion() }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
-					class={styles.recordChip}
+					class={recordChip}
 				>
-					<span class={styles.chipText} title={language.name}>{language.name}</span>
+					<span class={chipText} title={language.name}>{language.name}</span>
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"
-						class={styles.removeChip}
+						class={removeChip}
 						aria-label={m.workers_language_remove({ name: language.name })}
 						disabled={saving}
 						onclick={() => void change(language, false)}
@@ -121,7 +131,7 @@
 						variant="ghost"
 						size="sm"
 						tapTarget="wideCompact"
-						class={styles.addChip}
+						class={addChip}
 						disabled={saving}
 					>
 						<PlusIcon class="size-4" />

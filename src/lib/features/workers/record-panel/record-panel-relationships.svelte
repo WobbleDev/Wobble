@@ -1,5 +1,15 @@
 <script lang="ts">
-	import * as styles from '#lib/features/workers/record-panel/section-styles.ts';
+	import {
+		chipGrid,
+		sectionHeading,
+		headingWithCount,
+		sectionTitle,
+		sectionCount,
+		recordChip,
+		removeChip,
+		addChip,
+		candidateList
+	} from '#lib/features/workers/record-panel/section-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Relationships as chips: the other Worker's Assessment dot and name. The chip
@@ -162,13 +172,13 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class={styles.chipGrid}>
-	<div class={styles.sectionHeading}>
-		<div class={styles.headingWithCount}>
-			<h3 id={headingId} bind:this={heading} tabindex="-1" class={styles.sectionTitle}>
+<section aria-labelledby={headingId} class={chipGrid}>
+	<div class={sectionHeading}>
+		<div class={headingWithCount}>
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class={sectionTitle}>
 				{m.workers_relationships_heading()}
 			</h3>
-			<span class={styles.sectionCount} data-testid="relationship-count">
+			<span class={sectionCount} data-testid="relationship-count">
 				{related.length}
 			</span>
 		</div>
@@ -182,7 +192,7 @@
 				<li
 					transition:chip={{ reduced: reducedMotion() }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
-					class={styles.recordChip}
+					class={recordChip}
 				>
 					<!-- Kept raw: the left half of a split chip, joined to its remove control. -->
 					<button
@@ -200,7 +210,7 @@
 					<!-- Kept raw: the right half of a split chip, joined to the worker button. -->
 					<button
 						type="button"
-						class={styles.removeChip}
+						class={removeChip}
 						aria-label={m.workers_relationship_remove({ name: other.name })}
 						disabled={removing !== null}
 						onclick={() => void remove(other)}
@@ -229,7 +239,7 @@
 						variant="ghost"
 						size="sm"
 						tapTarget="wideCompact"
-						class={styles.addChip}
+						class={addChip}
 						bind:ref={openButton}
 					>
 						<PlusIcon class="size-4" />
@@ -248,7 +258,7 @@
 				onCloseAutoFocus={(event) => event.preventDefault()}
 			>
 				{#if candidates}
-					<div class={styles.chipGrid}>
+					<div class={chipGrid}>
 						<Input
 							bind:ref={search}
 							bind:value={query}
@@ -265,7 +275,7 @@
 							}}
 						/>
 						{#if candidates.matches.length}
-							<ul aria-label={m.workers_relationship_list_aria()} class={styles.candidateList}>
+							<ul aria-label={m.workers_relationship_list_aria()} class={candidateList}>
 								{#each candidates.matches as { worker: candidate, detail } (candidate.id)}
 									<li>
 										<!-- Kept raw: a full-width candidate row with a swatch, not a button variant. -->

@@ -1,5 +1,10 @@
 <script lang="ts">
-	import * as styles from '#lib/features/workers/record-panel/section-styles.ts';
+	import {
+		sectionHeading,
+		headingWithCount,
+		sectionTitle,
+		sectionCount
+	} from '#lib/features/workers/record-panel/section-styles.ts';
 	/**
 	 * Notes: the composer that adds one, then the list, newest conversation day
 	 * first, whitespace preserved.
@@ -45,12 +50,12 @@
 </script>
 
 <section aria-labelledby={headingId} class="grid gap-2">
-	<div class={styles.sectionHeading}>
-		<div class={styles.headingWithCount}>
-			<h3 id={headingId} bind:this={heading} tabindex="-1" class={styles.sectionTitle}>
+	<div class={sectionHeading}>
+		<div class={headingWithCount}>
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class={sectionTitle}>
 				{m.workers_notes_heading()}
 			</h3>
-			<span class={styles.sectionCount}>{worker.notes.length}</span>
+			<span class={sectionCount}>{worker.notes.length}</span>
 		</div>
 	</div>
 	<RecordPanelNoteComposer {worker} onAdd={onAddNote} {refresh} {onSaved} />
