@@ -27,6 +27,7 @@ pub(crate) enum AppState {
     Encrypted {
         opened: crate::open_database::OpenDatabase,
         locked: bool,
+        lock_generation: u64,
     },
 }
 
@@ -250,11 +251,16 @@ pub(crate) fn boot_status(
 
 pub(crate) fn lock(ctx: &mut actions::AppCtx, _: ()) -> actions::Answer<crate::key::BootStatus> {
     match ctx.state {
-        AppState::Encrypted { opened, locked } => {
+        AppState::Encrypted {
+            opened,
+            locked,
+            lock_generation,
+        } => {
             if let Err(error) = opened.db() {
                 return Err(operation_failure(ctx.state, ctx.path, &error));
             }
             *locked = true;
+            *lock_generation = lock_generation.wrapping_add(1);
             Ok(status_output(ctx.state, ctx.path, None))
         }
         AppState::Unavailable(crate::key::BootState::Locked { .. }) => Err(actions::Failure::new(
@@ -284,7 +290,7 @@ pub(crate) fn unlock_app(
     }
     let candidate = to_secret(&input.passphrase)
         .map_err(|error| operation_failure(ctx.state, ctx.path, &error))?;
-    let AppState::Encrypted { opened, locked } = ctx.state else {
+    let AppState::Encrypted { opened, locked, .. } = ctx.state else {
         return Err(actions::Failure::new(
             "boot_state_conflict",
             "Wobble is not locked.",
@@ -325,6 +331,7 @@ pub(crate) fn create_data(
         *ctx.state = AppState::Encrypted {
             opened,
             locked: false,
+            lock_generation: 0,
         };
         Ok(status_output(ctx.state, ctx.path, None))
     })();
@@ -382,6 +389,7 @@ pub(crate) fn unlock(
         *ctx.state = AppState::Encrypted {
             opened,
             locked: false,
+            lock_generation: 0,
         };
         Ok(status_output(ctx.state, ctx.path, receipt))
     })();
@@ -503,6 +511,7 @@ impl App {
                     Ok(opened) => AppState::Encrypted {
                         opened,
                         locked: false,
+                        lock_generation: 0,
                     },
                     Err(_) => AppState::Unavailable(crate::key::describe_boot_state(path)),
                 };
@@ -522,7 +531,7 @@ impl App {
                 reason: error.to_string(),
                 recovery_path: None,
             },
-            AppState::Encrypted { opened, locked } if opened.db().is_ok() => {
+            AppState::Encrypted { opened, locked, .. } if opened.db().is_ok() => {
                 if *locked {
                     crate::key::BootState::Locked {
                         path: path.to_owned(),
@@ -548,11 +557,63 @@ impl App {
     pub fn is_app_locked(&self) -> bool {
         self.state.borrow().is_app_locked()
     }
+    /// Current app-lock generation if the open encrypted app is currently locked.
+    pub fn app_lock_generation(&self) -> Option<u64> {
+        match &*self.state.borrow() {
+            AppState::Encrypted {
+                locked: true,
+                lock_generation,
+                ..
+            } => Some(*lock_generation),
+            _ => None,
+        }
+    }
+    /// Whether `touchIdUnlock` is enabled in the open encrypted database.
+    pub fn touch_id_unlock_enabled(&self) -> bool {
+        let state = self.state.borrow();
+        let AppState::Encrypted { opened, .. } = &*state else {
+            return false;
+        };
+        let Ok(db) = opened.db() else {
+            return false;
+        };
+        crate::app_settings::get_app_settings(db.conn()).is_ok_and(|s| s.touch_id_unlock)
+    }
+    /// Host-only unlock (used by native Touch ID after biometric verification).
+    /// Refuses if a newer lock happened in between (`expected_generation` mismatch) or if
+    /// `touchIdUnlock` is off. Never exposed as a core action.
+    pub fn unlock_from_host(&self, expected_generation: u64) -> bool {
+        let mut state = self.state.borrow_mut();
+        let AppState::Encrypted {
+            opened,
+            locked,
+            lock_generation,
+        } = &mut *state
+        else {
+            return false;
+        };
+        if !*locked || *lock_generation != expected_generation {
+            return false;
+        }
+        let Ok(db) = opened.db() else {
+            return false;
+        };
+        if !crate::app_settings::get_app_settings(db.conn()).is_ok_and(|s| s.touch_id_unlock) {
+            return false;
+        }
+        *locked = false;
+        true
+    }
     /// Locks the open encrypted app if `lockOnSleep` is enabled. Returns true if the app is
     /// now locked because of this call (or was already locked with `lockOnSleep` enabled).
     pub fn lock_if_sleep_enabled(&self) -> bool {
         let mut state = self.state.borrow_mut();
-        let AppState::Encrypted { opened, locked } = &mut *state else {
+        let AppState::Encrypted {
+            opened,
+            locked,
+            lock_generation,
+        } = &mut *state
+        else {
             return false;
         };
         let Ok(db) = opened.db() else {
@@ -565,6 +626,7 @@ impl App {
             return false;
         }
         *locked = true;
+        *lock_generation = lock_generation.wrapping_add(1);
         true
     }
     /// Run synchronous sync work on the unlocked SQLCipher connection, never a legacy DB.

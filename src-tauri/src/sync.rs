@@ -155,6 +155,39 @@ impl Desktop {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.as_ref().is_some_and(App::lock_if_sleep_enabled)
     }
+
+    /// Returns the current app-lock generation if the core is locked while running.
+    pub fn app_lock_generation(&self) -> Option<u64> {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().and_then(App::app_lock_generation)
+    }
+
+    /// Whether the user has enabled Touch ID unlock in Settings -> Security.
+    pub fn touch_id_unlock_enabled(&self) -> bool {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().is_some_and(App::touch_id_unlock_enabled)
+    }
+
+    /// Host-only unlock after a verified Touch ID prompt. Refuses if the core is no longer
+    /// locked at `expected_generation` or if Touch ID unlock is disabled.
+    pub fn unlock_from_host(&self, expected_generation: u64) -> bool {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .as_ref()
+            .is_some_and(|app| app.unlock_from_host(expected_generation))
+    }
     /// Runs one action, with the care for Sync that its effect asks.
     pub async fn call(&self, call: Call) -> Result<(Reply, Option<bool>), &'static str> {
         if matches!(call.action.as_str(), "syncAccount" | "syncStatus" | "sync") {

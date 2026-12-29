@@ -81,6 +81,7 @@
 			"language": "system",
 			"autoLockIdle": "off",
 			"lockOnSleep": true,
+			"touchIdUnlock": false,
 			"reduceMotion": "system",
 			"rememberWindow": true,
 			"textSize": "100",

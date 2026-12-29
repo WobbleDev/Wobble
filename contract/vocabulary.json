@@ -28,6 +28,7 @@
 		"timeFormat": "system",
 		"language": "system",
 		"autoLockIdle": "off",
-		"lockOnSleep": true
+		"lockOnSleep": true,
+		"touchIdUnlock": false
 	}
 }

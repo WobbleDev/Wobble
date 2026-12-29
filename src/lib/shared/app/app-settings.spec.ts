@@ -14,6 +14,7 @@ import {
 	isLanguagePreference,
 	isAutoLockIdlePreference,
 	isLockOnSleep,
+	isTouchIdUnlock,
 	themePreferences,
 	type AppSettings
 } from './app-settings.ts';
@@ -30,7 +31,8 @@ const settings: AppSettings = {
 	timeFormat: '24',
 	language: 'es-419',
 	autoLockIdle: '15',
-	lockOnSleep: false
+	lockOnSleep: false,
+	touchIdUnlock: true
 };
 
 describe('the defaults', () => {
@@ -47,7 +49,8 @@ describe('the defaults', () => {
 			timeFormat: 'system',
 			language: 'system',
 			autoLockIdle: 'off',
-			lockOnSleep: true
+			lockOnSleep: true,
+			touchIdUnlock: false
 		});
 		expect(isAppSettings(defaultAppSettings)).toBe(true);
 	});
@@ -105,7 +108,8 @@ describe('the per-key guards', () => {
 			isIncreaseContrast,
 			isColorBlindAssessments,
 			isRememberWindow,
-			isLockOnSleep
+			isLockOnSleep,
+			isTouchIdUnlock
 		]) {
 			expect(guard(true)).toBe(true);
 			expect(guard(false)).toBe(true);

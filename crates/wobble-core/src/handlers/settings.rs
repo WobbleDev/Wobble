@@ -36,6 +36,7 @@ pub(crate) enum SaveSettings {
     #[cfg_attr(feature = "ts", ts(type = "'off' | '1' | '5' | '15' | '30' | '60'"))]
     AutoLockIdle(String),
     LockOnSleep(bool),
+    TouchIdUnlock(bool),
 }
 
 impl From<SaveSettings> for AppSettingsUpdate {
@@ -53,6 +54,7 @@ impl From<SaveSettings> for AppSettingsUpdate {
             SaveSettings::Language(v) => ("language", json!(v)),
             SaveSettings::AutoLockIdle(v) => ("autoLockIdle", json!(v)),
             SaveSettings::LockOnSleep(v) => ("lockOnSleep", json!(v)),
+            SaveSettings::TouchIdUnlock(v) => ("touchIdUnlock", json!(v)),
         };
         Self {
             key: key.to_owned(),
@@ -148,6 +150,7 @@ mod tests {
             ("language", json!("es-419")),
             ("autoLockIdle", json!("15")),
             ("lockOnSleep", json!(false)),
+            ("touchIdUnlock", json!(true)),
         ] {
             let reply = send(&db, &ids, "saveSettings", json!({ key: value }));
             assert_eq!(reply["value"][key], value, "{key}: {reply}");
@@ -251,6 +254,7 @@ mod tests {
             json!({ "increaseContrast": true }),
             json!({ "autoLockIdle": "5" }),
             json!({ "lockOnSleep": false }),
+            json!({ "touchIdUnlock": true }),
         ] {
             let reply = send(&db, &ids, "saveSettings", input);
             assert!(reply.get("value").is_some(), "{reply}");

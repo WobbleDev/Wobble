@@ -189,6 +189,9 @@ export function createSettingsSync(initial: AppSettings) {
 		get lockOnSleep() {
 			return appSettings.lockOnSleep;
 		},
+		get touchIdUnlock() {
+			return appSettings.touchIdUnlock;
+		},
 		get isDark() {
 			return isDark;
 		},

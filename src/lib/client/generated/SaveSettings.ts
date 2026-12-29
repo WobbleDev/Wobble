@@ -16,4 +16,5 @@ export type SaveSettings =
 	| { timeFormat: 'system' | '12' | '24' }
 	| { language: 'system' | 'en' | 'es-419' }
 	| { autoLockIdle: 'off' | '1' | '5' | '15' | '30' | '60' }
-	| { lockOnSleep: boolean };
+	| { lockOnSleep: boolean }
+	| { touchIdUnlock: boolean };
