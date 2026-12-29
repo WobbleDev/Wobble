@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as styles from '#lib/features/workers/record-panel/section-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * Languages as chips, in the same style as Agitations: only the ones this Worker
@@ -68,13 +69,13 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class="grid grid-cols-[minmax(0,1fr)] gap-2">
-	<div class="flex min-h-8 items-center justify-between gap-2">
-		<div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-			<h3 id={headingId} bind:this={heading} tabindex="-1" class="text-sm font-semibold text-ink">
+<section aria-labelledby={headingId} class={styles.chipGrid}>
+	<div class={styles.sectionHeading}>
+		<div class={styles.headingWithCount}>
+			<h3 id={headingId} bind:this={heading} tabindex="-1" class={styles.sectionTitle}>
 				{m.workers_languages_heading()}
 			</h3>
-			<span class="num text-[0.8125rem] font-normal text-ink-3">{spoken.length}</span>
+			<span class={styles.sectionCount}>{spoken.length}</span>
 		</div>
 		{#if !spoken.length && languages.length > 0 && available.length > 0}
 			{@render addLanguageTrigger()}
@@ -86,15 +87,13 @@
 				<li
 					transition:chip={{ reduced: reducedMotion() }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
-					class="flex h-7 max-w-full items-center rounded-item bg-inset text-sm"
+					class={styles.recordChip}
 				>
-					<span class="prose-value min-w-0 truncate pr-1 pl-2" title={language.name}
-						>{language.name}</span
-					>
+					<span class={styles.chipText} title={language.name}>{language.name}</span>
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->
 					<button
 						type="button"
-						class="flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
+						class={styles.removeChip}
 						aria-label={m.workers_language_remove({ name: language.name })}
 						disabled={saving}
 						onclick={() => void change(language, false)}
@@ -122,7 +121,7 @@
 						variant="ghost"
 						size="sm"
 						tapTarget="wideCompact"
-						class="shrink-0 justify-self-start"
+						class={styles.addChip}
 						disabled={saving}
 					>
 						<PlusIcon class="size-4" />

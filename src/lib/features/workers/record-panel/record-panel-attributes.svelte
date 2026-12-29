@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as styles from '#lib/features/workers/record-panel/section-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The record panel's ordinary Attributes: one row per configured Attribute, in
@@ -41,8 +42,8 @@
 
 {#if attributes.length > 0}
 	<section aria-labelledby={headingId} class="grid gap-2">
-		<div class="flex min-h-8 items-center justify-between gap-2">
-			<h3 id={headingId} class="text-sm font-semibold text-ink">
+		<div class={styles.sectionHeading}>
+			<h3 id={headingId} class={styles.sectionTitle}>
 				{m.workers_attributes_heading()}
 			</h3>
 		</div>
