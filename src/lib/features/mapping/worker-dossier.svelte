@@ -72,6 +72,12 @@
 		preview: (id) => onPreview(id)
 	});
 	$effect(scroll.attach);
+
+	const metadataRow = 'flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5';
+
+	const metadataKey = 'label prose-value min-w-0 text-ink-3';
+
+	const metadataValue = 'prose-value min-w-0 text-sm text-ink';
 </script>
 
 <section
@@ -122,16 +128,16 @@
 	>
 		<dl class="flex flex-col gap-2">
 			{#each attributes as attribute (attribute.id)}
-				<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-					<dt class="label prose-value min-w-0 text-ink-3">{attribute.name}</dt>
-					<dd class="prose-value min-w-0 text-sm text-ink">
+				<div class={metadataRow}>
+					<dt class={metadataKey}>{attribute.name}</dt>
+					<dd class={metadataValue}>
 						{answerValueReading(attribute, answerDisplay(attribute, worker.attributes))}
 					</dd>
 				</div>
 			{/each}
-			<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-				<dt class="label prose-value min-w-0 text-ink-3">{m.domain_languages()}</dt>
-				<dd class="prose-value min-w-0 text-sm text-ink">
+			<div class={metadataRow}>
+				<dt class={metadataKey}>{m.domain_languages()}</dt>
+				<dd class={metadataValue}>
 					{#if recordedLanguages.length > 0}
 						{recordedLanguages.join(', ')}
 					{:else}

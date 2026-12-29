@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mapSelect, mapAction } from '#lib/features/mapping/control-styles.ts';
 	/**
 	 * The map's toolbar: the filter, grouping and zoom controls that change what
 	 * the canvas draws.
@@ -317,6 +318,13 @@
 				})
 			: ''
 	);
+
+	const filterPill =
+		'pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9';
+
+	const toolbarIcon = 'size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9';
+
+	const toolbarSection = 'flex flex-col gap-1 border-t border-rule pt-2 text-sm';
 </script>
 
 {#snippet expansionRows(
@@ -461,7 +469,7 @@
 				transition:chipMotion={{ reduced: motionIsReduced() }}
 				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-material="glass"
-				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
+				class={filterPill}
 			>
 				{m.mapping_hiding({ label: chip.label })}
 				<Button
@@ -481,7 +489,7 @@
 				transition:chipMotion={{ reduced: motionIsReduced() }}
 				animate:chipFlip={{ reduced: motionIsReduced() }}
 				data-material="glass"
-				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
+				class={filterPill}
 			>
 				{m.mapping_hiding_language({ language: chip.name })}
 				<Button
@@ -505,7 +513,7 @@
 				data-value={chip.value}
 				data-missing={chip.missing ? 'true' : undefined}
 				data-material="glass"
-				class="pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9"
+				class={filterPill}
 			>
 				{#if chip.attribute}<span class="text-ink-3">{chip.attribute}:</span>{/if}
 				{chip.label}
@@ -564,12 +572,7 @@
 		class="tools pointer-events-auto flex min-w-0 flex-wrap items-center rounded-control border border-rule-strong"
 		data-material="glass"
 	>
-		<SavedViewsMenu
-			views={savedViews}
-			{boundary}
-			glass
-			class="min-h-tap border-transparent px-2 md:min-h-9"
-		/>
+		<SavedViewsMenu views={savedViews} {boundary} glass class="min-h-tap {mapAction} md:min-h-9" />
 
 		<MapFilterPanel
 			{view}
@@ -595,7 +598,7 @@
 							data-active={view.groupBy !== ''}
 							title={groupButtonLabel}
 							tapTarget="regular"
-							class="min-w-0 border-transparent px-2"
+							class="min-w-0 {mapAction}"
 						>
 							<GroupIcon />
 							<span class="max-w-52 truncate">{groupButtonLabel}</span>
@@ -618,7 +621,7 @@
 							value={groupSelection}
 							onValueChange={(value) => (view.groupBy = value === noneValue ? '' : value)}
 						>
-							<Select.Trigger id="map-group-by" class="min-h-tap w-full md:min-h-9">
+							<Select.Trigger id="map-group-by" class={mapSelect}>
 								<Select.Value />
 							</Select.Trigger>
 							<Select.Content>
@@ -639,11 +642,7 @@
 						</p>
 					{/if}
 					{#if refusals.groupingRefusal && groupingAttribute}
-						<div
-							data-testid="map-grouping-status"
-							role="status"
-							class="flex flex-col gap-1 border-t border-rule pt-2 text-sm"
-						>
+						<div data-testid="map-grouping-status" role="status" class={toolbarSection}>
 							<p class="text-ink-2">
 								{m.mapping_group_fallback({ attribute: groupingAttribute.name })}
 							</p>
@@ -679,7 +678,7 @@
 								disabled={view.groupingAttribute === undefined}
 								onValueChange={(value) => (view.subGroupBy = value === noneValue ? '' : value)}
 							>
-								<Select.Trigger id="map-sub-group-by" class="min-h-tap w-full md:min-h-9">
+								<Select.Trigger id="map-sub-group-by" class={mapSelect}>
 									<Select.Value />
 								</Select.Trigger>
 								<Select.Content>
@@ -704,11 +703,7 @@
 							</p>
 						{/if}
 						{#if refusals.subGroupingRefusal && groupingAttribute && subGroupingAttribute}
-							<div
-								data-testid="map-sub-grouping-status"
-								role="status"
-								class="flex flex-col gap-1 border-t border-rule pt-2 text-sm"
-							>
+							<div data-testid="map-sub-grouping-status" role="status" class={toolbarSection}>
 								<p class="text-ink-2">
 									{m.mapping_sub_group_fallback({
 										attribute: groupingAttribute.name,
@@ -749,7 +744,7 @@
 						data-testid="highlight-trigger"
 						data-active={highlightSummary !== ''}
 						tapTarget="regular"
-						class="border-transparent px-2"
+						class={mapAction}
 					>
 						<HighlighterIcon />
 						{m.mapping_highlight()}
@@ -796,7 +791,7 @@
 					{...props}
 					variant="ghost"
 					size="icon-sm"
-					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
+					class={toolbarIcon}
 					aria-label={m.mapping_zoom_out()}
 					onclick={() => panZoom.zoomOut()}
 				>
@@ -886,7 +881,7 @@
 					{...props}
 					variant="ghost"
 					size="icon-sm"
-					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
+					class={toolbarIcon}
 					aria-label={m.mapping_zoom_in()}
 					onclick={() => panZoom.zoomIn()}
 				>
@@ -901,7 +896,7 @@
 					{...props}
 					variant="ghost"
 					size="icon-sm"
-					class="size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9"
+					class={toolbarIcon}
 					aria-label={m.mapping_reset_zoom()}
 					disabled={!hasScene}
 					data-fit-confirmed={zoom.fitConfirmed ? 'true' : undefined}

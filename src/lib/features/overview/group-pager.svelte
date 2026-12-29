@@ -30,6 +30,8 @@
 		visible?: boolean;
 		element?: HTMLElement;
 	} = $props();
+
+	const pagerAction = 'min-w-tap px-2 transition-colors md:min-w-0';
 </script>
 
 <!--
@@ -63,7 +65,7 @@
 				variant="ghost"
 				size="sm"
 				tapTarget="compact"
-				class="min-w-tap px-2 transition-colors md:min-w-0"
+				class={pagerAction}
 				disabled={page === 0}
 				aria-label={previousLabel}
 				onclick={(event) => onprevious(event.currentTarget)}
@@ -75,7 +77,7 @@
 				variant="ghost"
 				size="sm"
 				tapTarget="compact"
-				class="min-w-tap px-2 transition-colors md:min-w-0"
+				class={pagerAction}
 				disabled={page >= pageCount - 1}
 				aria-label={nextLabel}
 				onclick={(event) => onnext(event.currentTarget)}
