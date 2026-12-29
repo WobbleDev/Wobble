@@ -298,6 +298,10 @@
 		event.preventDefault();
 		onAfterDelete?.();
 	}
+
+	const successFeedback = 'inline-flex items-center gap-1 font-medium text-state-success';
+
+	const errorFeedback = 'inline-flex items-center gap-1 font-medium text-state-error';
 </script>
 
 {#snippet assessmentItems()}
@@ -321,12 +325,12 @@
 	<span class="ml-auto flex shrink-0 items-center gap-1.5 text-xs">
 		{#if singleDelta}
 			{#if singleDelta.gains > 0}
-				<span class="inline-flex items-center gap-1 font-medium text-state-success">
+				<span class={successFeedback}>
 					<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
 					{m.workers_bulk_preview_add({ n: singleDelta.gains })}
 				</span>
 			{:else if singleDelta.losses > 0}
-				<span class="inline-flex items-center gap-1 font-medium text-state-error">
+				<span class={errorFeedback}>
 					<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
 					{m.workers_bulk_preview_remove({ n: singleDelta.losses })}
 				</span>
@@ -334,12 +338,12 @@
 				<span class="text-ink-3">{m.workers_bulk_preview_unchanged()}</span>
 			{/if}
 		{:else if preview.kind === 'add'}
-			<span class="inline-flex items-center gap-1 font-medium text-state-success">
+			<span class={successFeedback}>
 				<PlusIcon class="size-4 shrink-0" aria-hidden="true" />
 				{m.workers_bulk_preview_add({ n: preview.count })}
 			</span>
 		{:else if preview.kind === 'remove'}
-			<span class="inline-flex items-center gap-1 font-medium text-state-error">
+			<span class={errorFeedback}>
 				<CircleMinusIcon class="size-4 shrink-0" aria-hidden="true" />
 				{m.workers_bulk_preview_remove({ n: preview.count })}
 			</span>

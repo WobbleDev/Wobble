@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { importStepHeading } from '#lib/features/workers/contact-import/import-styles.ts';
 	import { tick } from 'svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import FileSpreadsheetIcon from '@lucide/svelte/icons/file-spreadsheet';
@@ -194,6 +195,9 @@
 			? m.workers_import_reset_decisions_one()
 			: m.workers_import_reset_decisions_many({ n: model.decisionRowCount })
 	);
+
+	const importFooter =
+		'shrink-0 flex-wrap gap-2 border-t border-rule px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))] sm:items-center';
 </script>
 
 <Dialog.Root
@@ -248,11 +252,7 @@
 
 		{#if model.stage === 'complete'}
 			<div class="grid min-h-0 gap-4 overflow-y-auto overscroll-contain p-(--overlay-inset)">
-				<h2
-					bind:this={completeHeadingEl}
-					tabindex="-1"
-					class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
-				>
+				<h2 bind:this={completeHeadingEl} tabindex="-1" class={importStepHeading}>
 					{m.workers_import_step_complete()}
 				</h2>
 				<div class="flex items-start gap-3">
@@ -286,9 +286,7 @@
 					</div>
 				{/if}
 			</div>
-			<Dialog.Footer
-				class="shrink-0 flex-wrap gap-2 border-t border-rule px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))] sm:items-center"
-			>
+			<Dialog.Footer class={importFooter}>
 				<Button type="button" variant="outline" tapTarget="compact" onclick={() => model.reset()}>
 					{m.workers_import_another()}
 				</Button>
@@ -422,9 +420,7 @@
 				{/if}
 			</div>
 
-			<Dialog.Footer
-				class="shrink-0 flex-wrap gap-2 border-t border-rule px-(--overlay-inset) pt-3 pb-[max(var(--overlay-inset),env(safe-area-inset-bottom,0px))] sm:items-center"
-			>
+			<Dialog.Footer class={importFooter}>
 				{#if model.stage === 'review'}
 					{#if model.undecidedCount > 0}
 						<p class="me-auto text-sm font-medium text-state-error tabular-nums" role="status">
