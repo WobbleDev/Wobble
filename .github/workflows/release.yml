@@ -98,7 +98,7 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           node scripts/release-manifest.mjs stamp-version --version "${RELEASE_VERSION}"
-          cargo update --workspace --offline
+          cargo update --workspace
 
       - name: Build Apple Silicon app, DMG, and updater artifacts
         env:
