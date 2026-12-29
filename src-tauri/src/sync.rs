@@ -143,6 +143,7 @@ impl Desktop {
     }
     /// Locks the core on a system sleep/session/screen-lock notice if `lockOnSleep` is enabled.
     /// Returns true if the core locked.
+    #[allow(dead_code)]
     pub fn handle_system_notice(&self, notice: crate::system_lock::SystemNotice) -> bool {
         if !crate::system_lock::should_lock_for_notice(notice, true) {
             return false;

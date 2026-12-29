@@ -39,6 +39,7 @@ pub fn classify_notification_name(name: &str) -> SystemNotice {
 
 /// Whether this notice should lock Wobble when the `lockOnSleep` setting has the given value.
 /// Switching apps, hiding, or minimising never locks by itself.
+#[allow(dead_code)]
 pub fn should_lock_for_notice(notice: SystemNotice, lock_on_sleep: bool) -> bool {
     if !lock_on_sleep {
         return false;
