@@ -35,7 +35,7 @@
 	import ResetWell from '#lib/features/settings/wells/reset-well.svelte';
 	import ShortcutsWell from '#lib/features/settings/wells/shortcuts-well.svelte';
 	import ThemeWell from '#lib/features/settings/wells/theme-well.svelte';
-	import UnavailableWell from '#lib/features/settings/wells/unavailable-well.svelte';
+	import UpdatesWell from '#lib/features/settings/wells/updates-well.svelte';
 
 	const settings = getContext<AppSettingsContext>(appSettingsContextKey);
 
@@ -54,14 +54,13 @@
 		{ id: 'diagnostics', label: m.settings_diagnostics_title() },
 		{ id: 'shortcuts', label: m.settings_shortcuts_title() },
 		{ id: 'about', label: m.settings_about_nav() },
-		{ id: 'unavailable', label: m.settings_not_available() },
+		{ id: 'updates', label: m.settings_updates_title() },
 		{ id: 'reset', label: m.settings_reset_title() }
 	] as const);
 
 	/* ── Search ─────────────────────────────────────────────────────────────── */
 
 	let query = $state('');
-	let unavailableOpen = $state(false);
 	/* The wells' own text, read when the query changes: the wells are the one source of
 	   what each section says, so the search cannot drift from the page. */
 	let wellText = $state<Record<string, string>>({});
@@ -84,7 +83,6 @@
 	const searching = $derived(query.trim() !== '');
 
 	function jumpTo(id: string) {
-		if (id === 'unavailable') unavailableOpen = true;
 		selectSection(id);
 		scrollWellToTop(id);
 	}
@@ -283,7 +281,7 @@
 			class="flex gap-0.5 p-0.5 lg:grid"
 		>
 			{#each matches as section (section.id)}
-				<li class="shrink-0" data-muted={section.id === 'unavailable'}>
+				<li class="shrink-0">
 					<a
 						href="#{section.id}"
 						aria-current={activeSection === section.id ? 'location' : undefined}
@@ -372,9 +370,9 @@
 		<DiagnosticsWell {runtime} />
 		<ShortcutsWell />
 		<AboutWell {runtime} />
+		<UpdatesWell {runtime} />
 
-		<!-- ── Not available yet, then Reset ── -->
-		<UnavailableWell bind:open={unavailableOpen} />
+		<!-- ── Reset ── -->
 		<ResetWell />
 	</div>
 </div>
@@ -382,9 +380,6 @@
 <style>
 	nav {
 		scrollbar-width: thin;
-	}
-	nav li[data-muted='true'] a:not([aria-current]) {
-		font-size: var(--text-xs);
 	}
 	nav[data-searching='true'] li {
 		animation: index-in var(--motion-fast) var(--ease-out);

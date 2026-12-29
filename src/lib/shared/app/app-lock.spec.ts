@@ -73,4 +73,98 @@ describe('createAppLock', () => {
 
 		appLock.dispose();
 	});
+
+	it('never prompts Touch ID on lock, reports every failure outcome while staying locked, and unlocks on click', async () => {
+		let touchIdReady = true;
+		const onUnlocked = vi.fn();
+		const unlockTouchId = vi.fn();
+		const unlockCore = vi.fn().mockResolvedValue({ state: 'open', encrypted: true });
+
+		const appLock = createAppLock({
+			canLock: () => true,
+			lockCore: vi.fn().mockResolvedValue({ state: 'locked', appLocked: true }),
+			unlockCore,
+			touchIdEnabled: () => touchIdReady,
+			unlockTouchId,
+			onUnlocked
+		});
+
+		await appLock.lock();
+		expect(appLock.locked).toBe(true);
+		expect(appLock.showTouchId).toBe(true);
+		expect(unlockTouchId).not.toHaveBeenCalled();
+
+		// Every non-unlocked outcome leaves Wobble locked with its specific failure recorded.
+		for (const outcome of ['cancelled', 'failed', 'lockout', 'unavailable'] as const) {
+			unlockTouchId.mockResolvedValueOnce(outcome);
+			expect(await appLock.unlockWithTouchId()).toBe(false);
+			expect(appLock.locked).toBe(true);
+			expect(appLock.touchIdFailure).toBe(outcome);
+			expect(onUnlocked).not.toHaveBeenCalled();
+		}
+
+		// Passphrase still unlocks after Touch ID failures.
+		appLock.passphrase = 'synthetic fallback passphrase';
+		expect(await appLock.unlock()).toBe(true);
+		expect(appLock.locked).toBe(false);
+		expect(appLock.touchIdFailure).toBeNull();
+		expect(onUnlocked).toHaveBeenCalledTimes(1);
+
+		// Lock again via core notice: still no automatic Touch ID prompt.
+		appLock.lockFromCore();
+		expect(appLock.locked).toBe(true);
+		expect(unlockTouchId).toHaveBeenCalledTimes(4);
+
+		// Explicit Touch ID click unlocks when the host confirms unlocked.
+		unlockTouchId.mockResolvedValueOnce('unlocked');
+		expect(await appLock.unlockWithTouchId()).toBe(true);
+		expect(appLock.locked).toBe(false);
+		expect(appLock.touchIdFailure).toBeNull();
+		expect(onUnlocked).toHaveBeenCalledTimes(2);
+
+		// When Touch ID is unavailable or turned off, the button is hidden and click is ignored.
+		touchIdReady = false;
+		await appLock.lock();
+		expect(appLock.showTouchId).toBe(false);
+		expect(await appLock.unlockWithTouchId()).toBe(false);
+		expect(unlockTouchId).toHaveBeenCalledTimes(5);
+
+		appLock.dispose();
+	});
+});
+
+describe('createAppLock and a lock from the Mac', () => {
+	it.each(['passphrase', 'Touch ID'])(
+		'stays covered when the Mac locks while a %s unlock is on its way',
+		async (way) => {
+			let answer = () => {};
+			const onItsWay = new Promise<'unlocked'>((resolve) => {
+				answer = () => resolve('unlocked');
+			});
+			const lockCore = vi.fn().mockResolvedValue({ state: 'locked', appLocked: true });
+			const onUnlocked = vi.fn();
+			const appLock = createAppLock({
+				canLock: () => true,
+				lockCore,
+				unlockCore: () => onItsWay,
+				touchIdEnabled: () => true,
+				unlockTouchId: () => onItsWay,
+				onUnlocked
+			});
+			await appLock.lock();
+
+			appLock.passphrase = 'synthetic passphrase';
+			const unlocking = way === 'passphrase' ? appLock.unlock() : appLock.unlockWithTouchId();
+			appLock.lockFromCore();
+			answer();
+
+			expect(await unlocking).toBe(false);
+			expect(appLock.locked).toBe(true);
+			expect(onUnlocked).not.toHaveBeenCalled();
+			// The core is locked again, whichever of the two reached it first.
+			expect(lockCore).toHaveBeenCalledTimes(2);
+
+			appLock.dispose();
+		}
+	);
 });

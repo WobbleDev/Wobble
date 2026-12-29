@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './font.ts';
 import { createWorker } from './api.ts';
 import { ownedShim } from './owned-shim.ts';
-import { call, waitForCall } from './calls.ts';
+import { call, onCall, waitForCall } from './calls.ts';
 
 const passphrase = '  exact lock fixture passphrase  ';
 
@@ -163,6 +163,101 @@ test('app lock covers dialogs and page, blocks shortcuts and core calls, and pre
 		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
 		await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 		await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible();
+	} finally {
+		await app.stop();
+	}
+});
+
+test('a lock keeps open record editors as they are and keeps what was just typed', async ({
+	page,
+	playwright
+}) => {
+	const app = await ownedShim(playwright.request);
+	try {
+		await app.start();
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(`${app.url}/workers`);
+		await page.getByLabel('Passphrase', { exact: true }).fill(passphrase);
+		await page.getByLabel('Confirm passphrase', { exact: true }).fill(passphrase);
+		const created = waitForCall(page, 'createData');
+		await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
+		expect((await created).status()).toBe(200);
+		expect((await call(app.request, 'createWorksite')).ok()).toBe(true);
+		expect((await call(app.request, 'importWorkers', [{ name: 'Ada Example' }])).ok()).toBe(true);
+		const dataset = (await (await call(app.request, 'loadDataset')).json()) as {
+			workers: { id: string }[];
+		};
+		const id = dataset.workers[0].id;
+		await page.goto(`${app.url}/workers`);
+
+		let edits = 0;
+		await onCall(page, 'editWorker', (route) => {
+			edits += 1;
+			return route.fallback();
+		});
+
+		await page
+			.getByRole('row', { name: /Ada Example/ })
+			.getByRole('gridcell', { name: /^Name for Ada/ })
+			.click();
+		const panel = page.getByTestId('record-panel');
+		const sent: string[] = [];
+		for (const name of ['saveDraft', 'lock'] as const) {
+			await onCall(page, name, (route) => {
+				sent.push(name);
+				return route.fallback();
+			});
+		}
+		const cover = page.locator('[data-app-lock-cover]');
+		const lockInput = cover.getByLabel('Passphrase', { exact: true });
+		const unlock = async () => {
+			// The press is the point: an open editor behind the cover must not take it as
+			// a click away, and save.
+			await lockInput.click();
+			await lockInput.fill(passphrase);
+			await page.keyboard.press('Enter');
+			await expect(cover).toBeHidden();
+		};
+
+		// Lock at once after typing, inside the autosave's second.
+		await panel.getByRole('button', { name: 'Edit email' }).click();
+		const email = panel.getByRole('textbox', { name: 'Email' });
+		const sentEmail = waitForCall(page, 'saveDraft');
+		await email.fill('ada.typed@example.test');
+		await page.evaluate(() => window.dispatchEvent(new Event('wobble:lock-requested')));
+		await expect(cover).toBeVisible();
+		// Unlock only once the draft has been sent: without that, the autosave that was due
+		// could simply run after unlocking and hide a lost one.
+		await sentEmail;
+		// Sent ahead of the lock, so it is stored even if the app is quit while locked.
+		expect(sent.slice(0, 2)).toEqual(['saveDraft', 'lock']);
+		await unlock();
+		await expect(email).toHaveValue('ada.typed@example.test');
+		await expect(page.locator('[role="alert"]')).toHaveCount(0);
+		await expect
+			.poll(async () => (await call(app.request, 'readDraft', undefined, { id })).text())
+			.toContain('ada.typed@example.test');
+		await panel.getByRole('button', { name: 'Cancel' }).click();
+
+		// The Name editor is a popover, with its own way of seeing a click away.
+		await panel.getByRole('button', { name: /edit name/i }).click();
+		const name = page.locator('[data-overlay-kind="popover"]').getByRole('textbox');
+		const refused = waitForCall(page, 'saveDraft');
+		await name.fill('Ada Typed');
+
+		// The Mac locked: the core first, then the page is told.
+		expect((await call(app.request, 'lock')).status()).toBe(200);
+		await page.evaluate(() => window.dispatchEvent(new Event('wobble:system-locked')));
+		await expect(cover).toBeVisible();
+		// The autosave comes due behind the cover and the core refuses it.
+		await refused;
+		await unlock();
+		await expect(name).toHaveValue('Ada Typed');
+		await expect(page.locator('[role="alert"]')).toHaveCount(0);
+		await expect
+			.poll(async () => (await call(app.request, 'readDraft', undefined, { id })).text())
+			.toContain('Ada Typed');
+		expect(edits).toBe(0);
 	} finally {
 		await app.stop();
 	}

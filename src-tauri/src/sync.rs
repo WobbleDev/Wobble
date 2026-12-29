@@ -113,11 +113,26 @@ impl Host for Core {
 pub struct Desktop {
     core: Core,
     coordinator: SyncCoordinator<Core>,
+    launch_store: crate::touch_id_launch::TouchIdLaunchStore,
     exiting: AtomicBool,
     cancel_actions: tokio::sync::Notify,
 }
 impl Desktop {
     pub fn new(app: App) -> Arc<Self> {
+        let launch_store = crate::touch_id_launch::TouchIdLaunchStore::platform(app.db_path());
+        Self::build(app, launch_store)
+    }
+
+    #[cfg(test)]
+    pub fn new_with_launch_cipher(
+        app: App,
+        cipher: Arc<dyn crate::touch_id_launch::LaunchCipher>,
+    ) -> Arc<Self> {
+        let launch_store = crate::touch_id_launch::TouchIdLaunchStore::new(app.db_path(), cipher);
+        Self::build(app, launch_store)
+    }
+
+    fn build(app: App, launch_store: crate::touch_id_launch::TouchIdLaunchStore) -> Arc<Self> {
         let state = std::path::Path::new(app.db_path()).with_file_name("arti-state");
         let core = Core {
             app: Arc::new(Mutex::new(Some(app))),
@@ -133,6 +148,7 @@ impl Desktop {
         Arc::new(Self {
             core,
             coordinator,
+            launch_store,
             exiting: AtomicBool::new(false),
             cancel_actions: Default::default(),
         })
@@ -155,13 +171,221 @@ impl Desktop {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.as_ref().is_some_and(App::lock_if_sleep_enabled)
     }
+
+    /// Returns the current app-lock generation if the core is locked while running.
+    pub fn app_lock_generation(&self) -> Option<u64> {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().and_then(App::app_lock_generation)
+    }
+
+    /// Whether the user has enabled Touch ID unlock in Settings -> Security.
+    pub fn touch_id_unlock_enabled(&self) -> bool {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().is_some_and(App::touch_id_unlock_enabled)
+    }
+
+    /// Host-only unlock after a verified Touch ID prompt. Refuses if the core is no longer
+    /// locked at `expected_generation` or if Touch ID unlock is disabled.
+    pub fn unlock_from_host(&self, expected_generation: u64) -> bool {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .as_ref()
+            .is_some_and(|app| app.unlock_from_host(expected_generation))
+    }
+
+    pub fn touch_id_launch_available(&self) -> bool {
+        self.launch_store.is_available()
+    }
+
+    pub fn touch_id_launch_ready(&self) -> bool {
+        self.launch_store.has_sealed_file()
+    }
+
+    /// Whether the database is open and not covered by the app lock.
+    pub fn is_unlocked_and_active(&self) -> bool {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().is_some_and(|app| {
+            !app.is_app_locked() && matches!(app.boot_state(), wobble_core::key::BootState::Open)
+        })
+    }
+
+    /// Writes a verified `pre-update` safety copy beside the live database on a blocking thread.
+    pub async fn write_update_safety_copy(&self) -> Result<std::path::PathBuf, &'static str> {
+        let core = self.core.clone();
+        tokio::task::spawn_blocking(move || {
+            let state = core
+                .app
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let app = state.as_ref().ok_or("update_safety_copy_failed")?;
+            app.write_update_safety_copy()
+                .map_err(|_| "update_safety_copy_failed")
+        })
+        .await
+        .unwrap_or(Err("update_safety_copy_failed"))
+    }
+
+    /// Claims the one-shot shutdown slot. Returns `false` if shutdown is already underway.
+    pub fn begin_shutdown(&self) -> bool {
+        if self.exiting.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        self.cancel_actions.notify_one();
+        true
+    }
+
+    /// Drains Sync, closes the database, and wipes in-memory credentials. Shared between normal
+    /// quit and step 4 of installing an update so both follow the exact same shutdown path.
+    pub async fn finish_shutdown(self: &Arc<Self>) {
+        let desktop = self.clone();
+        let mut cleanup = tokio::spawn(async move { desktop.drain_and_scrub().await });
+        // Also bound a blocked filesystem or an already-running restore.
+        if tokio::time::timeout(Duration::from_millis(2700), &mut cleanup)
+            .await
+            .is_err()
+        {
+            cleanup.abort();
+        }
+    }
+
+    pub async fn shutdown_for_exit(self: &Arc<Self>) {
+        if self.begin_shutdown() {
+            self.finish_shutdown().await;
+        }
+    }
+
+    /// Verifies `passphrase` against the open, unlocked encrypted database and seals it with a
+    /// Secure Enclave key beside the database. Writes no file if the passphrase is wrong.
+    pub fn enable_touch_id_launch(
+        &self,
+        passphrase: zeroize::Zeroizing<String>,
+    ) -> crate::touch_id_launch::TouchIdLaunchEnableOutcome {
+        if !self.launch_store.is_available() {
+            return crate::touch_id_launch::TouchIdLaunchEnableOutcome::Unavailable;
+        }
+        let verified = {
+            let state = self
+                .core
+                .app
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state
+                .as_ref()
+                .is_some_and(|app| app.verify_open_passphrase(&passphrase))
+        };
+        if !verified {
+            return crate::touch_id_launch::TouchIdLaunchEnableOutcome::WrongPassphrase;
+        }
+        match self.launch_store.seal_and_write(&passphrase) {
+            Ok(()) => crate::touch_id_launch::TouchIdLaunchEnableOutcome::Enabled,
+            Err(_) => crate::touch_id_launch::TouchIdLaunchEnableOutcome::Unavailable,
+        }
+    }
+
+    pub fn disable_touch_id_launch(&self) {
+        self.launch_store.delete_file();
+    }
+
+    /// Opens the sealed passphrase via Touch ID and runs the core's ordinary `unlock` action so
+    /// Sync starts and window restoration runs. The passphrase never reaches the page.
+    pub async fn unlock_at_launch_with_touch_id(
+        &self,
+        reason: String,
+    ) -> (
+        crate::touch_id_launch::TouchIdLaunchUnlockResult,
+        Option<bool>,
+    ) {
+        use crate::touch_id::TouchIdOutcome;
+        use crate::touch_id_launch::TouchIdLaunchUnlockResult;
+
+        let store = self.launch_store.clone();
+        let opened = tokio::task::spawn_blocking(move || store.open_secret(&reason))
+            .await
+            .unwrap_or(Err(TouchIdOutcome::Unavailable));
+        let passphrase = match opened {
+            Ok(secret) => secret,
+            Err(outcome) => {
+                return (
+                    TouchIdLaunchUnlockResult {
+                        outcome,
+                        status: None,
+                    },
+                    None,
+                );
+            }
+        };
+
+        let unlock_call = Call {
+            action: "unlock".to_owned(),
+            input: serde_json::json!({ "passphrase": passphrase.as_str() }),
+            worksite: None,
+            locale: None,
+        };
+        let reply = self.call(unlock_call).await;
+        drop(passphrase);
+
+        match reply {
+            Ok((Reply::Done { value, .. }, preference)) => (
+                TouchIdLaunchUnlockResult {
+                    outcome: TouchIdOutcome::Unlocked,
+                    status: Some(value),
+                },
+                preference,
+            ),
+            Ok((Reply::Failed(failure), _)) => {
+                if failure.code == wobble_core::key::WRONG_KEY_CODE {
+                    self.launch_store.delete_file();
+                }
+                (
+                    TouchIdLaunchUnlockResult {
+                        outcome: TouchIdOutcome::Unavailable,
+                        status: None,
+                    },
+                    None,
+                )
+            }
+            Err(_) => (
+                TouchIdLaunchUnlockResult {
+                    outcome: TouchIdOutcome::Unavailable,
+                    status: None,
+                },
+                None,
+            ),
+        }
+    }
+
     /// Runs one action, with the care for Sync that its effect asks.
     pub async fn call(&self, call: Call) -> Result<(Reply, Option<bool>), &'static str> {
         if matches!(call.action.as_str(), "syncAccount" | "syncStatus" | "sync") {
             return Ok((self.sync_call(call).await, None));
         }
-        self.call_with(call, |app, call| app.call(call, &RandomId))
-            .await
+        let delete_launch = crate::touch_id_launch::should_delete_launch_file_after_action(
+            &call.action,
+            &call.input,
+        );
+        let result = self
+            .call_with(call, |app, call| app.call(call, &RandomId))
+            .await;
+        if delete_launch && matches!(&result, Ok((Reply::Done { .. }, _))) {
+            self.launch_store.delete_file();
+        }
+        result
     }
 
     async fn call_with(
@@ -278,22 +502,14 @@ impl<S: Shell> QuitHost for TauriHost<S> {
         self.shell.request_quit();
     }
     fn exit(&self) {
-        if self.desktop.exiting.swap(true, Ordering::AcqRel) {
+        if !self.desktop.begin_shutdown() {
             return;
         }
-        self.desktop.cancel_actions.notify_one();
         let desktop = self.desktop.clone();
         let shell = self.shell.clone();
         // Both QuitGate paths can call this, including from the macOS main thread.
         tauri::async_runtime::spawn(async move {
-            let mut cleanup = tokio::spawn(async move { desktop.drain_and_scrub().await });
-            // Also bound a blocked filesystem or an already-running restore.
-            if tokio::time::timeout(Duration::from_millis(2700), &mut cleanup)
-                .await
-                .is_err()
-            {
-                cleanup.abort();
-            }
+            desktop.finish_shutdown().await;
             shell.exit_now();
         });
     }

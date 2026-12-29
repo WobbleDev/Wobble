@@ -1,0 +1,206 @@
+name: Release
+# Hand-started only, from main only. Builds an ad-hoc signed Apple Silicon Mac app with
+# Tauri updater artifacts and publishes a GitHub Release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (x.y.z), higher than the latest release'
+        required: true
+        type: string
+      notes:
+        description: 'Optional plain-text release notes'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - name: Require main branch and Apple Silicon runner
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Release builds must run from refs/heads/main (got ${GITHUB_REF})."
+            exit 1
+          fi
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "Release builds require an Apple Silicon (arm64) runner (got $(uname -m))."
+            exit 1
+          fi
+
+      - name: Verify required signing secrets and Dropbox variable
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          HAS_SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+          HAS_DROPBOX_CLIENT_ID: ${{ vars.WOBBLE_DROPBOX_CLIENT_ID != '' }}
+        run: |
+          missing=0
+          if [ "${HAS_SIGNING_KEY}" != "true" ]; then
+            echo "Missing required repository secret: TAURI_SIGNING_PRIVATE_KEY"
+            missing=1
+          fi
+          if [ "${HAS_SIGNING_PASSWORD}" != "true" ]; then
+            echo "Missing required repository secret: TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+            missing=1
+          fi
+          if [ "${HAS_DROPBOX_CLIENT_ID}" != "true" ]; then
+            echo "Missing required repository variable: WOBBLE_DROPBOX_CLIENT_ID"
+            missing=1
+          fi
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> /tmp/wobble-release-target
+          key: release-macos
+
+      - name: Check version is higher than latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          latest_tag="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          node scripts/release-manifest.mjs check-version --version "${RELEASE_VERSION}" --latest "${latest_tag}"
+          if git rev-parse -q --verify "refs/tags/v${RELEASE_VERSION}" >/dev/null; then
+            echo "Tag v${RELEASE_VERSION} already exists."
+            exit 1
+          fi
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Stamp release version into manifests and lockfile
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          node scripts/release-manifest.mjs stamp-version --version "${RELEASE_VERSION}"
+          cargo update --workspace
+
+      - name: Build Apple Silicon app, DMG, and updater artifacts
+        env:
+          CARGO_TARGET_DIR: /tmp/wobble-release-target
+          WOBBLE_DROPBOX_CLIENT_ID: ${{ vars.WOBBLE_DROPBOX_CLIENT_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RUSTFLAGS: --remap-path-prefix=${{ runner.temp }}=/tmp --remap-path-prefix=${{ github.workspace }}=/src
+        run: |
+          export RUSTFLAGS="${RUSTFLAGS} --remap-path-prefix=${HOME}=/build"
+          npm run tauri build -- --bundles app,dmg --ci --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Verify ad-hoc signature, version, dylibs, and absence of home-folder paths
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          app_path="/tmp/wobble-release-target/release/bundle/macos/Wobble.app"
+          codesign --verify --deep --strict "${app_path}"
+          plist_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app_path}/Contents/Info.plist")"
+          if [ "${plist_version}" != "${RELEASE_VERSION}" ]; then
+            echo "Bundle version mismatch: Info.plist has ${plist_version}, expected ${RELEASE_VERSION}."
+            exit 1
+          fi
+          bin_path="${app_path}/Contents/MacOS/wobble-tauri"
+          dylibs="$(otool -L "${bin_path}" | sed -n $'s/^\t\\(.*\\) (compatibility version .*)$/\\1/p')"
+          if ! grep -qx '/usr/lib/libSystem.B.dylib' <<<"${dylibs}"; then
+            echo "Unexpected otool -L output for ${bin_path}:"
+            otool -L "${bin_path}"
+            exit 1
+          fi
+          bad_dylibs="$(grep -Ev '^(/System/Library/|/usr/lib/)' <<<"${dylibs}" || true)"
+          if [ -n "${bad_dylibs}" ]; then
+            echo "Binary links non-system dylibs:"
+            echo "${bad_dylibs}"
+            exit 1
+          fi
+          if grep -rqF "${HOME}" "${app_path}"; then
+            echo "Built app contains a home-folder path; refusing to publish."
+            exit 1
+          fi
+
+      - name: Generate latest.json and stage release files
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          node scripts/release-manifest.mjs write-manifest \
+            --version "${RELEASE_VERSION}" \
+            --notes "${RELEASE_NOTES}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --dmg-dir /tmp/wobble-release-target/release/bundle/dmg \
+            --macos-dir /tmp/wobble-release-target/release/bundle/macos \
+            --out-dir release-staging
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-artifacts
+          path: release-staging
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - name: Require main branch
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Refusing to publish from ${GITHUB_REF}."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-artifacts
+          path: release-staging
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          shopt -s nullglob
+          dmg=(release-staging/*.dmg)
+          tarball=(release-staging/*.app.tar.gz)
+          sig=(release-staging/*.app.tar.gz.sig)
+          manifest="release-staging/latest.json"
+          notes="release-staging/release-notes.md"
+          if [ "${#dmg[@]}" -ne 1 ] || [ "${#tarball[@]}" -ne 1 ] || [ "${#sig[@]}" -ne 1 ] || [ ! -s "${manifest}" ] || [ ! -s "${notes}" ]; then
+            echo "Expected .dmg, .app.tar.gz, .app.tar.gz.sig, latest.json, and release-notes.md in release-staging."
+            ls -la release-staging
+            exit 1
+          fi
+          gh release create "v${RELEASE_VERSION}" \
+            "${dmg[0]}" \
+            "${tarball[0]}" \
+            "${sig[0]}" \
+            "${manifest}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "Wobble v${RELEASE_VERSION}" \
+            --notes-file "${notes}"

@@ -217,6 +217,64 @@ fn boot_rotation_requires_current_and_confirmed_new_credentials() {
     assert!(is_done(&next), "{next}");
 }
 #[test]
+fn update_safety_copy_writes_verified_keyed_copy_prunes_to_three_and_refuses_when_locked() {
+    let files = Files::new();
+    let path = files.path();
+    let ids = CounterId::new();
+    let passphrase = "synthetic-update-copy-phrase";
+
+    // Boot-locked app refuses.
+    let app = App::locked(&path);
+    assert_eq!(
+        app.write_update_safety_copy().unwrap_err().code(),
+        Some(crate::key::BOOT_LOCKED_CODE)
+    );
+
+    let created = call_app(
+        &app,
+        "createData",
+        json!({"passphrase": passphrase, "confirm": passphrase}),
+        &ids,
+    );
+    assert!(is_done(&created), "{created}");
+
+    // App-locked refuses.
+    let locked = call_app(&app, "lock", Value::Null, &ids);
+    assert!(is_done(&locked), "{locked}");
+    assert_eq!(
+        app.write_update_safety_copy().unwrap_err().code(),
+        Some(crate::key::APP_LOCKED_CODE)
+    );
+    let unlocked = call_app(&app, "unlockApp", json!({"passphrase": passphrase}), &ids);
+    assert!(is_done(&unlocked), "{unlocked}");
+
+    // Write 4 pre-update copies: newest 3 survive and open with the passphrase, with no WAL/SHM.
+    let mut written = Vec::new();
+    for _ in 0..4 {
+        let dest = app.write_update_safety_copy().unwrap();
+        assert!(dest.is_file());
+        assert!(dest
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains(".pre-update-"));
+        assert!(!std::path::PathBuf::from(format!("{}-wal", dest.display())).exists());
+        assert!(!std::path::PathBuf::from(format!("{}-shm", dest.display())).exists());
+        written.push(dest);
+    }
+
+    let surviving: Vec<_> = written.iter().filter(|p| p.exists()).collect();
+    assert_eq!(surviving.len(), crate::safety_copies::KEEP_PER_KIND);
+
+    // Verify surviving copy opens cleanly with the installation passphrase.
+    let secret = crate::key::Secret::from_passphrase(passphrase).unwrap();
+    let conn = crate::key::open_keyed(surviving[0], Some(&secret)).unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM app_settings", [], |row| row.get(0))
+        .unwrap();
+    assert!(count >= 0);
+}
+#[test]
 fn unrecognized_operation_marker_blocks_boot_and_preserves_all_evidence() {
     let files = Files::new();
     let path = files.path();

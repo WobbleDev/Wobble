@@ -16,4 +16,5 @@ export type AppSettings = {
 	language: 'system' | 'en' | 'es-419';
 	autoLockIdle: 'off' | '1' | '5' | '15' | '30' | '60';
 	lockOnSleep: boolean;
+	touchIdUnlock: boolean;
 };

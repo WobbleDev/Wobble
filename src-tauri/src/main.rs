@@ -8,6 +8,9 @@ mod quit;
 mod remembered_window;
 mod sync;
 mod system_lock;
+mod touch_id;
+mod touch_id_launch;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::{
@@ -142,6 +145,106 @@ fn initialize_native_locale(
     )
     .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// Whether Touch ID is available and enrolled on this Mac.
+#[tauri::command]
+fn touch_id_available() -> bool {
+    touch_id::is_available()
+}
+
+/// Prompts for Touch ID once (for example, when enabling Touch ID in Settings -> Security).
+/// Does not unlock the core.
+#[tauri::command(async)]
+async fn touch_id_verify(reason: String) -> touch_id::TouchIdOutcome {
+    touch_id::evaluate(reason).await
+}
+
+/// Prompts for Touch ID and unlocks the running, locked core only if the prompt succeeds for
+/// the exact lock generation captured before the prompt started and the setting is enabled.
+#[tauri::command(async)]
+async fn touch_id_unlock(
+    desktop: tauri::State<'_, Arc<Desktop>>,
+    reason: String,
+) -> Result<touch_id::TouchIdOutcome, &'static str> {
+    let Some(generation) = desktop.app_lock_generation() else {
+        return Ok(touch_id::TouchIdOutcome::Unavailable);
+    };
+    if !desktop.touch_id_unlock_enabled() {
+        return Ok(touch_id::TouchIdOutcome::Unavailable);
+    }
+    let outcome = touch_id::evaluate(reason).await;
+    if outcome != touch_id::TouchIdOutcome::Unlocked {
+        return Ok(outcome);
+    }
+    if desktop.unlock_from_host(generation) {
+        Ok(touch_id::TouchIdOutcome::Unlocked)
+    } else {
+        Ok(touch_id::TouchIdOutcome::Cancelled)
+    }
+}
+
+/// Whether this Mac has a Secure Enclave and Touch ID available for launch unlock.
+#[tauri::command]
+fn touch_id_launch_available(desktop: tauri::State<'_, Arc<Desktop>>) -> bool {
+    desktop.touch_id_launch_available()
+}
+
+/// Whether a sealed launch-unlock file exists beside the database and Touch ID is available.
+#[tauri::command]
+fn touch_id_launch_ready(desktop: tauri::State<'_, Arc<Desktop>>) -> bool {
+    desktop.touch_id_launch_ready()
+}
+
+/// Verifies the passphrase against the open database and seals it with a Secure Enclave key.
+#[tauri::command(async)]
+async fn touch_id_launch_enable(
+    desktop: tauri::State<'_, Arc<Desktop>>,
+    passphrase: String,
+) -> Result<touch_id_launch::TouchIdLaunchEnableOutcome, &'static str> {
+    let desktop = desktop.inner().clone();
+    let secret = zeroize::Zeroizing::new(passphrase);
+    tokio::task::spawn_blocking(move || desktop.enable_touch_id_launch(secret))
+        .await
+        .map_err(|_| "Could not enable Touch ID after launch.")
+}
+
+/// Deletes the sealed launch-unlock file beside the database.
+#[tauri::command]
+fn touch_id_launch_disable(desktop: tauri::State<'_, Arc<Desktop>>) {
+    desktop.disable_touch_id_launch();
+}
+
+/// Prompts for Touch ID on the start screen, opens the sealed passphrase in the host, and
+/// unlocks the database through the ordinary `unlock` action so Sync starts.
+#[tauri::command(async)]
+async fn touch_id_launch_unlock(
+    window: tauri::WebviewWindow,
+    reason: String,
+) -> Result<touch_id_launch::TouchIdLaunchUnlockResult, &'static str> {
+    let desktop = window.state::<Arc<Desktop>>().inner().clone();
+    let (result, preference) = desktop.unlock_at_launch_with_touch_id(reason).await;
+    apply_window_restoration(&window, preference);
+    Ok(result)
+}
+
+type AppUpdater = Arc<updater::UpdateController<updater::TauriUpdateHost>>;
+
+/// Checks GitHub Releases for a newer version without downloading it.
+#[tauri::command(async)]
+async fn check_for_update(
+    controller: tauri::State<'_, AppUpdater>,
+) -> Result<updater::CheckReply, &'static str> {
+    Ok(controller.inner().check().await)
+}
+
+/// Downloads, verifies, backs up, shuts down, installs, and restarts into the checked update.
+#[tauri::command(async)]
+async fn install_update(
+    controller: tauri::State<'_, AppUpdater>,
+    expected_version: Option<String>,
+) -> Result<updater::InstallReply, &'static str> {
+    Ok(controller.inner().install(expected_version).await)
 }
 
 /// The page confirmed the quit (nothing unsaved, or the organizer chose to discard).
@@ -303,6 +406,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(window_state.build())
         .setup(move |app| {
             // No database open or preference read occurs before explicit authentication.
@@ -313,6 +417,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             system_lock::install(app.handle().clone(), desktop.clone());
             app.manage(desktop.clone());
+            app.manage(Arc::new(updater::UpdateController::new(
+                updater::TauriUpdateHost::new(app.handle().clone(), desktop.clone()),
+            )));
             app.manage(WindowRestoration {
                 applied: AtomicBool::new(false),
                 snapshot: remembered_window::RememberedWindow::snapshot(app.handle()),
@@ -386,6 +493,16 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             call,
             initialize_native_locale,
+            touch_id_available,
+            touch_id_verify,
+            touch_id_unlock,
+            touch_id_launch_available,
+            touch_id_launch_ready,
+            touch_id_launch_enable,
+            touch_id_launch_disable,
+            touch_id_launch_unlock,
+            check_for_update,
+            install_update,
             exit_app,
             quit_ack,
             reset_window,

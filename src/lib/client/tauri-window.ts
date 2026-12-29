@@ -142,3 +142,102 @@ export async function exitApp(): Promise<void> {
 	const { invoke } = await import('@tauri-apps/api/core');
 	await invoke('exit_app');
 }
+
+export type TouchIdOutcome = 'unlocked' | 'cancelled' | 'failed' | 'lockout' | 'unavailable';
+
+/** Whether Touch ID is available and enrolled on this Mac. Always false outside the desktop shell. */
+export async function isTouchIdAvailable(): Promise<boolean> {
+	if (!isDesktopApp()) return false;
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<boolean>('touch_id_available');
+	} catch {
+		return false;
+	}
+}
+
+/** Prompts for Touch ID once without unlocking the core (used when turning the setting on). */
+export async function verifyTouchId(reason: string): Promise<TouchIdOutcome> {
+	if (!isDesktopApp()) return 'unavailable';
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<TouchIdOutcome>('touch_id_verify', { reason });
+	} catch {
+		return 'unavailable';
+	}
+}
+
+/** Prompts for Touch ID and unlocks the running, locked core on success. */
+export async function unlockWithTouchId(reason: string): Promise<TouchIdOutcome> {
+	if (!isDesktopApp()) return 'unavailable';
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<TouchIdOutcome>('touch_id_unlock', { reason });
+	} catch {
+		return 'unavailable';
+	}
+}
+
+export type TouchIdLaunchEnableOutcome = 'enabled' | 'wrongPassphrase' | 'unavailable';
+
+export interface TouchIdLaunchUnlockResult<TStatus = unknown> {
+	outcome: TouchIdOutcome;
+	status: TStatus | null;
+}
+
+/** Whether this Mac has a security chip and Touch ID available for launch unlock. */
+export async function isTouchIdLaunchAvailable(): Promise<boolean> {
+	if (!isDesktopApp()) return false;
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<boolean>('touch_id_launch_available');
+	} catch {
+		return false;
+	}
+}
+
+/** Whether a sealed launch-unlock file exists beside the database and Touch ID is available. */
+export async function isTouchIdLaunchReady(): Promise<boolean> {
+	if (!isDesktopApp()) return false;
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<boolean>('touch_id_launch_ready');
+	} catch {
+		return false;
+	}
+}
+
+/** Verifies the passphrase in the host and seals it with a Secure Enclave key beside the DB. */
+export async function enableTouchIdLaunch(passphrase: string): Promise<TouchIdLaunchEnableOutcome> {
+	if (!isDesktopApp()) return 'unavailable';
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<TouchIdLaunchEnableOutcome>('touch_id_launch_enable', { passphrase });
+	} catch {
+		return 'unavailable';
+	}
+}
+
+/** Deletes the sealed launch-unlock file beside the database. */
+export async function disableTouchIdLaunch(): Promise<void> {
+	if (!isDesktopApp()) return;
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		await invoke('touch_id_launch_disable');
+	} catch {
+		/* Ignore when outside the desktop shell. */
+	}
+}
+
+/** Prompts for Touch ID on the start screen and unlocks the database in the host. */
+export async function unlockAtLaunchWithTouchId<TStatus = unknown>(
+	reason: string
+): Promise<TouchIdLaunchUnlockResult<TStatus>> {
+	if (!isDesktopApp()) return { outcome: 'unavailable', status: null };
+	try {
+		const { invoke } = await import('@tauri-apps/api/core');
+		return await invoke<TouchIdLaunchUnlockResult<TStatus>>('touch_id_launch_unlock', { reason });
+	} catch {
+		return { outcome: 'unavailable', status: null };
+	}
+}
