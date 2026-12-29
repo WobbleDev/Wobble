@@ -1337,7 +1337,7 @@ export class ArchivalMapRenderer {
 			ctx.fill();
 
 			if (node.assessment === 'unassessed' && radiusPx >= 3.5) {
-				ctx.strokeStyle = state.theme === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(20,22,26,0.16)';
+				ctx.strokeStyle = tokens.unassessedOutline;
 				ctx.lineWidth = 0.85 * invZ;
 				ctx.stroke();
 			}
@@ -1366,8 +1366,7 @@ export class ArchivalMapRenderer {
 					ctx.fill();
 				}
 				if (batch.outlines.length) {
-					ctx.strokeStyle =
-						state.theme === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(20,22,26,0.16)';
+					ctx.strokeStyle = tokens.unassessedOutline;
 					ctx.lineWidth = 0.85 * invZ;
 					circles(ctx, batch.outlines, 'r');
 					ctx.stroke();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { assessmentTokens } from '#lib/shared/workers/assessment.ts';
 	/**
 	 * Canvas 2D lab-parity map surface for Wobble.
 	 * Drives ArchivalMapRenderer with LabCamera, manages drawable insets,
@@ -44,16 +45,7 @@
 	const TOOLTIP_MARGIN = 12;
 	const TOOLTIP_MAX_WIDTH = 320;
 
-	const ASSESSMENT_TOKENS: Record<Assessment, string> = {
-		leader: '--assess-leader',
-		activist: '--assess-activist',
-		supporter: '--assess-supporter',
-		disengaged: '--assess-disengaged',
-		hostile: '--assess-hostile',
-		unassessed: '--assess-unassessed'
-	};
-
-	const ASSESSMENT_KEYS = Object.keys(ASSESSMENT_TOKENS) as Assessment[];
+	const ASSESSMENT_KEYS = Object.keys(assessmentTokens) as Assessment[];
 
 	type Props = {
 		worksiteId: string;
@@ -245,7 +237,7 @@
 				: undefined;
 		const palette = {} as Record<Assessment, string>;
 		for (const key of ASSESSMENT_KEYS) {
-			const tokenValue = computed?.getPropertyValue(ASSESSMENT_TOKENS[key]).trim();
+			const tokenValue = computed?.getPropertyValue(assessmentTokens[key]).trim();
 			palette[key] = tokenValue || getAssessmentColor(key, themeMode);
 		}
 		return palette;
