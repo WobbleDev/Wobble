@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { panelSurface } from '#lib/shared/ui/panel-styles.ts';
 	/**
 	 * The Mapping page body: it builds the graph model, holds the view state, and hands
 	 * both to the canvas.
@@ -526,7 +527,7 @@
 		data-solver-status={solverController.status}
 		data-solver-winner={solverController.winnerIndex ?? undefined}
 		bind:this={canvasElement}
-		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-surface bg-panel shadow-surface lg:min-h-0"
+		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden {panelSurface} lg:min-h-0"
 	>
 		<MapLabCanvas
 			{worksiteId}
