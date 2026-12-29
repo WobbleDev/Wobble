@@ -25,6 +25,7 @@
 	let touchIdAvailable = $state(false);
 	let touchIdBusy = $state(false);
 	let touchIdError = $state('');
+	let touchIdSwitchChecked = $derived(settings.touchIdUnlock);
 
 	onMount(() => {
 		void isTouchIdAvailable().then((available) => {
@@ -40,18 +41,25 @@
 	}
 
 	async function toggleTouchId(checked: boolean): Promise<void> {
-		if (touchIdBusy) return;
+		if (touchIdBusy) {
+			touchIdSwitchChecked = settings.touchIdUnlock;
+			return;
+		}
 		touchIdError = '';
 		if (!checked) {
 			await settings.update({ touchIdUnlock: false });
 			return;
 		}
+		// Keep the switch visually off until Touch ID actually succeeds.
+		touchIdSwitchChecked = false;
 		touchIdBusy = true;
 		try {
 			const outcome = await verifyTouchId(m.settings_touch_id_verify_reason());
 			if (outcome === 'unlocked') {
+				touchIdSwitchChecked = true;
 				await settings.update({ touchIdUnlock: true });
 			} else {
+				touchIdSwitchChecked = false;
 				touchIdError = touchIdOutcomeMessage(outcome);
 			}
 		} finally {
@@ -96,7 +104,7 @@
 		>
 			<SettingsSwitch
 				labelledby="sec-touch-id-title"
-				checked={settings.touchIdUnlock}
+				bind:checked={touchIdSwitchChecked}
 				disabled={touchIdBusy || !appLock.canLock}
 				onchange={(checked) => void toggleTouchId(checked)}
 			/>
