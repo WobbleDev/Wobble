@@ -177,12 +177,35 @@ fn split_copy_name(database_name: &str, file_name: &str) -> Option<(String, Stri
         "conversion",
         "create",
         AUTO_KIND,
+        UPDATE_KIND,
     ];
     (known.contains(&kind) && !tail.is_empty()).then(|| (kind.to_owned(), tail.to_owned()))
 }
 
 /// The kind of the copies the scheduled backup writes: `<database>.pre-auto-<stamp>.sqlite`.
 pub const AUTO_KIND: &str = "auto";
+
+/// The kind of the copies written right before an app update: `<database>.pre-update-<stamp>.sqlite`.
+pub const UPDATE_KIND: &str = "update";
+
+/// Picks an unused `<database>.pre-<kind>-<stamp>.sqlite` path beside `target` (appending `-2`..`-99`
+/// if two copies land in the same second).
+pub(crate) fn free_copy_path(target: &Path, kind: &str, stamp: &str) -> PathBuf {
+    let base = target.as_os_str().to_string_lossy();
+    let candidate =
+        |suffix: &str| PathBuf::from(format!("{base}.pre-{kind}-{stamp}{suffix}.sqlite"));
+    let first = candidate("");
+    if !first.exists() {
+        return first;
+    }
+    for n in 2..=99 {
+        let next = candidate(&format!("-{n}"));
+        if !next.exists() {
+            return next;
+        }
+    }
+    candidate(&format!("-{}", uuid::Uuid::new_v4()))
+}
 
 /// The stamp (`yyyymmddThhmmss`, UTC) of the newest copy of `kind` beside `database`, or
 /// `None` when there is none. The stamp, not the file's modified time, decides which is
@@ -359,5 +382,38 @@ mod tests {
         );
         assert_eq!(kind_of("w.sqlite", "w.sqlite.wobble-1.stage"), None);
         assert_eq!(kind_of("w.sqlite", "x.sqlite.pre-restore-1.sqlite"), None);
+        assert_eq!(
+            kind_of("w.sqlite", "w.sqlite.pre-update-20260101T000000.sqlite").as_deref(),
+            Some(UPDATE_KIND)
+        );
+    }
+
+    #[test]
+    fn pre_update_copies_keep_newest_three_and_leave_other_kinds_alone() {
+        let dir = scratch("pre-update");
+        let db = dir.join("wobble.sqlite");
+        std::fs::write(&db, b"live").unwrap();
+
+        let other = dir.join("wobble.sqlite.pre-auto-20260101T000000.sqlite");
+        touch(&other, 1000);
+
+        let mut update_copies = Vec::new();
+        for i in 1..=5 {
+            let p = dir.join(format!("wobble.sqlite.pre-update-2026010{i}T000000.sqlite"));
+            touch(&p, (10 - i) * 10);
+            std::fs::write(format!("{}-wal", p.display()), b"wal").unwrap();
+            update_copies.push(p);
+        }
+
+        assert_eq!(prune(&db), 2);
+        assert!(other.exists(), "other copy kinds must not be touched");
+        assert!(!update_copies[0].exists());
+        assert!(!PathBuf::from(format!("{}-wal", update_copies[0].display())).exists());
+        assert!(!update_copies[1].exists());
+        assert!(update_copies[2].exists());
+        assert!(update_copies[3].exists());
+        assert!(update_copies[4].exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

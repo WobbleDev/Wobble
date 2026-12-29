@@ -596,6 +596,63 @@ impl App {
         };
         opened.secret().matches(&candidate)
     }
+    /// Host-only safety copy written right before an app update (`<db>.pre-update-<stamp>.sqlite`).
+    /// Keeps the newest `KEEP_PER_KIND` (3) `pre-update` copies and leaves other kinds untouched.
+    /// Refuses while locked, boot-locked, or when the database has no file path.
+    pub fn write_update_safety_copy(&self) -> crate::Result<std::path::PathBuf> {
+        let state = self.state.borrow();
+        if state.is_app_locked() {
+            return Err(Error::coded(
+                crate::key::APP_LOCKED_CODE,
+                "Wobble is locked.",
+            ));
+        }
+        let AppState::Encrypted { opened, .. } = &*state else {
+            return Err(Error::coded(
+                crate::key::BOOT_LOCKED_CODE,
+                crate::key::LOCKED_MESSAGE,
+            ));
+        };
+        let db = opened.db()?;
+        let Some(target) = db.path() else {
+            return Err(Error::coded(
+                "data_file_no_path",
+                "This database has no file on disk.",
+            ));
+        };
+        let stamp = crate::handlers::data::timestamp(db.conn())?;
+        let destination =
+            crate::safety_copies::free_copy_path(target, crate::safety_copies::UPDATE_KIND, &stamp);
+        let result = crate::replacement::export_connection(
+            db.conn(),
+            &destination,
+            Some(opened.secret()),
+            false,
+        );
+        match result {
+            Ok(()) => {
+                crate::safety_copies::prune(target);
+                if let Some(log) = &self.log {
+                    log.record(
+                        crate::event_log::Level::Info,
+                        "update_safety_copy",
+                        &[crate::event_log::Field::word("status", "ok")],
+                    );
+                }
+                Ok(destination)
+            }
+            Err(error) => {
+                if let Some(log) = &self.log {
+                    log.record(
+                        crate::event_log::Level::Warn,
+                        "update_safety_copy_failed",
+                        &[crate::event_log::Field::word("status", "failed")],
+                    );
+                }
+                Err(error)
+            }
+        }
+    }
     /// Host-only unlock (used by native Touch ID after biometric verification).
     /// Refuses if a newer lock happened in between (`expected_generation` mismatch) or if
     /// `touchIdUnlock` is off. Never exposed as a core action.
