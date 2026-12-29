@@ -12,8 +12,8 @@
 </script>
 
 <!-- Always in the page: a screen reader announces a change to a live region, not one that
-     arrives already filled. -->
-<p class="sr-only" role="status" aria-live="polite">
+     arrives already filled. No status role: that would put an empty status on every screen. -->
+<p class="sr-only" aria-live="polite" aria-atomic="true">
 	{seconds === null ? '' : m.app_lock_idle_warning_sr()}
 </p>
 
