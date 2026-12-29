@@ -68,6 +68,8 @@
 			"density": "standard",
 			"increaseContrast": false,
 			"language": "system",
+			"autoLockIdle": "off",
+			"lockOnSleep": true,
 			"reduceMotion": "system",
 			"rememberWindow": true,
 			"textSize": "100",

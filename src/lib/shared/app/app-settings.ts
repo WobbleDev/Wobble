@@ -15,6 +15,7 @@ export const textSizePreferences = ['100', '110', '125', '150'] as const;
 export const dateFormatPreferences = ['system', 'dmy', 'mdy', 'iso'] as const;
 export const timeFormatPreferences = ['system', '12', '24'] as const;
 export const languagePreferences = ['system', 'en', 'es-419'] as const;
+export const autoLockIdlePreferences = ['off', '1', '5', '15', '30', '60'] as const;
 
 export type ThemePreference = (typeof themePreferences)[number];
 export type DensityPreference = (typeof densityPreferences)[number];
@@ -23,6 +24,7 @@ export type TextSizePreference = (typeof textSizePreferences)[number];
 export type DateFormatPreference = (typeof dateFormatPreferences)[number];
 export type TimeFormatPreference = (typeof timeFormatPreferences)[number];
 export type LanguagePreference = (typeof languagePreferences)[number];
+export type AutoLockIdlePreference = (typeof autoLockIdlePreferences)[number];
 
 /** What the app shows before it has read anything, and what reset returns. */
 export const defaultAppSettings: AppSettings = {
@@ -35,7 +37,9 @@ export const defaultAppSettings: AppSettings = {
 	rememberWindow: true,
 	dateFormat: 'system',
 	timeFormat: 'system',
-	language: 'system'
+	language: 'system',
+	autoLockIdle: 'off',
+	lockOnSleep: true
 };
 
 export const appSettingsContextKey = Symbol('app-settings');
@@ -93,6 +97,14 @@ export function isLanguagePreference(value: unknown): value is LanguagePreferenc
 	return oneOf(languagePreferences, value);
 }
 
+export function isAutoLockIdlePreference(value: unknown): value is AutoLockIdlePreference {
+	return oneOf(autoLockIdlePreferences, value);
+}
+
+export function isLockOnSleep(value: unknown): value is boolean {
+	return typeof value === 'boolean';
+}
+
 /** Validates every registered key, so an older or malformed reply is rejected whole. */
 export function isAppSettings(value: unknown): value is AppSettings {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -107,6 +119,8 @@ export function isAppSettings(value: unknown): value is AppSettings {
 		isRememberWindow(Reflect.get(value, 'rememberWindow')) &&
 		isDateFormatPreference(Reflect.get(value, 'dateFormat')) &&
 		isTimeFormatPreference(Reflect.get(value, 'timeFormat')) &&
-		isLanguagePreference(Reflect.get(value, 'language'))
+		isLanguagePreference(Reflect.get(value, 'language')) &&
+		isAutoLockIdlePreference(Reflect.get(value, 'autoLockIdle')) &&
+		isLockOnSleep(Reflect.get(value, 'lockOnSleep'))
 	);
 }

@@ -44,7 +44,11 @@ pub(crate) fn log_action(log: &EventLog, name: Option<&'static str>, saves: bool
         Reply::Failed(failure) => Some(failure.code),
     };
     let quiet_success = matches!(name, Some("saveDraft" | "deleteDraft"));
-    if code == Some(crate::key::BOOT_LOCKED_CODE) || (code.is_none() && (!saves || quiet_success)) {
+    if matches!(
+        code,
+        Some(crate::key::BOOT_LOCKED_CODE | crate::key::APP_LOCKED_CODE)
+    ) || (code.is_none() && (!saves || quiet_success))
+    {
         return;
     }
     let level = match code {

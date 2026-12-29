@@ -19,9 +19,11 @@ export async function showWindowAfterFirstPaint(): Promise<void> {
 	await getCurrentWindow().show();
 }
 
-/** Browser stand-ins for the shell's close and quit requests, so e2e can drive the guard. */
+/** Browser stand-ins for the shell's close, quit and lock requests, so e2e can drive them. */
 const CLOSE_REQUESTED_BROWSER_EVENT = 'wobble:close-requested';
 const QUIT_REQUESTED_BROWSER_EVENT = 'wobble:quit-requested';
+const LOCK_REQUESTED_BROWSER_EVENT = 'wobble:lock-requested';
+const SYSTEM_LOCKED_BROWSER_EVENT = 'wobble:system-locked';
 
 function onBrowserEvent(name: string, onRequest: () => void): () => void {
 	const listener = () => onRequest();
@@ -76,6 +78,45 @@ export function onQuitRequested(onRequest: () => void): () => void {
 			else unlisten = off;
 		}
 	);
+	return () => {
+		removed = true;
+		unlisten?.();
+	};
+}
+
+/**
+ * Calls `onRequest` when the native menu asks to lock Wobble (Cmd+L / Lock Wobble).
+ * Outside the shell the same handler runs on a window event, which tests can fire.
+ * Returns a function that removes the listener.
+ */
+export function onLockRequested(onRequest: () => void): () => void {
+	if (!isDesktopApp()) return onBrowserEvent(LOCK_REQUESTED_BROWSER_EVENT, onRequest);
+	let unlisten: (() => void) | undefined;
+	let removed = false;
+	void import('@tauri-apps/api/event').then(async ({ listen }) => {
+		const off = await listen('lock-requested', () => onRequest());
+		if (removed) off();
+		else unlisten = off;
+	});
+	return () => {
+		removed = true;
+		unlisten?.();
+	};
+}
+
+/**
+ * Calls `onLocked` when the native shell already locked the core (e.g. Mac sleep,
+ * fast user switching, or screen lock), so the page puts up the cover immediately.
+ */
+export function onSystemLocked(onLocked: () => void): () => void {
+	if (!isDesktopApp()) return onBrowserEvent(SYSTEM_LOCKED_BROWSER_EVENT, onLocked);
+	let unlisten: (() => void) | undefined;
+	let removed = false;
+	void import('@tauri-apps/api/event').then(async ({ listen }) => {
+		const off = await listen('system-locked', () => onLocked());
+		if (removed) off();
+		else unlisten = off;
+	});
 	return () => {
 		removed = true;
 		unlisten?.();

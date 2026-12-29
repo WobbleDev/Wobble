@@ -1346,9 +1346,9 @@ test('@product-gap-14 disables unfinished operations and leaves live settings wo
 	expect(sectionIds.slice(0, 3)).toEqual(['data', 'backups', 'privacy']);
 	expect(sectionIds.slice(-2)).toEqual(['unavailable', 'reset']);
 	await expect(page.locator('#unavailable details')).not.toHaveAttribute('open', '');
-	await expect(page.locator('#unavailable details summary')).toHaveText('2 planned features');
+	await expect(page.locator('#unavailable details summary')).toHaveText('1 planned feature');
 	await expect(page.locator('#unavailable button, #unavailable input')).toHaveCount(0);
-	for (const row of ['upd', 'prv-lock']) {
+	for (const row of ['upd']) {
 		await expect(settingsRow(page, row)).toHaveAttribute('data-unavailable', 'true');
 	}
 	for (const name of ['Check for updates', 'Automatic locking', 'Open log folder']) {
@@ -1581,7 +1581,7 @@ test('search narrows the index and Enter jumps to the first match', async ({ pag
 	await search.fill('zzzz');
 	await expect(index.getByRole('link')).toHaveCount(0);
 	await search.press('Escape');
-	await expect(index.getByRole('link')).toHaveCount(13);
+	await expect(index.getByRole('link')).toHaveCount(14);
 });
 
 test('ChoiceSet and About adapt to the Settings column width without horizontal overflow at 150%', async ({

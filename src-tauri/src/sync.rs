@@ -26,6 +26,15 @@ struct Core {
     woken: Arc<Mutex<Vec<String>>>,
 }
 mod actions;
+impl Core {
+    pub(super) fn is_app_locked(&self) -> bool {
+        self.app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(App::is_app_locked)
+    }
+}
 impl Host for Core {
     fn retrying(&self, ws: &str, retry: bool) {
         let changed = {
@@ -131,6 +140,20 @@ impl Desktop {
 
     pub fn emit_to(&self, app: tauri::AppHandle) {
         let _ = self.core.handle.set(app);
+    }
+    /// Locks the core on a system sleep/session/screen-lock notice if `lockOnSleep` is enabled.
+    /// Returns true if the core locked.
+    #[allow(dead_code)]
+    pub fn handle_system_notice(&self, notice: crate::system_lock::SystemNotice) -> bool {
+        if !crate::system_lock::should_lock_for_notice(notice, true) {
+            return false;
+        }
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().is_some_and(App::lock_if_sleep_enabled)
     }
     /// Runs one action, with the care for Sync that its effect asks.
     pub async fn call(&self, call: Call) -> Result<(Reply, Option<bool>), &'static str> {

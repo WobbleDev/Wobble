@@ -17,6 +17,7 @@ export function createBootForm(
 	host: {
 		create: (passphrase: string, confirm: string) => Promise<BootStatus>;
 		unlock: (passphrase: string, confirm?: string) => Promise<BootStatus>;
+		unlockApp?: (passphrase: string) => Promise<BootStatus>;
 		refresh: () => Promise<BootStatus>;
 		opened: () => Promise<void>;
 	}
@@ -93,7 +94,9 @@ export function createBootForm(
 			try {
 				status = status.firstRun
 					? await host.create(submitted, confirmation)
-					: await host.unlock(submitted, newCredential ? confirmation : undefined);
+					: status.appLocked && host.unlockApp
+						? await host.unlockApp(submitted)
+						: await host.unlock(submitted, newCredential ? confirmation : undefined);
 				if (status.state === 'open' && status.conversion === undefined) await host.opened();
 				else if (status.state === 'open') recoveryPath = status.conversion?.recoveryPath ?? '';
 				else failure = 'recovery';

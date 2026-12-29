@@ -1,5 +1,5 @@
 {
-	"count": 659,
+	"count": 664,
 	"packages": [
 		{
 			"name": "@floating-ui/core",
@@ -3381,6 +3381,20 @@
 			"texts": []
 		},
 		{
+			"name": "objc2-cloud-kit",
+			"version": "0.3.2",
+			"ecosystem": "cargo",
+			"license": "Zlib OR Apache-2.0 OR MIT",
+			"texts": []
+		},
+		{
+			"name": "objc2-core-data",
+			"version": "0.3.2",
+			"ecosystem": "cargo",
+			"license": "Zlib OR Apache-2.0 OR MIT",
+			"texts": []
+		},
+		{
 			"name": "objc2-core-foundation",
 			"version": "0.3.2",
 			"ecosystem": "cargo",
@@ -3389,6 +3403,27 @@
 		},
 		{
 			"name": "objc2-core-graphics",
+			"version": "0.3.2",
+			"ecosystem": "cargo",
+			"license": "Zlib OR Apache-2.0 OR MIT",
+			"texts": []
+		},
+		{
+			"name": "objc2-core-image",
+			"version": "0.3.2",
+			"ecosystem": "cargo",
+			"license": "Zlib OR Apache-2.0 OR MIT",
+			"texts": []
+		},
+		{
+			"name": "objc2-core-text",
+			"version": "0.3.2",
+			"ecosystem": "cargo",
+			"license": "Zlib OR Apache-2.0 OR MIT",
+			"texts": []
+		},
+		{
+			"name": "objc2-core-video",
 			"version": "0.3.2",
 			"ecosystem": "cargo",
 			"license": "Zlib OR Apache-2.0 OR MIT",

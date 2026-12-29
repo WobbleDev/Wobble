@@ -1,4 +1,5 @@
 import { tick } from 'svelte';
+import { isAppLocked } from '#lib/shared/app/app-lock.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { answerPathLabel } from '#lib/shared/workers/answer-path.ts';
 import type { AttributeDraft } from './attribute-draft.ts';
@@ -479,6 +480,7 @@ export function createAttributePlacement(host: Host) {
 		confirm(target);
 	}
 	function keydown(event: KeyboardEvent) {
+		if (isAppLocked()) return;
 		if (!source && !armed) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();

@@ -1,5 +1,6 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"native_menu_lock": "Lock Wobble",
 	"native_menu_edit": "Edit",
 	"native_menu_window": "Window",
 	"native_menu_quit": "Quit Wobble",

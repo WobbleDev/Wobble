@@ -18,6 +18,7 @@
 	import { selectWorkerPopulation } from '#lib/shared/workers/worker-population.ts';
 	import { assessmentColorFor } from '../../../shared/workers/assessment.ts';
 	import { assessmentLabel } from '#lib/i18n/assessment.ts';
+	import { isAppLocked } from '#lib/shared/app/app-lock.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { NO_VALUE_REGION } from '#lib/shared/workers/region-identity.ts';
 	import { assessmentCounts } from '../map-reading.ts';
@@ -495,7 +496,12 @@
 	const dotSizeKey = $derived(dotSizeKeyGeometry(solverController.scene, camera.framedZoom));
 </script>
 
-<svelte:window onkeydown={handleEscape} />
+<svelte:window
+	onkeydown={(event) => {
+		if (isAppLocked()) return;
+		handleEscape(event);
+	}}
+/>
 
 <div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
 	<p class="sr-only" aria-live="polite">

@@ -42,6 +42,9 @@ impl Actions for Write {
     fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
         self.line::<I, O>(name, "call");
     }
+    fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.line::<I, O>(name, "call");
+    }
     fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
         self.line::<I, O>(name, "call");
     }

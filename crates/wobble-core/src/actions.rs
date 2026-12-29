@@ -32,6 +32,8 @@ fn actions(a: &mut impl Actions) {
     a.boot_read("readLogs", diagnostics::read_logs);
     a.unlock("createData", handle::create_data);
     a.unlock("unlock", handle::unlock);
+    a.app_lock("lock", handle::lock);
+    a.app_lock("unlockApp", handle::unlock_app);
     a.swap("changePassphrase", handle::change_passphrase);
     a.swap("restore", handle::restore);
     a.replace("erase", data::erase);
@@ -120,6 +122,7 @@ pub(crate) type Answer<T> = Result<T, Failure>;
 pub(crate) trait Actions {
     fn boot_read<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
     fn unlock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
+    fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
     fn swap<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>);
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
     fn save<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>);
@@ -267,6 +270,9 @@ impl Actions for Find<'_> {
     fn unlock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
         self.see(name, Effect::Unlocks);
     }
+    fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
+        self.see(name, Effect::Read);
+    }
     fn swap<I: Input, O: Output>(&mut self, name: &'static str, _: BootRun<I, O>) {
         self.see(name, Effect::ReplacesData);
     }
@@ -325,6 +331,23 @@ fn dispatch<'a>(
     dispatch_with_secret(list, db, None, call, ids)
 }
 
+/// The only actions allowed while the open app is locked behind the passphrase cover.
+/// Every other action — including any added later — is refused with `app_locked`.
+pub(crate) fn allowed_while_app_locked(action: &str) -> bool {
+    matches!(
+        action,
+        "bootStatus" | "unlockApp" | "readAutoBackup" | "runAutoBackup"
+    )
+}
+
+/// The refusal returned for any disallowed action while the app is locked.
+pub fn app_locked_reply() -> Reply {
+    Reply::Failed(Failure::new(
+        crate::key::APP_LOCKED_CODE,
+        crate::key::APP_LOCKED_MESSAGE,
+    ))
+}
+
 /// Runs one action on the app, whether or not its database is open.
 pub(crate) fn call_app(
     state: &mut handle::AppState,
@@ -333,6 +356,9 @@ pub(crate) fn call_app(
     call: Call,
     ids: &dyn IdSource,
 ) -> Reply {
+    if state.is_app_locked() && !allowed_while_app_locked(&call.action) {
+        return app_locked_reply();
+    }
     let mut app = AppDispatch {
         state,
         path,
@@ -382,6 +408,12 @@ impl Actions for AppDispatch<'_> {
 
     fn unlock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
         if name == self.call.action {
+            self.reply = Some(self.run(run));
+        }
+    }
+
+    fn app_lock<I: Input, O: Output>(&mut self, name: &'static str, run: BootRun<I, O>) {
+        if name == self.call.action && !matches!(self.state, handle::AppState::Unavailable(_)) {
             self.reply = Some(self.run(run));
         }
     }
@@ -471,6 +503,7 @@ pub(crate) fn answer<O: Output>(answer: Answer<(O, Option<u64>)>) -> Reply {
 impl Actions for Dispatch<'_> {
     fn boot_read<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
     fn unlock<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
+    fn app_lock<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
     fn swap<I: Input, O: Output>(&mut self, _: &'static str, _: BootRun<I, O>) {}
 
     fn read<I: Input, O: Output>(&mut self, name: &'static str, run: Run<I, O>) {

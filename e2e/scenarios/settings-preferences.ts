@@ -5,7 +5,7 @@ import type { Scenario } from './workers-filtered.ts';
 
 /**
  * Settings preferences: opens the Settings view against a disposable worksite with all
- * thirteen preference wells mounted and fonts settled, for verifying appearance, text size,
+ * fourteen preference wells mounted and fonts settled, for verifying appearance, text size,
  * contrast, and localization profiles.
  */
 export const scenario: Scenario = {
@@ -20,7 +20,7 @@ export const scenario: Scenario = {
 	},
 
 	async shows(page, timeout = 60_000) {
-		await expect(page.locator('[data-well]')).toHaveCount(13, { timeout });
+		await expect(page.locator('[data-well]')).toHaveCount(14, { timeout });
 		await expect(page.locator('#about dl dt')).toHaveCount(4, { timeout });
 		await appReady(page);
 		await page.evaluate(() => document.fonts.ready);
