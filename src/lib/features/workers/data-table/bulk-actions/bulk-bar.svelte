@@ -575,7 +575,8 @@
 						{...props}
 						variant="outline"
 						size="sm"
-						class="min-h-tap shrink-0 lg:h-8 lg:min-h-8 @[56rem]:hidden"
+						tapTarget="wideCompact"
+						class="shrink-0 lg:h-8 @[56rem]:hidden"
 						disabled={actionState.pending}
 					>
 						{m.workers_bulk_actions()}
@@ -625,7 +626,8 @@
 							{...props}
 							variant="outline"
 							size="sm"
-							class="min-h-tap lg:h-8 lg:min-h-8"
+							tapTarget="wideCompact"
+							class="lg:h-8"
 							disabled={actionState.pending}
 						>
 							{m.workers_bulk_edit()}
@@ -641,7 +643,8 @@
 				<Button
 					variant="outline"
 					size="sm"
-					class="min-h-tap lg:h-8 lg:min-h-8"
+					tapTarget="wideCompact"
+					class="lg:h-8"
 					disabled={actionState.pending}
 					onclick={() => void openMerge()}
 				>
@@ -652,7 +655,8 @@
 			<Button
 				variant="outline"
 				size="sm"
-				class="min-h-tap border-state-error/40 text-state-error hover:bg-state-error/10 hover:text-state-error lg:h-8 lg:min-h-8"
+				tapTarget="wideCompact"
+				class="border-state-error/40 text-state-error hover:bg-state-error/10 hover:text-state-error lg:h-8"
 				disabled={actionState.pending}
 				onclick={openDelete}
 			>
@@ -663,7 +667,8 @@
 		<Button
 			variant="outline"
 			size="sm"
-			class="min-h-tap shrink-0 lg:h-8 lg:min-h-8"
+			tapTarget="wideCompact"
+			class="shrink-0 lg:h-8"
 			aria-label={m.workers_clear_selection()}
 			disabled={actionState.pending}
 			onclick={() => {

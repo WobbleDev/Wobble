@@ -275,7 +275,8 @@
 					<Button
 						type="button"
 						size="sm"
-						class="min-h-tap tabular-nums md:min-h-8"
+						tapTarget="compact"
+						class="tabular-nums"
 						variant={filter === 'pending' ? 'secondary' : 'outline'}
 						aria-pressed={filter === 'pending'}
 						onclick={() => onFilter('pending')}
@@ -288,7 +289,8 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:ms-auto md:min-h-8"
+				tapTarget="compact"
+				class="md:ms-auto"
 				disabled={problemRowCount === 0}
 				onclick={onDownloadProblems}
 			>

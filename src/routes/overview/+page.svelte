@@ -240,7 +240,8 @@
 	<Button
 		variant="outline"
 		size="sm"
-		class="pointer-events-auto z-10 mt-2 min-h-tap self-end lg:fixed lg:right-6 lg:bottom-6 lg:mt-0 lg:min-h-8"
+		tapTarget="wideCompact"
+		class="pointer-events-auto z-10 mt-2 self-end lg:fixed lg:right-6 lg:bottom-6 lg:mt-0"
 		onclick={() => view.setZoom(1)}
 	>
 		{m.overview_reset_zoom()}

@@ -345,7 +345,8 @@
 				>
 					<Button
 						size="sm"
-						class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
+						tapTarget="wideCompact"
+						class="shrink-0 whitespace-nowrap lg:h-8"
 						data-new-worker-trigger
 						onclick={() => editModel.requestNewWorker()}
 					>

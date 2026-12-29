@@ -121,7 +121,8 @@
 						type="button"
 						variant="ghost"
 						size="sm"
-						class="min-h-tap shrink-0 justify-self-start lg:min-h-8"
+						tapTarget="wideCompact"
+						class="shrink-0 justify-self-start"
 						disabled={saving}
 					>
 						<PlusIcon class="size-4" />

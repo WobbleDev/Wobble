@@ -227,7 +227,8 @@
 						type="button"
 						variant="ghost"
 						size="sm"
-						class="min-h-tap shrink-0 justify-self-start lg:min-h-8"
+						tapTarget="wideCompact"
+						class="shrink-0 justify-self-start"
 						bind:ref={openButton}
 					>
 						<PlusIcon class="size-4" />
@@ -307,7 +308,8 @@
 								type="button"
 								variant="ghost"
 								size="sm"
-								class="ml-auto min-h-tap lg:min-h-8"
+								tapTarget="wideCompact"
+								class="ml-auto"
 								onclick={() => void closeList()}
 							>
 								{m.common_done()}
@@ -323,7 +325,8 @@
 			type="button"
 			variant="ghost"
 			size="sm"
-			class="min-h-tap justify-self-start lg:min-h-8"
+			tapTarget="wideCompact"
+			class="justify-self-start"
 			onclick={() => onShowOnMapping(worker.id)}
 		>
 			{m.workers_relationships_mapping()}

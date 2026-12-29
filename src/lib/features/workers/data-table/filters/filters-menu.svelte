@@ -40,7 +40,8 @@
 				variant="outline"
 				size="sm"
 				aria-label={m.workers_filter_menu_aria({ count: activeCount })}
-				class="min-h-tap gap-1.5 lg:min-h-8"
+				tapTarget="wideCompact"
+				class="gap-1.5"
 			>
 				<FunnelIcon class="size-3" />
 				{m.workers_filters()}

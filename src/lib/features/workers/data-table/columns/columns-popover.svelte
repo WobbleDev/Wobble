@@ -26,7 +26,8 @@
 				{...props}
 				variant="outline"
 				size="sm"
-				class="hidden min-h-tap shrink-0 md:inline-flex lg:min-h-8"
+				tapTarget="wideCompact"
+				class="hidden shrink-0 md:inline-flex"
 			>
 				{m.workers_column_columns()}
 			</Button>

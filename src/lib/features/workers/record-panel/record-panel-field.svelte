@@ -404,7 +404,8 @@
 			<Button
 				type="submit"
 				size="sm"
-				class="min-h-tap focus-visible:border-transparent lg:min-h-8"
+				tapTarget="wideCompact"
+				class="focus-visible:border-transparent"
 				disabled={saving}>{m.common_save()}</Button
 			>
 			<Button
