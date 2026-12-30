@@ -9,7 +9,7 @@
 </script>
 
 <div
-	class="mode pointer-events-auto relative ml-auto grid grid-cols-2 rounded-control bg-inset p-0.5"
+	class="mode pointer-events-auto relative ml-auto grid grid-cols-2 rounded-control bg-panel p-0.5 ring-1 ring-edge"
 	role="group"
 	aria-label={m.nav_overview()}
 	data-focused={focus.focused}
@@ -33,12 +33,12 @@
 	.mode::before {
 		content: '';
 		position: absolute;
-		inset-block: 0.125rem;
-		inset-inline-start: 0.125rem;
-		width: calc(50% - 0.125rem);
-		background: var(--panel);
-		border-radius: calc(var(--radius-control) - 1px);
-		box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 14%, transparent);
+		inset-block: 0;
+		inset-inline-start: 0;
+		width: 50%;
+		background: var(--toolbar);
+		border-radius: var(--radius-control);
+		box-shadow: inset 0 -2px var(--ink);
 		transition: transform var(--motion-base) var(--ease-out);
 	}
 	.mode[data-focused='true']::before {

@@ -6,7 +6,9 @@
    separate further without swapping the palette. Focus moves with them.
    ===================================================================== */
 html[data-contrast='on'] {
+	--edge: #989898;
 	--rule: #b0b0b0;
+	--rule-soft: #bdbdbd;
 	--rule-strong: #5a5a5a;
 	--ink-2: #1f1f1f;
 	--ink-3: #3d3d3d;
@@ -14,8 +16,10 @@ html[data-contrast='on'] {
 }
 
 .dark[data-contrast='on'] {
-	--rule: #4d4d4d;
-	--rule-strong: #a0a0a0;
+	--edge: #808080;
+	--rule: #707070;
+	--rule-soft: #606060;
+	--rule-strong: #b0b0b0;
 	--ink-2: #eeeeee;
 	--ink-3: #cccccc;
 	--focus: #ffffff;

@@ -395,7 +395,7 @@
 			placeholder={inputPlaceholder ?? placeholder}
 			aria-label={label}
 			aria-busy={saving}
-			class={cn('w-full min-w-0', title && 'h-9 text-xl font-semibold tracking-title')}
+			class={cn('w-full min-w-0', title && 'h-9 text-xl font-[650] tracking-headline')}
 		/>
 		{#if errorMessage}
 			<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
@@ -427,7 +427,7 @@
 		class={cn(
 			'prose-value min-w-0',
 			'break-words',
-			title ? 'text-xl font-semibold tracking-title text-pretty' : 'text-sm',
+			title ? 'text-[1.5rem] leading-tight font-[650] tracking-display text-pretty' : 'text-sm',
 			empty && 'font-normal text-ink-3 underline decoration-dotted underline-offset-4'
 		)}
 	>

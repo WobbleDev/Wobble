@@ -26,6 +26,8 @@
 	}
 	html {
 		@apply font-sans;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
 		/* The shell owns its scrollers; the document itself never rubber-bands. */
 		overscroll-behavior: none;
 		/* The caret and the native check are browser surfaces the palette still

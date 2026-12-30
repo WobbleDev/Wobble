@@ -43,19 +43,11 @@ button[data-material='glass']:not(:disabled):is(:hover, [aria-expanded='true']) 
 	}
 }
 
-/* =====================================================================
-   Glass rails
-   ---------------------------------------------------------------------
-   Chrome that floats beside the surface it shares a row with — the Mapping
-   options rail beside the map, the Worker inspector beside the Workers table. Its
-   fill is the glass fallback and the panel behind it is --panel, so the two
-   sit within about 1.03:1 and tone alone cannot separate them. The rail
-   shadow and the --rule hairline ring are what lift it, exactly as they
-   carry the navigation rail. Composed into one box-shadow because in
-   Tailwind 4 a ring utility and a shadow utility both write box-shadow.
-   ===================================================================== */
+/* Inspectors float over dense rows. Give them a wider shadow than the
+   navigation rail while keeping the same hairline around the perimeter. */
 [data-material='glass'][data-rail] {
+	background-color: var(--surface-glass-solid);
 	box-shadow:
-		0 0 0 1px var(--rule),
-		var(--rail-shadow);
+		0 0 0 1px var(--edge),
+		var(--inspector-shadow);
 }

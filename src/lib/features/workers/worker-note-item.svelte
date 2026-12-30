@@ -24,7 +24,7 @@
 	<!-- A Note's own line breaks are the reader's, so they are shown rather than
 	     reflowed, and a long unbroken run still wraps. -->
 	<p class="prose-value text-pretty whitespace-pre-wrap">{note.text}</p>
-	<p class="text-sm text-ink-3">
+	<p class="font-mono text-xs text-ink-3">
 		{m.workers_note_written({
 			timestamp: formatTimestamp(note.timestamp, formats)
 		})}{#if note.editedAt}

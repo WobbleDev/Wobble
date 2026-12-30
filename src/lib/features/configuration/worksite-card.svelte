@@ -29,7 +29,11 @@
 	}: Props = $props();
 </script>
 
-<SectionCard data-testid="worksite-card" spacing="compact">
+<SectionCard
+	data-testid="worksite-card"
+	spacing="compact"
+	class="inset-shadow-[0_2px_0_var(--ink)]"
+>
 	<div class="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6">
 		<div class="grid min-w-0 gap-1">
 			<WorksiteNameEditor bind:name {savedName} bind:editing {saving} {dirty} />

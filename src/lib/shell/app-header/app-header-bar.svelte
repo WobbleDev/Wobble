@@ -81,7 +81,7 @@
 			<Popover.Root>
 				<Popover.Trigger
 					data-mobile-sync-pill
-					class="max-w-full rounded-full border border-rule bg-panel px-2 py-1 text-left text-xs font-medium whitespace-normal text-ink-2"
+					class="max-w-full rounded-control border border-rule bg-panel px-2 py-1 text-left text-xs font-medium whitespace-normal text-ink-2"
 					><span
 						class="inline-block size-2 rounded-full {syncDotClass(syncDotTone(sync.status))}"
 						aria-hidden="true"
@@ -114,9 +114,9 @@
 					<Button
 						{...props}
 						data-shell-icon-button
-						variant="outline"
+						variant="ghost"
 						size="sm"
-						class="inline-grid size-11 shrink-0 place-items-center p-0 whitespace-nowrap lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:h-11"
+						class="inline-grid size-11 shrink-0 place-items-center p-0 text-[0.8125rem] whitespace-nowrap text-ink-3 lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:h-11"
 						aria-label={m.shell_import_contacts()}
 						onclick={() => (importOpen = true)}
 					>

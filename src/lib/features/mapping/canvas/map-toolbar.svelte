@@ -320,7 +320,7 @@
 	);
 
 	const filterPill =
-		'pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-full pr-1 pl-3 text-sm md:min-h-9';
+		'pointer-events-auto inline-flex min-h-tap items-center gap-1 rounded-control pr-1 pl-3 text-sm md:min-h-9';
 
 	const toolbarIcon = 'size-auto h-full min-h-tap w-tap p-0 hover:bg-hover md:min-h-0 md:w-9';
 
@@ -475,7 +475,7 @@
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					class={`size-7 rounded-full p-0 hover:bg-hover ${chipRemoveHitArea}`}
+					class={`size-7 rounded-control p-0 hover:bg-hover ${chipRemoveHitArea}`}
 					aria-label={m.mapping_show_workers_again({ label: chip.label })}
 					onclick={() => view.toggleValue(chip.attributeId, chip.value)}
 				>
@@ -495,7 +495,7 @@
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					class={`size-7 rounded-full p-0 hover:bg-hover ${chipRemoveHitArea}`}
+					class={`size-7 rounded-control p-0 hover:bg-hover ${chipRemoveHitArea}`}
 					aria-label={m.mapping_show_language_speakers_again({ language: chip.name })}
 					onclick={() => view.toggleLanguage(chip.id)}
 				>
@@ -523,7 +523,7 @@
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					class={`size-7 rounded-full p-0 hover:bg-hover ${chipRemoveHitArea}`}
+					class={`size-7 rounded-control p-0 hover:bg-hover ${chipRemoveHitArea}`}
 					aria-label={m.mapping_stop_filtering({ label: chip.label })}
 					onclick={() => removeContextChip(chip)}
 				>
@@ -569,7 +569,7 @@
 	</div>
 
 	<div
-		class="tools pointer-events-auto flex min-w-0 flex-wrap items-center rounded-control border border-rule-strong"
+		class="tools pointer-events-auto flex min-w-0 flex-wrap items-center rounded-control border border-rule-strong [&>button+button]:border-l-edge"
 		data-material="glass"
 	>
 		<SavedViewsMenu views={savedViews} {boundary} glass class="min-h-tap {mapAction} md:min-h-9" />
@@ -806,7 +806,7 @@
 						{...props}
 						variant="ghost"
 						size="sm"
-						class="num h-full w-12 px-1 text-xs"
+						class="num h-full w-12 px-1 font-mono text-xs"
 						aria-label={m.mapping_zoom_level({ percent: zoom.percent })}
 					>
 						{zoom.percent}%

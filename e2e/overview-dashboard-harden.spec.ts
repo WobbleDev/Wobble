@@ -320,6 +320,13 @@ test('never scrolls the page at the floor in any density, and 10/10 fits its car
 	for (const density of ['compact', 'comfortable'] as const) {
 		await holdRootAppearance(page, { density });
 		await appReady(page);
+		// The short grouping control fits next to the heading at the desktop floor.
+		const by = byCard(page);
+		const heading = (await by.getByRole('heading', { name: 'By' }).boundingBox())!;
+		const picker = (await by.locator('[data-slot="select-trigger"]').boundingBox())!;
+		expect(
+			Math.abs(heading.y + heading.height / 2 - (picker.y + picker.height / 2))
+		).toBeLessThanOrEqual(1);
 		await expect(coverage.locator('[data-coverage-marks]')).toHaveAttribute(
 			'aria-label',
 			'Leaders: 10 of 10'
@@ -390,9 +397,6 @@ test.describe('in the expanded pseudo-locale', () => {
 
 for (const colorScheme of ['light', 'dark'] as const) {
 	for (const palette of ['default', 'colorblind'] as const) {
-		// The title names the recording file, so it keeps its wording: printed segment counts on the
-		// default palette's fills (both themes) are white by the organizer's choice and only owe 3:1.
-		const floor = palette === 'default' ? 3 : 4.5;
 		test(`every cell number and printed segment count reaches 4.5:1 in ${colorScheme} with ${palette} palette`, async ({
 			page,
 			request,
@@ -450,30 +454,32 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				).toBeGreaterThanOrEqual(4.5);
 			}
 
-			// Printed Overall support segment counts against their own fills.
-			const segments = await paintedColors(overallCard(page).locator('.seg'));
-			const printed = segments.filter((s) => s.text.length > 0);
+			// Overall counts sit below the colour on the card. Require normal-text
+			// contrast in every palette and verify that the colour clears the type.
+			const counts = overallCard(page).locator('.seg-count');
+			const printed = await paintedColors(counts);
 			expect(printed.length).toBeGreaterThan(0);
-			for (const segment of printed) {
+			for (const count of printed) {
 				expect(
-					contrastRatio(segment.background, segment.color),
-					`segment "${segment.text}" ${segment.background} / ${segment.color} in ${colorScheme}`
-				).toBeGreaterThanOrEqual(floor);
+					contrastRatio(count.background, count.color),
+					'Overall count ' + count.text + ' on ' + count.background
+				).toBeGreaterThanOrEqual(4.5);
 			}
-
-			// The 3:1 floor is only earned by large print: 18.66px bold or 24px regular.
-			const print = await overallCard(page)
-				.locator('.seg')
-				.evaluateAll((elements) =>
-					elements
-						.filter((element) => (element.textContent ?? '').trim().length > 0)
-						.map((element) => {
-							const style = getComputedStyle(element);
-							return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight) };
-						})
-				);
-			for (const { size, weight } of print) {
-				expect(size >= 24 || (size >= 18.66 && weight >= 700), `${size}px at ${weight}`).toBe(true);
+			const bands = await counts.evaluateAll((elements) =>
+				elements.map((count) => {
+					const segment = count.parentElement!;
+					const band = getComputedStyle(segment, '::before');
+					return {
+						color: band.backgroundColor,
+						height: parseFloat(band.height),
+						space: count.getBoundingClientRect().top - segment.getBoundingClientRect().top
+					};
+				})
+			);
+			for (const band of bands) {
+				expect(band.color).not.toBe('rgba(0, 0, 0, 0)');
+				expect(band.height).toBeGreaterThan(0);
+				expect(band.space).toBeGreaterThanOrEqual(band.height);
 			}
 		});
 	}

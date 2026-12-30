@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { panelSurface } from '#lib/shared/ui/panel-styles.ts';
+	import { workspaceSurface } from '#lib/shared/ui/panel-styles.ts';
 	import type { EditNumber } from '#lib/client/call.ts';
 	/**
 	 * The Workers table grid itself: the table, its filter bar, and the record panel (a rail on
@@ -532,7 +532,7 @@
 <!-- Padding leaves room for the panel's ring and shadow; nothing above this clips overflow.
      The record card extends 0.625rem above the table and shares its bottom edge.
      The bottom edge sits where the Mapping canvas's does: flush with the shell's gutter. -->
-<div class="relative flex h-full min-h-0 min-w-0 flex-col px-1 pt-1 pb-0">
+<div class="relative flex h-full min-h-0 min-w-0 flex-col px-1">
 	<div
 		class="relative flex min-h-0 min-w-0 flex-1 gap-4"
 		style="--workers-card-width: 21rem"
@@ -542,7 +542,7 @@
 	>
 		<div
 			bind:clientWidth={frameWidth}
-			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden {panelSurface}"
+			class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden {workspaceSurface}"
 		>
 			<p class="sr-only" aria-live="polite" aria-atomic="true" data-testid="workers-column-notice">
 				{columnOrder.columnMoveNotice}
@@ -585,7 +585,7 @@
 				     header can round independently. Keep the toolbar divider on top. -->
 				<div
 					aria-hidden="true"
-					class="pointer-events-none absolute inset-x-0 -top-px z-30 h-[3px] border-t border-rule bg-panel"
+					class="pointer-events-none absolute inset-x-0 -top-px z-30 h-[3px] border-t border-rule bg-toolbar"
 				></div>
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -741,8 +741,37 @@
 </div>
 
 <style>
+	/* An opaque heading and selection gutter stay legible over scrolled cells.
+	   Paint rules inside the cells to keep pinned and resized columns aligned. */
+	.grid-frame :global(thead th) {
+		/* The pinned Name divider owns box-shadow when the table overflows. */
+		background: linear-gradient(var(--ink), var(--ink)) bottom / 100% 1px no-repeat var(--toolbar);
+	}
+	.grid-frame :global(tbody tr) {
+		border-color: var(--rule-soft);
+	}
+	.grid-frame :global(td[data-pin='select']) {
+		background-color: var(--toolbar);
+	}
 	.grid-frame :global(tr[aria-current='true']:not([aria-selected='true']) > td) {
-		background-color: color-mix(in oklab, var(--action) 7%, var(--panel));
+		background-color: var(--inset);
+	}
+	.grid-frame :global(tr[aria-current='true'] > td) {
+		background-image:
+			linear-gradient(var(--rule-strong), var(--rule-strong)),
+			linear-gradient(var(--rule-strong), var(--rule-strong));
+		background-position: top, bottom;
+		background-size: 100% 1px;
+		background-repeat: no-repeat;
+	}
+	.grid-frame :global(tr[aria-current='true'] > td[data-pin='select']) {
+		background-color: var(--action);
+	}
+	.grid-frame :global(tr[aria-current='true'] > td[data-pin='select'] input:checked) {
+		box-shadow: 0 0 0 1px var(--on-action);
+	}
+	.grid-frame :global(tr[aria-current='true'] > td[data-pin='select']:focus-visible) {
+		outline-color: var(--on-action);
 	}
 	.grid-frame :global(td[data-pin='name'] [data-name-cell]) {
 		transition: color var(--motion-fast) var(--ease-out);
@@ -751,13 +780,13 @@
 		box-shadow: inset 2px 0 var(--action);
 	}
 	.grid-frame :global(tr[aria-current='true'] [data-name-cell]) {
-		font-weight: 600;
+		font-weight: 650;
 	}
 	.grid-frame :global(tr[data-last-opened] > td[data-pin='name']) {
 		background-color: var(--inset);
 	}
 	.grid-frame :global(tr[data-last-opened] [data-name-cell]) {
-		font-weight: 600;
+		font-weight: 650;
 	}
 	.grid-frame :global([data-cell-empty]) {
 		color: var(--ink-3);

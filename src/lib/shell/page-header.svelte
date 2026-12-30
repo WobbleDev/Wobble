@@ -25,10 +25,10 @@
 </script>
 
 <header>
-	<div class="flex items-center gap-2">
+	<div class="flex min-h-9 items-center gap-2">
 		{#key title}
 			<h1
-				class="page-title text-2xl font-semibold tracking-display"
+				class="page-title text-2xl font-[650] tracking-display"
 				class:on-column-beat={page.url.pathname === '/overview'}
 			>
 				{title}

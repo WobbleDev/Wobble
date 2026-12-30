@@ -332,6 +332,7 @@ test('the coverage card carries the way in, flies in as the column head, and the
 				]
 			};
 		});
+	const origin = (await page.locator('[data-dashboard] > section').first().boundingBox())!;
 	const before = await look();
 	expect(before.card[0]!.split('/')[0]).toBe(before.head[0]!.split('/')[0]);
 	expect(before.card[1]).toBe(before.head[1]);
@@ -340,6 +341,14 @@ test('the coverage card carries the way in, flies in as the column head, and the
 	// Check the visible handoff, independent of how the browser animates it.
 	await expect(column(page).locator('li').first()).toHaveCSS('opacity', '1');
 	await expect(column(page)).toHaveCSS('opacity', '1');
+
+	// The column should land flush with the same left and top edges as Overall support.
+	await expect
+		.poll(async () => {
+			const box = (await column(page).boundingBox())!;
+			return Math.max(Math.abs(box.x - origin.x), Math.abs(box.y - origin.y));
+		})
+		.toBeLessThanOrEqual(1);
 
 	// The page names where it is, and the trail's Overview crumb is a way back.
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('My Committee');
@@ -486,7 +495,7 @@ test('the Committee column takes glass, the label floor and a 2px focus outline'
 
 	const columnBox = column(page);
 	await expect(columnBox).toHaveAttribute('data-material', 'glass');
-	await expect(columnBox).toHaveCSS('border-radius', '8px');
+	await expect(columnBox).toHaveCSS('border-radius', '0px');
 
 	await edge(page).focus();
 	await page.keyboard.press('Enter');

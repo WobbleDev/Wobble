@@ -204,7 +204,7 @@
 				<li
 					transition:chip={{ reduced: reducedMotion() }}
 					animate:chipFlip={{ reduced: reducedMotion() }}
-					class={recordChip}
+					class="{recordChip} shadow-[inset_2px_0_var(--rule-strong)]"
 				>
 					<span class={chipText} title={agitation.text}>{agitation.text}</span>
 					<!-- Kept raw: the remove control is joined to the chip's right edge; the ui Button's radius and border break that join. -->

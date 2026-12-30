@@ -32,7 +32,7 @@ describe('toneClass', () => {
 });
 
 describe('cellShade', () => {
-	it('mixes the cool-slate heat into the inset at 12 + 36 * sqrt(ratio) percent', () => {
+	it('mixes the neutral heat into the inset at 12 + 36 * sqrt(ratio) percent', () => {
 		expect(cellShade(0)).toBe('var(--inset)');
 		expect(cellShade(-0.25)).toBe('var(--inset)');
 		expect(cellShade(0.25)).toBe('color-mix(in srgb, var(--heat) 30%, var(--inset))');
@@ -70,8 +70,8 @@ describe('heat ramp', () => {
 	};
 
 	it('declares the approved heat token in each theme', () => {
-		expect(token(':root', '--heat')).toBe('#5d6f86');
-		expect(token('.dark', '--heat')).toBe('#8aa0bb');
+		expect(token(':root', '--heat')).toBe('#808080');
+		expect(token('.dark', '--heat')).toBe('#8c8c8c');
 	});
 
 	for (const theme of ['light', 'dark'] as const) {
@@ -162,7 +162,7 @@ describe('heatRatio', () => {
 
 describe('segmentLabelTone', () => {
 	const assessed: AssessmentOption[] = ['Leader', 'Activist', 'Supporter', 'Disengaged', 'Hostile'];
-	it('prints white on every shipped bar fill: 3:1 on the default palette, 4.5:1 on the colour-blind one', () => {
+	it('keeps the small counts legible at 4.5:1 on every group bar fill', () => {
 		const css = readLayoutCss();
 		const luminance = (hex: string) => {
 			const channels = [1, 3, 5]
@@ -181,19 +181,22 @@ describe('segmentLabelTone', () => {
 			const bars = hexes(`--assess-${key}-bar`);
 			expect(bars, `${assessment} bar fills`).toHaveLength(2);
 			const fills = [
-				['default Light', dots[0], 3],
-				['default Dark', bars[0], 3],
-				['colour-blind', bars[1], 4.5]
+				['default Light', dots[0], 'default'],
+				['default Dark', bars[0], 'default'],
+				['colour-blind', bars[1], 'colorblind']
 			] as const;
-			expect(segmentLabelTone(assessment)).toBe('white');
-			for (const [context, fill, floor] of fills) {
-				const ratio = 1.05 / (luminance(fill) + 0.05);
-				expect(ratio, `${assessment} ${context}`).toBeGreaterThanOrEqual(floor);
+			for (const [context, fill, palette] of fills) {
+				const tone = segmentLabelTone(assessment, palette);
+				expect(tone).toBe(palette === 'default' ? 'black' : 'white');
+				const bg = luminance(fill) + 0.05;
+				const ratio = tone === 'white' ? 1.05 / bg : bg / 0.05;
+				expect(ratio, assessment + ' ' + context).toBeGreaterThanOrEqual(4.5);
 			}
 		}
 	});
 	it('keeps Unassessed on theme ink', () => {
-		expect(segmentLabelTone('Unassessed')).toBe('default');
+		expect(segmentLabelTone('Unassessed', 'default')).toBe('default');
+		expect(segmentLabelTone('Unassessed', 'colorblind')).toBe('default');
 	});
 });
 

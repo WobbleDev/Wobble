@@ -17,7 +17,7 @@ html[data-assessment-palette='colorblind'] {
 	--assess-disengaged: #8a877e;
 	--assess-hostile: #e34948;
 
-	/* The count bars print white counts, so they take a darker step of the same ordering
+	/* The group bars print white counts, so they take a darker step of the same ordering
 	   in both themes: the blue ramp deepens toward Leader, and every fill holds white at 4.5:1. */
 	--assess-leader-bar: #0a2c5e;
 	--assess-activist-bar: #1b4f9c;
