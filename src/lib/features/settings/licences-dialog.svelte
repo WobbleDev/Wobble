@@ -44,7 +44,7 @@
 			{:else if !data}
 				<p class="text-sm text-ink-3" aria-live="polite">{m.settings_reading()}</p>
 			{:else if shown.length === 0}
-				<p class="text-sm text-ink-3">{m.settings_licences_none()}</p>
+				<p role="status" class="text-sm text-ink-3">{m.settings_licences_none()}</p>
 			{:else}
 				<ul class="grid">
 					{#each shown as pkg (`${pkg.ecosystem}:${pkg.name}@${pkg.version}`)}

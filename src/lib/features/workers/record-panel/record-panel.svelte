@@ -427,7 +427,13 @@
 					class="mx-4 mt-3 flex items-center justify-between gap-2 rounded-control border border-rule bg-inset p-2 text-sm"
 				>
 					<span>{m.workers_cohort_outside_filters()}</span>
-					<Button type="button" variant="ghost" size="xs" onclick={cohort.onReturn}>
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						tapTarget="wideCompact"
+						onclick={cohort.onReturn}
+					>
 						{m.workers_cohort_return()}
 					</Button>
 				</p>
@@ -446,6 +452,7 @@
 							type="button"
 							variant="ghost"
 							size="xs"
+							tapTarget="wideCompact"
 							class="-my-0.5 font-medium"
 							onclick={() => void panelDraft.discard()}
 						>
@@ -553,7 +560,13 @@
 				<p data-testid="empty-cohort" role="status" class="max-w-56 text-sm font-medium">
 					{m.workers_cohort_empty()}
 				</p>
-				<Button type="button" variant="outline" size="sm" onclick={cohort.onReturn}>
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					tapTarget="wideCompact"
+					onclick={cohort.onReturn}
+				>
 					{m.workers_cohort_return()}
 				</Button>
 			{:else}

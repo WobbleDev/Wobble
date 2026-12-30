@@ -20,12 +20,12 @@
 {#if seconds !== null}
 	<div
 		data-idle-lock-warning=""
-		class="fixed right-4 bottom-20 z-40 flex items-center gap-3 rounded-surface border border-rule-strong bg-panel px-4 py-3 text-sm text-ink shadow-lg"
+		class="fixed right-4 bottom-20 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-between gap-3 rounded-surface border border-rule-strong bg-panel px-4 py-3 text-sm text-ink shadow-lg"
 	>
-		<p class="font-medium tabular-nums" aria-hidden="true">
+		<p class="font-medium tabular-nums">
 			{m.app_lock_idle_warning({ seconds: String(seconds) })}
 		</p>
-		<Button type="button" variant="outline" size="sm" onclick={onStayUnlocked}>
+		<Button type="button" variant="outline" size="sm" tapTarget="compact" onclick={onStayUnlocked}>
 			{m.app_lock_stay_unlocked()}
 		</Button>
 	</div>

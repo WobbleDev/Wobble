@@ -324,6 +324,7 @@
 		bind:this={pan.surface}
 		data-bullseye-pan-surface
 		class="pointer-events-auto absolute"
+		class:touch-none={focus.focused}
 		style="left: {focus.focused ? 0 : columnRight}px; top: 0; right: 0; bottom: 0"
 	></div>
 
@@ -339,7 +340,8 @@
 		bind:this={pan.layer}
 		bind:clientWidth={layerWidth}
 		data-bullseye-layer
-		class="absolute aspect-square max-w-none will-change-transform"
+		class="absolute aspect-square max-w-none"
+		class:will-change-transform={pan.dragging}
 		style="width: {zoom *
 			placement.size}px; left: {placement.centerX}px; top: {placement.centerY}px; transform: translate(-50%, -50%) translate3d({pan.x}px, {pan.y}px, 0)"
 	>

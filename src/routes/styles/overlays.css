@@ -20,6 +20,15 @@
 [data-overlay-kind='sheet']:has(> [data-slot='sheet-close']) > [data-slot='sheet-header'] {
 	padding-inline-end: calc(var(--overlay-inset) + 2.5rem);
 }
+@media (max-width: 47.99rem), (pointer: coarse) {
+	[data-overlay-kind='dialog']:has(> [data-slot='dialog-close']) > [data-slot='dialog-header'] {
+		padding-inline-end: calc(var(--tap-target) + 0.5rem);
+	}
+	[data-overlay-kind='dialog'].p-0:has(> [data-slot='dialog-close']) > [data-slot='dialog-header'],
+	[data-overlay-kind='sheet']:has(> [data-slot='sheet-close']) > [data-slot='sheet-header'] {
+		padding-inline-end: calc(var(--overlay-inset) + var(--tap-target) + 0.5rem);
+	}
+}
 
 /* Full-height wizards scroll their own bodies. Surfaces with actions split into
    header / scrolling body / pinned opaque footer so the last action stays in
@@ -106,6 +115,22 @@
 :is([data-overlay-kind='dialog'].p-0, [data-overlay-kind='alert-dialog'].p-0)
 	:is([data-slot='dialog-footer'], [data-slot='alert-dialog-footer']) {
 	padding-bottom: max(var(--overlay-inset), env(safe-area-inset-bottom, 0px));
+}
+
+@media (forced-colors: active) {
+	[data-overlay-kind='dialog'],
+	[data-overlay-kind='alert-dialog'] {
+		outline: 1px solid CanvasText;
+		outline-offset: -1px;
+	}
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+	[data-slot='dialog-overlay'],
+	[data-slot='alert-dialog-overlay'],
+	[data-slot='sheet-overlay'] {
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 }
 
 /* On keyboard return the temporary landing mark settles into the normal

@@ -76,8 +76,8 @@
 			bind:value
 			onkeydown={handleKeydown}
 			class={cn(
-				'min-h-8 ps-8 [&::-webkit-search-cancel-button]:hidden',
-				value.length > 0 ? 'pe-8' : 'pe-2.5'
+				'min-h-tap ps-8 md:min-h-8 coarse:min-h-tap [&::-webkit-search-cancel-button]:hidden',
+				value.length > 0 ? 'pe-12 md:pe-8 coarse:pe-12' : 'pe-2.5'
 			)}
 		/>
 		{#if value.length > 0 && !disabled}
@@ -85,7 +85,7 @@
 				type="button"
 				aria-label={clearLabel}
 				onclick={clear}
-				class="absolute end-0.5 grid size-7 place-items-center rounded-item text-ink-3 transition-colors duration-(--motion-immediate) ease-(--ease-out) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus focus-visible:outline-solid"
+				class="absolute end-0.5 grid size-tap place-items-center rounded-item text-ink-3 transition-colors duration-(--motion-immediate) ease-(--ease-out) hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus focus-visible:outline-solid md:size-7 coarse:size-tap"
 			>
 				<XIcon class="size-3.5" />
 			</button>

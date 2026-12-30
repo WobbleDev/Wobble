@@ -1,3 +1,5 @@
+import { SvelteSet } from 'svelte/reactivity';
+
 export type MarkerBounds = {
 	top: number;
 	height: number;
@@ -22,6 +24,32 @@ export type MarkerHost = {
 	readonly activeId: string | null;
 	readonly reducedMotion: boolean;
 };
+
+const rootObservers = new SvelteSet<() => void>();
+let sharedRootObserver: MutationObserver | null = null;
+
+function subscribeRootAppearance(cb: () => void): () => void {
+	if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') {
+		return () => {};
+	}
+	rootObservers.add(cb);
+	if (!sharedRootObserver) {
+		sharedRootObserver = new MutationObserver(() => {
+			for (const fn of rootObservers) fn();
+		});
+		sharedRootObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ['data-density', 'data-text-size']
+		});
+	}
+	return () => {
+		rootObservers.delete(cb);
+		if (rootObservers.size === 0 && sharedRootObserver) {
+			sharedRootObserver.disconnect();
+			sharedRootObserver = null;
+		}
+	};
+}
 
 /**
  * Owns one measured active-destination fill inside a contiguous navigation list.
@@ -88,19 +116,12 @@ export function createNavigationMarker(host: () => MarkerHost) {
 				});
 			}
 
-			let mutation: MutationObserver | null = null;
-			if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
-				mutation = new MutationObserver(() => apply(false));
-				mutation.observe(document.documentElement, {
-					attributes: true,
-					attributeFilter: ['data-density', 'data-text-size']
-				});
-			}
+			const unsubscribe = subscribeRootAppearance(() => apply(false));
 
 			return () => {
 				disposed = true;
 				observer?.disconnect();
-				mutation?.disconnect();
+				unsubscribe();
 				if (listNode === node) listNode = null;
 			};
 		},

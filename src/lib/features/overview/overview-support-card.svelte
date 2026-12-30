@@ -129,11 +129,22 @@
 		if (!target || !row) return;
 		const fit = (node: HTMLElement) => {
 			node.style.fontSize = '';
-			let size = parseFloat(getComputedStyle(node).fontSize);
-			while (node.scrollWidth > node.clientWidth + 1 && size > FIGURE_MIN_PX) {
-				size = Math.max(FIGURE_MIN_PX, size - 0.5);
-				node.style.fontSize = `${size}px`;
+			const start = parseFloat(getComputedStyle(node).fontSize);
+			if (node.scrollWidth <= node.clientWidth + 1 || start <= FIGURE_MIN_PX) return;
+			let low = FIGURE_MIN_PX;
+			let high = start;
+			let best = FIGURE_MIN_PX;
+			while (high - low > 0.5) {
+				const mid = Math.floor(((low + high) / 2) * 2) / 2;
+				node.style.fontSize = `${mid}px`;
+				if (node.scrollWidth <= node.clientWidth + 1) {
+					best = mid;
+					low = mid + 0.5;
+				} else {
+					high = mid - 0.5;
+				}
 			}
+			node.style.fontSize = `${best}px`;
 		};
 		fit(target);
 		const observer = new ResizeObserver(() => fit(target));
@@ -149,10 +160,10 @@
 	>
 		<h2 class="text-xl font-semibold tracking-headline">{m.overview_support_empty()}</h2>
 		<div class="flex flex-wrap items-center justify-center gap-2">
-			<Button class="min-h-tap lg:min-h-9" href={firstWorkerHref()} data-add-first-worker>
+			<Button tapTarget="regular" href={firstWorkerHref()} data-add-first-worker>
 				<UserPlusIcon />{m.workers_add_first_worker()}
 			</Button>
-			<Button variant="outline" class="min-h-tap lg:min-h-9" onclick={() => (importOpen = true)}>
+			<Button variant="outline" tapTarget="regular" onclick={() => (importOpen = true)}>
 				<UploadIcon />{m.shell_import_contacts()}
 			</Button>
 		</div>
@@ -275,8 +286,13 @@
 	   growing Row 1 and squeezing the panels below. */
 	section[data-coverage-card] {
 		--coverage-card-h: 9.5rem;
-		height: var(--coverage-card-h);
+		min-height: var(--coverage-card-h);
 		align-self: start;
+	}
+	@media (width >= 64rem) and (height >= 40rem) {
+		section[data-coverage-card] {
+			height: var(--coverage-card-h);
+		}
 	}
 	/* The percent sign shares the baseline and cap height of the figure. */
 	.pct-sign {

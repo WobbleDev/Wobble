@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { overlayClosePosition } from '#lib/components/ui/overlay-styles.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { Dialog as DialogPrimitive } from 'bits-ui';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -46,7 +47,7 @@
 				{#snippet child({ props })}
 					<Button variant="ghost" class={overlayClosePosition} size="icon-sm" {...props}>
 						<XIcon class="size-4" />
-						<span class="sr-only">Close</span>
+						<span class="sr-only">{m.common_close()}</span>
 					</Button>
 				{/snippet}
 			</DialogPrimitive.Close>

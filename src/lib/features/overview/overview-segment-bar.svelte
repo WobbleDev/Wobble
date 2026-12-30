@@ -144,4 +144,12 @@
 			height: var(--tap-target);
 		}
 	}
+	@media (forced-colors: active) {
+		:global(.overall-bar .seg::before),
+		:global(.neutral-bar .seg) {
+			forced-color-adjust: none;
+			outline: 1px solid CanvasText;
+			outline-offset: -1px;
+		}
+	}
 </style>

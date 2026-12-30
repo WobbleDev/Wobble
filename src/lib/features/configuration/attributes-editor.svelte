@@ -19,8 +19,9 @@
 	import MergeConfirmDialog from './merge-confirm-dialog.svelte';
 	import type { ValueTextCheck } from './configuration-draft.ts';
 
-	/** Where list and detail begins: 42rem, the container width the Attributes card switches at. */
-	const DETAIL_MIN_WIDTH = 672;
+	/** Where list and detail begins: 42rem (46rem on coarse pointers) scaled with root font size. */
+	const DETAIL_MIN_REM = 42;
+	const DETAIL_MIN_REM_COARSE = 46;
 
 	type Props = {
 		/** The Attributes in this column, in configured order. */
@@ -102,7 +103,13 @@
 	);
 	/** The column's width: list and detail needs room for the list and the values side by side. */
 	let columnWidth = $state(0);
-	const listAndDetail = $derived(columnWidth >= DETAIL_MIN_WIDTH);
+	const listAndDetail = $derived.by(() => {
+		if (columnWidth <= 0 || typeof document === 'undefined') return false;
+		const rootFont = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+		const coarse =
+			typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+		return columnWidth >= (coarse ? DETAIL_MIN_REM_COARSE : DETAIL_MIN_REM) * rootFont;
+	});
 	const detail = $derived(listAndDetail && unfoldedCount <= 1);
 	/** A click or key on an Attribute row selects it: the open one folds away. */
 	function selectOrToggle(id: string) {

@@ -54,6 +54,7 @@
 		<Button
 			type="button"
 			variant="outline"
+			tapTarget="regular"
 			disabled={!encrypted}
 			onclick={() => {
 				change.reset();

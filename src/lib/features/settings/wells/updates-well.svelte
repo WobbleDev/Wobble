@@ -55,6 +55,7 @@
 		title={m.settings_update_installed_version({ version: installedVersion })}
 		description={statusText}
 	>
+		<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{statusText}</span>
 		{#if updates?.enabled}
 			<Button
 				type="button"

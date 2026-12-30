@@ -53,6 +53,9 @@ export function createToolbarSearch(host: ToolbarSearchHost) {
 		openResults() {
 			resultsOpen = true;
 		},
+		closeResults() {
+			resultsOpen = false;
+		},
 		searchKey,
 		resultKey,
 		choose

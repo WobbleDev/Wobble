@@ -19,7 +19,7 @@
 	const worksiteName = $derived(page.data.worksite?.name ?? null);
 </script>
 
-<Breadcrumb.Root class="label">
+<Breadcrumb.Root class="label" aria-label={m.nav_breadcrumb_aria()}>
 	<Breadcrumb.List
 		class="min-w-0 flex-nowrap items-center font-mono text-[0.75rem] font-normal tracking-[0.04em] text-ink-3"
 	>
@@ -47,7 +47,7 @@
 					<button
 						type="button"
 						data-breadcrumb-back
-						class="inline-flex min-h-tap items-center rounded-item uppercase transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none md:min-h-0"
+						class="inline-flex min-h-tap items-center rounded-item uppercase transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:min-h-0"
 						onclick={() => focus.blur()}
 					>
 						{currentTitle}

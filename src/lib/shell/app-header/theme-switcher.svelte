@@ -24,9 +24,8 @@
 			data-shell-icon-button
 			variant="ghost"
 			size="icon"
-			class="inline-grid size-9 shrink-0 place-items-center p-0 coarse:size-11"
+			class="inline-grid size-9 shrink-0 place-items-center p-0 coarse:size-tap"
 			aria-label={themeLabel}
-			aria-pressed={settings.isDark}
 			onclick={() => void settings.update({ theme: settings.isDark ? 'light' : 'dark' })}
 		>
 			{#if settings.isDark}

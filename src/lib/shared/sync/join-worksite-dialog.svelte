@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SafetyNumber from './safety-number.svelte';
 	import { getContext, onDestroy, onMount, untrack } from 'svelte';
+	import Check from '@lucide/svelte/icons/check';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -191,8 +192,8 @@
 		onOpenChange?.(next);
 	}}
 >
-	<Dialog.Content class="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-lg">
-		<Dialog.Header class="shrink-0 gap-3 px-6 pe-12 pt-6">
+	<Dialog.Content class="grid max-h-[90dvh] gap-0 overflow-hidden p-0 sm:max-w-lg">
+		<Dialog.Header class="shrink-0 gap-3 px-6 pe-12 pt-6 pb-3">
 			<div class="grid gap-1">
 				<Dialog.Title>{m.sync_join_title()}</Dialog.Title>
 				<Dialog.Description>{m.sync_paste()}</Dialog.Description>
@@ -210,15 +211,32 @@
 						aria-current={active ? 'step' : undefined}
 						data-join-step={step.id}
 					>
+						{#if completed}
+							<Check class="size-3.5 shrink-0" aria-hidden="true" />
+						{/if}
 						<span>{step.label}</span>
+						{#if completed}
+							<span class="sr-only"> — {m.sync_join_step_done()}</span>
+						{/if}
 					</li>
 				{/each}
 			</ol>
 		</Dialog.Header>
+		<p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+			{currentStep === 'open'
+				? progress.activationFailed
+					? m.sync_error()
+					: m.sync_join_step_open()
+				: currentStep === 'done'
+					? m.sync_join_opened()
+					: pending
+						? m.sync_request_sent()
+						: ''}
+		</p>
 		{#key currentStep}
 			<div class="join-stage grid min-h-0 gap-4 overflow-y-auto px-6 py-1">
 				{#if currentStep === 'open'}
-					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
+					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4">
 						<p class="text-sm font-medium">{m.sync_join_step_open()}</p>
 						{#if progress.activationFailed}
 							<p class="text-sm text-state-error" role="alert">{m.sync_error()}</p>
@@ -227,7 +245,7 @@
 						{/if}
 					</div>
 				{:else if currentStep === 'done'}
-					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
+					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4">
 						<p class="text-sm font-medium text-state-success">{m.sync_join_opened()}</p>
 						<p class="text-sm text-ink-3" data-join-delivery-status>{sync.label}</p>
 					</div>
@@ -235,6 +253,12 @@
 					<div class="grid gap-2">
 						<Input
 							aria-label={m.sync_paste()}
+							aria-invalid={Boolean(form.error || preview?.expired) || undefined}
+							aria-describedby={form.error
+								? 'sync-join-error'
+								: preview?.expired
+									? 'sync-join-expired'
+									: undefined}
 							placeholder="wobble-invite://…"
 							autocomplete="off"
 							spellcheck={false}
@@ -280,7 +304,7 @@
 							</p>
 							<p class="text-sm text-ink-2">{form.remaining(preview.expiresAt)}</p>
 							{#if preview.expired}
-								<p class="text-sm font-medium text-state-error" role="alert">
+								<p id="sync-join-expired" class="text-sm font-medium text-state-error" role="alert">
 									{m.sync_preview_expired()}
 								</p>
 							{/if}
@@ -295,7 +319,7 @@
 						<p class="text-sm text-ink-2">{m.sync_unconfigured()}</p>
 					{/if}
 					{#if form.error}
-						<p class="text-sm text-state-error" role="alert">{form.error}</p>
+						<p id="sync-join-error" class="text-sm text-state-error" role="alert">{form.error}</p>
 					{/if}
 				{/if}
 			</div>
@@ -303,14 +327,19 @@
 		<Dialog.Footer class="shrink-0 border-t border-rule px-6 py-4">
 			{#if currentStep === 'open'}
 				{#if progress.activationFailed}
-					<Button disabled={progress.activating} onclick={() => void retryOpening()}>
+					<Button
+						tapTarget="wideCompact"
+						disabled={progress.activating}
+						onclick={() => void retryOpening()}
+					>
 						{m.sync_join_retry_open()}
 					</Button>
 				{:else}
-					<Button disabled>{m.sync_working()}</Button>
+					<Button tapTarget="wideCompact" disabled>{m.sync_working()}</Button>
 				{/if}
 			{:else if currentStep === 'done'}
 				<Button
+					tapTarget="wideCompact"
 					onclick={() => {
 						open = false;
 						onOpenChange?.(false);
@@ -319,11 +348,12 @@
 					{m.sync_join_step_done()}
 				</Button>
 			{:else if pending}
-				<Button disabled={form.busy} onclick={() => void checkApproval()}>
+				<Button tapTarget="wideCompact" disabled={form.busy} onclick={() => void checkApproval()}>
 					{form.busy ? m.sync_working() : m.sync_check()}
 				</Button>
 			{:else}
 				<Button
+					tapTarget="wideCompact"
 					disabled={!canSubmit || dropboxUnconfigured || account === undefined}
 					onclick={() => void primary()}
 				>
@@ -365,7 +395,7 @@
 		animation: join-stage var(--motion-fast) var(--ease-out);
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.join-stage {
+		:global(html:not([data-motion='full'])) .join-stage {
 			animation: none;
 		}
 	}

@@ -60,6 +60,18 @@
 	}
 }
 
+/* Respect Wobble's 3-state data-motion setting (system/reduce/full) in motion-reduce: utilities. */
+@custom-variant motion-reduce {
+	&:where(html[data-motion='reduce'] *) {
+		@slot;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		&:where(html:not([data-motion='full']) *) {
+			@slot;
+		}
+	}
+}
+
 @utility no-scrollbar {
 	-ms-overflow-style: none;
 	scrollbar-width: none;
@@ -75,4 +87,9 @@
 	flex-shrink: 0;
 	width: 0.3125rem;
 	height: 0.8125rem;
+	forced-color-adjust: none;
+
+	@media (forced-colors: active) {
+		outline: 1px solid CanvasText;
+	}
 }

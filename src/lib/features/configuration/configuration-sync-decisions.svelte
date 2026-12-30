@@ -150,10 +150,12 @@
 				<p class="rounded-control border border-rule bg-inset p-3 font-medium tabular-nums">
 					{m.sync_queue({ count: status.queued })}
 				</p>
-				<strong>{m.sync_devices()}</strong>
-				{#each status.peers as peer (peer.deviceId)}<p class="min-w-0 break-words">
-						{peer.deviceName} <code class="break-all">{peer.deviceId}</code>
-					</p>{/each}
+				<h3 class="text-sm font-semibold">{m.sync_devices()}</h3>
+				<ul class="grid gap-1">
+					{#each status.peers as peer (peer.deviceId)}<li class="min-w-0 break-words">
+							{peer.deviceName} <code class="break-all">{peer.deviceId}</code>
+						</li>{/each}
+				</ul>
 				<div class="grid min-w-0 gap-3 md:grid-cols-2">
 					{#each status.conflictBranches as branch, index (branch.branchId)}
 						{@const letter = String.fromCharCode(65 + index)}

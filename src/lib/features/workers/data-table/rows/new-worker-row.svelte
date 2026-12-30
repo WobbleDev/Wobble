@@ -8,13 +8,15 @@
 	import type { DataTableFeatures } from '../features.ts';
 	import { columnStyle, pinClass, workersRowClass } from '../columns/columns.ts';
 
-	let { columns }: { columns: Column<DataTableFeatures, Worker>[] } = $props();
+	let { columns, grid = false }: { columns: Column<DataTableFeatures, Worker>[]; grid?: boolean } =
+		$props();
 </script>
 
 <Table.Row data-testid="new-worker-row" aria-current="true" class={workersRowClass}>
 	{#each columns as column (column.id)}
 		{@const meta = column.columnDef.meta}
 		<Table.Cell
+			role={grid ? 'gridcell' : undefined}
 			data-column-id={column.id}
 			data-workers-mobile-width={meta?.mobileWidth ? '' : undefined}
 			data-pin={meta?.pin}

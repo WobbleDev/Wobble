@@ -2,9 +2,7 @@
 	/**
 	 * The Workers view's one status line, fixed to the bottom right corner of the app shell, so a report never resizes the table. The live
 	 * region is always mounted so a screen reader announces each new message
-	 * politely, without moving focus. Below `lg` the line sits above the bulk bar:
-	 * the table publishes that bar's measured height as `--bulk-bar-height`, so a
-	 * message (and its Undo) never covers the bar's actions.
+	 * politely, without moving focus.
 	 */
 	import SaveStatus from '#lib/shared/ui/save-status.svelte';
 	import { getEditModel } from './edit-model.svelte.ts';
@@ -49,8 +47,7 @@
 <div
 	data-testid="status-line"
 	data-empty={!hasContent}
-	style="--status-line-bottom: calc(1rem + var(--bulk-bar-height, 0px))"
-	class="fixed right-4 z-50 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-x-3 gap-y-1 text-sm data-[empty=false]:min-h-10 data-[empty=false]:rounded-surface data-[empty=false]:bg-panel data-[empty=false]:px-3 data-[empty=false]:py-1.5 data-[empty=false]:shadow-lg data-[empty=false]:ring-1 data-[empty=false]:ring-ink/10 max-lg:bottom-(--status-line-bottom) lg:bottom-4"
+	class="fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-x-3 gap-y-1 text-sm data-[empty=false]:min-h-10 data-[empty=false]:rounded-surface data-[empty=false]:bg-panel data-[empty=false]:px-3 data-[empty=false]:py-1.5 data-[empty=false]:shadow-lg data-[empty=false]:ring-1 data-[empty=false]:ring-ink/10"
 >
 	<span role="status" aria-live="polite" class="min-h-5 leading-5 text-ink-2">
 		{#if editModel.status?.message}<SaveStatus state={saveState}>

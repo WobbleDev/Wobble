@@ -41,7 +41,7 @@
 	}: Props = $props();
 
 	const panelButton =
-		'min-h-tap border-rule-strong bg-panel hover:bg-hover dark:bg-panel dark:hover:bg-hover md:min-h-9';
+		'min-h-tap border-rule-strong bg-panel hover:bg-hover dark:bg-panel dark:hover:bg-hover md:min-h-9 coarse:min-h-tap';
 
 	/**
 	 * An Attribute's answers, identified by their id and listed by their display

@@ -27,10 +27,6 @@ export function isSupportAssessment(assessment: Worker['assessment']): boolean {
 	return assessment === 'Leader' || assessment === 'Activist' || assessment === 'Supporter';
 }
 
-export function assessmentColorKey(assessment: Worker['assessment']): string {
-	return `assessment-${assessment.toLowerCase().replaceAll(' ', '-')}`;
-}
-
 export function assessmentColorFor(assessment: Worker['assessment']): string {
 	return assessmentColors[assessment];
 }

@@ -154,7 +154,7 @@
 	);
 	const displayName = $derived(attribute.name || m.configuration_attribute_untitled());
 	const accessibleName = $derived(`${displayName}, ${attributeType}`);
-	const expandable = $derived(roots.length > 0);
+	const expandable = $derived(!isText);
 	/** Arrow keys on the handle step the Attribute one place. */
 	function reorderKeydown(event: KeyboardEvent) {
 		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
@@ -390,13 +390,16 @@
 		<Input
 			bind:value={nameEdit.draft}
 			class={cn(
-				'min-h-8 min-w-0 flex-1 px-2 py-1 text-sm md:min-h-8',
+				'min-h-8 min-w-0 flex-1 px-2 py-1 text-sm max-md:min-h-tap md:min-h-8 coarse:min-h-tap',
 				heading && 'text-base font-semibold'
 			)}
 			aria-label={m.configuration_attribute_name()}
 			aria-invalid={Boolean(nameEdit.error)}
 			aria-describedby={nameEdit.error ? `${attribute.id}-name-error` : undefined}
-			autofocus
+			{@attach (node) => {
+				node.focus();
+				node.select();
+			}}
 			oninput={nameEdit.input}
 			onkeydown={nameEdit.keydown}
 			onblur={nameEdit.blur}
@@ -459,7 +462,7 @@
 		class={cn(
 			'group/row relative grid min-h-10 items-center coarse:min-h-tap',
 			detail
-				? 'min-h-9 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] gap-1.5 rounded-item px-2.5'
+				? 'min-h-9 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] gap-1.5 rounded-item px-2.5 coarse:grid-cols-[var(--tap-target)_minmax(0,1fr)_auto]'
 				: `${rowColumns} gap-2 px-1`,
 			// List and detail: no dropdown arrow; the whole row selects and a soft fill marks the pick.
 			detail && (expanded ? 'bg-inset font-semibold' : 'hover:bg-hover'),
@@ -479,7 +482,7 @@
 				class="absolute inset-0 z-[1] rounded-item focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
 				aria-label={m.configuration_attribute_toggle({ name: displayName })}
 				aria-expanded={expanded}
-				aria-controls={`${attribute.id}-answers`}
+				aria-controls={expanded ? `${attribute.id}-answers` : undefined}
 				disabled={saving}
 				onclick={() => onToggleExpanded(attribute.id)}
 			></button>
@@ -526,7 +529,7 @@
 					class={outlineDisclosure}
 					aria-label={m.configuration_attribute_toggle({ name: displayName })}
 					aria-expanded={expanded}
-					aria-controls={`${attribute.id}-answers`}
+					aria-controls={expanded ? `${attribute.id}-answers` : undefined}
 					disabled={saving}
 					onpointerdown={(event) => event.stopPropagation()}
 					onclick={() => onToggleExpanded(attribute.id)}

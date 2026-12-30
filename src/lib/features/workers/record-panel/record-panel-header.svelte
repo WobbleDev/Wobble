@@ -81,6 +81,8 @@
 							type="button"
 							variant="ghost"
 							size="icon-xs"
+							tapTarget="wideCompact"
+							class="min-w-tap lg:min-w-6 coarse:min-w-tap"
 							aria-label={m.workers_cohort_previous()}
 							disabled={!cohort.hasPrevious}
 							onclick={cohort.onPrevious}
@@ -96,6 +98,8 @@
 							type="button"
 							variant="ghost"
 							size="icon-xs"
+							tapTarget="wideCompact"
+							class="min-w-tap lg:min-w-6 coarse:min-w-tap"
 							aria-label={m.workers_cohort_next()}
 							disabled={!cohort.hasNext}
 							onclick={cohort.onNext}

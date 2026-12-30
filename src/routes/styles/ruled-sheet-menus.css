@@ -94,7 +94,7 @@
 	[data-slot='dropdown-menu-radio-item'],
 	[data-slot='dropdown-menu-sub-trigger'],
 	[data-slot='select-item'] {
-		min-height: 2.75rem;
+		min-height: var(--tap-target);
 	}
 }
 [data-slot='dropdown-menu-checkbox-item-indicator'] {
@@ -138,8 +138,8 @@
 	border-bottom: 1px solid var(--rule);
 	color: var(--ink-3);
 	font-family: var(--font-mono);
-	font-size: 0.6875rem;
-	letter-spacing: 0.1em;
+	font-size: var(--text-xs);
+	letter-spacing: var(--tracking-key);
 	text-transform: uppercase;
 }
 
@@ -158,6 +158,12 @@
 	box-shadow:
 		var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
 		var(--tw-ring-shadow), var(--tw-shadow);
+}
+@media (forced-colors: active) {
+	.shadow-surface {
+		outline: 1px solid CanvasText;
+		outline-offset: -1px;
+	}
 }
 
 /* The mono uppercase label: column headers, field keys and section eyebrows. */

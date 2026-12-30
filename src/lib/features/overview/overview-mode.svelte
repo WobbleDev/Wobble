@@ -53,4 +53,13 @@
 		font-weight: 600;
 		background: transparent;
 	}
+	@media (forced-colors: active) {
+		.mode {
+			border: 1px solid CanvasText;
+		}
+		.mode :global(button[aria-pressed='true']) {
+			background: Highlight;
+			color: HighlightText;
+		}
+	}
 </style>

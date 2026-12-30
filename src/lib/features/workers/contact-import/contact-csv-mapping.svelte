@@ -63,6 +63,7 @@
 	<div class={mappingColumns}>
 		<CsvColumnSelect
 			label={m.workers_import_name_required()}
+			required
 			{headers}
 			placeholder={m.workers_import_select_column()}
 			samples={samples('name')}

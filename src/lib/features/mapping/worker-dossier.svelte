@@ -216,7 +216,6 @@
 		.dossier {
 			max-height: calc(100% - var(--dock-top) - 0.5rem);
 			max-width: calc(100% - 1.5rem);
-			padding: 0.5rem;
 			gap: 0.5rem;
 		}
 	}

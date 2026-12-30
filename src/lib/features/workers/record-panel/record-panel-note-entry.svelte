@@ -178,7 +178,8 @@
 			rows={3}
 			class="max-h-60"
 			disabled={saving}
-			aria-describedby={hintId}
+			aria-invalid={errorMessage ? true : undefined}
+			aria-describedby={errorMessage ? `${hintId} ${textId}-error` : hintId}
 			onkeydown={(event) => {
 				if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
 					event.preventDefault();
@@ -194,7 +195,7 @@
 		/>
 		<p id={hintId} class="text-xs text-ink-3">{hint}</p>
 		{#if errorMessage}
-			<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
+			<p id={`${textId}-error`} role="alert" class="text-sm text-state-error">{errorMessage}</p>
 		{/if}
 		<div class="flex gap-2">
 			<Button
@@ -220,9 +221,9 @@
 			<Button
 				type="button"
 				size="sm"
-				variant="ghost"
+				variant="destructive"
 				tapTarget="wideCompact"
-				class="ml-auto text-state-error hover:bg-state-error/10"
+				class="ml-auto"
 				disabled={saving}
 				onclick={() => void remove()}
 			>
@@ -231,31 +232,36 @@
 		</div>
 	</div>
 {:else}
-	<div class="flex items-start gap-1">
-		<!-- Kept raw: this button wraps the whole note body, which the ui Button cannot hold without changing its layout. -->
-		<button
-			bind:this={trigger}
-			type="button"
-			class="-mx-2 min-w-0 flex-1 rounded-control px-2 py-1 text-left hover:bg-hover"
-			aria-label={m.workers_note_edit_aria({
-				timestamp: formatTimestamp(note.timestamp, formats)
-			})}
-			onclick={() => void open()}
-		>
-			<WorkerNoteItem {note} />
-		</button>
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon"
-			class="min-h-tap min-w-tap shrink-0 text-ink-3 hover:text-state-error"
-			aria-label={m.workers_note_delete_aria({
-				timestamp: formatTimestamp(note.timestamp, formats)
-			})}
-			disabled={saving}
-			onclick={() => void remove()}
-		>
-			<Trash2Icon class="size-4" />
-		</Button>
+	<div class="grid gap-1">
+		<div class="flex items-start gap-1">
+			<!-- Kept raw: this button wraps the whole note body, which the ui Button cannot hold without changing its layout. -->
+			<button
+				bind:this={trigger}
+				type="button"
+				class="-mx-2 min-w-0 flex-1 rounded-control px-2 py-1 text-left hover:bg-hover"
+				aria-label={m.workers_note_edit_aria({
+					timestamp: formatTimestamp(note.timestamp, formats)
+				})}
+				onclick={() => void open()}
+			>
+				<WorkerNoteItem {note} />
+			</button>
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon"
+				class="min-h-tap min-w-tap shrink-0 text-ink-3 hover:text-state-error"
+				aria-label={m.workers_note_delete_aria({
+					timestamp: formatTimestamp(note.timestamp, formats)
+				})}
+				disabled={saving}
+				onclick={() => void remove()}
+			>
+				<Trash2Icon class="size-4" />
+			</Button>
+		</div>
+		{#if errorMessage}
+			<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
+		{/if}
 	</div>
 {/if}

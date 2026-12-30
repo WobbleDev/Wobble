@@ -194,6 +194,13 @@ describe('the action role', () => {
 			expect(ratio, `${theme} rule-strong on panel`).toBeGreaterThanOrEqual(3);
 		}
 	});
+
+	it('overrides --state-success and --state-warning in dark mode', () => {
+		for (const role of ['state-success', 'state-warning']) {
+			const [light, darkValue] = pairOf(role);
+			expect(light, `:root ${role} differs from .dark ${role}`).not.toBe(darkValue);
+		}
+	});
 });
 
 describe('the material roles', () => {
@@ -480,6 +487,12 @@ describe('the color-blind Assessment palette', () => {
 		expect(css.indexOf('@theme inline')).toBeLessThan(
 			css.indexOf("html[data-assessment-palette='colorblind']")
 		);
+	});
+
+	it('holds color-blind light Supporter at 3:1 on light panel and inset surfaces', () => {
+		const supporter = declaredIn(paletteLight, 'assess-supporter') ?? '';
+		expect(contrastRatio(supporter, '#ffffff'), 'supporter on panel').toBeGreaterThanOrEqual(3);
+		expect(contrastRatio(supporter, '#efefef'), 'supporter on inset').toBeGreaterThanOrEqual(3);
 	});
 });
 

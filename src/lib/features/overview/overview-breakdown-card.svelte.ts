@@ -89,6 +89,8 @@ export function createOverviewBreakdownCard(host: OverviewBreakdownCardHost) {
 			return id !== undefined && previousTops.has(id);
 		});
 		const nextTops = new SvelteMap<string, number>();
+		const targets: Array<{ id: string; content: HTMLElement; paintedOffset: number }> = [];
+		const toCancel: Animation[] = [];
 		for (const row of rows) {
 			const id = row.dataset.groupIdentity;
 			if (!id) continue;
@@ -100,11 +102,25 @@ export function createOverviewBreakdownCard(host: OverviewBreakdownCardHost) {
 				if (style.transform && style.transform !== 'none') {
 					paintedOffset = new DOMMatrixReadOnly(style.transform).m42;
 				}
-				running.cancel();
+				toCancel.push(running);
 				activeAnimations.delete(content);
 			}
+			targets.push({ id, content, paintedOffset });
+		}
+		for (const running of toCancel) running.cancel();
+
+		const pending: Array<{
+			id: string;
+			content: HTMLElement;
+			finalTop: number;
+		}> = [];
+		for (const { id, content, paintedOffset } of targets) {
 			const finalTop = content.getBoundingClientRect().top - paintedOffset;
 			nextTops.set(id, finalTop);
+			pending.push({ id, content, finalTop });
+		}
+
+		for (const { id, content, finalTop } of pending) {
 			if (typeof content.animate !== 'function') continue;
 
 			const prevTop = surviving ? previousTops.get(id) : undefined;

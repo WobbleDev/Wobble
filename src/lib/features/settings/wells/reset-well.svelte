@@ -90,7 +90,7 @@
 				</Button>
 			</SettingsRow>
 		</div>
-		<div class="border-t border-rule pt-4">
+		<div>
 			<SettingsRow
 				id="rst-erase"
 				title={m.settings_erase_title()}
@@ -146,6 +146,10 @@
 <AlertDialog.Root
 	bind:open={eraseOpen}
 	onOpenChange={(open) => {
+		if (!open && erasing) {
+			eraseOpen = true;
+			return;
+		}
 		if (!open) {
 			eraseConfirmation = '';
 			eraseError = null;
@@ -157,6 +161,9 @@
 		onOpenAutoFocus={(event) => {
 			event.preventDefault();
 			eraseCancel?.focus();
+		}}
+		onEscapeKeydown={(event) => {
+			if (erasing) event.preventDefault();
 		}}
 	>
 		<AlertDialog.Header>

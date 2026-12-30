@@ -278,6 +278,7 @@
 		border: 1px solid var(--edge);
 		border-radius: var(--radius-surface);
 		background: color-mix(in oklab, var(--panel) 84%, transparent);
+		-webkit-backdrop-filter: blur(8px);
 		backdrop-filter: blur(8px);
 		padding: 1rem 1.125rem;
 	}
@@ -331,6 +332,7 @@
 	@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
 		.dashboard :global(.panel) {
 			background: var(--panel);
+			-webkit-backdrop-filter: none;
 			backdrop-filter: none;
 		}
 	}

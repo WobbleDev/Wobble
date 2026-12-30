@@ -24,6 +24,7 @@
 	<TooltipPrimitive.Content
 		bind:ref
 		data-slot="tooltip-content"
+		data-overlay-kind="tooltip"
 		{sideOffset}
 		{side}
 		class={cn(
@@ -37,7 +38,7 @@
 			{#snippet child({ props })}
 				<div
 					class={cn(
-						'z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-sm border border-rule bg-panel fill-panel data-[side=bottom]:-translate-x-1/2 data-[side=bottom]:-translate-y-[calc(-50%_+_1px)] data-[side=left]:translate-x-[-1.5px] data-[side=left]:-translate-y-[calc(50%_-_3px)] data-[side=right]:translate-x-[1.5px] data-[side=right]:translate-x-[calc(50%_+_2px)] data-[side=right]:translate-y-1/2 data-[side=top]:translate-x-1/2 data-[side=top]:translate-y-[calc(-50%_+_2px)]',
+						'z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-sm border border-rule bg-panel fill-panel data-[side=bottom]:-translate-x-1/2 data-[side=bottom]:-translate-y-[calc(-50%_+_1px)] data-[side=left]:translate-x-[-1.5px] data-[side=left]:-translate-y-[calc(50%_-_3px)] data-[side=right]:translate-x-[calc(50%_+_2px)] data-[side=right]:translate-y-1/2 data-[side=top]:translate-x-1/2 data-[side=top]:translate-y-[calc(-50%_+_2px)]',
 						arrowClasses
 					)}
 					{...props}

@@ -612,7 +612,9 @@
 					<Table.Root
 						role={mobileViewport.current ? undefined : 'grid'}
 						aria-label={m.workers_table_label()}
-						aria-rowcount={mobileViewport.current ? undefined : rows.length + 1}
+						aria-rowcount={mobileViewport.current
+							? undefined
+							: rows.length + 1 + (newWorker.open ? 1 : 0)}
 						aria-colcount={mobileViewport.current ? undefined : tableColspan}
 						class="w-auto table-fixed p-0"
 						style={resize.sizes
@@ -626,7 +628,10 @@
 						<HeaderRow {table} {columnOrder} {resize} isMobile={mobileViewport.current} />
 						<Table.Body>
 							{#if newWorker.open}
-								<NewWorkerRow columns={table.getVisibleLeafColumns()} />
+								<NewWorkerRow
+									columns={table.getVisibleLeafColumns()}
+									grid={!mobileViewport.current}
+								/>
 							{/if}
 							{#if rows.length === 0 && !newWorker.open && !mobileViewport.current}
 								<Table.Row>
@@ -648,7 +653,7 @@
 											bind:rowRef={virtualization.rowElements[virtualItem.index]}
 											row={item.row}
 											virtualIndex={virtualItem.index}
-											rowIndex={rows.indexOf(item.row) + 2}
+											rowIndex={virtualItem.index + 2}
 											onSelect={onOpenRow}
 											onClose={panel.closeRecordPanel}
 											onMove={keyboard.move}
@@ -753,7 +758,7 @@
 	.grid-frame :global(td[data-pin='select']) {
 		background-color: var(--toolbar);
 	}
-	.grid-frame :global(tr[aria-current='true']:not([aria-selected='true']) > td) {
+	.grid-frame :global(tr[aria-current='true']:not([data-state='selected']) > td) {
 		background-color: var(--inset);
 	}
 	.grid-frame :global(tr[aria-current='true'] > td) {
@@ -766,6 +771,7 @@
 	}
 	.grid-frame :global(tr[aria-current='true'] > td[data-pin='select']) {
 		background-color: var(--action);
+		--focus: var(--on-action);
 	}
 	.grid-frame :global(tr[aria-current='true'] > td[data-pin='select'] input:checked) {
 		box-shadow: 0 0 0 1px var(--on-action);
@@ -776,7 +782,7 @@
 	.grid-frame :global(td[data-pin='name'] [data-name-cell]) {
 		transition: color var(--motion-fast) var(--ease-out);
 	}
-	.grid-frame :global(tr[aria-selected='true'] > td:first-child) {
+	.grid-frame :global(tr[data-state='selected'] > td:first-child) {
 		box-shadow: inset 2px 0 var(--action);
 	}
 	.grid-frame :global(tr[aria-current='true'] [data-name-cell]) {

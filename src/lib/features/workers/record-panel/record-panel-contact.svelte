@@ -16,6 +16,7 @@
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import PhoneIcon from '@lucide/svelte/icons/phone';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import { cn } from '#lib/utils.ts';
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import { getWorkerEdits } from '../worker-edits.ts';
 
@@ -84,7 +85,11 @@
 									type="button"
 									variant="ghost"
 									size="icon-xs"
-									class={emailCopy.copied ? 'text-ink' : copyReveal}
+									tapTarget="wideCompact"
+									class={cn(
+										'min-w-tap lg:min-w-6 coarse:min-w-tap',
+										emailCopy.copied ? 'text-ink' : copyReveal
+									)}
 									aria-label={m.workers_copy_email()}
 									onclick={() => void copy(emailCopy, m.workers_field_email(), worker.email)}
 								>
@@ -121,7 +126,11 @@
 									type="button"
 									variant="ghost"
 									size="icon-xs"
-									class={phoneCopy.copied ? 'text-ink' : copyReveal}
+									tapTarget="wideCompact"
+									class={cn(
+										'min-w-tap lg:min-w-6 coarse:min-w-tap',
+										phoneCopy.copied ? 'text-ink' : copyReveal
+									)}
 									aria-label={m.workers_copy_phone()}
 									onclick={() => void copy(phoneCopy, m.workers_field_phone(), worker.phone)}
 								>

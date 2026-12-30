@@ -191,7 +191,12 @@
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={pending}>{m.common_cancel()}</AlertDialog.Cancel>
-			<Button variant="solidDestructive" disabled={pending || !armed} onclick={confirmDelete}>
+			<Button
+				variant="solidDestructive"
+				tapTarget="control"
+				disabled={pending || !armed}
+				onclick={confirmDelete}
+			>
 				{pending ? m.configuration_deleting() : deleteButtonLabel}
 			</Button>
 		</AlertDialog.Footer>

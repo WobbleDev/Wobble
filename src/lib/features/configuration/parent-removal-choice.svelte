@@ -122,6 +122,7 @@
 		<Button
 			type="button"
 			variant="outline"
+			tapTarget="control"
 			disabled={!childRelocationDestination}
 			onclick={relocateChildrenAndRemoveParent}
 		>
@@ -130,6 +131,7 @@
 		<Button
 			type="button"
 			variant="destructive"
+			tapTarget="control"
 			onclick={() => {
 				onRemoveOption(parent.id, true);
 				onClose();
@@ -137,7 +139,7 @@
 		>
 			{m.configuration_parent_remove_branch()}
 		</Button>
-		<Button type="button" variant="ghost" onclick={onClose}>
+		<Button type="button" variant="ghost" tapTarget="control" onclick={onClose}>
 			{m.common_cancel()}
 		</Button>
 	</div>

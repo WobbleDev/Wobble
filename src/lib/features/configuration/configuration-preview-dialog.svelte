@@ -222,7 +222,7 @@
 					<h3 class="section-title">{m.configuration_preview_resolve_heading()}</h3>
 					{#each resolutionGroups as group (group.key)}
 						<section class="grid gap-2" aria-label={group.title}>
-							<h3 class="text-sm font-medium">{group.title}</h3>
+							<h4 class="text-sm font-medium">{group.title}</h4>
 							<p class="text-sm text-ink-2">{group.detail}</p>
 							{#if canApplyToAll(group)}
 								{#key appliedCount[group.key] ?? 0}

@@ -36,7 +36,7 @@
      the bullseye chart backdrop's pass-through takes away; the page's own controls do the
      same where they sit. Without this the button is unhittable on /overview. -->
 <section
-	class="pointer-events-auto m-auto flex max-w-md flex-col items-center justify-center gap-4 rounded-surface bg-panel p-8 text-center shadow-surface"
+	class="pointer-events-auto m-auto flex w-full max-w-md flex-col items-center justify-center gap-4 rounded-surface bg-panel p-6 text-center shadow-surface sm:p-8"
 >
 	<h2 class="text-2xl font-semibold tracking-headline">
 		{m.onboarding_create_title()}
@@ -45,7 +45,7 @@
 		{m.empty_create_worksite_body()}
 	</p>
 	<Button
-		class="mt-1 min-h-tap min-w-44"
+		class="mt-1 min-h-tap w-full whitespace-normal sm:w-auto sm:min-w-44"
 		onclick={() =>
 			void (firstWorksite.created ? firstWorksite.continueSetup() : firstWorksite.create())}
 		disabled={firstWorksite.creating || firstWorksite.navigating}

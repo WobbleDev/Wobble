@@ -9,7 +9,11 @@
 	<p role="alert" class="text-sm text-state-error">{error.message}</p>
 	{#if error.detail}
 		<details class="text-sm text-ink-3">
-			<summary class="w-fit cursor-pointer">{m.settings_show_details()}</summary>
+			<summary
+				class="flex min-h-tap w-fit cursor-pointer items-center py-2 md:min-h-0 coarse:min-h-tap"
+			>
+				{m.settings_show_details()}
+			</summary>
 			<p class="mt-1 font-mono text-xs break-words">{error.detail}</p>
 		</details>
 	{/if}

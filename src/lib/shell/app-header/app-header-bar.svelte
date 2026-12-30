@@ -60,7 +60,7 @@
 					data-shell-icon-button
 					variant="ghost"
 					size="icon"
-					class="inline-grid size-9 shrink-0 place-items-center p-0 lg:hidden coarse:size-11"
+					class="inline-grid size-tap shrink-0 place-items-center p-0 lg:hidden coarse:size-tap"
 					aria-label={m.shell_open_navigation()}
 					aria-expanded={rail.openMobile}
 					onclick={() => rail.toggle()}
@@ -81,7 +81,7 @@
 			<Popover.Root>
 				<Popover.Trigger
 					data-mobile-sync-pill
-					class="max-w-full rounded-control border border-rule bg-panel px-2 py-1 text-left text-xs font-medium whitespace-normal text-ink-2"
+					class="min-h-tap max-w-full rounded-control border border-rule-strong bg-panel px-2 py-1 text-left text-xs font-medium whitespace-normal text-ink-2 hover:bg-hover aria-expanded:bg-hover lg:min-h-8 coarse:min-h-tap"
 				>
 					<span
 						class="inline-block size-2 rounded-full {syncDotClass(syncDotTone(sync.status))}"
@@ -97,7 +97,12 @@
 							{m.sync_upload_time({ time: sync.time(sync.status.uploadedAt) })}
 						</p>{/if}
 					{#if sync.notice}<p>{sync.notice}</p>{/if}
-					<a class="underline" href={resolve('/configuration#sync')}>{m.sync_title()}</a>
+					<a
+						class="inline-flex min-h-tap items-center underline lg:min-h-0 coarse:min-h-tap"
+						href={resolve('/configuration#sync')}
+					>
+						{m.sync_title()}
+					</a>
 				</Popover.Content>
 			</Popover.Root>
 		</div>
@@ -117,7 +122,7 @@
 						data-shell-icon-button
 						variant="ghost"
 						size="sm"
-						class="inline-grid size-11 shrink-0 place-items-center p-0 text-[0.8125rem] whitespace-nowrap text-ink-3 lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:h-11"
+						class="inline-grid size-tap shrink-0 place-items-center p-0 text-[0.8125rem] whitespace-nowrap text-ink-3 lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:min-h-tap"
 						aria-label={m.shell_import_contacts()}
 						onclick={() => (importOpen = true)}
 					>

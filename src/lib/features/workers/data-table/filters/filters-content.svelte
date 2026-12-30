@@ -74,7 +74,9 @@
 				<span class="text-xs font-normal text-ink-3">{option.description}</span>
 			{/if}
 		</span>
-		{#if checked}<CheckIcon class="size-4" />{/if}
+		<span class="flex size-4 shrink-0 items-center justify-center">
+			{#if checked}<CheckIcon class="size-4" />{/if}
+		</span>
 	</button>
 {/snippet}
 

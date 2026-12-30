@@ -184,7 +184,7 @@
 						{@render agitationHeaders(true)}
 						<tbody>
 							{#each matrix.columns as column, i (column.id)}
-								<tr class="h-8">
+								<tr class="h-8 max-md:h-tap coarse:h-tap">
 									<th
 										class="min-w-0 py-1.5 pr-3 text-left font-normal [overflow-wrap:anywhere] whitespace-normal"
 										title={column.text}

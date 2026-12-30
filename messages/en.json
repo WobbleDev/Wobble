@@ -11,6 +11,8 @@
 	"nav_configuration": "Configuration",
 	"nav_worksite": "Worksite",
 	"nav_worksites": "Worksites",
+	"nav_mobile_description": "Navigation menu",
+	"nav_breadcrumb_aria": "Breadcrumb",
 	"nav_new_worksite": "New Worksite",
 	"nav_select_worksite": "Select a worksite",
 	"nav_active_worksite": "Active Worksite: {name}",

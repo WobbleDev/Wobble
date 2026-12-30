@@ -73,7 +73,9 @@
      the marks rather than depending on a visible legend. -->
 <div class={cn('flex min-h-0 flex-col items-center gap-3', className)}>
 	<figure
-		class="relative m-0 flex min-h-0 w-full flex-1 items-center justify-center"
+		class="relative m-0 flex min-h-0 w-full flex-1 items-center justify-center {zoom > 1
+			? 'overflow-auto'
+			: 'overflow-hidden'}"
 		aria-labelledby={`${id}-chart-title`}
 		style={`--fitted-zoom: ${zoom}`}
 		bind:this={tooltip.reference}

@@ -68,8 +68,8 @@
 <div class="border-t border-rule pt-4">
 	<Button
 		type="button"
-		variant="outline"
-		class="text-state-error"
+		variant="destructive"
+		tapTarget="wideCompact"
 		onclick={() => {
 			deletion.clearError();
 			alertOpen = true;

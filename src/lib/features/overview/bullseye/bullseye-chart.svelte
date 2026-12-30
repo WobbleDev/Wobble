@@ -305,9 +305,13 @@
 	   dash lengths are screen pixels: measure each path's length on screen. */
 	$effect(() => {
 		if (entranceAnimationState !== 'running' || !svgElement) return;
+		const scale = svgElement.getScreenCTM()?.a ?? 1;
+		const measurements: Array<[SVGPathElement, string]> = [];
 		for (const path of svgElement.querySelectorAll<SVGPathElement>('path.tie')) {
-			const scale = path.getScreenCTM()?.a ?? 1;
-			path.style.setProperty('--tie-length', `${path.getTotalLength() * scale + 2}px`);
+			measurements.push([path, `${path.getTotalLength() * scale + 2}px`]);
+		}
+		for (const [path, length] of measurements) {
+			path.style.setProperty('--tie-length', length);
 		}
 	});
 
