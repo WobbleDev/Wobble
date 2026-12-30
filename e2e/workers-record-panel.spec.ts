@@ -392,11 +392,22 @@ test('full-motion opening travel matches rendered card width at 100%, 125% and 1
 	expect(Math.abs(sheetBox!.width - 352)).toBeLessThanOrEqual(1);
 });
 
-test('clicking the selected row again keeps the card open', async ({ page, request }) => {
+test('clicking the open row again keeps the card, and clicking its name closes it', async ({
+	page,
+	request
+}) => {
 	await openWorkersTable(page, request, { seed: seedInspectorWorkers });
 	await selectWorker(page, 'Ada Lovelace');
-	await selectWorker(page, 'Ada Lovelace');
 	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();
+
+	// The corner of the cell is row space outside the name.
+	await nameCell(page, 'Ada Lovelace').click({ position: { x: 2, y: 2 } });
+	// The row's state, because a card that is still leaving also counts as visible.
+	await expect(workerRow(page, 'Ada Lovelace')).toHaveAttribute('aria-current', 'true');
+	await expect(inspector(page, 'Ada Lovelace')).toBeVisible();
+
+	await selectWorker(page, 'Ada Lovelace');
+	await expect(panel(page)).toHaveCount(0);
 });
 
 test('the selected row, and only it, is aria-selected', async ({ page, request }) => {
