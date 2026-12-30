@@ -7,8 +7,8 @@
  *
  * The lanes need room, and the room comes out of the bands: `bullseyeLayout`
  * measures how many lanes each zone needs, asks `bandLayout` for the shortfall on
- * the outer band's inner edge, and lays the dots out again, up to a cap. A tie
- * that still finds no lane is left to appear only while one of its ends is active.
+ * the outer band's inner edge, and lays the dots out again, up to a cap.
+ * Remaining ties use the gaps between individual packing rows.
  */
 import { assessedOptions, type AssessmentOption, type Worker } from '#lib/domain-vocabulary.ts';
 import { bandLayout, hostileTrackRadius } from './bullseye-bands.ts';
@@ -17,6 +17,7 @@ import {
 	CHART_CENTER,
 	DOT_FOOTPRINT,
 	TIE_MIN_GAP,
+	TIE_GAP_RADIUS,
 	type BandLayout,
 	type PlacedDot,
 	type PlotGroup,
@@ -26,8 +27,6 @@ import {
 import { reachTree, tiePath } from './bullseye-ties.ts';
 
 export interface RoutedTie extends RelationshipTie {
-	/** Drawn only while one of its ends is hovered or focused. */
-	revealOnly: boolean;
 	/** Points (user units) where this tie's lane run passes under another tie's leg; the chart breaks the stroke there. */
 	gaps: { x: number; y: number }[];
 }
@@ -96,10 +95,7 @@ interface Candidate {
 interface Routed {
 	candidate: Candidate;
 	d: string;
-	revealOnly: boolean;
-	zone: number | null;
-	lane: number | null;
-	run: Run | null;
+	runs: Run[];
 	/** The straight stretches that can cross other ties' lane runs. */
 	segments: Segment[];
 }
@@ -267,6 +263,121 @@ function lanePath(candidate: Candidate, radius: number, dots: PlacedDot[]) {
 	return { d, run, legs };
 }
 
+/** Dots on a common packing row share a radius up to floating-point noise. */
+function packingRows(dots: PlacedDot[]) {
+	const rows = new Map<number, number[]>();
+	for (const dot of dots) {
+		const radius = +radiusOf(dot).toFixed(4);
+		const angles = rows.get(radius) ?? [];
+		angles.push(angleOf(dot));
+		rows.set(radius, angles);
+	}
+	return [...rows].sort(([a], [b]) => a - b).map(([radius, angles]) => ({ radius, angles }));
+}
+
+const turn = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+/** Closest clear spoke through this row. The tangent angle accounts for the
+ * whole dot, including its halo. Prefer the side towards the destination. */
+function clearSpoke(radius: number, angles: number[], start: number, end: number) {
+	const clearance = Math.asin((DOT_FOOTPRINT + LEG_MARGIN) / radius);
+	const clear = (a: number) => angles.every((b) => Math.abs(turn(a - b)) >= clearance - 1e-8);
+	if (clear(start)) return start;
+	const choices = angles.flatMap((a) => [a - clearance, a + clearance]);
+	const cost = (a: number) => Math.abs(turn(a - start)) + Math.abs(turn(end - a));
+	const best = choices.sort((a, b) => cost(a) - cost(b)).find(clear);
+	if (best !== undefined) return best;
+	// Beyond packing capacity, take the widest remaining gap.
+	const sorted = [...angles].sort((a, b) => a - b);
+	let widest = 0;
+	let middle = start;
+	for (const [i, a] of sorted.entries()) {
+		const gap = (sorted[i + 1] ?? sorted[0] + TAU) - a;
+		if (gap > widest) {
+			widest = gap;
+			middle = a + gap / 2;
+		}
+	}
+	return middle;
+}
+
+/** Split the widest free radial interval where this arc needs to run.
+ * Crowded routes can use a smaller pitch without moving any workers. */
+function spareRadius(lo: number, hi: number, start: number, delta: number, used: Run[]) {
+	const interval = {
+		start: wrap(start + Math.min(0, delta) - RUN_PADDING),
+		length: Math.abs(delta) + 2 * RUN_PADDING
+	};
+	const radii = used
+		.filter(
+			(run) =>
+				run.radius > lo &&
+				run.radius < hi &&
+				overlaps(interval, {
+					start: wrap(run.start + (run.direction < 0 ? -run.span : 0)),
+					length: run.span
+				})
+		)
+		.map((run) => run.radius)
+		.sort((a, b) => a - b);
+	let best = (hi + lo) / 2;
+	let width = 0;
+	let prev = lo;
+	for (const next of [...radii, hi]) {
+		if (next - prev > width) {
+			width = next - prev;
+			best = (prev + next) / 2;
+		}
+		prev = next;
+	}
+	return best;
+}
+
+/** Walk from one row to the next, turning only in the space between rows.
+ * This also handles two workers on the same row via the lane just inside it. */
+function detour(candidate: Candidate, rows: ReturnType<typeof packingRows>, used: Run[]): Routed {
+	const [a, b] =
+		radiusOf(candidate.inner) <= radiusOf(candidate.outer)
+			? [candidate.inner, candidate.outer]
+			: [candidate.outer, candidate.inner];
+	const ra = radiusOf(a),
+		rb = radiusOf(b);
+	const same = rb - ra < 0.001;
+	const direction = same ? -1 : 1;
+	const clearance = DOT_FOOTPRINT + LEG_MARGIN;
+	const end = angleOf(b);
+	let angle = angleOf(a);
+	let previous = ra;
+	let point = pointAt(ra + direction * (DOT_FOOTPRINT + 0.1), angle);
+	let d = 'M ' + fmt(point);
+	const runs: Run[] = [];
+	const segments: Segment[] = [];
+	function leg(to: Point) {
+		segments.push({ x1: point.x, y1: point.y, x2: to.x, y2: to.y });
+		d += ' L ' + fmt(to);
+		point = to;
+	}
+	function bend(lo: number, hi: number, next: number) {
+		const delta = turn(next - angle);
+		if (Math.abs(delta) < 1e-6) return;
+		const radius = +spareRadius(lo + clearance, hi - clearance, angle, delta, used).toFixed(2);
+		leg(pointAt(radius, angle));
+		point = pointAt(radius, next);
+		d += ' A ' + radius + ' ' + radius + ' 0 0 ' + (delta > 0 ? 1 : 0) + ' ' + fmt(point);
+		runs.push({ radius, start: angle, span: Math.abs(delta), direction: delta > 0 ? 1 : -1 });
+		angle = next;
+	}
+	for (const row of rows) {
+		if (row.radius <= ra + 0.001 || row.radius >= rb - 0.001) continue;
+		bend(previous, row.radius, clearSpoke(row.radius, row.angles, angle, end));
+		previous = row.radius;
+	}
+	if (same) previous = rows.findLast((row) => row.radius < ra - 0.001)?.radius ?? 0;
+	bend(previous, rb, end);
+	leg(pointAt(rb - direction * (DOT_FOOTPRINT + 0.1), end));
+	return { candidate, d, runs, segments };
+}
+
 /**
  * Give every tie a route. Ties are taken in order and each takes the first lane
  * whose run overlaps no earlier one; `limited` keeps lanes to those that fit the
@@ -285,15 +396,13 @@ function routeTies(
 	);
 	const needed = zones.map(() => 0);
 	const routed: Routed[] = [];
-	const straight = (candidate: Candidate, revealOnly: boolean): Routed => {
+	const pending: Candidate[] = [];
+	const straight = (candidate: Candidate): Routed => {
 		const { from, to } = candidate;
 		return {
 			candidate,
-			d: tiePath(from, to, revealOnly ? dots : []),
-			revealOnly,
-			zone: null,
-			lane: null,
-			run: null,
+			d: tiePath(from, to),
+			runs: [],
 			segments: [{ x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy }]
 		};
 	};
@@ -315,7 +424,7 @@ function routeTies(
 					distanceToSegment(dot, spoke) <= DOT_FOOTPRINT + TIE_MIN_GAP
 			);
 			if (!blocked) {
-				routed.push(straight(candidate, false));
+				routed.push(straight(candidate));
 				continue;
 			}
 		}
@@ -338,15 +447,22 @@ function routeTies(
 			placed = {
 				candidate,
 				d: path.d,
-				revealOnly: false,
-				zone,
-				lane,
-				run: path.run,
+				runs: [path.run],
 				segments: path.legs
 			};
 			break;
 		}
-		routed.push(placed ?? straight(candidate, true));
+		if (placed) routed.push(placed);
+		else if (limited) pending.push(candidate);
+	}
+	if (pending.length) {
+		const rows = packingRows(dots);
+		const used = routed.flatMap((tie) => tie.runs);
+		for (const candidate of pending) {
+			const tie = detour(candidate, rows, used);
+			used.push(...tie.runs);
+			routed.push(tie);
+		}
 	}
 	return { routed, needed };
 }
@@ -371,23 +487,32 @@ function circleCrossings(segment: Segment, radius: number): Point[] {
 
 /** The points where each drawn lane run passes under another tie that shares no end with it. */
 function gapsFor(routed: Routed[]): Map<string, Point[]> {
-	const drawn = routed.filter((tie) => !tie.revealOnly);
 	const gaps = new Map<string, Point[]>();
-	for (const tie of drawn) {
-		const { run } = tie;
-		if (!run) continue;
+	for (const tie of routed) {
+		if (!tie.runs.length) continue;
 		const points: Point[] = [];
-		for (const other of drawn) {
-			if (other === tie) continue;
-			const a = tie.candidate;
-			const b = other.candidate;
-			if (a.from === b.from || a.from === b.to || a.to === b.from || a.to === b.to) continue;
-			for (const segment of other.segments) {
-				for (const point of circleCrossings(segment, run.radius)) {
-					const along = wrap(
-						(Math.atan2(point.y - CHART_CENTER, point.x - CHART_CENTER) - run.start) * run.direction
-					);
-					if (along <= run.span) points.push(point);
+		for (const run of tie.runs) {
+			for (const other of routed) {
+				if (other === tie) continue;
+				const a = tie.candidate;
+				const b = other.candidate;
+				if (a.from === b.from || a.from === b.to || a.to === b.from || a.to === b.to) continue;
+				for (const segment of other.segments) {
+					for (const point of circleCrossings(segment, run.radius)) {
+						const along = wrap(
+							(Math.atan2(point.y - CHART_CENTER, point.x - CHART_CENTER) - run.start) *
+								run.direction
+						);
+						// Keep both corners and a visible stroke between neighbouring
+						// breaks even when the lanes are densely packed.
+						if (Math.min(along, run.span - along) * run.radius <= TIE_GAP_RADIUS) continue;
+						if (
+							points.every(
+								(p) => Math.hypot(p.x - point.x, p.y - point.y) > 2 * TIE_GAP_RADIUS + MIN_LEG
+							)
+						)
+							points.push(point);
+					}
 				}
 			}
 		}
@@ -400,8 +525,7 @@ function gapsFor(routed: Routed[]): Map<string, Point[]> {
  * The bullseye as drawn: bands, dots and routed ties. The bands first give the
  * lanes the room they ask for. Each pass lays the chart out, routes the ties with
  * as many lanes as they need, and widens by the shortfall the zone that is short
- * of them; the room is capped, and what the last layout cannot fit falls back to
- * appearing on hover.
+ * of them. After the last pass, route remaining ties around intervening dots.
  */
 export function bullseyeLayout(
 	workers: Worker[],
@@ -438,7 +562,7 @@ export function bullseyeLayout(
 	const { routed } = routeTies(tieCandidates(workers, groups), zones, dots, true);
 	const gaps = gapsFor(routed);
 	const ties: RoutedTie[] = routed
-		.map(({ candidate, d, revealOnly }) => ({
+		.map(({ candidate, d }) => ({
 			id: candidate.id,
 			from: candidate.from.worker.id,
 			to: candidate.to.worker.id,
@@ -447,7 +571,6 @@ export function bullseyeLayout(
 			x2: candidate.to.cx,
 			y2: candidate.to.cy,
 			d,
-			revealOnly,
 			gaps: (gaps.get(candidate.id) ?? []).map((point) => ({
 				x: +point.x.toFixed(2),
 				y: +point.y.toFixed(2)

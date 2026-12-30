@@ -54,11 +54,8 @@ export const TIE_MIN_LENGTH = 4;
 /** Points sampled along a tie when keeping other dots off it. */
 export const TIE_SAMPLES = 48;
 
-/**
- * The bows a tie tries, in user units of control-point offset, straight first.
- * The curve's peak sits at half the offset.
- */
-export const TIE_BOWS = [0, 4, 8, 12, 16, 20, 24, 30];
+/** The radius of the break where a radial leg crosses a circular run. */
+export const TIE_GAP_RADIUS = 1.3;
 
 /**
  * The packing lattice pitch, in user units: two footprints plus the minimum

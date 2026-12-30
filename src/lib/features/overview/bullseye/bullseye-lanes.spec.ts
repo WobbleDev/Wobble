@@ -3,7 +3,6 @@ import type { Worker } from '#lib/domain-vocabulary.ts';
 import { worker as baseWorker } from '#lib/testing/builders.ts';
 import { bandLayout } from './bullseye-bands.ts';
 import { CHART_CENTER, DOT_FOOTPRINT } from './bullseye-shared.ts';
-import { reachTree } from './bullseye-ties.ts';
 import { bullseyeLayout, type BullseyeLayout, type RoutedTie } from './bullseye-lanes.ts';
 import { assessmentCounts } from './reach.ts';
 
@@ -125,13 +124,11 @@ function crossing(a1: Pt, a2: Pt, b1: Pt, b2: Pt): number | null {
 	return (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
 }
 
-const drawn = (layout: BullseyeLayout) => layout.ties.filter((tie) => !tie.revealOnly);
-
 const shareEnd = (a: RoutedTie, b: RoutedTie) =>
 	a.from === b.from || a.from === b.to || a.to === b.from || a.to === b.to;
 
 function expectRightAngleCrossings(layout: BullseyeLayout) {
-	const ties = drawn(layout).map((tie) => ({ tie, points: sample(tie.d) }));
+	const ties = layout.ties.map((tie) => ({ tie, points: sample(tie.d) }));
 	for (let i = 0; i < ties.length; i++) {
 		for (let j = i + 1; j < ties.length; j++) {
 			if (shareEnd(ties[i].tie, ties[j].tie)) continue;
@@ -154,23 +151,23 @@ function expectRightAngleCrossings(layout: BullseyeLayout) {
 
 function expectNoTieOverDot(layout: BullseyeLayout) {
 	const dots = layout.groups.flatMap((group) => group.dots);
-	for (const tie of drawn(layout)) {
+	for (const tie of layout.ties) {
 		const points = sample(tie.d);
 		for (const dot of dots) {
 			if (dot.worker.id === tie.from || dot.worker.id === tie.to) continue;
-			for (const point of points) {
-				expect(
-					Math.hypot(point.x - dot.cx, point.y - dot.cy),
-					`${tie.id} passes ${dot.worker.id}`
-				).toBeGreaterThanOrEqual(DOT_FOOTPRINT - 0.05);
-			}
+			let distance = Infinity;
+			for (const point of points)
+				distance = Math.min(distance, Math.hypot(point.x - dot.cx, point.y - dot.cy));
+			expect(distance, `${tie.id} passes ${dot.worker.id}`).toBeGreaterThanOrEqual(
+				DOT_FOOTPRINT - 0.05
+			);
 		}
 	}
 }
 
 /** Each laned tie's circular run: its radius and the angle range it covers. */
 function laneRuns(layout: BullseyeLayout) {
-	return drawn(layout).flatMap((tie) => {
+	return layout.ties.flatMap((tie) => {
 		const arc = /A ([\d.]+) [\d.]+ 0 [01] ([01]) (-?[\d.]+) (-?[\d.]+)/.exec(tie.d);
 		if (!arc) return [];
 		const before = /L (-?[\d.]+) (-?[\d.]+) A/.exec(tie.d)!;
@@ -218,9 +215,8 @@ describe('bullseyeLayout', () => {
 			)
 		);
 		expect(layout.ties).toHaveLength(4);
-		expect(drawn(layout)).toHaveLength(3);
-		expect(layout.ties.find((tie) => tie.id === 'L--4')?.revealOnly).toBe(true);
-		for (const tie of drawn(layout)) expect(tie.d).not.toContain(' Q ');
+		expect(layout.ties.find((tie) => tie.id === 'L--4')?.d).toMatch(/ A .* A /);
+		for (const tie of layout.ties) expect(tie.d).not.toContain(' Q ');
 		expectNoTieOverDot(layout);
 	});
 
@@ -228,7 +224,7 @@ describe('bullseyeLayout', () => {
 		'crosses only at right angles and never over a dot on %s',
 		(_, workers) => {
 			const layout = layoutOf(workers);
-			expect(drawn(layout).length).toBeGreaterThan(10);
+			expect(layout.ties.length).toBeGreaterThan(10);
 			expectRightAngleCrossings(layout);
 			expectNoTieOverDot(layout);
 		}
@@ -273,7 +269,7 @@ describe('bullseyeLayout', () => {
 		expect(room(layout)).toBe(0);
 	});
 
-	it('shows a tie that finds no lane only when asked, and the Committee extras go first', () => {
+	it('keeps all 268 ties drawn when the standard lanes are full', () => {
 		const standings: [string, Worker['assessment']][] = [];
 		const edges: [string, string][] = [];
 		for (let i = 0; i < 12; i++) standings.push([`L${String(i).padStart(2, '0')}`, 'Leader']);
@@ -293,20 +289,11 @@ describe('bullseyeLayout', () => {
 		}
 		const workers = worksite(standings, edges);
 		const layout = layoutOf(workers);
-		const tree = reachTree(workers);
-		const treeIds = new Set([...tree].map(([child, parent]) => `${parent}--${child}`));
-		const hidden = layout.ties.filter((tie) => tie.revealOnly);
-		expect(hidden.length).toBeGreaterThan(0);
 		expect(room(layout)).toBeLessThanOrEqual(10 + 1e-6);
-		// Extras are routed after the tree, so they run out of lanes first.
-		const extras = layout.ties.filter((tie) => !treeIds.has(tie.id));
-		expect(extras.length).toBeGreaterThan(treeIds.size);
-		const hiddenShare = (ties: RoutedTie[]) =>
-			ties.filter((tie) => tie.revealOnly).length / Math.max(1, ties.length);
-		expect(hiddenShare(extras)).toBeGreaterThan(
-			hiddenShare(layout.ties.filter((tie) => treeIds.has(tie.id)))
+		expect(layout.ties.map((tie) => tie.id).sort()).toEqual(
+			edges.map(([child, leader]) => leader + '--' + child).sort()
 		);
-		// A tie that is not drawn has no gaps to break.
-		expect(hidden.every((tie) => tie.gaps.length === 0)).toBe(true);
+		for (const tie of layout.ties) expect(tie.d).not.toContain(' Q ');
+		expectNoTieOverDot(layout);
 	});
 });
