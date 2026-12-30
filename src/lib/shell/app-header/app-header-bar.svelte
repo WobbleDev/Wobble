@@ -82,12 +82,13 @@
 				<Popover.Trigger
 					data-mobile-sync-pill
 					class="max-w-full rounded-control border border-rule bg-panel px-2 py-1 text-left text-xs font-medium whitespace-normal text-ink-2"
-					><span
+				>
+					<span
 						class="inline-block size-2 rounded-full {syncDotClass(syncDotTone(sync.status))}"
 						aria-hidden="true"
 					></span>
-					{sync.label}</Popover.Trigger
-				>
+					{sync.label}
+				</Popover.Trigger>
 				<Popover.Content align="end" class="grid gap-2 text-sm">
 					<strong>{m.sync_count(sync.counts)}</strong>
 					<p>{m.sync_queue({ count: sync.status.queued })}</p>

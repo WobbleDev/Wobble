@@ -83,9 +83,9 @@
 		</button>
 	{/if}
 	{#if dirty}
-		<Badge variant="secondary" class="rounded-item font-mono tracking-key uppercase"
-			>{m.configuration_unsaved()}</Badge
-		>
+		<Badge variant="secondary" class="rounded-item font-mono tracking-key uppercase">
+			{m.configuration_unsaved()}
+		</Badge>
 	{/if}
 	{#if dirty && !name.trim()}
 		<p class="text-sm text-state-error" role="alert">{m.configuration_worksite_name_required()}</p>

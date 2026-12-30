@@ -612,9 +612,9 @@
 					class="w-72 max-w-full gap-3 rounded-surface bg-panel p-3 shadow-[var(--surface-shadow)]"
 				>
 					<div class="flex flex-col gap-1">
-						<Field.FieldLabel for="map-group-by" class="field-label px-1"
-							>{m.mapping_group_by()}</Field.FieldLabel
-						>
+						<Field.FieldLabel for="map-group-by" class="field-label px-1">
+							{m.mapping_group_by()}
+						</Field.FieldLabel>
 						<Select.Root
 							type="single"
 							items={groupItems}
@@ -662,15 +662,17 @@
 								size="sm"
 								tapTarget="regular"
 								class="self-start"
-								onclick={onClearGrouping}>{m.mapping_group_clear()}</Button
+								onclick={onClearGrouping}
 							>
+								{m.mapping_group_clear()}
+							</Button>
 						</div>
 					{/if}
 					{#if view.canSubGroup}
 						<div class="flex flex-col gap-1">
-							<Field.FieldLabel for="map-sub-group-by" class="field-label px-1"
-								>{m.mapping_sub_group_by()}</Field.FieldLabel
-							>
+							<Field.FieldLabel for="map-sub-group-by" class="field-label px-1">
+								{m.mapping_sub_group_by()}
+							</Field.FieldLabel>
 							<Select.Root
 								type="single"
 								items={subGroupItems}
@@ -767,8 +769,10 @@
 						onclick={() => {
 							view.clearHighlight();
 							view.setHighlight(starterQuery());
-						}}>{m.mapping_highlight_clear()}</Button
+						}}
 					>
+						{m.mapping_highlight_clear()}
+					</Button>
 				</div>
 				<MapHighlightGroup
 					root={view.highlight}
@@ -865,8 +869,10 @@
 								onclick={() => {
 									panZoom.zoomToPercent(percent);
 									zoom.close();
-								}}>{percent}%</Button
+								}}
 							>
+								{percent}%
+							</Button>
 						{/each}
 					</div>
 					<Button type="submit" variant="default" size="sm" class="mt-0.5 h-7 w-full text-xs">

@@ -27,6 +27,7 @@
 	import { getEditModel } from '#lib/features/workers/edit-model.svelte.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import { getPanelDraft } from './panel-draft-state.svelte.ts';
+	import { isAppLocked } from '#lib/shared/app/app-lock.svelte.ts';
 	import type { PanelTextField } from './panel-draft.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -302,6 +303,8 @@
 	let inFlight: Promise<boolean> | null = null;
 
 	function commit(refocus = true): Promise<boolean> {
+		// A press or key on the lock screen counts as "elsewhere" here: keep the editor as it is.
+		if (isAppLocked()) return Promise.resolve(false);
 		if (inFlight) return inFlight;
 		const run = commitNow(refocus).finally(() => {
 			if (inFlight === run) inFlight = null;
@@ -406,8 +409,10 @@
 				size="sm"
 				tapTarget="wideCompact"
 				class="focus-visible:border-transparent"
-				disabled={saving}>{m.common_save()}</Button
+				disabled={saving}
 			>
+				{m.common_save()}
+			</Button>
 			<Button
 				type="button"
 				size="sm"
@@ -447,9 +452,9 @@
 				: 'hover:bg-hover has-[[data-value]:focus-visible]:outline-2 has-[[data-value]:focus-visible]:-outline-offset-1 has-[[data-value]:focus-visible]:outline-focus'
 		)}
 	>
-		<span class="flex size-4 shrink-0 items-center justify-center text-ink-3"
-			>{@render lead?.()}</span
-		>
+		<span class="flex size-4 shrink-0 items-center justify-center text-ink-3">
+			{@render lead?.()}
+		</span>
 		{#if editing}
 			<!-- Escape is caught on the way up from the form's own controls. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

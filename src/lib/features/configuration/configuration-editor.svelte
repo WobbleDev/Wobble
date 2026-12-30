@@ -233,9 +233,9 @@
 					</Button>
 				{/if}
 			</div>
-			<Field.Description id={descriptionId}
-				>{m.configuration_worker_column_description()}</Field.Description
-			>
+			<Field.Description id={descriptionId}>
+				{m.configuration_worker_column_description()}
+			</Field.Description>
 
 			{#if draftState.addFormOpen}
 				<AddAttributeForm

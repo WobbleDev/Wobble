@@ -87,8 +87,9 @@
 					size="sm"
 					aria-label={attribute.name}
 					class="breakdown-selector h-auto min-h-tap min-w-tap justify-self-end border border-rule-strong bg-panel px-2 py-0 text-[0.8125rem] font-medium !text-ink shadow-none lg:min-h-7 lg:min-w-0 [&_*]:!text-ink [@media(pointer:coarse)]:min-h-tap [@media(pointer:coarse)]:min-w-tap"
-					>{attribute?.name}</Select.Trigger
 				>
+					{attribute?.name}
+				</Select.Trigger>
 				<Select.Content>
 					{#each categories as option (option.id)}
 						<Select.Item value={option.id}>{option.name}</Select.Item>
@@ -157,12 +158,14 @@
 									href={groupHref(group)}
 									aria-describedby={group.needed > 0 ? descId : undefined}
 									class="min-w-0 truncate text-base font-medium text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-									title={group.value}>{group.value}</a
+									title={group.value}
 								>
+									{group.value}
+								</a>
 								<span class="font-mono text-xs text-ink-3 tabular-nums">{group.total}</span>
-								<span class="text-xl leading-none font-semibold tracking-headline tabular-nums"
-									>{pct(group.rate)}</span
-								>
+								<span class="text-xl leading-none font-semibold tracking-headline tabular-nums">
+									{pct(group.rate)}
+								</span>
 							</div>
 						</div>
 						{#if group.needed > 0}

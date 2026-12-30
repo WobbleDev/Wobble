@@ -98,9 +98,9 @@
 
 			<Field.FieldGroup>
 				<Field.Field>
-					<Field.FieldLabel for="setup-worksite-name" class="field-label"
-						>{m.onboarding_worksite_name()}</Field.FieldLabel
-					>
+					<Field.FieldLabel for="setup-worksite-name" class="field-label">
+						{m.onboarding_worksite_name()}
+					</Field.FieldLabel>
 					<Input
 						id="setup-worksite-name"
 						bind:ref={nameInput}

@@ -26,9 +26,9 @@
 			<AlertDialog.Description>{guard.description}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel onclick={() => guard.stay()}
-				>{m.unsaved_keep_editing()}</AlertDialog.Cancel
-			>
+			<AlertDialog.Cancel onclick={() => guard.stay()}>
+				{m.unsaved_keep_editing()}
+			</AlertDialog.Cancel>
 			<AlertDialog.Action onclick={() => void guard.discard()}>
 				{guard.confirmLabel}
 			</AlertDialog.Action>

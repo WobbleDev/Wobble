@@ -226,9 +226,7 @@ test('the section index does not move while the page scrolls', async ({ page }) 
 	}
 });
 
-test('scrolling the last stretch visits About, Not available yet and Reset in order', async ({
-	page
-}) => {
+test('scrolling the last stretch visits About, Updates and Reset in order', async ({ page }) => {
 	await page.goto('/settings');
 	await appReady(page);
 
@@ -254,10 +252,10 @@ test('scrolling the last stretch visits About, Not available yet and Reset in or
 	});
 
 	const tail = seen
-		.filter((label) => ['About', 'Not available yet', 'Reset'].includes(label))
+		.filter((label) => ['About', 'Updates', 'Reset'].includes(label))
 		.filter((label, position, labels) => position === 0 || labels[position - 1] !== label);
 
-	expect(tail).toEqual(['About', 'Not available yet', 'Reset']);
+	expect(tail).toEqual(['About', 'Updates', 'Reset']);
 });
 
 test('clicking a section in the index selects it at the foot of the page', async ({ page }) => {
@@ -1340,19 +1338,15 @@ test('@product-gap-14 disables unfinished operations and leaves live settings wo
 	await expect(page.locator('#splash')).toHaveCount(0, { timeout: 20_000 });
 	await appReady(page);
 
-	// Working sections come first; the unavailable group is second-to-last, Reset last,
-	// and the group is collapsed with one line per feature and no controls.
+	// Working sections come first; Updates is second-to-last, Reset last, and there is no
+	// longer an unavailable placeholder group.
 	const sectionIds = await page
 		.locator('[data-well]')
 		.evaluateAll((nodes) => nodes.map((n) => n.id));
 	expect(sectionIds.slice(0, 3)).toEqual(['data', 'backups', 'privacy']);
-	expect(sectionIds.slice(-2)).toEqual(['unavailable', 'reset']);
-	await expect(page.locator('#unavailable details')).not.toHaveAttribute('open', '');
-	await expect(page.locator('#unavailable details summary')).toHaveText('1 planned feature');
-	await expect(page.locator('#unavailable button, #unavailable input')).toHaveCount(0);
-	for (const row of ['upd']) {
-		await expect(settingsRow(page, row)).toHaveAttribute('data-unavailable', 'true');
-	}
+	expect(sectionIds.slice(-2)).toEqual(['updates', 'reset']);
+	await expect(page.locator('#unavailable')).toHaveCount(0);
+	await expect(page.locator('#updates')).toContainText('Updates run in the desktop app.');
 	for (const name of ['Check for updates', 'Automatic locking', 'Open log folder']) {
 		await expect(page.getByRole('button', { name })).toHaveCount(0);
 		await expect(page.getByRole('switch', { name })).toHaveCount(0);

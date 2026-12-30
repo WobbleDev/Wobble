@@ -171,9 +171,9 @@
 							>
 								<SwatchDot color={assessmentColorFor(neighbour.assessment)} />
 								<span class="prose-value min-w-0">{neighbour.name}</span>
-								<span class="label num ml-auto shrink-0 text-ink-3"
-									>{neighbour.relationshipCount}</span
-								>
+								<span class="label num ml-auto shrink-0 text-ink-3">
+									{neighbour.relationshipCount}
+								</span>
 							</button>
 						</li>
 					{/each}

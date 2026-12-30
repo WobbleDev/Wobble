@@ -37,9 +37,9 @@
 	<div class="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6">
 		<div class="grid min-w-0 gap-1">
 			<WorksiteNameEditor bind:name {savedName} bind:editing {saving} {dirty} />
-			<span class="text-sm text-ink-3 tabular-nums"
-				>{m.configuration_count_workers({ count: workerCount })}</span
-			>
+			<span class="text-sm text-ink-3 tabular-nums">
+				{m.configuration_count_workers({ count: workerCount })}
+			</span>
 		</div>
 		<CommitteeGoalEditor bind:committeeGoal {savedGoal} error={committeeGoalError} {saving} />
 	</div>

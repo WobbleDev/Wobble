@@ -307,9 +307,9 @@
 											disabled={saving}
 											onclick={() => void addAgitation(agitation)}
 										>
-											<span class="prose-value min-w-0 flex-1 truncate" title={agitation.text}
-												>{agitation.text}</span
-											>
+											<span class="prose-value min-w-0 flex-1 truncate" title={agitation.text}>
+												{agitation.text}
+											</span>
 										</button>
 									</li>
 								{/each}

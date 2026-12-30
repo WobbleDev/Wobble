@@ -227,22 +227,24 @@
 			<div class="grid gap-2">
 				<p class="text-sm text-ink-2" role="status">{m.settings_restore_safety_copy()}</p>
 				<FileReceipt path={restore.safetyCopy} />
-				<Button type="button" tapTarget="regular" onclick={reloadPage}>{m.settings_reload()}</Button
-				>
+				<Button type="button" tapTarget="regular" onclick={reloadPage}>
+					{m.settings_reload()}
+				</Button>
 			</div>
 		{:else}
 			{#if restore.path}
 				<div class="grid gap-4">
-					<code data-selectable class="prose-value font-mono text-xs break-all">{restore.path}</code
-					>
+					<code data-selectable class="prose-value font-mono text-xs break-all">
+						{restore.path}
+					</code>
 					<div class="flex items-start gap-2">
 						<Checkbox id="restore-legacy" bind:checked={restore.legacy} disabled={restore.busy} />
 						<Label class="field-label" for="restore-legacy">{m.settings_restore_legacy()}</Label>
 					</div>
 					{#if !restore.legacy}<div class="grid gap-2">
-							<Label class="field-label" for="restore-source-passphrase"
-								>{m.settings_restore_passphrase()}</Label
-							>
+							<Label class="field-label" for="restore-source-passphrase">
+								{m.settings_restore_passphrase()}
+							</Label>
 							<Input
 								id="restore-source-passphrase"
 								type="password"
@@ -277,8 +279,9 @@
 						type="button"
 						disabled={restore.busy}
 						onclick={() => void restore.submit()}
-						>{restore.busy ? m.settings_restoring() : m.settings_restore_submit()}</Button
-					>{/if}
+					>
+						{restore.busy ? m.settings_restoring() : m.settings_restore_submit()}
+					</Button>{/if}
 			</AlertDialog.Footer>
 		{/if}
 	</AlertDialog.Content>

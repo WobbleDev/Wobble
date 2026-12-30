@@ -478,8 +478,8 @@
 								? m.workers_draft_state_unsaved()
 								: panelDraft.status === 'failed'
 									? m.workers_draft_state_failed()
-									: m.workers_draft_state_stored()}</SaveStatus
-						>
+									: m.workers_draft_state_stored()}
+						</SaveStatus>
 					</p>
 				{/if}
 			</div>

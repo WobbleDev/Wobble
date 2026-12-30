@@ -29,6 +29,7 @@
 	import { answerChoices, describeAnswerValue, heldAnswerIds } from '../answers.ts';
 	import { runSingleEdit } from '../data-table/bulk-actions/bulk-actions.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
+	import { isAppLocked } from '#lib/shared/app/app-lock.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { copyAttributeValue, sameAttributeValue } from './panel-draft.ts';
 	import { getPanelDraft } from './panel-draft-state.svelte.ts';
@@ -173,6 +174,8 @@
 	 * value button is about to be replaced by the next record's.
 	 */
 	function commit(refocus = true): Promise<boolean> {
+		// A press or key on the lock screen counts as "elsewhere" here: keep the editor as it is.
+		if (isAppLocked()) return Promise.resolve(false);
 		inFlight ??= commitNow(refocus).finally(() => (inFlight = null));
 		return inFlight;
 	}
@@ -355,9 +358,9 @@
 						<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
 					{/if}
 					<div class="flex items-center gap-2 border-t border-rule pt-2">
-						<Button type="submit" size="sm" tapTarget="wideCompact" disabled={saving}
-							>{m.common_save()}</Button
-						>
+						<Button type="submit" size="sm" tapTarget="wideCompact" disabled={saving}>
+							{m.common_save()}
+						</Button>
 						<Button
 							type="button"
 							size="sm"

@@ -213,6 +213,63 @@ impl Desktop {
         self.launch_store.has_sealed_file()
     }
 
+    /// Whether the database is open and not covered by the app lock.
+    pub fn is_unlocked_and_active(&self) -> bool {
+        let state = self
+            .core
+            .app
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.as_ref().is_some_and(|app| {
+            !app.is_app_locked() && matches!(app.boot_state(), wobble_core::key::BootState::Open)
+        })
+    }
+
+    /// Writes a verified `pre-update` safety copy beside the live database on a blocking thread.
+    pub async fn write_update_safety_copy(&self) -> Result<std::path::PathBuf, &'static str> {
+        let core = self.core.clone();
+        tokio::task::spawn_blocking(move || {
+            let state = core
+                .app
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let app = state.as_ref().ok_or("update_safety_copy_failed")?;
+            app.write_update_safety_copy()
+                .map_err(|_| "update_safety_copy_failed")
+        })
+        .await
+        .unwrap_or(Err("update_safety_copy_failed"))
+    }
+
+    /// Claims the one-shot shutdown slot. Returns `false` if shutdown is already underway.
+    pub fn begin_shutdown(&self) -> bool {
+        if self.exiting.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        self.cancel_actions.notify_one();
+        true
+    }
+
+    /// Drains Sync, closes the database, and wipes in-memory credentials. Shared between normal
+    /// quit and step 4 of installing an update so both follow the exact same shutdown path.
+    pub async fn finish_shutdown(self: &Arc<Self>) {
+        let desktop = self.clone();
+        let mut cleanup = tokio::spawn(async move { desktop.drain_and_scrub().await });
+        // Also bound a blocked filesystem or an already-running restore.
+        if tokio::time::timeout(Duration::from_millis(2700), &mut cleanup)
+            .await
+            .is_err()
+        {
+            cleanup.abort();
+        }
+    }
+
+    pub async fn shutdown_for_exit(self: &Arc<Self>) {
+        if self.begin_shutdown() {
+            self.finish_shutdown().await;
+        }
+    }
+
     /// Verifies `passphrase` against the open, unlocked encrypted database and seals it with a
     /// Secure Enclave key beside the database. Writes no file if the passphrase is wrong.
     pub fn enable_touch_id_launch(
@@ -445,22 +502,14 @@ impl<S: Shell> QuitHost for TauriHost<S> {
         self.shell.request_quit();
     }
     fn exit(&self) {
-        if self.desktop.exiting.swap(true, Ordering::AcqRel) {
+        if !self.desktop.begin_shutdown() {
             return;
         }
-        self.desktop.cancel_actions.notify_one();
         let desktop = self.desktop.clone();
         let shell = self.shell.clone();
         // Both QuitGate paths can call this, including from the macOS main thread.
         tauri::async_runtime::spawn(async move {
-            let mut cleanup = tokio::spawn(async move { desktop.drain_and_scrub().await });
-            // Also bound a blocked filesystem or an already-running restore.
-            if tokio::time::timeout(Duration::from_millis(2700), &mut cleanup)
-                .await
-                .is_err()
-            {
-                cleanup.abort();
-            }
+            desktop.finish_shutdown().await;
             shell.exit_now();
         });
     }

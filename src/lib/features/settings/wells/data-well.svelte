@@ -115,15 +115,15 @@
 			<p class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span class="flex items-baseline gap-1.5">
 					<span class="key">{m.settings_data_size()}</span>
-					<span class={fileMetric} data-db-size-bytes={dataFileSizeBytes ?? undefined}
-						>{dataFileSize}</span
-					>
+					<span class={fileMetric} data-db-size-bytes={dataFileSizeBytes ?? undefined}>
+						{dataFileSize}
+					</span>
 				</span>
 				<span class="flex items-baseline gap-1.5">
 					<span class="key">{m.settings_data_last_write()}</span>
-					<span class={fileMetric} data-db-modified-at={dataFileModifiedAt ?? undefined}
-						>{dataFileModified}</span
-					>
+					<span class={fileMetric} data-db-modified-at={dataFileModifiedAt ?? undefined}>
+						{dataFileModified}
+					</span>
 				</span>
 			</p>
 		</div>
@@ -131,8 +131,9 @@
 			<code
 				data-selectable
 				class="prose-value min-w-0 flex-1 basis-64 rounded-control bg-inset px-3 py-2 font-mono text-xs leading-5 break-all text-ink-2 select-text"
-				>{dataFilePathText}</code
 			>
+				{dataFilePathText}
+			</code>
 			<div class="flex min-w-0 flex-wrap items-center gap-2">
 				<Button
 					type="button"

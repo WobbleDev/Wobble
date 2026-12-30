@@ -141,16 +141,20 @@
 					size="sm"
 					class={`min-h-tap md:min-h-9 ${shownLocale === 'en' ? 'underline underline-offset-4' : ''}`}
 					aria-pressed={shownLocale === 'en'}
-					onclick={() => language('en')}>English</Button
+					onclick={() => language('en')}
 				>
+					English
+				</Button>
 				<Button
 					type="button"
 					variant="ghost"
 					size="sm"
 					class={`min-h-tap md:min-h-9 ${shownLocale === 'es-419' ? 'underline underline-offset-4' : ''}`}
 					aria-pressed={shownLocale === 'es-419'}
-					onclick={() => language('es-419')}>Español</Button
+					onclick={() => language('es-419')}
 				>
+					Español
+				</Button>
 			</div>
 		</header>
 		<hr class="border-rule" />
@@ -172,9 +176,9 @@
 					<h2 class="text-sm font-semibold">{copy.recoveryCopy}</h2>
 					<FileReceipt path={form.status.conversion.recoveryPath} />
 				</div>
-				<Button type="button" tapTarget="regular" onclick={() => void form.continueOpen()}
-					>{copy.continue}</Button
-				>
+				<Button type="button" tapTarget="regular" onclick={() => void form.continueOpen()}>
+					{copy.continue}
+				</Button>
 			</div>
 		{:else if form.status.state !== 'locked'}
 			<h1 class="min-h-[2.6em] text-2xl leading-[1.3] font-semibold tracking-headline">
@@ -188,8 +192,10 @@
 					type="button"
 					tapTarget="regular"
 					class="justify-self-start"
-					onclick={() => recovery.retry()}>{copy.retry}</Button
+					onclick={() => recovery.retry()}
 				>
+					{copy.retry}
+				</Button>
 				<details class="min-w-0 rounded-control bg-inset px-3 pb-2">
 					<summary class="min-h-tap cursor-pointer py-3 text-sm text-ink-2">{copy.details}</summary>
 					<pre
@@ -199,8 +205,10 @@
 						type="button"
 						tapTarget="regular"
 						variant="outline"
-						onclick={() => void recovery.copy(copy.diagnostic)}>{copy.copy}</Button
+						onclick={() => void recovery.copy(copy.diagnostic)}
 					>
+						{copy.copy}
+					</Button>
 					{#if recovery.copyState === 'copied'}<p role="status" class="mt-3 text-sm">
 							{copy.copied}
 						</p>{/if}
@@ -307,9 +315,9 @@
 						<FileReceipt path={form.recoveryPath} />
 					</div>{/if}
 				<div class="grid gap-2">
-					<Button type="submit" disabled={form.busy} tapTarget="regular" class="w-full"
-						>{copy.action}</Button
-					>
+					<Button type="submit" disabled={form.busy} tapTarget="regular" class="w-full">
+						{copy.action}
+					</Button>
 					{#if touchIdReady && !newCredential && !form.status.appLocked}
 						<Button
 							type="button"

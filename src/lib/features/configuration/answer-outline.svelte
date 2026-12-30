@@ -230,8 +230,9 @@
 			placement.pointerDown(event, { kind: 'answer', attributeId, answerId: answer.id })}
 		onclick={(event) =>
 			placement.clickHandle(event, { kind: 'answer', attributeId, answerId: answer.id })}
-		><GripVerticalIcon class="size-3.5" /></button
 	>
+		<GripVerticalIcon class="size-3.5" />
+	</button>
 {/snippet}
 
 {#snippet nameBody()}

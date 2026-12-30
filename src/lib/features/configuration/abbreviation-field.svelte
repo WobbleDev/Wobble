@@ -104,8 +104,10 @@
 				class={cn(
 					'pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[0.6875rem] tabular-nums',
 					tooLong ? 'text-state-error' : 'text-ink-3'
-				)}>{count}/{ABBREVIATION_LIMIT}</span
+				)}
 			>
+				{count}/{ABBREVIATION_LIMIT}
+			</span>
 		{/if}
 	</div>
 	<p

@@ -71,17 +71,22 @@
 			<h2 data-agitations-title class="section-title min-w-0 truncate">
 				{m.overview_tab_agitations()}
 			</h2>
-			<Tooltip.Root
-				><Tooltip.Trigger
+			<Tooltip.Root>
+				<Tooltip.Trigger
 					data-agitations-help
 					class={helpTrigger}
 					aria-label={m.overview_agitations_help_label()}
-					><CircleHelpIcon class="size-4" aria-hidden="true" /></Tooltip.Trigger
-				><Tooltip.Content side="bottom" align="start" class="max-w-xs flex-col items-start gap-2"
-					><p>{m.overview_agitations_summary({ attribute: attribute?.name ?? '' })}</p>
-					<p>{m.overview_agitations_help()}</p></Tooltip.Content
-				></Tooltip.Root
-			>
+				>
+					<CircleHelpIcon class="size-4" aria-hidden="true" />
+				</Tooltip.Trigger><Tooltip.Content
+					side="bottom"
+					align="start"
+					class="max-w-xs flex-col items-start gap-2"
+				>
+					<p>{m.overview_agitations_summary({ attribute: attribute?.name ?? '' })}</p>
+					<p>{m.overview_agitations_help()}</p>
+				</Tooltip.Content>
+			</Tooltip.Root>
 		</div>
 	</div>
 	{#if matrix.columns.length === 0}
@@ -93,22 +98,22 @@
 			{m.overview_agitations_summary({ attribute: attribute?.name ?? '' })}
 		</p>
 		{#snippet agitationColumns()}
-			<colgroup
-				><col class="agitation-name-column" /><col
+			<colgroup>
+				<col class="agitation-name-column" /><col
 					class="w-18"
 				/>{#each card.visibleRows as row (agitationGroupIdentityKey(row))}<col
 					/>{/each}{#if card.shortPage}<col
 						span={card.paging.groupsPerPage - card.visibleRows.length}
-					/>{/if}</colgroup
-			>
+					/>{/if}
+			</colgroup>
 		{/snippet}
 		{#snippet agitationHeaders(semantic = false)}
 			<thead>
 				<tr>
 					<th></th>
-					<th class="label text-center align-bottom leading-tight"
-						><span class={columnAlignment}>{m.overview_dashboard_all()} ({workerCount})</span></th
-					>
+					<th class="label text-center align-bottom leading-tight">
+						<span class={columnAlignment}>{m.overview_dashboard_all()} ({workerCount})</span>
+					</th>
 					{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 						{@const label = card.headers.pageLabels.get(row.answerId) ?? row.value}
 						<th
@@ -134,8 +139,9 @@
 									<span
 										class="inline-flex max-w-full min-w-0 flex-wrap items-baseline justify-center gap-x-1"
 									>
-										<span class={wrappingLabel} data-group-name>{semantic ? row.value : label}</span
-										><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
+										<span class={wrappingLabel} data-group-name>
+											{semantic ? row.value : label}
+										</span><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 									</span>
 								{/if}
 							</div>
@@ -181,10 +187,12 @@
 								<tr class="h-8">
 									<th
 										class="min-w-0 py-1.5 pr-3 text-left font-normal [overflow-wrap:anywhere] whitespace-normal"
-										title={column.text}>{column.text}</th
+										title={column.text}
 									>
-									<td class="text-center font-mono font-semibold tabular-nums"
-										><a
+										{column.text}
+									</th>
+									<td class="text-center font-mono font-semibold tabular-nums">
+										<a
 											href={matrixAllHref(column.id, attributes)}
 											aria-label={(column.count === 1
 												? m.overview_agitations_all_link_one
@@ -192,9 +200,11 @@
 												count: column.count,
 												agitation: column.text
 											})}
-											class={heatCellAction}>{column.count}</a
-										></td
-									>
+											class={heatCellAction}
+										>
+											{column.count}
+										</a>
+									</td>
 									{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 										{@const n = row.counts[i]}
 										<td
@@ -204,7 +214,8 @@
 											class:reading-active={activeGroup === row.answerId}
 											class:text-ink-3={n === 0}
 											style="background: {cellShade(heat(n))}"
-											>{#if n > 0}<a
+										>
+											{#if n > 0}<a
 													href={matrixCellHref(row, column.id, attributes)}
 													aria-label={(n === 1
 														? m.overview_agitations_group_link_one
@@ -213,9 +224,11 @@
 														agitation: column.text,
 														group: row.value
 													})}
-													class={heatCellAction}>{n}</a
-												>{:else}{n}{/if}</td
-										>
+													class={heatCellAction}
+												>
+													{n}
+												</a>{:else}{n}{/if}
+										</td>
 									{/each}
 								</tr>
 							{/each}

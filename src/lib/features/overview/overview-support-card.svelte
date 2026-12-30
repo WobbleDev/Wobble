@@ -230,8 +230,9 @@
 					class="block min-w-0 text-[length:clamp(1.25rem,8.5cqw,1.75rem)] leading-none font-semibold tracking-headline whitespace-nowrap tabular-nums"
 					data-coverage-units
 				>
-					<span class="whitespace-nowrap">{coverageUnitParts.lead}</span
-					>{#if coverageUnitParts.rest}
+					<span class="whitespace-nowrap">
+						{coverageUnitParts.lead}
+					</span>{#if coverageUnitParts.rest}
 						<span class="text-ink-2">{coverageUnitParts.rest}</span>{/if}
 				</span>
 				{#if coverage.needed > 0 && coverage.gap >= 0}

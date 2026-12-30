@@ -70,9 +70,9 @@
 </script>
 
 {#snippet syncHeading()}
-	<span id="sync-title" tabindex="-1" class="section-title min-w-0 break-words"
-		>{m.sync_title()}</span
-	>
+	<span id="sync-title" tabindex="-1" class="section-title min-w-0 break-words">
+		{m.sync_title()}
+	</span>
 	<span
 		class="inline-flex max-w-full min-w-0 items-center gap-2 rounded-control bg-inset px-2.5 py-1 text-sm font-medium"
 		class:text-state-error={tone === 'error'}
@@ -82,8 +82,8 @@
 		<span class="size-2 shrink-0 rounded-full {toneClass}" aria-hidden="true" data-sync-dot={tone}
 		></span>
 
-		<span data-sync-status-label class="min-w-0 break-words">{sync.label}</span></span
-	>
+		<span data-sync-status-label class="min-w-0 break-words">{sync.label}</span>
+	</span>
 	{#if collapsedDecisionSummary}
 		<Badge
 			variant="secondary"
@@ -128,8 +128,9 @@
 							variant="outline"
 							class="{syncAction} max-md:min-h-tap"
 							onclick={(event) => joinHost.request('join', event.currentTarget)}
-							>{m.sync_join_coworker()}</Button
 						>
+							{m.sync_join_coworker()}
+						</Button>
 					</div>
 				</div>
 			</details>
@@ -138,9 +139,9 @@
 				<div class="flex flex-wrap items-center gap-3">
 					<h2 class="flex flex-wrap items-center gap-3">{@render syncHeading()}</h2>
 					{#if active && status}
-						<Badge variant="secondary" class="font-mono" data-sync-epoch
-							>{m.sync_epoch({ epoch: status.epoch })}</Badge
-						>
+						<Badge variant="secondary" class="font-mono" data-sync-epoch>
+							{m.sync_epoch({ epoch: status.epoch })}
+						</Badge>
 					{/if}
 				</div>
 				{#if active && status}
@@ -150,15 +151,17 @@
 							{activeSyncReadout(status, ui.now)}
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
-							<Button class={syncAction} disabled={form.busy} onclick={ui.openInvite}
-								>{m.sync_invite_coworker()}</Button
-							>
+							<Button class={syncAction} disabled={form.busy} onclick={ui.openInvite}>
+								{m.sync_invite_coworker()}
+							</Button>
 							<Button
 								variant="outline"
 								class={syncAction}
 								disabled={form.busy}
-								onclick={() => (ui.turnOffOpen = true)}>{m.sync_turn_off()}</Button
+								onclick={() => (ui.turnOffOpen = true)}
 							>
+								{m.sync_turn_off()}
+							</Button>
 						</div>
 					</div>
 				{:else if status?.lifecycleState === 'needs_relink'}
@@ -199,8 +202,9 @@
 			>
 				<div class="flex flex-wrap items-center gap-2 text-ink-3">
 					{#if status.mode === 'always_available_dropbox'}
-						<span>{linkedAccount ? m.sync_account() + ': ' + linkedAccount : m.sync_account()}</span
-						>
+						<span>
+							{linkedAccount ? m.sync_account() + ': ' + linkedAccount : m.sync_account()}
+						</span>
 						<a class="underline" href={resolve('/settings#privacy')}>{m.sync_manage_settings()}</a>
 					{:else}
 						<span>{m.sync_direct_body()}</span>
@@ -210,8 +214,9 @@
 					variant="outline"
 					size="sm"
 					onclick={(event) => joinHost.request('join', event.currentTarget)}
-					>{m.sync_join_another()}</Button
 				>
+					{m.sync_join_another()}
+				</Button>
 			</div>
 		{/if}
 

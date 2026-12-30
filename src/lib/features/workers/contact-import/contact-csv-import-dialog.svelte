@@ -225,8 +225,9 @@
 			<Dialog.Title>{m.workers_import_title()}</Dialog.Title>
 			<Dialog.Description class="sr-only">{m.workers_import_description()}</Dialog.Description>
 			<p class="mt-2 flex items-baseline gap-2 text-xs font-medium text-ink min-[28rem]:hidden">
-				<span class="tabular-nums">{m.workers_import_step_progress({ step: currentStep + 1 })}</span
-				>
+				<span class="tabular-nums">
+					{m.workers_import_step_progress({ step: currentStep + 1 })}
+				</span>
 				<span class="text-ink-3" aria-hidden="true">·</span>
 				<span>{activeStepLabel}</span>
 			</p>
@@ -350,9 +351,9 @@
 							>
 								{m.workers_import_choose()}
 							</Button>
-							<span class="min-w-0 truncate text-sm"
-								>{model.fileName || m.workers_import_no_file()}</span
-							>
+							<span class="min-w-0 truncate text-sm">
+								{model.fileName || m.workers_import_no_file()}
+							</span>
 						</div>
 						<p class="text-sm text-ink-3">{m.workers_import_headers_hint()}</p>
 						<div>

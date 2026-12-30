@@ -101,8 +101,10 @@
 								ui.restoredChoice = 'local';
 								await form.run({ action: 'localOnly' });
 								await focusNextDecision();
-							}}>{m.sync_keep()}</Button
+							}}
 						>
+							{m.sync_keep()}
+						</Button>
 					</div>
 					<div class={decisionPanel}>
 						<h3 class="text-sm font-medium">{m.sync_reconnect()}</h3>
@@ -115,8 +117,10 @@
 							onclick={(event) => {
 								ui.restoredChoice = 'reconnect';
 								joinHost.request('replace', event.currentTarget);
-							}}>{m.sync_reconnect()}</Button
+							}}
 						>
+							{m.sync_reconnect()}
+						</Button>
 					</div>
 					<div class={decisionPanel}>
 						<h3 class="text-sm font-medium">{m.sync_start()}</h3>
@@ -127,8 +131,10 @@
 							data-sync-decision-action
 							disabled={form.busy}
 							aria-expanded={ui.restoredChoice === 'new'}
-							onclick={() => (ui.restoredChoice = 'new')}>{m.sync_start()}</Button
+							onclick={() => (ui.restoredChoice = 'new')}
 						>
+							{m.sync_start()}
+						</Button>
 					</div>
 				</div>
 				{#if ui.restoredChoice === 'new'}
@@ -168,8 +174,10 @@
 									class={syncAction}
 									data-sync-decision-action
 									disabled={form.busy}
-									onclick={() => ui.openAdoption(branch)}>{m.sync_keep_branch({ label })}</Button
+									onclick={() => ui.openAdoption(branch)}
 								>
+									{m.sync_keep_branch({ label })}
+								</Button>
 							{/if}
 						</div>
 					{/each}
@@ -183,8 +191,10 @@
 						onclick={async () => {
 							await form.run({ action: 'localOnly' });
 							await focusNextDecision();
-						}}>{m.sync_private()}</Button
+						}}
 					>
+						{m.sync_private()}
+					</Button>
 				</div>
 			</li>
 		{:else if status.lifecycleState === 'revoked'}
@@ -197,8 +207,10 @@
 						onclick={async () => {
 							await ui.acknowledge();
 							await focusNextDecision();
-						}}>{m.sync_ack()}</Button
+						}}
 					>
+						{m.sync_ack()}
+					</Button>
 				</div>
 			</li>
 		{:else if active && status.needsSetup}
@@ -210,14 +222,18 @@
 					onclick={async () => {
 						await form.run({ action: 'enable', mode: 'always_available_dropbox' });
 						await focusNextDecision();
-					}}>{m.sync_setup()}</Button
+					}}
 				>
+					{m.sync_setup()}
+				</Button>
 				<Button
 					variant="outline"
 					class={syncAction}
 					disabled={form.busy}
-					onclick={() => (ui.turnOffOpen = true)}>{m.sync_turn_off()}</Button
+					onclick={() => (ui.turnOffOpen = true)}
 				>
+					{m.sync_turn_off()}
+				</Button>
 			</li>
 		{/if}
 
@@ -232,8 +248,10 @@
 					class={syncAction}
 					data-sync-decision-action
 					disabled={form.busy}
-					onclick={() => void form.run({ action: 'exportEvidence' })}>{m.sync_proof()}</Button
+					onclick={() => void form.run({ action: 'exportEvidence' })}
 				>
+					{m.sync_proof()}
+				</Button>
 				{#if form.proof}<Input
 						readonly
 						aria-label={m.sync_proof()}
@@ -251,8 +269,9 @@
 						class={syncAction}
 						disabled={form.busy || !evidence.trim()}
 						onclick={() => void form.run({ action: 'checkEvidence', proof: evidence.trim() })}
-						>{m.sync_compare()}</Button
 					>
+						{m.sync_compare()}
+					</Button>
 				{/if}
 			</li>
 		{/if}
@@ -271,9 +290,9 @@
 							data-request-row={invite.inviteId}
 						>
 							<div class="flex flex-wrap items-center justify-between gap-2">
-								<strong class="text-sm break-words"
-									>{invite.requesterName ?? invite.requester ?? m.sync_requester_fallback()}</strong
-								>
+								<strong class="text-sm break-words">
+									{invite.requesterName ?? invite.requester ?? m.sync_requester_fallback()}
+								</strong>
 								<Badge variant="secondary">{peerMembershipLabel('pending')}</Badge>
 							</div>
 							<div class="grid gap-0.5 text-xs">
@@ -301,8 +320,10 @@
 										onclick={async () => {
 											await form.run({ action: 'approve', inviteId: invite.inviteId });
 											await focusNextDecision();
-										}}>{m.sync_approve()}</Button
+										}}
 									>
+										{m.sync_approve()}
+									</Button>
 									<Button
 										size="sm"
 										variant="outline"
@@ -311,8 +332,10 @@
 										onclick={async () => {
 											await form.run({ action: 'decline', inviteId: invite.inviteId });
 											await focusNextDecision();
-										}}>{m.sync_decline()}</Button
+										}}
 									>
+										{m.sync_decline()}
+									</Button>
 								</div>
 							{:else if requestDecision?.reason}
 								<p class="text-xs text-ink-3" data-request-blocked>{requestDecision.reason}</p>

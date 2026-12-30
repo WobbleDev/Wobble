@@ -53,9 +53,9 @@
 	class="fixed right-4 z-50 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-x-3 gap-y-1 text-sm data-[empty=false]:min-h-10 data-[empty=false]:rounded-surface data-[empty=false]:bg-panel data-[empty=false]:px-3 data-[empty=false]:py-1.5 data-[empty=false]:shadow-lg data-[empty=false]:ring-1 data-[empty=false]:ring-ink/10 max-lg:bottom-(--status-line-bottom) lg:bottom-4"
 >
 	<span role="status" aria-live="polite" class="min-h-5 leading-5 text-ink-2">
-		{#if editModel.status?.message}<SaveStatus state={saveState}
-				>{editModel.status.message}</SaveStatus
-			>{/if}{#if editModel.status?.undo}<span class="sr-only">, {undoLabel}</span>{/if}
+		{#if editModel.status?.message}<SaveStatus state={saveState}>
+				{editModel.status.message}
+			</SaveStatus>{/if}{#if editModel.status?.undo}<span class="sr-only">, {undoLabel}</span>{/if}
 	</span>
 	{#if editModel.error}
 		<span role="alert" class="min-h-5 leading-5 text-state-error">{editModel.error}</span>

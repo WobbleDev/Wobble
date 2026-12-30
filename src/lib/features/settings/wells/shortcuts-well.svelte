@@ -27,8 +27,9 @@
 								{#each item.keys as key (key)}
 									<kbd
 										class="grid min-h-6 min-w-6 place-items-center rounded-control border border-rule-strong bg-inset px-1.5 font-mono text-xs text-ink-2"
-										>{key}</kbd
 									>
+										{key}
+									</kbd>
 								{/each}
 							</dd>
 						</div>
