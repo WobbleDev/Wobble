@@ -2,6 +2,7 @@
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { tick } from 'svelte';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { m } from '#lib/paraglide/messages.js';
 	import OutlineCount from './outline-count.svelte';
 
 	/**
@@ -21,12 +22,15 @@
 </script>
 
 <div class="sticky top-0 z-10 -mx-6 flex items-center gap-2 bg-panel px-6 pt-4">
-	<h2 class="section-title min-w-0 flex-1">
+	<div
+		class="relative -ms-2 flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left transition-colors hover:bg-hover max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
+	>
 		<button
 			type="button"
-			class="-ms-2 flex min-h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
+			class="absolute inset-0 rounded-control focus-visible:ring-2 focus-visible:ring-focus"
 			aria-expanded={open}
 			aria-controls={controls}
+			aria-label={m.configuration_list_toggle({ name: title })}
 			onclick={() => {
 				const opening = !open;
 				onToggle();
@@ -44,15 +48,17 @@
 							});
 					});
 			}}
+		></button>
+		<span
+			class="pointer-events-none flex size-6 shrink-0 items-center justify-center"
+			aria-hidden="true"
 		>
-			<span class="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
-				<ChevronDownIcon
-					class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
-				/>
-			</span>
-			<span>{title}</span>
-		</button>
-	</h2>
+			<ChevronDownIcon
+				class={`size-4 text-ink-3 transition-transform duration-(--motion-base) ease-out motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
+			/>
+		</span>
+		<h2 class="section-title pointer-events-none">{title}</h2>
+	</div>
 	<div class="w-14 shrink-0" data-testid="list-holders">
 		<OutlineCount testId="list-worker-count" count={holders} />
 	</div>
