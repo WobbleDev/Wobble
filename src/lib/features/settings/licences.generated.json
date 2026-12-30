@@ -461,7 +461,7 @@
 		},
 		{
 			"name": "async-trait",
-			"version": "0.1.92",
+			"version": "0.1.95",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -2906,7 +2906,7 @@
 		},
 		{
 			"name": "liblzma-sys",
-			"version": "0.4.10",
+			"version": "0.4.11",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
