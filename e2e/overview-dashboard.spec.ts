@@ -1,4 +1,5 @@
 import { appReady } from './page-ready.ts';
+import { paintedColors } from './painted-colors.ts';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { clippedContent, expect, scrollableOverflow, test, testId } from './fixtures.ts';
 import { wireDefinitions, wireWorkerAttributes } from './answer-wire.ts';
@@ -240,7 +241,6 @@ test('shades the Agitations matrix with no shade key', async ({ page, request })
 			.map((cell) => ({
 				count: Number((cell.textContent ?? '').trim()),
 				color: getComputedStyle(cell).color,
-				background: getComputedStyle(cell).backgroundColor,
 				white: cell.classList.contains('text-white'),
 				black: cell.classList.contains('text-black')
 			}))
@@ -251,13 +251,15 @@ test('shades the Agitations matrix with no shade key', async ({ page, request })
 		expect(cell.black, `count ${cell.count} uses no black ink`).toBe(false);
 		expect(cell.color, `count ${cell.count} follows the theme`).toBe(ink[cell.count === 0 ? 1 : 0]);
 	}
-	const hottest = shades.filter((cell) => cell.count === Math.max(...shades.map((s) => s.count)));
+	const peak = Math.max(...shades.map((s) => s.count));
+	const painted = await paintedColors(matrix.locator('tbody td[style]'));
+	const hottest = painted.filter((cell) => Number(cell.text) === peak);
 	expect(hottest.length).toBeGreaterThan(0);
 	for (const cell of hottest) {
-		const channels = cell.background.match(/[\d.]+/g)!.map(Number);
-		const scale = channels.slice(0, 3).every((channel) => channel <= 1) ? 255 : 1;
-		const [red, , blue] = channels.map((channel) => channel * scale);
-		expect(blue, `count ${cell.count} fills cool slate (${cell.background})`).toBeGreaterThan(red!);
+		expect(cell.background, 'The peak has a visible fill over the inset').not.toBe(cell.neutral);
+		const channels = cell.background.match(/\d+/g)!.map(Number);
+		expect(channels).toHaveLength(3);
+		expect(new Set(channels).size, 'The matrix uses neutral shades').toBe(1);
 	}
 	await page.setViewportSize({ width: 900, height: 660 });
 	for (const name of ['Front of House', 'Back of House']) {
@@ -282,8 +284,9 @@ test('rests the bullseye floor faded, blurred and inert behind the cards', async
 
 	// Opacity and blur sit on the drawing, not the layer.
 	const drawing = chartBackdrop(page).locator('svg').first();
-	await expect(drawing).toHaveCSS('opacity', '0.3');
+	await expect(drawing).toHaveCSS('opacity', '0.025');
 	const filter = await drawing.evaluate((el) => getComputedStyle(el).filter);
+	expect(filter).toContain('grayscale(1)');
 	expect(filter).toContain('blur(2px)');
 
 	// The layer keeps the floor placement: 1.4x the frame height at rest scale.

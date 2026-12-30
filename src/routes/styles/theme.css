@@ -1,5 +1,5 @@
 @theme inline {
-	--radius-base: 0.125rem;
+	--radius-base: 0px;
 	--radius-sm: var(--radius-base);
 	--radius-md: calc(var(--radius-base) * 1.5);
 	--radius-item: calc(var(--radius-base) * 4);
@@ -23,12 +23,15 @@
 	--color-ink-2: var(--ink-2);
 	--color-ink-3: var(--ink-3);
 	--color-ink-inverse: var(--ink-inverse);
+	--color-edge: var(--edge);
+	--color-rule-soft: var(--rule-soft);
 	--color-rule: var(--rule);
 	--color-focus: var(--focus);
 	--color-rule-strong: var(--rule-strong);
 	--color-action: var(--action);
 	--color-action-hover: var(--action-hover);
 	--color-on-action: var(--on-action);
+	--shadow-inspector: 0 0 0 1px var(--edge), var(--inspector-shadow);
 	--shadow-tooltip: var(--tooltip-shadow);
 	--color-state-success: var(--state-success);
 	--color-state-warning: var(--state-warning);

@@ -21,7 +21,7 @@ export type CellTone = 'white' | 'black' | 'default';
 export type FloorOrigin = 'right bottom';
 
 /**
- * Zero holders take the unmodified inset; positive counts mix the cool-slate heat
+ * Zero holders take the unmodified inset; positive counts mix the neutral heat
  * tone into the inset surface at 12 + 36 × √ratio percent (12% near zero, 30% at
  * one quarter, 48% at peak).
  */
@@ -86,15 +86,14 @@ export function floorPlacement(
 /** The theme a tone is chosen for: the fills' lightness differs per theme. */
 export type DashboardTheme = 'light' | 'dark';
 
-/**
- * Choose label ink for a bar segment: every assessed standing prints white on its bar fill
- * (see segmentFill), in both themes and both palettes; Unassessed keeps theme ink on its
- * neutral mix. The default palette's fills read white at 3.2 to 4.4:1, which only large print
- * earns: the Overall counts are text-xl bold (20px, 700), WCAG's large text, so the 3:1 floor
- * applies there (the spec pins it). The colour-blind bar fills clear 4.5:1.
- */
-export function segmentLabelTone(assessment: AssessmentOption): CellTone {
-	return assessment === 'Unassessed' ? 'default' : 'white';
+/** The default group colours carry black type. The darker colour-blind
+ * bar palette carries white. Unassessed uses the themed neutral mix. */
+export function segmentLabelTone(
+	assessment: AssessmentOption,
+	palette: 'default' | 'colorblind'
+): CellTone {
+	if (assessment === 'Unassessed') return 'default';
+	return palette === 'colorblind' ? 'white' : 'black';
 }
 
 /**
@@ -125,8 +124,8 @@ export function segments(
 /**
  * A segment's fill: the Assessment colour, or Unassessed's neutral mix into the panel. The
  * dark theme's default palette and the colour-blind palette draw their bars on `--assess-*-bar`
- * fills (the light theme's mid tones, and a darker ramp of the same ordering) so counts print
- * white; the light theme's default palette is already mid-tone.
+ * fills (the light theme's mid tones, and a darker ramp of the same ordering) for readable counts.
+ * The light theme's default palette is already mid-tone.
  */
 export function segmentFill(
 	option: AssessmentOption,

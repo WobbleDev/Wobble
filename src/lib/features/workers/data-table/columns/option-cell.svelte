@@ -218,7 +218,7 @@
 			{#if props.selected}
 				{#if props.swatch}
 					<span class="flex min-w-0 items-start gap-1.5">
-						<SwatchDot color={props.swatch} class="mt-1.5" />
+						<SwatchDot color={props.swatch} class="mt-1" />
 						<!-- No `min-w-0`: an Assessment word stays whole, using the cell padding if it
 						     must, rather than breaking mid-word. -->
 						<span
@@ -251,7 +251,7 @@
 				{#each props.selected.slice(0, 2) as value (value)}
 					<span
 						title={labelOf(value)}
-						class="h-5 min-w-0 truncate rounded-item bg-inset px-1.5 text-sm leading-5 whitespace-nowrap"
+						class="h-5 min-w-0 truncate rounded-item bg-inset px-1.5 text-sm leading-5 whitespace-nowrap only:bg-transparent only:px-0"
 						data-cell-text>{labelOf(value)}</span
 					>
 				{/each}

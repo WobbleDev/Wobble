@@ -9,7 +9,7 @@ test('Dark Mode paints the tonal ladder and the top-edge highlight', async ({ pa
 	// Pin the system appearance and motion; forced colors and increased contrast
 	// would replace the palette this test reads. Reduced transparency is not a
 	// Playwright option, so the rail fill accepts either its solid fallback or
-	// the 80% glass over the page — both resolve to the same #1c1d1f tone.
+	// the 96% glass over the page — both resolve to the same #202020 tone.
 	await page.emulateMedia({
 		colorScheme: 'dark',
 		reducedMotion: 'reduce',
@@ -48,19 +48,19 @@ test('Dark Mode paints the tonal ladder and the top-edge highlight', async ({ pa
 	// theme flips can still be the light one. Wait for the ladder to settle first.
 	await expect
 		.poll(async () => (await readSurfaces()).page, { message: 'page ground settles' })
-		.toEqual([14, 15, 16, 255]);
+		.toEqual([19, 19, 19, 255]);
 	await expect
 		.poll(async () => (await readSurfaces()).panel, { message: 'panel settles' })
-		.toEqual([28, 29, 31, 255]);
+		.toEqual([32, 32, 32, 255]);
 	await expect
 		.poll(async () => (await readSurfaces()).inset, { message: 'inset field settles' })
-		.toEqual([20, 21, 23, 255]);
+		.toEqual([52, 52, 52, 255]);
 	const surfaces = await readSurfaces();
 
-	expect(surfaces.page, 'page ground').toEqual([14, 15, 16, 255]);
-	expect(surfaces.panel, 'panel').toEqual([28, 29, 31, 255]);
-	expect(surfaces.inset, 'inset field').toEqual([20, 21, 23, 255]);
-	// The rail is the panel tone through 80% glass, and the canvas rounds a
+	expect(surfaces.page, 'page ground').toEqual([19, 19, 19, 255]);
+	expect(surfaces.panel, 'panel').toEqual([32, 32, 32, 255]);
+	expect(surfaces.inset, 'inset field').toEqual([52, 52, 52, 255]);
+	// The rail is the panel tone through 96% glass, and the canvas rounds a
 	// translucent fill by a channel. Compare it to the panel it mirrors with one
 	// step of slack; the opaque surfaces above stay exact.
 	const railTone = surfaces.rail.slice(0, 3);
@@ -69,7 +69,7 @@ test('Dark Mode paints the tonal ladder and the top-edge highlight', async ({ pa
 		railTone.every((channel, index) => Math.abs(channel - panelTone[index]) <= 1),
 		`navigation rail tone ${railTone.join(',')} matches panel ${panelTone.join(',')} within 1`
 	).toBe(true);
-	expect(surfaces.rail[3], 'rail is solid or 80% glass').toBeGreaterThanOrEqual(204);
+	expect(surfaces.rail[3], 'rail is solid or 96% glass').toBeGreaterThanOrEqual(244);
 	expect(surfaces.elevatedShadow, 'elevated surface highlight').toContain('inset');
 	expect(surfaces.elevatedShadow).toMatch(/rgba\(255, 255, 255, 0\.055\)/);
 });

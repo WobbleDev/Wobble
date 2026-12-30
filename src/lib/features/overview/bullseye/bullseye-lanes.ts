@@ -16,6 +16,7 @@ import { plotWorkerGroups } from './bullseye-geometry.ts';
 import {
 	CHART_CENTER,
 	DOT_FOOTPRINT,
+	TIE_MIN_GAP,
 	type BandLayout,
 	type PlacedDot,
 	type PlotGroup,
@@ -288,7 +289,7 @@ function routeTies(
 		const { from, to } = candidate;
 		return {
 			candidate,
-			d: tiePath(from, to, dots),
+			d: tiePath(from, to, revealOnly ? dots : []),
 			revealOnly,
 			zone: null,
 			lane: null,
@@ -304,8 +305,19 @@ function routeTies(
 		const as = angleOf(inner);
 		const delta = Math.atan2(Math.sin(angleOf(outer) - as), Math.cos(angleOf(outer) - as));
 		if (Math.abs(delta) * zones[primary].mid < DIRECT_ARC) {
-			routed.push(straight(candidate, false));
-			continue;
+			// A nearly radial tie can still cross a worker in an intermediate
+			// band. Only bypass lane routing when the whole spoke is clear.
+			const spoke = { x1: inner.cx, y1: inner.cy, x2: outer.cx, y2: outer.cy };
+			const blocked = dots.some(
+				(dot) =>
+					dot !== inner &&
+					dot !== outer &&
+					distanceToSegment(dot, spoke) <= DOT_FOOTPRINT + TIE_MIN_GAP
+			);
+			if (!blocked) {
+				routed.push(straight(candidate, false));
+				continue;
+			}
 		}
 		const interval = {
 			start: wrap(Math.min(as, as + delta) - RUN_PADDING),

@@ -123,7 +123,7 @@
 									<Tooltip.Root>
 										<Tooltip.Trigger
 											aria-label={`${row.value} (${row.workers})`}
-											class="inline-flex max-w-full min-w-0 items-baseline gap-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+											class="inline-flex max-w-full min-w-0 flex-wrap items-baseline justify-center gap-x-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 										>
 											<span class={wrappingLabel} data-group-name>{label}</span>
 											<span class="shrink-0 whitespace-nowrap">({row.workers})</span>
@@ -131,7 +131,9 @@
 										<Tooltip.Content>{row.value}</Tooltip.Content>
 									</Tooltip.Root>
 								{:else}
-									<span class="inline-flex max-w-full min-w-0 items-baseline gap-1">
+									<span
+										class="inline-flex max-w-full min-w-0 flex-wrap items-baseline justify-center gap-x-1"
+									>
 										<span class={wrappingLabel} data-group-name>{semantic ? row.value : label}</span
 										><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 									</span>
@@ -159,7 +161,7 @@
 			<!-- The frame's hairlines mark the scrollport edges in every state;
 			     the rows bounce locally inside it (the global contain rule). -->
 			<div
-				class="flex min-h-0 flex-1 flex-col border-t border-rule"
+				class="flex min-h-0 flex-1 flex-col border-t border-ink"
 				class:border-b={!card.showFooter}
 			>
 				<div
@@ -169,6 +171,7 @@
 				>
 					<table
 						aria-describedby={agitationsDescriptionId}
+						style:--matrix-rows={matrix.columns.length}
 						class="agitations-matrix agitations-body w-full table-fixed border-separate border-spacing-x-1 border-spacing-y-1 text-sm"
 					>
 						{@render agitationColumns()}
@@ -180,7 +183,7 @@
 										class="min-w-0 py-1.5 pr-3 text-left font-normal [overflow-wrap:anywhere] whitespace-normal"
 										title={column.text}>{column.text}</th
 									>
-									<td class="rounded-[3px] text-center font-mono font-medium tabular-nums"
+									<td class="text-center font-mono font-semibold tabular-nums"
 										><a
 											href={matrixAllHref(column.id, attributes)}
 											aria-label={(column.count === 1
@@ -195,7 +198,7 @@
 									{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 										{@const n = row.counts[i]}
 										<td
-											class="rounded-[3px] text-center font-mono tabular-nums"
+											class="text-center font-mono tabular-nums"
 											data-reading-id={row.answerId}
 											data-group-identity={agitationGroupIdentityKey(row)}
 											class:reading-active={activeGroup === row.answerId}
@@ -262,6 +265,20 @@
 	}
 	td.reading-active {
 		box-shadow: inset 0 0 0 1px var(--ink-3);
+	}
+	/* Use spare space without blowing up a short list or shrinking the hit areas. */
+	@media (width >= 64rem) and (height >= 40rem) {
+		.agitations-body {
+			height: min(100%, calc(var(--matrix-rows) * 3.25rem));
+		}
+	}
+	.agitations-body tbody th {
+		box-shadow: inset 0 -1px var(--rule-soft);
+	}
+	.agitations-body tbody td:first-of-type {
+		box-shadow:
+			inset 0 -1px var(--rule-soft),
+			inset -1px 0 var(--rule);
 	}
 	.agitations-matrix td {
 		position: relative;

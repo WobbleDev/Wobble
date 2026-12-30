@@ -197,6 +197,33 @@ const room = (layout: BullseyeLayout) =>
 	layout.bands.slice(1).reduce((sum, band) => sum + band.packingInnerRadius - band.innerRadius, 0);
 
 describe('bullseyeLayout', () => {
+	it('keeps a cross-band tie from bowing around the intervening worker at rest', () => {
+		const layout = layoutOf(
+			worksite(
+				[
+					['L', 'Leader'],
+					['D', 'Disengaged'],
+					['2', 'Supporter'],
+					['3', 'Activist'],
+					['4', 'Hostile'],
+					['5', 'Hostile']
+				],
+				[
+					['L', 'D'],
+					['2', 'L'],
+					['3', 'D'],
+					['4', 'L'],
+					['5', 'D']
+				]
+			)
+		);
+		expect(layout.ties).toHaveLength(4);
+		expect(drawn(layout)).toHaveLength(3);
+		expect(layout.ties.find((tie) => tie.id === 'L--4')?.revealOnly).toBe(true);
+		for (const tie of drawn(layout)) expect(tie.d).not.toContain(' Q ');
+		expectNoTieOverDot(layout);
+	});
+
 	it.each([['a heavily shared worksite', heavySharing()]])(
 		'crosses only at right angles and never over a dot on %s',
 		(_, workers) => {

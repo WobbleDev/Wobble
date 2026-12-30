@@ -107,11 +107,11 @@
 			   loaded yet. The chrome rules (arrow cursor, no selection, no overscroll)
 			   mirror the body and html rules there for the same reason. */
 			html {
-				background: #f7f7f7;
+				background: #f3f3f3;
 				overscroll-behavior: none;
 			}
 			html.dark {
-				background: #0e0f10;
+				background: #131313;
 			}
 			#splash {
 				position: fixed;
@@ -126,42 +126,42 @@
 				cursor: default;
 				-webkit-user-select: none;
 				user-select: none;
-				background-color: #f7f7f7;
+				background-color: #f3f3f3;
 				background-image: radial-gradient(
 					80rem 60rem at 0% 0%,
-					color-mix(in srgb, #eeeeee 55%, transparent),
+					color-mix(in srgb, #f0f0f0 55%, transparent),
 					transparent 60%
 				);
-				color: #555555;
+				color: #585858;
 				font:
-					0.875rem ui-sans-serif,
+					0.875rem 'Public Sans Variable',
 					system-ui,
 					-apple-system,
 					'Segoe UI',
 					sans-serif;
 			}
 			.dark #splash {
-				background-color: #0e0f10;
+				background-color: #131313;
 				background-image: radial-gradient(
 					80rem 60rem at 0% 0%,
-					color-mix(in srgb, #0a0b0c 55%, transparent),
+					color-mix(in srgb, #171717 55%, transparent),
 					transparent 60%
 				);
-				color: #a4a4a4;
+				color: #b9b9b9;
 			}
 			/* A first launch has no cached theme: follow the system until the app knows. */
 			@media (prefers-color-scheme: dark) {
 				html:not([data-theme]) {
-					background: #0e0f10;
+					background: #131313;
 				}
 				html:not([data-theme]) #splash {
-					background-color: #0e0f10;
+					background-color: #131313;
 					background-image: radial-gradient(
 						80rem 60rem at 0% 0%,
-						color-mix(in srgb, #0a0b0c 55%, transparent),
+						color-mix(in srgb, #171717 55%, transparent),
 						transparent 60%
 					);
-					color: #a4a4a4;
+					color: #b9b9b9;
 				}
 			}
 			/* Leaving: the content goes first (100ms), then the ground fades (150ms), so

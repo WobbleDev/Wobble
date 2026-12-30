@@ -1,5 +1,5 @@
 /* =====================================================================
-   Wobble design system
+   Wobble design system · Register
    ---------------------------------------------------------------------
    Tier 1  primitives        the eleven-step grayscale ramp, named by stop
    Tier 2  semantic roles    what components consume
@@ -24,10 +24,8 @@
 	--z9: oklch(0.96 0 0);
 	--z10: oklch(1 0 0);
 
-	/* Assessment — functional data colour, never chrome: Apple's system colours
-	   (Green, Blue, Teal, Orange, Red, Gray), with their dark-appearance variants
-	   in .dark. Readable as a dot beside its label. These tokens
-	   are what src/lib/shared/workers/assessment.ts references, so SVG and CSS cannot drift. */
+	/* The same six assessments appear as vertical marks in text, coloured
+	   segments on Overview and circles in the relationship map. */
 	--assess-unassessed: #868686;
 	--assess-leader: #00a461;
 	--assess-activist: #337aef;
@@ -48,65 +46,42 @@
 	--data-support-300: oklch(0.74 0.08 155);
 
 	/* --- Tier 2 · semantic roles ------------------------------------- */
-	/* Neutral roles: literals declared once per theme — light here, dark in
-	   .dark below — from the approved token contract. The eleven-stop
-	   ramp above is untouched and still read wherever a named stop is wanted
-	   (--data-other, the direct stop references), but the chrome roles no longer
-	   alias it: they carry the approved neutral values, so a role moves only when
-	   the reference moves it.
-
-	   Three nested surfaces, with the navigation and the toolbar outside them —
-	   the same nesting as before, in neutral tones. */
-	--page: #f7f7f7;
+	/* Reserve colour for state and data. The outer edge frames a sheet,
+	   rules separate sections and the lightest lines divide repeated rows. */
+	--page: #f3f3f3;
 	--panel: #ffffff;
-	--inset: #f0f0f0;
+	--inset: #efefef;
 	--nav: #ffffff;
-	--hover: #ebebeb;
-	/* A chip fill that stays distinct on hovered and selected Workers table rows, which
-	   tint toward the action colour; --inset is the hover colour there. */
+	--hover: #ededed;
 	--chip: color-mix(in oklab, var(--ink) 18%, var(--panel));
-	/* The toolbar fill. Configuration's save bar is the one surface that paints
-	   with it: a bar holding a commit while the form it belongs to scrolls. */
 	--toolbar: #f3f3f3;
 
-	--ink: #1f1f1f;
-	--ink-2: #3d3d3d;
-	/* The AA-safe floor for the smallest type: nothing smaller than body may go
-	   lighter than this, and it must clear 4.5:1 wherever it paints — the panel,
-	   the page, the inset and the toolbar. #66748a only cleared the first two. */
-	--ink-3: #555555;
+	--ink: #191919;
+	--ink-2: #393939;
+	--ink-3: #585858;
 	--ink-inverse: #ffffff;
-
-	/* Rules are hairlines drawn from a gray rule tone, not from an alpha, so
-	   one rule holds on the panel, the page and the navigation alike. The strong
-	   step is not a hairline: it is the boundary of a control, held to 3:1 by
-	   WCAG 1.4.11. #808080 measures 3.95:1 on the panel and 3.69:1 on the page:
-	   accessibility outranks the visual. */
-	--rule: #e5e5e5;
+	--edge: #d2d2d2;
+	--rule: #dfdfdf;
+	--rule-soft: #ededed;
+	/* Interactive boundaries need 3:1 on the panel and its hover fill. */
 	--rule-strong: #808080;
 
-	/* Action is the near-black extreme, still not an accent hue: a neutral scheme
-	   that spends an accent has stopped being neutral. White is its label in
-	   light; dark inverts the pair. */
-	--action: #1f1f1f;
-	--action-hover: #3a3a3a;
+	--action: #191919;
+	--action-hover: #393939;
 	--on-action: #ffffff;
-	--focus: #1f1f1f;
+	--focus: #191919;
 
 	/* --- Tier 2 · material roles ------------------------------------- */
-	/* The six shared materials. Blur is allowed only on chrome and
-	   inspectors; surfaces that carry reading stay opaque. The wash gives blur
-	   something to filter. */
-	--surface-glass: color-mix(in srgb, #ffffff 68%, transparent);
-	--surface-glass-solid: #f3f3f3;
+	/* Reading surfaces have a single hairline. Only floating controls and
+	   inspectors cast a pronounced shadow over the content beneath them. */
+	--surface-glass: color-mix(in srgb, #ffffff 96%, transparent);
+	--surface-glass-solid: #ffffff;
 	--surface-blur: 24px;
-	/* The top-edge highlight is a Dark Mode material: on a light surface a white
-	   inner line would disappear, so light declares a transparent layer and the
-	   shadows below keep their exact stacks. */
 	--surface-edge: 0 0 #0000;
-	--surface-shadow: 0 5px 20px #3957780a, 0 1px 3px #39577805;
-	--rail-shadow: 0 8px 26px #3957780d;
-	--wash: #eeeeee;
+	--surface-shadow: 0 0 0 1px var(--edge), 0 1px 2px #00000008;
+	--rail-shadow: 0 1px 2px #0000000e, 0 5px 14px -5px #00000022;
+	--inspector-shadow: 0 2px 4px #00000012, -5px 9px 26px -8px #00000033;
+	--wash: #f0f0f0;
 
 	--state-success: var(--ok-600);
 	--state-warning: var(--warn-600);
@@ -122,8 +97,8 @@
 	--data-support: var(--assess-leader);
 	--data-other: var(--z4);
 
-	/* The Agitations heat ramp: cool slate, mixed into the panel by cell shade. */
-	--heat: #5d6f86;
+	/* Agitations use a neutral scale mixed into the inset. */
+	--heat: #808080;
 
 	/* --- Tier 3 · component tokens ----------------------------------- */
 	/* Comfortable is the default, not an option: a control is 36px and a Workers table
@@ -142,7 +117,7 @@
 	   density scales the rem base, or Compact quietly breaks the 44px rule. */
 	--tap-target: max(2.75rem, 44px);
 
-	--radius-base: 0.125rem;
+	--radius-base: 0px;
 	--radius-sm: var(--radius-base);
 	--radius-md: calc(var(--radius-base) * 1.5);
 	--radius-item: calc(var(--radius-base) * 4);
@@ -173,51 +148,42 @@
    number is the same tone in either theme and only the roles move. */
 [data-preview-theme='dark'],
 .dark {
-	/* The ladder separates by tone rather than by outline: the page sits at the
-	   bottom, the inset steps up a little, and the panel and navigation share the
-	   brightest neutral. Every step is a solid literal, so the surfaces stay
-	   legible over the fixed wash and the softer --rule can remain a hairline. */
-	--page: #0e0f10;
-	--panel: #1c1d1f;
-	--inset: #141517;
-	--nav: #1c1d1f;
-	--hover: #26282b;
-	/* 16% ink keeps the chip a visible step above a hovered row (--hover) without
-	   turning the fill into a second control. */
+	--page: #131313;
+	--panel: #202020;
+	--inset: #343434;
+	--nav: #202020;
+	--hover: #303030;
 	--chip: color-mix(in oklab, var(--ink) 16%, var(--panel));
-	--toolbar: #141517;
+	--toolbar: #292929;
 
-	--ink: #eeeeee;
-	--ink-2: #cacaca;
-	--ink-3: #a4a4a4;
-	--ink-inverse: #101419;
+	--ink: #f1f1f1;
+	--ink-2: #d6d6d6;
+	--ink-3: #b9b9b9;
+	--ink-inverse: #191919;
+	--edge: #454545;
+	--rule: #414141;
+	--rule-soft: #343434;
+	--rule-strong: #999999;
 
-	--rule: #2a2c2f;
-	/* Dark: #717171 measures 3.46:1 on the #1c1d1f panel and 3.03:1 on the
-	   #26282b hover/selected-row fills the boundary also paints on. */
-	--rule-strong: #717171;
-
-	--action: #eeeeee;
-	--action-hover: #cecece;
-	--on-action: #0f0f0f;
-	--focus: #eeeeee;
+	--action: #f1f1f1;
+	--action-hover: #d6d6d6;
+	--on-action: #191919;
+	--focus: #f1f1f1;
 
 	/* --- Tier 2 · material roles ------------------------------------- */
-	--surface-glass: color-mix(in srgb, #1c1d1f 80%, transparent);
-	--surface-glass-solid: #1c1d1f;
+	--surface-glass: color-mix(in srgb, #202020 96%, transparent);
+	--surface-glass-solid: #202020;
 	--surface-blur: 24px;
-	/* A soft 1px highlight on the top edge is what separates an elevated surface
-	   from the panel it rests on; it is composed first in both elevation stacks,
-	   so every --surface-shadow / --rail-shadow consumer gets it. */
 	--surface-edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
-	--surface-shadow: var(--surface-edge), 0 6px 22px #00000059, 0 1px 3px #0000004d;
-	--rail-shadow: var(--surface-edge), 0 10px 30px #00000073;
-	--wash: #0a0b0c;
+	--surface-shadow: var(--surface-edge), 0 0 0 1px var(--edge), 0 1px 2px #00000033;
+	--rail-shadow: var(--surface-edge), 0 1px 2px #00000033, 0 5px 14px -5px #00000066;
+	--inspector-shadow: var(--surface-edge), 0 2px 4px #00000044, -5px 9px 26px -8px #00000088;
+	--wash: #171717;
 
 	--state-error: var(--err-300);
 	--data-support: var(--assess-leader);
 	--data-other: var(--z5);
-	--heat: #8aa0bb;
+	--heat: #8c8c8c;
 
 	/* A worker's colour means the same thing in either theme, so the six hues
 	   lift together rather than swapping families. */
@@ -228,8 +194,8 @@
 	--assess-disengaged: #ffbb49;
 	--assess-hostile: #ff646f;
 
-	/* The Overview's count bars print white counts, so on the dark theme they keep the
-	   light theme's mid-tone fills (the lifted ones above stay for dots and marks). */
+	/* The hover counts on group bars use black ink on these mid tones.
+	   Overall support and the map use the brighter assessment colours above. */
 	--assess-leader-bar: #00a461;
 	--assess-activist-bar: #337aef;
 	--assess-supporter-bar: #b865cb;

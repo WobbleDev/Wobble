@@ -245,7 +245,7 @@
 			<Sidebar.Header class="gap-1 px-1 pt-11 pb-0">
 				<!-- The product name is the one thing in the rail that is not a
 				     control; it is set as a wordmark rather than as body copy. -->
-				<p class="mb-2 px-2 text-xl font-semibold tracking-headline text-ink">{m.app_name()}</p>
+				<p class="wordmark relative mb-2 px-2 text-ink">{m.app_name()}</p>
 				<DropdownMenu.Root onOpenChange={loadCounts}>
 					<DropdownMenu.Trigger>
 						{#snippet child({ props })}
@@ -254,7 +254,7 @@
 								bind:ref={switcherButton}
 								data-worksite-trigger
 								variant="outline"
-								class="min-h-tap w-full justify-between bg-panel text-ink hover:bg-panel hover:text-ink lg:min-h-9"
+								class="min-h-tap w-full justify-between bg-panel font-medium text-ink hover:bg-hover hover:text-ink lg:min-h-9"
 								aria-label={worksite
 									? m.nav_active_worksite({ name: worksite.name })
 									: m.nav_select_worksite()}

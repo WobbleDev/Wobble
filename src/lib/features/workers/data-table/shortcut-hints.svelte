@@ -74,7 +74,7 @@
 {#if activeShortcutHints.length > 0}
 	<p
 		data-testid="shortcut-hint"
-		class="hidden h-12 max-h-12 flex-1 items-center gap-x-4 overflow-hidden border-t border-rule px-4 py-1 text-xs whitespace-nowrap text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
+		class="hidden h-12 max-h-12 flex-1 items-center gap-x-4 overflow-hidden border-t border-ink px-4 py-1 text-xs whitespace-nowrap text-ink-3 lg:flex lg:pe-[calc(1rem+var(--workers-card-space))]"
 	>
 		{#each activeShortcutHints as hint (hint.id)}
 			<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"

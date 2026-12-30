@@ -486,7 +486,7 @@
 			<div
 				{@attach recordEntrance}
 				data-scrollbar-stable
-				class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto px-4 pb-4 [&>section]:border-t [&>section]:border-rule [&>section]:pt-3 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0"
+				class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto px-4 pb-4 [&>section]:pt-3 [&>section:first-child]:pt-0"
 			>
 				<RecordPanelNotes
 					{worker}

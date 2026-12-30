@@ -68,3 +68,11 @@
 		display: none;
 	}
 }
+
+/* Assessment labels use the same upright mark in rows, filters and keys.
+   Map nodes and committee coverage keep their circular geometry. */
+@utility assessment-mark {
+	flex-shrink: 0;
+	width: 0.3125rem;
+	height: 0.8125rem;
+}

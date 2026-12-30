@@ -354,7 +354,9 @@
 			<BullseyeChart
 				{workers}
 				{id}
-				class="chart-drawing size-full {focus.focused ? 'opacity-100' : 'opacity-30 blur-[2px]'}"
+				class="chart-drawing size-full {focus.focused
+					? 'opacity-100'
+					: 'opacity-[0.025] blur-[2px] grayscale'}"
 				{zoom}
 				{entranceAnimationState}
 				{entranceAnimationElapsed}

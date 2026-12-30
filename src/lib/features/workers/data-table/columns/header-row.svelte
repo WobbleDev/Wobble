@@ -20,7 +20,7 @@
 	let { table, columnOrder, resize, isMobile }: Props = $props();
 </script>
 
-<Table.Header class="sticky top-0 z-20 bg-panel">
+<Table.Header class="sticky top-0 z-20 bg-toolbar">
 	{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
 		<Table.Row aria-rowindex={isMobile ? undefined : 1}>
 			{#each headerGroup.headers as header (header.id)}

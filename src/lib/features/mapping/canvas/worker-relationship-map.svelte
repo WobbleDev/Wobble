@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { panelSurface } from '#lib/shared/ui/panel-styles.ts';
+	import { workspaceSurface } from '#lib/shared/ui/panel-styles.ts';
 	/**
 	 * The Mapping page body: it builds the graph model, holds the view state, and hands
 	 * both to the canvas.
@@ -527,7 +527,7 @@
 		data-solver-status={solverController.status}
 		data-solver-winner={solverController.winnerIndex ?? undefined}
 		bind:this={canvasElement}
-		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden {panelSurface} lg:min-h-0"
+		class="map-frame relative flex min-w-0 flex-1 flex-col overflow-hidden {workspaceSurface} lg:min-h-0"
 	>
 		<MapLabCanvas
 			{worksiteId}
@@ -654,7 +654,7 @@
 			aria-label={m.mapping_key_group()}
 			data-material={floatingChrome.current ? 'glass' : undefined}
 			style:--key-room="{dotKeyWidth + floatingGutter * 3}px"
-			class="flex shrink-0 flex-col gap-1 border-t border-rule bg-panel px-4 py-2 md:py-3 lg:pointer-events-none lg:absolute lg:bottom-3 lg:left-3 lg:z-10 lg:max-w-[calc(100%-var(--key-room))] lg:rounded-control lg:border-0 lg:bg-transparent lg:p-0"
+			class="map-key flex shrink-0 flex-col gap-1 border-t border-rule bg-panel px-4 py-2 md:py-3 lg:pointer-events-none lg:absolute lg:bottom-3 lg:left-3 lg:z-10 lg:max-w-[calc(100%-var(--key-room))] lg:rounded-control lg:border-0 lg:bg-transparent lg:p-0"
 		>
 			<!-- The scope shares the key's measured footprint. A change of
 			     grouping must never put text over the drawing. -->
@@ -712,7 +712,7 @@
 						>
 							<span
 								aria-hidden="true"
-								class="size-2 shrink-0 rounded-full transition-opacity xl:size-2.5"
+								class="assessment-mark transition-opacity"
 								style={`background-color: ${assessmentColorFor(assessment)}`}
 								style:opacity={shown ? 1 : 0.3}
 							></span>
@@ -741,7 +741,7 @@
 				aria-hidden="true"
 				viewBox={`0 0 ${dotSizeKey.width} ${dotSizeKey.height}`}
 				width={dotSizeKey.width}
-				class="h-auto max-w-[22rem] shrink-0 overflow-visible"
+				class="h-auto max-w-[22rem] shrink-0 overflow-visible lg:min-h-8"
 			>
 				{#each dotSizeKey.steps as step (step.label)}
 					<circle
@@ -785,6 +785,17 @@
 	@media (width >= 64rem) {
 		.map-frame {
 			container: map-frame / size;
+		}
+		/* The two keys share one rule. Keep it out of the measured key
+		   boxes so the drawing and the selection dock stay in place. */
+		.map-key::before {
+			content: '';
+			position: absolute;
+			top: -0.5rem;
+			width: calc(100cqw - 1.5rem);
+			height: 1px;
+			background: var(--rule);
+			pointer-events: none;
 		}
 		@container map-frame (height < 23rem) {
 			.reserve-key-space {

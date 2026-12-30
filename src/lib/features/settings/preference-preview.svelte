@@ -65,13 +65,13 @@
 		background: var(--page);
 		gap: 7%;
 		padding: 0.45rem;
-		border-radius: calc(var(--radius-control) - 1px);
+		border-radius: var(--radius-control);
 		margin-bottom: 0.35rem;
 	}
 	.paper,
 	.rail {
 		background: var(--panel);
-		border-radius: 0.15rem;
+		border-radius: var(--radius-surface);
 		box-shadow: 0 0.5px 2px color-mix(in srgb, var(--ink) 16%, transparent);
 	}
 	.rail {
@@ -84,9 +84,15 @@
 		margin: 0.4rem auto;
 	}
 	.rail i:nth-child(2) {
-		opacity: 0.85;
+		width: 100%;
+		height: 0.45rem;
+		margin-block: 0.275rem;
+		opacity: 1;
 	}
 	.paper {
+		box-shadow:
+			0 -1px var(--ink),
+			0 0 0 0.5px var(--edge);
 		flex: 1;
 		min-width: 0;
 		align-self: center;
@@ -103,7 +109,7 @@
 	}
 	i {
 		display: block;
-		border-radius: 2px;
+		border-radius: var(--radius-control);
 		height: 0.2rem;
 		background: var(--ink);
 		opacity: 0.44;
@@ -115,10 +121,9 @@
 	}
 	.row span i:first-child {
 		background: var(--assess-leader);
-		width: 0.35rem;
-		height: 0.35rem;
+		width: 0.1875rem;
+		height: 0.45rem;
 		opacity: 1;
-		border-radius: 100%;
 	}
 	.row:nth-child(2) span i:first-child {
 		background: var(--assess-supporter);
@@ -171,7 +176,7 @@
 		position: absolute;
 		inset: 0.45rem 0.9rem;
 		border: 1.5px solid var(--rule-strong);
-		border-radius: 2px;
+		border-radius: var(--radius-control);
 		background: var(--panel);
 	}
 	.window-frame.remembered {
