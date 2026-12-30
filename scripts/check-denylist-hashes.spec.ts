@@ -49,7 +49,7 @@ function base() {
 	return { dir, commit, range: ['--range', `${from}..HEAD`] };
 }
 
-describe('the CI denylist check', { timeout: 60_000 }, () => {
+describe('the CI denylist check', () => {
 	it('passes a clean change, saying how much it read', () => {
 		const { dir, commit, range } = base();
 		commit('b.txt', 'still nobody\n');

@@ -7,7 +7,10 @@ import { sveltekit } from '@sveltejs/kit/vite';
 // Unit specs that take a second or more (500-Worker layouts and the like). They run in
 // their own `heavy` project, one file at a time with a generous timeout, so they never
 // race the fast specs for CPU and trip a wall-clock timeout.
-const heavySpecs = ['src/lib/features/overview/bullseye/bullseye-lanes.spec.ts'];
+const heavySpecs = [
+	'src/lib/features/overview/bullseye/bullseye-lanes.spec.ts',
+	'scripts/check-denylist-hashes.spec.ts'
+];
 
 export default defineConfig({
 	plugins: [
