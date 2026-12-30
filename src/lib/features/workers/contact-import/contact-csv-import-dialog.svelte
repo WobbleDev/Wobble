@@ -326,7 +326,7 @@
 						</p>
 						<!-- The native input is hidden; the outline Button is its visible face. -->
 						<div
-							class="flex min-w-0 items-center gap-3 rounded-surface border border-dashed border-rule bg-inset p-4"
+							class="flex min-w-0 flex-wrap items-center gap-3 rounded-surface border border-dashed border-rule bg-inset p-4"
 						>
 							<FileSpreadsheetIcon class="size-5 shrink-0 text-ink-3" />
 							<!-- Kept raw: a visually hidden file input; the Button beside it is its visible trigger. -->

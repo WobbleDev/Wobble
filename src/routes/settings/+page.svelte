@@ -9,14 +9,17 @@
 	 * are live through the app-settings context, and Export backup writes a copy of the
 	 * database through the desktop shell.
 	 */
-	import { getContext, onMount } from 'svelte';
+	import { getContext, onMount, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { dataErrorCopy, type DataErrorCopy } from '#lib/client/data-api.ts';
 	import { core } from '#lib/client/generated/core.ts';
 	import type { RuntimeReply } from '#lib/client/generated/RuntimeReply.ts';
 	import { appSettingsContextKey, type AppSettingsContext } from '#lib/shared/app/app-settings.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { panelSurface } from '#lib/shared/ui/panel-styles.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { RuntimeReading } from '#lib/features/settings/runtime-details.ts';
 	import { matchSections, matchesSyncSignpost } from '#lib/features/settings/settings-search.ts';
@@ -64,8 +67,13 @@
 	/* The wells' own text, read when the query changes: the wells are the one source of
 	   what each section says, so the search cannot drift from the page. */
 	let wellText = $state<Record<string, string>>({});
+	let cachedWells = false;
+	let rowTextCache = new WeakMap<HTMLElement, string>();
 
 	function readWellText() {
+		if (cachedWells) return;
+		cachedWells = true;
+		rowTextCache = new WeakMap();
 		wellText = Object.fromEntries(
 			Array.from(document.querySelectorAll<HTMLElement>('[data-well]')).map((well) => [
 				well.id,
@@ -124,26 +132,37 @@
 	});
 
 	// Preserve live editors, focus and any open recovery flows while searching.
+	// Diff the active match set so already-matching wells do not restart their CSS animation.
+	let prevMatched = new SvelteSet<HTMLElement>();
 	$effect(() => {
-		if (!searching) return;
-		const hits: HTMLElement[] = [];
-		for (const section of matches) {
-			const well = document.getElementById(section.id);
-			if (!well) continue;
-			hits.push(well);
-			const rows = Array.from(well.querySelectorAll<HTMLElement>('[data-row]'));
-			for (const row of rows) {
-				if (
-					matchSections(query, [{ id: row.id, label: section.label, text: row.textContent ?? '' }])
-						.length
-				)
-					hits.push(row);
+		const nextMatched = new SvelteSet<HTMLElement>();
+		if (searching) {
+			for (const section of matches) {
+				const well = document.getElementById(section.id);
+				if (!well) continue;
+				nextMatched.add(well);
+				const rows = Array.from(well.querySelectorAll<HTMLElement>('[data-row]'));
+				for (const row of rows) {
+					let text = rowTextCache.get(row);
+					if (text === undefined) {
+						text = row.textContent ?? '';
+						rowTextCache.set(row, text);
+					}
+					if (matchSections(query, [{ id: row.id, label: section.label, text }]).length) {
+						nextMatched.add(row);
+					}
+				}
 			}
 		}
-		for (const hit of hits) hit.dataset.settingsMatch = '';
-		return () => {
-			for (const hit of hits) delete hit.dataset.settingsMatch;
-		};
+		untrack(() => {
+			for (const el of prevMatched) {
+				if (!nextMatched.has(el)) delete el.dataset.settingsMatch;
+			}
+			for (const el of nextMatched) {
+				if (!prevMatched.has(el)) el.dataset.settingsMatch = '';
+			}
+			prevMatched = nextMatched;
+		});
 	});
 	/* A click is a choice the scroll position cannot always express: the last cards are
 	   shorter than the scroll left under them, so they cannot bring their own top to the
@@ -212,7 +231,7 @@
 				})
 			);
 		}
-		window.addEventListener('scroll', scheduleFollowReader, { capture: true, passive: true });
+		viewport?.addEventListener('scroll', scheduleFollowReader, { passive: true });
 
 		/* Density changes the scroller's own height and the wells' heights change as their
 		   contents resolve, so the index has to re-measure when the scroller or the page
@@ -307,25 +326,26 @@
 						<SaveStatus state="saving">{m.settings_saving()}</SaveStatus>
 					</p>
 				{/if}
-				{#if searching}
-					<p
-						class="text-xs font-medium text-ink-2 tabular-nums"
-						role="status"
-						aria-label={m.settings_search_results()}
-					>
+				<p class="text-xs font-medium text-ink-2 tabular-nums" role="status" aria-live="polite">
+					{#if searching}
 						{matches.length === 0
 							? m.settings_search_none()
 							: matches.length === 1
 								? m.settings_search_match_one()
 								: m.settings_search_match_many({ count: matches.length })}
-					</p>
-				{/if}
+					{/if}
+				</p>
 			</div>
 			<Input
 				type="search"
 				bind:value={query}
-				oninput={readWellText}
-				onfocus={readWellText}
+				oninput={() => {
+					if (!cachedWells) readWellText();
+				}}
+				onfocus={() => {
+					cachedWells = false;
+					readWellText();
+				}}
 				onkeydown={onSearchKeydown}
 				aria-label={m.settings_search_label()}
 				placeholder={m.settings_search_label()}
@@ -335,7 +355,7 @@
 
 		{#if showSyncSignpost}
 			<section
-				class="grid gap-2 rounded-surface bg-panel p-5 shadow-surface"
+				class="{panelSurface} grid gap-2 p-5"
 				aria-labelledby="settings-sync-signpost-title"
 				data-testid="settings-sync-signpost"
 			>
@@ -344,12 +364,9 @@
 				</h2>
 				<p class="text-sm text-ink-3">{m.settings_sync_signpost_body()}</p>
 				<div>
-					<a
-						href={resolve('/configuration#sync')}
-						class="inline-flex min-h-tap items-center rounded-control bg-action px-3 py-2 text-sm font-medium text-on-action hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid md:min-h-0"
-					>
+					<Button href={resolve('/configuration#sync')} tapTarget="regular">
 						{m.settings_sync_signpost_action()}
-					</a>
+					</Button>
 				</div>
 			</section>
 		{/if}
@@ -395,6 +412,12 @@
 	.settings-page :global([data-row][data-settings-match]) {
 		box-shadow: inset 3px 0 var(--ink);
 		background: color-mix(in oklab, var(--ink) 4%, transparent);
+	}
+	@media (forced-colors: active) {
+		.settings-page :global([data-well][data-settings-match] > header),
+		.settings-page :global([data-row][data-settings-match]) {
+			border-inline-start: 3px solid Highlight;
+		}
 	}
 	.settings-page :global([data-well][data-settings-match]) {
 		animation: index-in var(--motion-fast) var(--ease-out);

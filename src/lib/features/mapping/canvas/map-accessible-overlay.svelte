@@ -40,6 +40,7 @@
 		hulls?: readonly HullContour[];
 		selectedId: string;
 		focusedId: string;
+		tooltipId?: string;
 		camera: CameraState;
 		viewport: ViewportSize;
 		isInteracting: boolean;
@@ -60,6 +61,7 @@
 		hulls,
 		selectedId,
 		focusedId,
+		tooltipId,
 		camera,
 		viewport,
 		isInteracting,
@@ -218,6 +220,7 @@
 			data-ghosted={ghostedIds?.has(node.id) ? 'true' : undefined}
 			aria-pressed={node.id === selectedId}
 			aria-label={nodeAriaLabel(node)}
+			aria-describedby={focusedId === node.id ? tooltipId : undefined}
 			class={[
 				isInteracting ? 'pointer-events-none' : 'pointer-events-auto',
 				'absolute top-0 left-0 cursor-pointer rounded-full border-0 bg-transparent p-0 focus:outline-none'

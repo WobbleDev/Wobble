@@ -147,7 +147,7 @@
 	@container (width < 28rem) {
 		.sample {
 			margin: 0;
-			width: 6rem;
+			width: min(6rem, 32%);
 			height: 3.5rem;
 			grid-row: span 2;
 			padding: 0.25rem;
@@ -160,6 +160,13 @@
 		}
 		.rail {
 			display: none;
+		}
+	}
+	@container (width < 18rem) {
+		.sample {
+			width: 100%;
+			grid-row: auto;
+			grid-column: 1 / -1;
 		}
 	}
 	.window-sketch {

@@ -366,7 +366,18 @@
 	class="map-strip order-1 grid shrink-0 items-center gap-2 p-3 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-10"
 	bind:offsetHeight={stripHeight}
 >
-	<div class="search pointer-events-auto relative min-w-0">
+	<div
+		class="search pointer-events-auto relative min-w-0"
+		onfocusout={(event) => {
+			if (
+				search.resultsOpen &&
+				event.relatedTarget instanceof Node &&
+				!event.currentTarget.contains(event.relatedTarget)
+			) {
+				search.closeResults();
+			}
+		}}
+	>
 		<SearchIcon
 			class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2 text-ink-3"
 		/>
@@ -382,11 +393,20 @@
 			class="min-h-tap w-full pl-8 md:min-h-9"
 			data-material="glass"
 		/>
+		<p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+			{query
+				? matchCount === 0
+					? m.mapping_no_matches()
+					: matchCount === 1
+						? m.mapping_match_one({ count: matchCount })
+						: m.mapping_match_other({ count: matchCount })
+				: ''}
+		</p>
 		{#if query}
 			<div
 				class="absolute top-full left-0 z-20 mt-1 flex w-max max-w-[calc(100vw-1.5rem)] flex-col gap-1"
 			>
-				<p data-material="glass" class="label num w-max rounded-item px-2 py-1" role="status">
+				<p data-material="glass" class="label num w-max rounded-item px-2 py-1">
 					{matchCount === 0
 						? m.mapping_no_matches()
 						: matchCount === 1
@@ -397,6 +417,7 @@
 					<ul
 						bind:this={resultsElement}
 						data-testid="map-search-results"
+						data-overlay-kind="popover"
 						data-material="glass"
 						aria-label={m.mapping_results_label()}
 						class="flex max-h-72 w-72 max-w-full flex-col overflow-y-auto rounded-item p-1"
@@ -836,7 +857,7 @@
 							aria-label={m.mapping_zoom_percentage()}
 							aria-invalid={zoom.error ? 'true' : undefined}
 							aria-describedby={zoom.error ? zoomErrorId : undefined}
-							class="num h-8 pr-6 text-right text-xs"
+							class="num h-8 min-h-tap pr-6 text-right text-xs md:min-h-8 coarse:min-h-tap"
 							bind:value={zoom.draft}
 							oninput={zoom.clearError}
 							onkeydown={(event) => {
@@ -854,7 +875,7 @@
 						</span>
 					</div>
 					{#if zoom.error}
-						<p id={zoomErrorId} role="alert" class="text-danger px-0.5 text-[0.6875rem]">
+						<p id={zoomErrorId} role="alert" class="px-0.5 text-[0.6875rem] text-state-error">
 							{m.mapping_zoom_range_error()}
 						</p>
 					{/if}
@@ -864,6 +885,7 @@
 								type="button"
 								variant="ghost"
 								size="sm"
+								tapTarget="compact"
 								class="num justify-end aria-pressed:bg-chip"
 								aria-pressed={zoom.percent === percent}
 								onclick={() => {
@@ -875,7 +897,13 @@
 							</Button>
 						{/each}
 					</div>
-					<Button type="submit" variant="default" size="sm" class="mt-0.5 h-7 w-full text-xs">
+					<Button
+						type="submit"
+						variant="default"
+						size="sm"
+						tapTarget="compact"
+						class="mt-0.5 w-full text-xs"
+					>
 						{m.mapping_zoom_apply()}
 					</Button>
 				</form>

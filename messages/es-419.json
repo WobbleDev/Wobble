@@ -11,6 +11,8 @@
 	"nav_configuration": "Configuración",
 	"nav_worksite": "Lugar de trabajo",
 	"nav_worksites": "Lugares de trabajo",
+	"nav_mobile_description": "Menú de navegación",
+	"nav_breadcrumb_aria": "Ruta de navegación",
 	"nav_new_worksite": "Nuevo lugar de trabajo",
 	"nav_select_worksite": "Elige un lugar de trabajo",
 	"nav_active_worksite": "Lugar de trabajo activo: {name}",

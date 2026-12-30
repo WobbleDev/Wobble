@@ -731,12 +731,13 @@
 		     the canvas. -->
 		<div
 			data-testid="mapping-dot-key"
+			data-material="glass"
 			class:reserve-key-space={selectedWorker !== undefined}
 			bind:offsetHeight={dotKeyHeight}
 			bind:offsetWidth={dotKeyWidth}
 			role="img"
 			aria-label={m.mapping_dot_key_aria()}
-			class="flex w-full shrink-0 flex-col items-end gap-1 border-t border-rule bg-panel px-4 py-2 text-[0.6875rem] text-ink-3 lg:pointer-events-auto lg:absolute lg:right-3 lg:bottom-3 lg:z-10 lg:w-fit lg:max-w-[calc(100%-1.5rem)] lg:border-0 lg:bg-transparent lg:p-0"
+			class="flex w-full shrink-0 flex-col items-end gap-1 border-t border-rule bg-panel px-4 py-2 text-[0.6875rem] text-ink-3 lg:pointer-events-auto lg:absolute lg:right-3 lg:bottom-3 lg:z-10 lg:w-fit lg:max-w-[calc(100%-1.5rem)] lg:border-0 lg:px-2 lg:py-1"
 		>
 			<span class="label text-ink-3">{m.domain_relationships()}</span>
 			<svg

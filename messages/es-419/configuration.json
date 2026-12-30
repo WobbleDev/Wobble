@@ -12,7 +12,7 @@
 	"configuration_worker_column_title": "Atributos",
 	"configuration_worker_column_description": "Define áreas de trabajo, roles y cualquier otro elemento que categorice a las personas en tu lugar de trabajo.",
 	"configuration_add_attribute": "Agregar atributo",
-	"configuration_attribute_form_hint": "Guarda los cambios después de agregar el atributo para conservarlo.",
+	"configuration_attribute_form_hint": "Selecciona Guardar todo después de agregar el atributo para conservarlo.",
 	"configuration_attribute_display_name": "Nombre visible",
 	"configuration_attribute_type": "Tipo de atributo",
 	"configuration_single_select_help": "Un valor, o ninguno",

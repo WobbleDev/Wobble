@@ -27,7 +27,7 @@
 	} = $props();
 
 	const actionClass =
-		'min-h-tap border-rule-strong bg-panel hover:bg-hover md:min-h-9 dark:bg-panel dark:hover:bg-hover';
+		'border-rule-strong bg-panel hover:bg-hover dark:bg-panel dark:hover:bg-hover';
 </script>
 
 <div
@@ -38,7 +38,13 @@
 	<div class="pointer-events-auto flex max-w-sm flex-col items-center gap-3 text-center">
 		{#if kind === 'worksite'}
 			<p class="text-sm text-ink">{m.mapping_empty_worksite()}</p>
-			<Button variant="outline" size="sm" class={actionClass} href={firstWorkerHref()}>
+			<Button
+				variant="outline"
+				size="sm"
+				tapTarget="regular"
+				class={actionClass}
+				href={firstWorkerHref()}
+			>
 				{m.mapping_add_first_worker()}
 			</Button>
 		{:else if kind === 'isolate'}
@@ -47,7 +53,13 @@
 					? m.mapping_empty_isolate_named({ name: isolateName })
 					: m.mapping_empty_isolate()}
 			</p>
-			<Button variant="outline" size="sm" class={actionClass} onclick={onExitIsolate}>
+			<Button
+				variant="outline"
+				size="sm"
+				tapTarget="regular"
+				class={actionClass}
+				onclick={onExitIsolate}
+			>
 				{m.mapping_exit_isolate()}
 			</Button>
 		{:else}
@@ -62,7 +74,13 @@
 						: m.mapping_hidden_by_current({ count: hiddenCount })}
 				</p>
 			{/if}
-			<Button variant="outline" size="sm" class={actionClass} onclick={onClearFilters}>
+			<Button
+				variant="outline"
+				size="sm"
+				tapTarget="regular"
+				class={actionClass}
+				onclick={onClearFilters}
+			>
 				{m.mapping_clear_filters()}
 			</Button>
 		{/if}

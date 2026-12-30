@@ -54,6 +54,8 @@
 			bind:value={name}
 			class="min-h-tap w-72 max-w-full text-xl font-semibold tracking-title md:min-h-(--control-h)"
 			aria-label={m.configuration_worksite_name()}
+			aria-invalid={dirty && !name.trim() ? true : undefined}
+			aria-describedby={dirty && !name.trim() ? 'worksite-name-error' : undefined}
 			bind:ref={input}
 			disabled={saving}
 			onblur={() => finishEditing()}
@@ -88,6 +90,8 @@
 		</Badge>
 	{/if}
 	{#if dirty && !name.trim()}
-		<p class="text-sm text-state-error" role="alert">{m.configuration_worksite_name_required()}</p>
+		<p id="worksite-name-error" class="text-sm text-state-error" role="alert">
+			{m.configuration_worksite_name_required()}
+		</p>
 	{/if}
 </div>

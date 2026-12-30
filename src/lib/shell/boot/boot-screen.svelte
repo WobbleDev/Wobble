@@ -111,6 +111,13 @@
 				(form.status.state === 'open' ? '\ndataset_load_failed' : '\ndatabase_recovery_required')
 		};
 	});
+	const hasBootError = $derived(
+		Boolean(
+			(form.failure && !(form.failure === 'confirm' && form.confirm)) ||
+			copy.touchIdFailure ||
+			(newCredential && form.confirm && form.passphrase.trim())
+		)
+	);
 	function language(locale: AppLocale) {
 		applyAppLocale(locale);
 		shownLocale = locale;
@@ -139,6 +146,7 @@
 					type="button"
 					variant="ghost"
 					size="sm"
+					lang="en"
 					class={`min-h-tap md:min-h-9 ${shownLocale === 'en' ? 'underline underline-offset-4' : ''}`}
 					aria-pressed={shownLocale === 'en'}
 					onclick={() => language('en')}
@@ -149,6 +157,7 @@
 					type="button"
 					variant="ghost"
 					size="sm"
+					lang="es-419"
 					class={`min-h-tap md:min-h-9 ${shownLocale === 'es-419' ? 'underline underline-offset-4' : ''}`}
 					aria-pressed={shownLocale === 'es-419'}
 					onclick={() => language('es-419')}
@@ -252,7 +261,7 @@
 						disabled={form.busy}
 						aria-invalid={form.failure !== null &&
 							!['confirm', 'too-old', 'too-new'].includes(form.failure)}
-						aria-describedby={`boot-consequence${newCredential ? ' boot-spaces' : ''}${form.failure ? ' boot-error' : ''}`}
+						aria-describedby={`boot-consequence${newCredential ? ' boot-spaces' : ''}${hasBootError ? ' boot-error' : ''}`}
 					/>
 					{#if newCredential}<p id="boot-spaces" class="text-sm text-ink-2">
 							{copy.spacesHint}

@@ -10,6 +10,8 @@
 		type Language,
 		type Worker
 	} from '#lib/domain-vocabulary.ts';
+	import { isAssessment } from '#lib/shared/workers/assessment.ts';
+	import { assessmentLabel } from '#lib/i18n/assessment.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { answerFilterChoices, assessmentChoices, type OptionChoice } from '../../answers.ts';
 	import {
@@ -163,7 +165,11 @@
 			conditions.push({ columnId: 'languages', choice, label: choice });
 		}
 		for (const choice of readFilterValues('assessment')) {
-			conditions.push({ columnId: 'assessment', choice, label: choice });
+			conditions.push({
+				columnId: 'assessment',
+				choice,
+				label: isAssessment(choice) ? assessmentLabel(choice) : choice
+			});
 		}
 		for (const agitationId of readFilterValues('agitations')) {
 			const agitation = agitations.find((entry) => entry.id === agitationId);
@@ -288,8 +294,9 @@
 		<span
 			data-testid="worker-count"
 			class="toolbar-count num inline-grid shrink-0 items-center font-mono text-xs font-medium whitespace-nowrap text-ink-3"
-			role={hasSelection ? 'status' : undefined}
-			aria-live={hasSelection ? 'polite' : undefined}
+			role="status"
+			aria-live="polite"
+			aria-atomic="true"
 		>
 			{#if hasSelection}
 				<span class="inline-flex items-center gap-1 font-medium text-ink">
@@ -393,7 +400,7 @@
 					{/if}
 					<button
 						type="button"
-						class="grid size-6 shrink-0 place-items-center rounded-control text-ink-3 hover:bg-ink/10 hover:text-ink"
+						class="grid size-tap shrink-0 place-items-center rounded-control text-ink-3 hover:bg-ink/10 hover:text-ink lg:size-6 coarse:size-tap"
 						aria-label={m.workers_remove_condition({
 							label:
 								condition.label + (condition.description ? ' (' + condition.description + ')' : '')

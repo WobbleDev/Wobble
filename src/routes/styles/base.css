@@ -137,14 +137,15 @@
 	html[data-text-size='150'] {
 		--text-scale: 1.5;
 	}
+}
 
-	/* iOS Safari zooms the page when a focused field's own text is under 16px,
-	   which breaks the form it was trying to help. Coarse pointers only. */
-	@media (pointer: coarse) {
-		input,
-		select,
-		textarea {
-			font-size: max(1rem, 16px);
-		}
+/* iOS Safari zooms the page when a focused field's own text is under 16px,
+   which breaks the form it was trying to help. Coarse pointers only.
+   Unlayered so Tailwind @layer utilities (e.g. text-sm) cannot defeat it. */
+@media (pointer: coarse) {
+	input,
+	select,
+	textarea {
+		font-size: max(1rem, 16px);
 	}
 }

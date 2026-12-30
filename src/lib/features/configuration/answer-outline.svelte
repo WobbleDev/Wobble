@@ -334,7 +334,8 @@
 				class="min-h-tap border-transparent bg-transparent px-1 text-sm shadow-none placeholder:text-ink-3 hover:border-rule-strong focus-visible:border-rule-strong md:min-h-8"
 				placeholder={m.configuration_new_value_placeholder()}
 				aria-label={m.configuration_new_child_value({ name: chipLabel })}
-				aria-invalid={Boolean(childError)}
+				aria-invalid={Boolean(childError) || undefined}
+				aria-describedby={childError ? `${answer.id}-child-error` : undefined}
 				oninput={() => {
 					childError = '';
 				}}
@@ -351,7 +352,9 @@
 			/>
 		</div>
 		{#if childError}
-			<p role="alert" class="pl-1 text-sm text-state-error">{childError}</p>
+			<p id={`${answer.id}-child-error`} role="alert" class="pl-1 text-sm text-state-error">
+				{childError}
+			</p>
 		{/if}
 	</div>
 {/snippet}

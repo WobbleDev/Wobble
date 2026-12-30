@@ -95,9 +95,9 @@ export function createIdleLock(host: IdleLockHost) {
 		lastActivityAt = now();
 		lastLimit = host.limit();
 
-		const timer = setInterval(() => {
-			check();
-		}, 500);
+		const isActive = () => host.enabled() && !host.isLocked() && host.limit() !== 'off';
+		let timer: ReturnType<typeof setInterval> | null = null;
+		let listenersAttached = false;
 
 		const onDeliberateEvent = (event: Event) => {
 			if (event.type === 'pointermove' && (event as PointerEvent).buttons === 0) {
@@ -107,16 +107,6 @@ export function createIdleLock(host: IdleLockHost) {
 				event.preventDefault();
 				event.stopImmediatePropagation();
 			}
-		};
-
-		const onVisibilityChange = () => {
-			if (document.visibilityState === 'visible') {
-				onWindowReturn();
-			}
-		};
-
-		const onFocusOrShow = () => {
-			onWindowReturn();
 		};
 
 		const deliberateEvents = [
@@ -134,18 +124,77 @@ export function createIdleLock(host: IdleLockHost) {
 			'touchmove'
 		] as const;
 
-		for (const type of deliberateEvents) {
-			window.addEventListener(type, onDeliberateEvent, true);
-		}
+		const syncTimer = () => {
+			const shouldTick = isActive() && document.visibilityState === 'visible';
+			if (shouldTick && timer === null) {
+				timer = setInterval(() => {
+					check();
+				}, 500);
+			} else if (!shouldTick && timer !== null) {
+				clearInterval(timer);
+				timer = null;
+			}
+		};
+
+		const attachListeners = () => {
+			if (listenersAttached) return;
+			listenersAttached = true;
+			for (const type of deliberateEvents) {
+				window.addEventListener(
+					type,
+					onDeliberateEvent,
+					type === 'scroll' ? { capture: true, passive: true } : true
+				);
+			}
+		};
+
+		const detachListeners = () => {
+			if (!listenersAttached) return;
+			listenersAttached = false;
+			for (const type of deliberateEvents) {
+				window.removeEventListener(type, onDeliberateEvent, true);
+			}
+		};
+
+		const syncActive = () => {
+			if (isActive()) {
+				attachListeners();
+			} else {
+				detachListeners();
+			}
+			syncTimer();
+		};
+
+		const onVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				onWindowReturn();
+			}
+			syncTimer();
+		};
+
+		const onFocusOrShow = () => {
+			onWindowReturn();
+			syncActive();
+		};
+
+		const stopEffect = $effect.root(() => {
+			$effect(() => {
+				// Track reactive dependencies so listeners and timers pause when idle lock is off or locked.
+				void host.enabled();
+				void host.isLocked();
+				void host.limit();
+				syncActive();
+			});
+		});
+
 		document.addEventListener('visibilitychange', onVisibilityChange);
 		window.addEventListener('focus', onFocusOrShow);
 		window.addEventListener('pageshow', onFocusOrShow);
 
 		return () => {
-			clearInterval(timer);
-			for (const type of deliberateEvents) {
-				window.removeEventListener(type, onDeliberateEvent, true);
-			}
+			stopEffect();
+			if (timer !== null) clearInterval(timer);
+			detachListeners();
 			document.removeEventListener('visibilitychange', onVisibilityChange);
 			window.removeEventListener('focus', onFocusOrShow);
 			window.removeEventListener('pageshow', onFocusOrShow);

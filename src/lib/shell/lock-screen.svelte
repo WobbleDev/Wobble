@@ -119,6 +119,7 @@
 	aria-labelledby="app-lock-title"
 	aria-modal="true"
 	data-app-lock-cover=""
+	data-overlay-kind={appLock.locked ? 'dialog' : undefined}
 	oncancel={(event) => event.preventDefault()}
 	onkeydown={(event) => {
 		if (event.key === 'Escape') {
@@ -144,7 +145,7 @@
 		}
 		event.stopPropagation();
 	}}
-	class="lock-cover pointer-events-auto fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-page p-0 text-ink"
+	class="lock-cover pointer-events-auto fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain border-0 bg-page p-0 text-ink"
 >
 	{#if appLock.locked}
 		<div class="lock-inner flex min-h-dvh items-start justify-center px-5 pb-8">

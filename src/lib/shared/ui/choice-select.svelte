@@ -14,6 +14,9 @@
 		placeholder?: string;
 		id?: string;
 		'aria-label'?: string;
+		'aria-labelledby'?: string;
+		'aria-describedby'?: string;
+		'aria-invalid'?: boolean | 'true' | 'false';
 		'data-testid'?: string;
 		disabled?: boolean;
 		class?: string;
@@ -26,11 +29,17 @@
 		placeholder = '',
 		id,
 		'aria-label': ariaLabel,
+		'aria-labelledby': ariaLabelledBy,
+		'aria-describedby': ariaDescribedBy,
+		'aria-invalid': ariaInvalid,
 		'data-testid': testId,
 		disabled = false,
 		class: className,
 		onChange
 	}: Props = $props();
+
+	const uid = $props.id();
+	const listboxId = `${uid}-listbox`;
 </script>
 
 <Select.Root
@@ -47,14 +56,18 @@
 		{id}
 		type="button"
 		role="combobox"
+		aria-controls={listboxId}
 		aria-label={ariaLabel}
+		aria-labelledby={ariaLabelledBy}
+		aria-describedby={ariaDescribedBy}
+		aria-invalid={ariaInvalid}
 		data-testid={testId}
 		data-value={value}
-		class={cn('min-h-tap w-full min-w-0 md:min-h-(--control-h)', className)}
+		class={cn('min-h-tap w-full min-w-0 md:min-h-(--control-h) coarse:min-h-tap', className)}
 	>
 		<Select.Value {placeholder} />
 	</Select.Trigger>
-	<Select.Content>
+	<Select.Content id={listboxId}>
 		<Select.Group>
 			{#each items as item (item.value)}
 				<Select.Item value={item.value} label={item.label}>{item.label}</Select.Item>

@@ -84,17 +84,23 @@
 							id="sync-invite-target"
 							type="email"
 							placeholder={m.sync_email()}
+							aria-invalid={Boolean(error) || undefined}
+							aria-describedby="sync-invite-hint"
 							bind:value={inviteTarget}
 							disabled={busy}
 						/>
-						<p class="text-xs text-ink-3">{m.sync_email_hint()}</p>
+						<p id="sync-invite-hint" class="text-xs text-ink-3">{m.sync_email_hint()}</p>
 					</div>
-					<Button disabled={busy || !inviteTarget.trim()} onclick={() => void onCreateInvite()}>
+					<Button
+						tapTarget="control"
+						disabled={busy || !inviteTarget.trim()}
+						onclick={() => void onCreateInvite()}
+					>
 						{busy ? m.sync_working() : m.sync_create()}
 					</Button>
 				{:else}
 					<p class="text-sm text-ink-2">{m.sync_direct_both_open()}</p>
-					<Button disabled={busy} onclick={() => void onCreateInvite()}>
+					<Button tapTarget="control" disabled={busy} onclick={() => void onCreateInvite()}>
 						{busy ? m.sync_working() : m.sync_create()}
 					</Button>
 				{/if}
@@ -148,6 +154,9 @@
 		{#if adoptionBranch}
 			<RecoveryComparison {worksiteName} {status} branch={adoptionBranch} />
 		{/if}
+		{#if error}
+			<p class="text-sm text-state-error" role="alert">{error}</p>
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
@@ -198,6 +207,9 @@
 					spellcheck={false}
 				/>
 			</div>
+		{/if}
+		{#if error}
+			<p class="text-sm text-state-error" role="alert">{error}</p>
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>

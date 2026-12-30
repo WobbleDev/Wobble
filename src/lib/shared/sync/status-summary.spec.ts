@@ -56,7 +56,7 @@ describe('sync status summary', () => {
 		expect(syncDotTone({ ...base, lifecycleState: 'peer_conflict_halted' })).toBe('error');
 		expect(syncDotTone({ ...base, lifecycleState: 'revoked' })).toBe('error');
 		expect(syncDotClass('success')).toBe('bg-state-success');
-		expect(syncDotClass('warning')).toBe('bg-[var(--state-warning)]');
+		expect(syncDotClass('warning')).toBe('bg-state-warning');
 		expect(syncDotClass('error')).toBe('bg-state-error');
 		expect(syncDotClass('neutral')).toBe('bg-ink-3');
 	});

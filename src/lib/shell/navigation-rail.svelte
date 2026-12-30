@@ -236,6 +236,8 @@
      --shell-title-lead for panel shadows. The mobile drawer sits flush against the window. -->
 <Sidebar.Root
 	railReveal={handoff.railReveal}
+	mobileTitle={m.nav_worksite()}
+	mobileDescription={m.nav_mobile_description()}
 	data-tauri-drag-region
 	variant="floating"
 	class="lg:py-(--shell-rail-inset-block) lg:pr-(--shell-rail-inset-end) lg:pl-(--shell-rail-inset-start)"
@@ -279,6 +281,7 @@
 								onSelect={() => requestWorksiteSwitch(item)}
 								disabled={isPending}
 								aria-label={item.name}
+								aria-current={item.id === worksite?.id ? 'true' : undefined}
 								aria-describedby={[
 									summary ? subtitleId : '',
 									item.id in counts ? `${countsId}-${item.id}` : ''
@@ -310,7 +313,7 @@
 									</span>
 								{/if}
 								{#if item.id === worksite?.id}
-									<Check class={item.id in counts ? '' : 'ml-auto'} />
+									<Check aria-hidden="true" class={item.id in counts ? '' : 'ml-auto'} />
 								{/if}
 							</DropdownMenu.Item>
 						{/each}
@@ -371,7 +374,7 @@
 											<span>{item.title}</span>
 											{#if item.id === 'settings' && updates?.hasUpdate}
 												<span
-													class="ml-auto size-2 shrink-0 rounded-full bg-action"
+													class="ml-auto size-2 shrink-0 rounded-full bg-current"
 													aria-hidden="true"
 													data-update-dot
 												></span>
@@ -415,7 +418,7 @@
 											<span>{item.title}</span>
 											{#if item.id === 'settings' && updates?.hasUpdate}
 												<span
-													class="ml-auto size-2 shrink-0 rounded-full bg-action"
+													class="ml-auto size-2 shrink-0 rounded-full bg-current"
 													aria-hidden="true"
 													data-update-dot
 												></span>

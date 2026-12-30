@@ -99,9 +99,16 @@
 			id="bak-export"
 			title={m.settings_export_title()}
 			description={m.settings_export_description()}
+			stacked={Boolean(exportSaved || exportError)}
 		>
-			<div class="grid gap-2">
-				<Button type="button" tapTarget="regular" onclick={startExport} disabled={exporting}>
+			<div class="grid min-w-0 gap-2">
+				<Button
+					type="button"
+					tapTarget="regular"
+					class="justify-self-start"
+					onclick={startExport}
+					disabled={exporting}
+				>
 					<FileDown aria-hidden="true" class="size-4" />
 					{exporting ? m.settings_exporting() : m.settings_export_button()}
 				</Button>
@@ -147,36 +154,38 @@
 			disabled={!autoStatus?.enabled || autoBackup.busy}
 		/>
 	</SettingsRow>
-	<div
-		class="mx-6 mb-4 grid gap-1 rounded-control bg-inset px-3 py-2.5 text-sm tabular-nums"
-		aria-live="polite"
-		data-testid="auto-backup-status"
-	>
-		{#if autoStatus?.lastBackupAt}
-			<p class="font-medium text-ink">
-				{m.settings_auto_backup_last({ when: when(autoStatus.lastBackupAt) })}
-			</p>
-		{:else if autoStatus?.available}
-			<p class="text-ink-2">{m.settings_no_auto_backup()}</p>
-		{/if}
-		{#if autoStatus?.available && !autoStatus.enabled}
-			<p class="text-xs text-ink-3">{m.settings_auto_backup_off()}</p>
-		{:else if due}
-			<p class="text-xs text-ink-3">
-				{due === 'next-check'
-					? m.settings_auto_backup_ready()
-					: m.settings_auto_backup_due({ when: when(due) })}
-			</p>
-		{/if}
-		{#if autoStatus?.failure}
-			<p class="text-state-error" role="alert">
-				{m.settings_auto_backup_failed({ when: when(autoStatus.failure.at) })}
-			</p>
-		{/if}
-		{#if autoBackup.error}
-			<p class="text-state-error" role="alert">{autoBackup.error}</p>
-		{/if}
-	</div>
+	{#if autoStatus?.lastBackupAt || autoStatus?.available || due || autoStatus?.failure || autoBackup.error}
+		<div
+			class="mx-6 mb-4 grid gap-1 rounded-control bg-inset px-3 py-2.5 text-sm tabular-nums"
+			aria-live="polite"
+			data-testid="auto-backup-status"
+		>
+			{#if autoStatus?.lastBackupAt}
+				<p class="font-medium text-ink">
+					{m.settings_auto_backup_last({ when: when(autoStatus.lastBackupAt) })}
+				</p>
+			{:else if autoStatus?.available}
+				<p class="text-ink-2">{m.settings_no_auto_backup()}</p>
+			{/if}
+			{#if autoStatus?.available && !autoStatus.enabled}
+				<p class="text-xs text-ink-3">{m.settings_auto_backup_off()}</p>
+			{:else if due}
+				<p class="text-xs text-ink-3">
+					{due === 'next-check'
+						? m.settings_auto_backup_ready()
+						: m.settings_auto_backup_due({ when: when(due) })}
+				</p>
+			{/if}
+			{#if autoStatus?.failure}
+				<p class="text-state-error" role="alert">
+					{m.settings_auto_backup_failed({ when: when(autoStatus.failure.at) })}
+				</p>
+			{/if}
+			{#if autoBackup.error}
+				<p class="text-state-error" role="alert">{autoBackup.error}</p>
+			{/if}
+		</div>
+	{/if}
 	<SettingsRow
 		id="bak-restore"
 		title={m.settings_restore_title()}
@@ -249,6 +258,8 @@
 								id="restore-source-passphrase"
 								type="password"
 								bind:value={restore.passphrase}
+								aria-invalid={restore.error ? true : undefined}
+								aria-describedby={restore.error ? 'restore-source-error' : undefined}
 								autocomplete="off"
 								autocapitalize="off"
 								spellcheck={false}
@@ -259,7 +270,9 @@
 				</div>
 			{/if}
 			{#if restore.error}
-				<DataErrorNotice error={restore.error} />
+				<div id="restore-source-error">
+					<DataErrorNotice error={restore.error} />
+				</div>
 				{#if restore.recoveryCopy}<p class="text-sm text-ink-2">
 						{m.settings_restore_safety_copy()}
 					</p>
@@ -277,6 +290,7 @@
 				</Button>
 				{#if restore.path}<Button
 						type="button"
+						tapTarget="regular"
 						disabled={restore.busy}
 						onclick={() => void restore.submit()}
 					>

@@ -21,6 +21,7 @@
 		description,
 		stacked = false,
 		unavailable = false,
+		bordered,
 		children
 	}: {
 		id: string;
@@ -28,6 +29,7 @@
 		description?: string;
 		stacked?: boolean;
 		unavailable?: boolean;
+		bordered?: boolean;
 		children?: Snippet;
 	} = $props();
 
@@ -53,7 +55,7 @@
 	class={cn(
 		'grid min-w-0 gap-3',
 		rowInset,
-		id !== 'prv-dropbox' && 'border-t',
+		(bordered ?? id !== 'prv-dropbox') && 'border-t',
 		id === 'prv-dropbox' && 'rounded-control px-3',
 		!stacked && 'sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8'
 	)}

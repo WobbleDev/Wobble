@@ -12,7 +12,7 @@
 	"configuration_worker_column_title": "Attributes",
 	"configuration_worker_column_description": "Define work areas, roles, and anything else that categorizes people in your workplace.",
 	"configuration_add_attribute": "Add attribute",
-	"configuration_attribute_form_hint": "Save changes after adding the attribute to persist it.",
+	"configuration_attribute_form_hint": "Select Save all after adding the attribute to keep it.",
 	"configuration_attribute_display_name": "Display name",
 	"configuration_attribute_type": "Attribute type",
 	"configuration_single_select_help": "One value, or none",

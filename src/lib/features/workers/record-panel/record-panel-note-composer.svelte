@@ -152,7 +152,10 @@
 		placeholder={m.workers_note_placeholder()}
 		aria-label={m.workers_note_aria()}
 		disabled={saving}
-		aria-describedby={expanded ? hintId : undefined}
+		aria-invalid={errorMessage ? true : undefined}
+		aria-describedby={[expanded ? hintId : '', errorMessage ? `${textId}-error` : '']
+			.filter(Boolean)
+			.join(' ') || undefined}
 		onkeydown={(event) => {
 			// Enter is the organizer's own line break; the shortcut is the commit.
 			if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -171,7 +174,7 @@
 		<p id={hintId} class="text-xs text-ink-3">{hint}</p>
 	{/if}
 	{#if errorMessage}
-		<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
+		<p id={`${textId}-error`} role="alert" class="text-sm text-state-error">{errorMessage}</p>
 	{/if}
 	{#if expanded}
 		<Button

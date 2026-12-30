@@ -36,12 +36,6 @@ export function createConfigurationSyncState(host: {
 	subscribeTick?: (tick: () => void) => () => void;
 }) {
 	const readNow = host.now ?? (() => Date.now());
-	const subscribeTick =
-		host.subscribeTick ??
-		((tick: () => void) => {
-			const timer = setInterval(tick, 1000);
-			return () => clearInterval(timer);
-		});
 
 	let now = $state(readNow());
 	let turnOffOpen = $state(false);
@@ -62,9 +56,39 @@ export function createConfigurationSyncState(host: {
 
 	function start() {
 		now = readNow();
-		return subscribeTick(() => {
-			now = readNow();
+		if (host.subscribeTick) {
+			return host.subscribeTick(() => {
+				now = readNow();
+			});
+		}
+		let timer: ReturnType<typeof setInterval> | null = null;
+		let currentMs = 0;
+		const stop = $effect.root(() => {
+			$effect(() => {
+				const status = host.status();
+				const nextMs =
+					!status || status.mode === 'off'
+						? 0
+						: inviteOpen || status.invites.some((invite) => invite.requester === null)
+							? 1000
+							: 60_000;
+				if (nextMs === currentMs) return;
+				if (timer !== null) {
+					clearInterval(timer);
+					timer = null;
+				}
+				currentMs = nextMs;
+				if (nextMs > 0) {
+					timer = setInterval(() => {
+						now = readNow();
+					}, nextMs);
+				}
+			});
 		});
+		return () => {
+			stop();
+			if (timer !== null) clearInterval(timer);
+		};
 	}
 
 	function openInvite() {
@@ -115,6 +139,7 @@ export function createConfigurationSyncState(host: {
 	}
 
 	function openRevoke(peer: SyncPeer) {
+		host.form.error = '';
 		revokeTyped = '';
 		revoking = peer;
 	}
@@ -150,6 +175,7 @@ export function createConfigurationSyncState(host: {
 		if (!status) return;
 		const snapshot = createAdoptionSnapshot(status, branch);
 		if (!snapshot) return;
+		host.form.error = '';
 		adoption = snapshot;
 		adoptionBranch = branch;
 	}

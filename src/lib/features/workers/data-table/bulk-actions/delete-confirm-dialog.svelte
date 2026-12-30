@@ -43,7 +43,7 @@
 		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={pending}>{m.common_cancel()}</AlertDialog.Cancel>
-			<Button variant="solidDestructive" disabled={pending} onclick={onConfirm}>
+			<Button variant="solidDestructive" tapTarget="compact" disabled={pending} onclick={onConfirm}>
 				{pending ? m.workers_delete_pending() : m.workers_delete_action({ subject })}
 			</Button>
 		</AlertDialog.Footer>

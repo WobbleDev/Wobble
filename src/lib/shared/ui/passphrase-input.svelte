@@ -4,6 +4,7 @@
 	import type { HTMLInputAttributes } from 'svelte/elements';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { cn } from '#lib/utils.ts';
 
 	/**
 	 * A passphrase field with its own Show toggle. Wobble has no recovery key, so the
@@ -23,6 +24,7 @@
 		value = $bindable(''),
 		ref = $bindable(null),
 		disabled = false,
+		class: className,
 		'aria-invalid': ariaInvalid,
 		'aria-describedby': ariaDescribedBy,
 		...restProps
@@ -43,14 +45,17 @@
 		autocomplete="off"
 		autocapitalize="off"
 		spellcheck={false}
-		class="pr-11 md:pr-10"
+		class={cn(
+			'pe-[calc(var(--tap-target)+0.25rem)] md:pe-10 coarse:pe-[calc(var(--tap-target)+0.25rem)]',
+			className
+		)}
 		{...restProps}
 	/>
 	<Button
 		type="button"
 		variant="ghost"
 		size="icon"
-		class="absolute top-1/2 right-0.5 size-tap -translate-y-1/2 text-ink-2 md:size-8"
+		class="absolute top-1/2 right-0.5 size-tap -translate-y-1/2 text-ink-2 md:size-8 coarse:size-tap"
 		aria-label={showLabel}
 		aria-pressed={visible}
 		aria-controls={id}

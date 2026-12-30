@@ -178,17 +178,16 @@
 		/>
 	</SettingsRow>
 	{#if touchIdAvailable}
-		<SettingsRow
-			id="sec-touch-id"
-			title={m.settings_touch_id_title()}
-			description={touchIdError || undefined}
-		>
+		<SettingsRow id="sec-touch-id" title={m.settings_touch_id_title()}>
 			<SettingsSwitch
 				labelledby="sec-touch-id-title"
 				bind:checked={touchIdSwitchChecked}
 				disabled={touchIdBusy || !appLock.canLock}
 				onchange={(checked) => void toggleTouchId(checked)}
 			/>
+			{#if touchIdError}
+				<p role="alert" class="w-full text-sm text-state-error">{touchIdError}</p>
+			{/if}
 		</SettingsRow>
 		{#if touchIdLaunchAvailable && settings.touchIdUnlock}
 			<SettingsRow id="sec-touch-id-launch" title={m.settings_touch_id_launch_title()}>
@@ -205,6 +204,7 @@
 		<Button
 			type="button"
 			variant="outline"
+			tapTarget="regular"
 			disabled={!appLock.canLock}
 			onclick={() => void appLock.lock()}
 		>
@@ -216,13 +216,25 @@
 <Dialog.Root
 	bind:open={launchDialogOpen}
 	onOpenChange={(open) => {
+		if (!open && launchBusy) {
+			launchDialogOpen = true;
+			return;
+		}
 		if (!open) {
 			launchPassphrase = '';
 			launchError = '';
 		}
 	}}
 >
-	<Dialog.Content class="sm:max-w-md">
+	<Dialog.Content
+		class="sm:max-w-md"
+		onEscapeKeydown={(event) => {
+			if (launchBusy) event.preventDefault();
+		}}
+		onInteractOutside={(event) => {
+			if (launchBusy) event.preventDefault();
+		}}
+	>
 		<Dialog.Header>
 			<Dialog.Title>{m.settings_touch_id_launch_dialog_title()}</Dialog.Title>
 			<Dialog.Description>{m.settings_touch_id_launch_dialog_body()}</Dialog.Description>
@@ -253,6 +265,7 @@
 				<Button
 					type="button"
 					variant="outline"
+					tapTarget="regular"
 					disabled={launchBusy}
 					onclick={() => {
 						launchDialogOpen = false;
@@ -260,7 +273,7 @@
 				>
 					{m.settings_touch_id_launch_cancel()}
 				</Button>
-				<Button type="submit" disabled={launchBusy}>
+				<Button type="submit" tapTarget="regular" disabled={launchBusy}>
 					{m.settings_touch_id_launch_confirm()}
 				</Button>
 			</Dialog.Footer>

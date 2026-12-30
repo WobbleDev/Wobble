@@ -169,7 +169,7 @@
 			</fieldset>
 
 			{#if model.loading}
-				<p class="text-ink-3">{m.common_loading()}</p>
+				<p role="status" class="text-ink-3">{m.common_loading()}</p>
 			{/if}
 
 			{#each model.blockedDrafts as workerId (workerId)}
@@ -223,10 +223,15 @@
 		</div>
 
 		<Dialog.Footer>
-			<Button variant="outline" disabled={model.committing} onclick={() => (open = false)}>
+			<Button
+				variant="outline"
+				tapTarget="compact"
+				disabled={model.committing}
+				onclick={() => (open = false)}
+			>
 				{m.common_cancel()}
 			</Button>
-			<Button disabled={!model.canMerge} onclick={confirm}>
+			<Button tapTarget="compact" disabled={!model.canMerge} onclick={confirm}>
 				{model.committing ? m.workers_merge_pending() : m.workers_merge_confirm()}
 			</Button>
 		</Dialog.Footer>

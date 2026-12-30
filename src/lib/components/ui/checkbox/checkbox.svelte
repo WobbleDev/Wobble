@@ -17,7 +17,7 @@
 	bind:ref
 	data-slot="checkbox"
 	class={cn(
-		'peer relative flex size-4 shrink-0 items-center justify-center rounded-control border border-transparent bg-rule-strong/90 transition-shadow outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-transparent after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/30 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-state-error aria-invalid:ring-3 aria-invalid:ring-state-error/20 aria-invalid:aria-checked:border-action dark:aria-invalid:border-state-error/50 dark:aria-invalid:ring-state-error/40 data-checked:border-action data-checked:bg-action data-checked:text-on-action group-has-[:focus-visible]/field-label:data-checked:border-action dark:data-checked:bg-action',
+		'peer relative flex size-4 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-panel transition-shadow group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:not-data-checked:border-rule-strong after:absolute after:-inset-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-state-error aria-invalid:ring-3 aria-invalid:ring-state-error/20 aria-invalid:aria-checked:border-action dark:aria-invalid:border-state-error/50 dark:aria-invalid:ring-state-error/40 data-checked:border-action data-checked:bg-action data-checked:text-on-action group-has-[:focus-visible]/field-label:data-checked:border-action dark:data-checked:bg-action',
 		className
 	)}
 	bind:checked

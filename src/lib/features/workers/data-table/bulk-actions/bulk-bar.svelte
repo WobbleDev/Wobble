@@ -570,7 +570,7 @@
 		bind:this={barRef}
 		data-testid="bulk-bar"
 		aria-busy={actionState.pending}
-		class="flex shrink-0 flex-nowrap items-center gap-2"
+		class="flex flex-wrap items-center gap-2"
 	>
 		<!-- Compact container widths fold Edit/Merge/Delete into one Actions menu so search keeps 12rem. -->
 		<DropdownMenu.Root bind:open={actionsMenuOpen}>
@@ -658,10 +658,10 @@
 			{/if}
 
 			<Button
-				variant="outline"
+				variant="destructive"
 				size="sm"
 				tapTarget="wideCompact"
-				class="border-state-error/40 text-state-error hover:bg-state-error/10 hover:text-state-error lg:h-8"
+				class="lg:h-8"
 				disabled={actionState.pending}
 				onclick={openDelete}
 			>

@@ -133,7 +133,7 @@
 							{#if group.expandable || group.expanded}
 								<button
 									type="button"
-									class="-my-1 -ml-1 flex size-6 shrink-0 translate-y-1 items-center justify-center rounded-sm text-ink-2 hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+									class="-my-1 -ml-1 flex size-6 shrink-0 translate-y-1 items-center justify-center rounded-sm text-ink-2 hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none max-md:size-tap coarse:size-tap"
 									aria-expanded={group.expanded ? 'true' : 'false'}
 									aria-label={group.expanded
 										? m.mapping_collapse_branch({ answer: group.value })
@@ -180,7 +180,7 @@
 						<div class="mt-1.5 {hasBranches ? 'pl-7' : ''}">
 							<OverviewSegmentBar
 								counts={group.counts}
-								height="h-4 text-[0.625rem]"
+								height="h-4 text-2xs"
 								labelled
 								neutral
 								hrefFor={(option) => segmentHref(group, option)}

@@ -21,5 +21,5 @@
 
 <Tooltip.Root>
 	<Tooltip.Trigger {child} />
-	<Tooltip.Content {side}>{label}</Tooltip.Content>
+	<Tooltip.Content {side}><span aria-hidden="true">{label}</span></Tooltip.Content>
 </Tooltip.Root>

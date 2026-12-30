@@ -3,17 +3,16 @@
 	import { cn, type WithElementRef } from '#lib/utils.ts';
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
-	const destructiveFocus =
-		'focus-visible:ring-state-error/20 dark:focus-visible:ring-state-error/40 focus-visible:border-state-error/40';
+	const destructiveFocus = 'focus-visible:outline-focus';
 
 	export const buttonVariants = tv({
 		base: "focus-visible:border-focus focus-visible:ring-focus aria-invalid:ring-state-error/20 dark:aria-invalid:ring-state-error/40 aria-invalid:border-state-error rounded-control border border-transparent bg-clip-padding text-sm font-medium tracking-[-0.01em] focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-focus aria-invalid:ring-3 data-[pressed]:not-aria-[haspopup]:[transform:translateY(1px)] [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,transform] duration-(--motion-immediate) ease-(--ease-out) outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
 		variants: {
 			tapTarget: {
-				regular: 'min-h-tap md:min-h-9',
-				compact: 'min-h-tap md:min-h-8',
-				control: 'min-h-tap md:min-h-(--control-h)',
-				wideCompact: 'min-h-tap lg:min-h-8'
+				regular: 'min-h-tap md:min-h-9 coarse:min-h-tap',
+				compact: 'min-h-tap md:min-h-8 coarse:min-h-tap',
+				control: 'min-h-tap md:min-h-(--control-h) coarse:min-h-tap',
+				wideCompact: 'min-h-tap lg:min-h-8 coarse:min-h-tap'
 			},
 			variant: {
 				default: 'bg-action text-on-action hover:bg-action-hover',

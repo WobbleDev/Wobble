@@ -36,14 +36,11 @@
 	/* Functional state. The error role is text as well as border, so it clears
 	   4.5:1 on the panel and on the wash it draws under itself. */
 	--ok-600: oklch(0.52 0.09 152);
-	--warn-600: oklch(0.6 0.1 75);
+	--ok-300: oklch(0.76 0.1 152);
+	--warn-600: oklch(0.51 0.11 72);
+	--warn-300: oklch(0.8 0.11 75);
 	--err-600: oklch(0.47 0.13 27);
 	--err-300: oklch(0.76 0.11 25);
-
-	/* Aggregate data roles — the Support / Other split. A data cohort never
-	   borrows the action role, and a chart never reads a token we did not set. */
-	--data-support-600: oklch(0.5 0.09 155);
-	--data-support-300: oklch(0.74 0.08 155);
 
 	/* --- Tier 2 · semantic roles ------------------------------------- */
 	/* Reserve colour for state and data. The outer edge frames a sheet,
@@ -106,13 +103,10 @@
 	   with the rem base. */
 	--control-h: 2.25rem;
 	--control-h-sm: 1.875rem;
-	--control-h-lg: 2.625rem;
 	--row-h: 2.75rem;
 	/* --row-h-compact was declared but never read (a recorded divergence): the
 	   Compact density scales the Workers table row with the rem base and no rule asked
 	   for a fixed 36px row, so the unused token is deleted rather than wired. */
-	--panel-padding: 1.5rem;
-	--panel-padding-sm: 1rem;
 	/* The touch floor is physical, not typographic: it must not shrink when
 	   density scales the rem base, or Compact quietly breaks the 44px rule. */
 	--tap-target: max(2.75rem, 44px);
@@ -180,6 +174,8 @@
 	--inspector-shadow: var(--surface-edge), 0 2px 4px #00000044, -5px 9px 26px -8px #00000088;
 	--wash: #171717;
 
+	--state-success: var(--ok-300);
+	--state-warning: var(--warn-300);
 	--state-error: var(--err-300);
 	--data-support: var(--assess-leader);
 	--data-other: var(--z5);

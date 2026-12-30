@@ -61,18 +61,39 @@
 						{#if ui.renameOpen && peer.thisComputer}
 							<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
 								<Input
+									{@attach (node) => {
+										node.focus();
+										node.select();
+									}}
 									aria-label={m.sync_rename_label()}
+									aria-invalid={Boolean(ui.renameError) || undefined}
+									aria-describedby={ui.renameError ? 'sync-rename-error' : undefined}
 									value={ui.renameValue}
 									oninput={(event) => (ui.renameValue = event.currentTarget.value)}
+									onkeydown={(event) => {
+										if (event.key === 'Enter') {
+											event.preventDefault();
+											void ui.saveRename();
+										} else if (event.key === 'Escape') {
+											event.preventDefault();
+											ui.renameOpen = false;
+										}
+									}}
 									maxlength={64}
 									class="min-w-0 flex-1"
 								/>
-								<Button size="sm" disabled={form.busy} onclick={() => void ui.saveRename()}>
+								<Button
+									size="sm"
+									tapTarget="compact"
+									disabled={form.busy}
+									onclick={() => void ui.saveRename()}
+								>
 									{m.sync_rename_save()}
 								</Button>
 								<Button
 									size="sm"
 									variant="outline"
+									tapTarget="compact"
 									disabled={form.busy}
 									onclick={() => (ui.renameOpen = false)}
 								>
@@ -106,6 +127,7 @@
 								<Button
 									size="sm"
 									variant="ghost"
+									tapTarget="compact"
 									disabled={form.busy}
 									aria-label={m.sync_rename()}
 									onclick={ui.startRename}
@@ -116,6 +138,7 @@
 								<Button
 									size="sm"
 									variant="outline"
+									tapTarget="compact"
 									disabled={form.busy}
 									onclick={() => ui.openRevoke(peer)}
 								>
@@ -125,7 +148,7 @@
 						</div>
 					{/if}
 					{#if ui.renameOpen && peer.thisComputer && ui.renameError}
-						<p class="col-span-full text-sm text-state-error" role="alert">
+						<p id="sync-rename-error" class="col-span-full text-sm text-state-error" role="alert">
 							{ui.renameError}
 						</p>
 					{/if}
@@ -170,6 +193,7 @@
 									<Button
 										size="sm"
 										variant="outline"
+										tapTarget="compact"
 										onclick={() => void ui.copyInvite(invite.inviteId, invite.ticket)}
 									>
 										<CopyLabel
@@ -182,6 +206,7 @@
 								<Button
 									size="sm"
 									variant="outline"
+									tapTarget="compact"
 									disabled={form.busy}
 									onclick={() => void form.run({ action: 'cancel', inviteId: invite.inviteId })}
 								>

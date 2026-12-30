@@ -114,7 +114,7 @@
 							<span
 								class="relative block shrink-0 overflow-hidden rounded-full border border-ink {mark.filled >=
 								1
-									? 'bg-ink'
+									? 'bg-ink forced-colors:bg-[CanvasText] forced-colors:[forced-color-adjust:none]'
 									: 'bg-transparent'}"
 								style:width="{layout.diameter}px"
 								style:height="{layout.diameter}px"
@@ -154,7 +154,7 @@
 {:else}
 	<Tooltip.Root>
 		<Tooltip.Trigger
-			class="inline-flex min-h-4 max-w-full min-w-0 flex-wrap items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+			class="inline-flex min-h-4 max-w-full min-w-0 flex-wrap items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none max-md:min-h-tap coarse:min-h-tap"
 			aria-label={label}
 			data-coverage-marks
 			data-leaders={leaders}
@@ -165,7 +165,7 @@
 				{#each marks as filled, i (i)}
 					<span
 						class="{size} shrink-0 rounded-full border border-ink {filled
-							? 'bg-ink'
+							? 'bg-ink forced-colors:bg-[CanvasText] forced-colors:[forced-color-adjust:none]'
 							: 'bg-transparent'}"
 						data-mark={filled ? 'leader' : 'needed'}
 					></span>
@@ -175,7 +175,10 @@
 				<span
 					class="relative block h-2 w-40 max-w-full overflow-hidden rounded-full border border-ink"
 				>
-					<span class="absolute inset-y-0 start-0 bg-ink" style="width: {fill * 100}%"></span>
+					<span
+						class="absolute inset-y-0 start-0 bg-ink forced-colors:bg-[CanvasText] forced-colors:[forced-color-adjust:none]"
+						style="width: {fill * 100}%"
+					></span>
 				</span>
 			{/if}
 		</Tooltip.Trigger>

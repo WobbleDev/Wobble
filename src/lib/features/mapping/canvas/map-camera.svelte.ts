@@ -300,10 +300,19 @@ export function createLabCamera(initial?: Partial<CameraState>) {
 			surface: (event.currentTarget as HTMLElement | null) ?? null,
 			moved: false
 		};
+		attachWindowPanListeners();
 	}
 
 	function movePan(event: PointerEvent): void {
 		if (dragStart?.pointerId !== event.pointerId) return;
+		if (
+			event.pointerType === 'mouse' &&
+			typeof event.buttons === 'number' &&
+			(event.buttons & 1) === 0
+		) {
+			endPan(event);
+			return;
+		}
 
 		const dx = event.clientX - dragStart.startX;
 		const dy = event.clientY - dragStart.startY;
@@ -325,12 +334,48 @@ export function createLabCamera(initial?: Partial<CameraState>) {
 		isFitted = false;
 	}
 
+	let windowListenersAttached = false;
+	function handleWindowPointerUp(event: PointerEvent): void {
+		endPan(event);
+	}
+	function handleWindowBlur(): void {
+		if (dragStart === undefined) return;
+		const active = dragStart;
+		dragStart = undefined;
+		isPanning = false;
+		detachWindowPanListeners();
+		if (
+			active.moved &&
+			active.surface &&
+			typeof active.surface.hasPointerCapture === 'function' &&
+			active.surface.hasPointerCapture(active.pointerId) &&
+			typeof active.surface.releasePointerCapture === 'function'
+		) {
+			active.surface.releasePointerCapture(active.pointerId);
+		}
+	}
+	function attachWindowPanListeners(): void {
+		if (windowListenersAttached || typeof window === 'undefined') return;
+		windowListenersAttached = true;
+		window.addEventListener('pointerup', handleWindowPointerUp);
+		window.addEventListener('pointercancel', handleWindowPointerUp);
+		window.addEventListener('blur', handleWindowBlur);
+	}
+	function detachWindowPanListeners(): void {
+		if (!windowListenersAttached || typeof window === 'undefined') return;
+		windowListenersAttached = false;
+		window.removeEventListener('pointerup', handleWindowPointerUp);
+		window.removeEventListener('pointercancel', handleWindowPointerUp);
+		window.removeEventListener('blur', handleWindowBlur);
+	}
+
 	function endPan(event: PointerEvent): void {
 		if (dragStart?.pointerId !== event.pointerId) return;
 
 		const active = dragStart;
 		dragStart = undefined;
 		isPanning = false;
+		detachWindowPanListeners();
 		if (active.moved) {
 			didDrag = true;
 			if (

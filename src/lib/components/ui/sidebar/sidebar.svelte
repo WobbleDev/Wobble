@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { cn, type WithElementRef } from '#lib/utils.ts';
 	import { SIDEBAR_WIDTH_MOBILE } from './constants.ts';
 	import { useSidebar } from './context.svelte.ts';
@@ -8,6 +9,8 @@
 	let {
 		ref = $bindable(null),
 		railReveal = false,
+		mobileTitle,
+		mobileDescription,
 		side = 'left',
 		variant = 'sidebar',
 		collapsible = 'offcanvas',
@@ -16,12 +19,16 @@
 		...restProps
 	}: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		railReveal?: boolean;
+		mobileTitle?: string;
+		mobileDescription?: string;
 		side?: 'left' | 'right';
 		variant?: 'sidebar' | 'floating' | 'inset';
 		collapsible?: 'offcanvas' | 'icon' | 'none';
 	} = $props();
 
 	const sidebar = useSidebar();
+	const resolvedMobileTitle = $derived(mobileTitle ?? m.nav_worksite());
+	const resolvedMobileDescription = $derived(mobileDescription ?? m.nav_mobile_description());
 </script>
 
 {#if collapsible === 'none'}
@@ -42,19 +49,19 @@
 			class={cn(
 				// The rail sheet keeps its close control: the scrim is the only other
 				// way out, and at 18rem a tap target it is not.
-				'w-(--sidebar-width) bg-nav p-0 text-ink',
+				'w-[min(var(--sidebar-width),calc(100vw-2rem))] bg-nav p-0 text-ink',
 				className
 			)}
 			style="--sidebar-width: {SIDEBAR_WIDTH_MOBILE};"
 			{side}
 		>
 			<Sheet.Header class="sr-only">
-				<Sheet.Title>Sidebar</Sheet.Title>
-				<Sheet.Description>Displays the mobile sidebar.</Sheet.Description>
+				<Sheet.Title>{resolvedMobileTitle}</Sheet.Title>
+				<Sheet.Description>{resolvedMobileDescription}</Sheet.Description>
 			</Sheet.Header>
-			<div class="flex h-full w-full flex-col">
+			<nav aria-label={resolvedMobileTitle} class="flex h-full w-full flex-col">
 				{@render children?.()}
-			</div>
+			</nav>
 		</Sheet.Content>
 	</Sheet.Root>
 {:else}

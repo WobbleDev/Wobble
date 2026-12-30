@@ -97,5 +97,36 @@
 		--ink-3: var(--on-action);
 		--hover: var(--action-hover);
 		--focus: var(--on-action);
+		/* Reverse Assessment marks so they keep >= 3:1 against the solid --action fill. */
+		--assess-unassessed: #9e9e9e;
+		--assess-leader: #3be59d;
+		--assess-activist: #71aaff;
+		--assess-supporter: #db90ec;
+		--assess-disengaged: #ffbb49;
+		--assess-hostile: #ff646f;
+	}
+	:global(html[data-assessment-palette='colorblind']) .identity-heading {
+		--assess-unassessed: #9aa3b0;
+		--assess-leader: #9ec5f4;
+		--assess-activist: #5d9fe6;
+		--assess-supporter: #2f6fc0;
+		--assess-disengaged: #b0a294;
+		--assess-hostile: #ef6b6a;
+	}
+	:global(.dark) .identity-heading {
+		--assess-unassessed: #6b6b6b;
+		--assess-leader: #008750;
+		--assess-activist: #2364d2;
+		--assess-supporter: #9b49b0;
+		--assess-disengaged: #a65e00;
+		--assess-hostile: #c9243a;
+	}
+	:global(.dark[data-assessment-palette='colorblind']) .identity-heading {
+		--assess-unassessed: #6e7178;
+		--assess-leader: #104281;
+		--assess-activist: #2a78d6;
+		--assess-supporter: #528ad0;
+		--assess-disengaged: #75726a;
+		--assess-hostile: #d43838;
 	}
 </style>

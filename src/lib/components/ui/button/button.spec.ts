@@ -18,7 +18,11 @@ const targets = [
 
 it.each(targets)('sets the %s responsive minimum', (tapTarget, desktop) => {
 	const classes = buttonVariants({ tapTarget }).split(' ');
-	expect(classes.filter((name) => name.includes('min-h-'))).toEqual(['min-h-tap', desktop]);
+	expect(classes.filter((name) => name.includes('min-h-'))).toEqual([
+		'min-h-tap',
+		desktop,
+		'coarse:min-h-tap'
+	]);
 });
 
 it('allows class overrides and forwards the native anchor target independently', () => {

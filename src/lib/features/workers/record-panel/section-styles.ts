@@ -5,9 +5,9 @@ export const headingWithCount =
 export const sectionCount = 'num order-2 font-mono text-xs font-normal text-ink-3';
 export const chipGrid = 'grid grid-cols-[minmax(0,1fr)] gap-2';
 export const recordChip =
-	'flex h-7 max-w-full items-center rounded-item bg-inset text-[0.8125rem] font-medium';
+	'flex min-h-tap max-w-full items-center rounded-item bg-inset text-[0.8125rem] font-medium lg:h-7 lg:min-h-0 coarse:min-h-tap';
 export const removeChip =
-	'flex h-full shrink-0 items-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60';
+	'flex h-full min-w-tap shrink-0 items-center justify-center rounded-r-item px-1.5 text-ink-3 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60 lg:min-w-0 coarse:min-w-tap';
 export const addChip = 'shrink-0 justify-self-start';
 export const chipText = 'prose-value min-w-0 truncate pr-1 pl-2';
 export const candidateList =

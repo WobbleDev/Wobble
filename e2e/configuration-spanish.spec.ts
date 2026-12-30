@@ -71,7 +71,9 @@ test('edits an Attribute through Spanish labels and validation', async ({ page }
 
 	await workerColumn(page).getByTestId('add-attribute').click();
 	const form = addAttributeForm(workerColumn(page));
-	await expect(page.getByText('Guarda los cambios después de agregar el atributo')).toBeVisible();
+	await expect(
+		page.getByText('Selecciona Guardar todo después de agregar el atributo')
+	).toBeVisible();
 	await expect(
 		form.getByRole('button', { name: /Tipo de atributo: Selección única/ })
 	).toBeVisible();

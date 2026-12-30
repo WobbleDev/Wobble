@@ -27,7 +27,7 @@
 	import * as Popover from '#lib/components/ui/popover/index.ts';
 	import { relationshipCandidates } from './relationship-candidates.ts';
 	import SwatchDot from '#lib/shared/ui/swatch-dot.svelte';
-	import { assessmentColorKey } from '#lib/shared/workers/assessment.ts';
+	import { assessmentColorFor } from '#lib/shared/workers/assessment.ts';
 	import { runSingleEdit } from '../data-table/bulk-actions/bulk-actions.ts';
 	import type { DataTableEditReport } from '../data-table/features.ts';
 	import type { Worker, WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -204,7 +204,7 @@
 						})}
 						onclick={() => onSelectWorker?.(other.id)}
 					>
-						<SwatchDot color={`var(--${assessmentColorKey(other.assessment)})`} />
+						<SwatchDot color={assessmentColorFor(other.assessment)} />
 						<span class="prose-value min-w-0 truncate" title={other.name}>{other.name}</span>
 					</button>
 					<!-- Kept raw: the right half of a split chip, joined to the worker button. -->
@@ -291,7 +291,7 @@
 											disabled={saving}
 											onclick={() => void add(candidate)}
 										>
-											<SwatchDot color={`var(--${assessmentColorKey(candidate.assessment)})`} />
+											<SwatchDot color={assessmentColorFor(candidate.assessment)} />
 											<span class="prose-value min-w-0 flex-1 truncate" title={candidate.name}>
 												{candidate.name}
 											</span>

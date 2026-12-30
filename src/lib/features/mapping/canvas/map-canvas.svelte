@@ -243,12 +243,19 @@
 		return palette;
 	}
 
+	const tooltipUid = $props.id();
+	const tooltipId = `${tooltipUid}-node-tooltip`;
+	let tooltipHeight = $state(160);
+	let tokenVersion = $state(0);
+
 	const colorForAssessment = $derived.by((): ((assessment: Assessment) => string) => {
+		void tokenVersion;
 		const palette = resolveAssessmentPalette(theme);
 		return (assessment: Assessment) => palette[assessment] ?? getAssessmentColor(assessment, theme);
 	});
 
 	const activeHoveredId = $derived(previewId || hoveredId || null);
+	const activeTooltipId = $derived(activeHoveredId || focusedId || null);
 
 	const cuedEdgeKeys = $derived.by((): ReadonlySet<string> | undefined => {
 		if (activeCueKeys.size === 0) return undefined;
@@ -300,9 +307,9 @@
 	});
 
 	const hoveredPositioned = $derived.by((): PositionedNode | undefined => {
-		if (!activeHoveredId || emptyKind !== undefined) return undefined;
-		if (hiddenIds.has(activeHoveredId) || activeHoveredId === selectedId) return undefined;
-		return positionedById.get(activeHoveredId);
+		if (!activeTooltipId || emptyKind !== undefined) return undefined;
+		if (hiddenIds.has(activeTooltipId) || activeTooltipId === selectedId) return undefined;
+		return positionedById.get(activeTooltipId);
 	});
 
 	const tooltipWorker = $derived(
@@ -324,10 +331,17 @@
 			viewport.cssWidth - Math.min(TOOLTIP_MAX_WIDTH, viewport.cssWidth * 0.6) - TOOLTIP_MARGIN
 		);
 		const left = Math.min(maxLeft, Math.max(TOOLTIP_MARGIN, sx + TOOLTIP_OFFSET));
-		const top = Math.min(
-			Math.max(TOOLTIP_MARGIN, viewport.cssHeight - 160),
-			Math.max(TOOLTIP_MARGIN, sy + TOOLTIP_OFFSET)
-		);
+		const belowTop = sy + TOOLTIP_OFFSET;
+		const fitsBelow = belowTop + tooltipHeight + TOOLTIP_MARGIN <= viewport.cssHeight;
+		const top = fitsBelow
+			? Math.max(TOOLTIP_MARGIN, belowTop)
+			: Math.max(
+					TOOLTIP_MARGIN,
+					Math.min(
+						viewport.cssHeight - tooltipHeight - TOOLTIP_MARGIN,
+						sy - tooltipHeight - TOOLTIP_OFFSET
+					)
+				);
 		return { left, top };
 	});
 
@@ -529,12 +543,15 @@
 	function hitTestPointer(clientX: number, clientY: number): PositionedNode | null {
 		if (!surfaceElement || !scene || viewport.cssWidth <= 1) return null;
 		const rect = surfaceElement.getBoundingClientRect();
+		const coarsePointer =
+			typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 		return renderer.hitTestNode(
 			clientX - rect.left,
 			clientY - rect.top,
 			viewport,
 			camera.camera,
-			renderState
+			renderState,
+			coarsePointer
 		);
 	}
 
@@ -627,12 +644,24 @@
 		const observer = new MutationObserver(() => {
 			const next = readDocumentTheme();
 			if (next !== theme) theme = next;
+			tokenVersion += 1;
 		});
 		observer.observe(document.documentElement, {
 			attributes: true,
-			attributeFilter: ['class', 'data-theme']
+			attributeFilter: ['class', 'data-theme', 'data-assessment-palette', 'data-contrast']
 		});
-		return () => observer.disconnect();
+		const bump = () => {
+			tokenVersion += 1;
+		};
+		const contrastQuery = window.matchMedia?.('(prefers-contrast: more)');
+		const forcedQuery = window.matchMedia?.('(forced-colors: active)');
+		contrastQuery?.addEventListener('change', bump);
+		forcedQuery?.addEventListener('change', bump);
+		return () => {
+			observer.disconnect();
+			contrastQuery?.removeEventListener('change', bump);
+			forcedQuery?.removeEventListener('change', bump);
+		};
 	});
 
 	// Non-passive wheel listener for smooth pointer-anchored zoom
@@ -915,7 +944,7 @@
 		role="application"
 		aria-label={m.mapping_map_aria()}
 		tabindex="0"
-		class="relative order-2 w-full flex-1 touch-none overflow-hidden select-none max-lg:min-h-56 lg:min-h-0"
+		class="relative order-2 w-full flex-1 touch-none overflow-hidden select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus max-lg:min-h-56 lg:min-h-0"
 		class:cursor-grab={!camera.isPanning}
 		class:cursor-grabbing={camera.isPanning}
 		onpointerdown={handlePointerDown}
@@ -948,12 +977,23 @@
 				hulls={scene.hulls}
 				{selectedId}
 				{focusedId}
+				tooltipId={tooltipWorker && tooltipPosition ? tooltipId : undefined}
 				camera={camera.camera}
 				{viewport}
 				isInteracting={camera.isPanning || camera.animating}
 				shouldSuppressClick={() => camera.didDrag}
 				{onSelect}
-				onFocusNode={(id) => (focusedId = id)}
+				onFocusNode={(id) => {
+					focusedId = id;
+					const node = positionedById.get(id);
+					if (node) {
+						camera.centerOnWorld(node.x, node.y, viewport, revealInsets, {
+							animate: !reducedMotion,
+							reducedMotion,
+							onlyIfOutside: true
+						});
+					}
+				}}
 				onBlurNode={(id) => {
 					if (focusedId === id) focusedId = '';
 				}}
@@ -964,7 +1004,9 @@
 
 		{#if tooltipWorker && tooltipPosition && emptyKind === undefined}
 			<div
+				id={tooltipId}
 				role="tooltip"
+				bind:clientHeight={tooltipHeight}
 				class="pointer-events-none absolute z-[15] max-w-80 rounded-control bg-panel px-2 py-1 text-sm wrap-anywhere text-ink shadow-tooltip"
 				style:left={`${tooltipPosition.left}px`}
 				style:top={`${tooltipPosition.top}px`}
@@ -997,11 +1039,4 @@
 			{onExitIsolate}
 		/>
 	{/if}
-
-	<!-- Button and keyboard zoom state their level; wheel and drag zoom stay silent. -->
-	<p class="sr-only" aria-live="polite">
-		{camera.announcedZoom === undefined
-			? ''
-			: m.mapping_zoom_level({ percent: camera.announcedZoom })}
-	</p>
 </div>

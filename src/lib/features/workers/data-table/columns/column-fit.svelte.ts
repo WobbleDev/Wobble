@@ -104,6 +104,8 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 
 	const style = $derived(workersTableStyleFor(host.columns(), frameFit, slackPx));
 
+	let lastGutter = 0;
+
 	function measureOverflow() {
 		const viewport = host.viewport();
 		if (!viewport) return;
@@ -114,9 +116,10 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 		const border =
 			(parseFloat(viewportStyle.borderLeftWidth) || 0) +
 			(parseFloat(viewportStyle.borderRightWidth) || 0);
-		const gutter = Math.max(0, viewport.offsetWidth - viewport.clientWidth - border);
+		lastGutter = Math.max(0, viewport.offsetWidth - viewport.clientWidth - border);
 		overflowing = viewport.scrollWidth > viewport.clientWidth + 1;
-		scrolledToEnd = viewport.scrollLeft + viewport.clientWidth + gutter >= viewport.scrollWidth - 1;
+		scrolledToEnd =
+			viewport.scrollLeft + viewport.clientWidth + lastGutter >= viewport.scrollWidth - 1;
 		const rootFont = parseFloat(getComputedStyle(document.documentElement).fontSize);
 		if (!(rootFont > 0)) return;
 		const rawName = viewportStyle.getPropertyValue('--workers-table-name-w').trim();
@@ -131,12 +134,18 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 		if (nextSlack !== slackPx) slackPx = nextSlack;
 	}
 
+	function updateScrollEnd(viewport: HTMLElement) {
+		scrolledToEnd =
+			viewport.scrollLeft + viewport.clientWidth + lastGutter >= viewport.scrollWidth - 1;
+	}
+
 	$effect(() => {
 		const viewport = host.viewport();
 		if (!viewport) return;
 		// Reflowing the headings can resize the observed table. Let this resize
 		// notification finish before changing its geometry again.
 		let pending = 0;
+		let scrollPending = 0;
 		const observer = new ResizeObserver(() => {
 			if (pending) return;
 			pending = requestAnimationFrame(() => {
@@ -152,13 +161,18 @@ export function createWorkersColumnFit(host: WorkersColumnFitHost) {
 		const onScroll = () => {
 			if (viewport.scrollLeft === lastScrollLeft) return;
 			lastScrollLeft = viewport.scrollLeft;
-			measureOverflow();
+			if (scrollPending) return;
+			scrollPending = requestAnimationFrame(() => {
+				scrollPending = 0;
+				updateScrollEnd(viewport);
+			});
 		};
 		viewport.addEventListener('scroll', onScroll, { passive: true });
 		measureOverflow();
 		return () => {
 			observer.disconnect();
 			cancelAnimationFrame(pending);
+			cancelAnimationFrame(scrollPending);
 			viewport.removeEventListener('scroll', onScroll);
 		};
 	});

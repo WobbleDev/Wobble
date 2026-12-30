@@ -204,7 +204,8 @@ export function createOutlineTree(host: OutlineTreeHost) {
 				}
 				if (host.activate(rowId, 'edit')) event.preventDefault();
 				return;
-			case 'Delete': {
+			case 'Delete':
+			case 'Backspace': {
 				if (!host.activate(rowId, 'remove')) return;
 				event.preventDefault();
 				await host.afterUpdate();

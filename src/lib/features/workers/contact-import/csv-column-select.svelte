@@ -8,11 +8,19 @@
 		headers: readonly string[];
 		placeholder: string;
 		selected: number;
+		required?: boolean;
 		/** The first cells of the chosen column, so the choice can be checked against the file. */
 		samples?: readonly string[];
 	};
 
-	let { label, headers, placeholder, selected = $bindable(-1), samples = [] }: Props = $props();
+	let {
+		label,
+		headers,
+		placeholder,
+		selected = $bindable(-1),
+		required = false,
+		samples = []
+	}: Props = $props();
 	const id = $props.id();
 
 	const value = $derived(String(selected));
@@ -34,7 +42,11 @@
 <div class="grid min-w-0 content-start gap-2">
 	<Label for={id}>{label}</Label>
 	<Select.Root type="single" {items} {value} onValueChange={handleChange}>
-		<Select.Trigger {id} class="min-h-tap w-full sm:min-h-9">
+		<Select.Trigger
+			{id}
+			aria-required={required ? 'true' : undefined}
+			class="min-h-tap w-full sm:min-h-9"
+		>
 			<Select.Value {placeholder} />
 		</Select.Trigger>
 		<Select.Content>

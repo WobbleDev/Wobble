@@ -333,13 +333,15 @@ export class ArchivalMapRenderer {
 		screenY: number,
 		viewport: ViewportSize,
 		camera: CameraState,
-		state: MapRenderState
+		state: MapRenderState,
+		coarsePointer = false
 	): PositionedNode | null {
 		const scene = this.scene;
 		if (!scene) return null;
 		const now = performance.now();
 		const [wx, wy] = this.screenToWorld(screenX, screenY, viewport, camera);
 		const slop = 7 / camera.zoom;
+		const minHitRadius = coarsePointer ? 22 / camera.zoom : 0;
 		const markScale = dotScale(scene, camera.zoom);
 
 		let best: PositionedNode | null = null;
@@ -349,7 +351,10 @@ export class ArchivalMapRenderer {
 			const [nx, ny] = this.morphActive
 				? this.getNodePosition(node, now)
 				: this.positions.get(node.id)!;
-			const r = screenRadius(node, camera.zoom, markScale) / camera.zoom + slop;
+			const r = Math.max(
+				screenRadius(node, camera.zoom, markScale) / camera.zoom + slop,
+				minHitRadius
+			);
 			const dx = wx - nx;
 			const dy = wy - ny;
 			const d2 = dx * dx + dy * dy;

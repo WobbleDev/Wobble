@@ -86,7 +86,9 @@
 	</SettingsRow>
 	{#if canCopy}
 		<details class="mx-6 mb-4 min-w-0 rounded-control bg-inset text-sm">
-			<summary class="cursor-pointer px-3 py-2 text-ink-2">
+			<summary
+				class="flex min-h-tap cursor-pointer items-center px-3 py-2 text-ink-2 md:min-h-0 coarse:min-h-tap"
+			>
 				{m.settings_diagnostics_title()}
 			</summary>
 			<pre
@@ -118,7 +120,7 @@
 			/>
 		</Button>
 		{#if logNotice}
-			<p class="w-full text-sm text-ink-2" data-testid="log-notice">{logNotice}</p>
+			<p role="status" class="w-full text-sm text-ink-2" data-testid="log-notice">{logNotice}</p>
 		{/if}
 		{#if copyLogs.error}
 			<p role="alert" class="w-full text-sm text-state-error">{copyLogs.error}</p>

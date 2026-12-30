@@ -165,7 +165,7 @@
 						</div>
 					</div>
 				{:else if status?.lifecycleState === 'needs_relink'}
-					<p class="text-sm font-medium text-[var(--state-warning)]" role="status">
+					<p class="text-sm font-medium text-state-warning" role="status">
 						{m.sync_relink()}
 					</p>
 				{:else if status?.lifecycleState === 'disconnected_after_restore'}
@@ -213,6 +213,7 @@
 				<Button
 					variant="outline"
 					size="sm"
+					tapTarget="compact"
 					onclick={(event) => joinHost.request('join', event.currentTarget)}
 				>
 					{m.sync_join_another()}

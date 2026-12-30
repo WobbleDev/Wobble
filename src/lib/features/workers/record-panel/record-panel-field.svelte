@@ -96,6 +96,8 @@
 	let errorMessage = $state('');
 	let saving = $state(false);
 	let input = $state<HTMLInputElement | null>(null);
+	const errorUid = $props.id();
+	const errorId = `${errorUid}-error`;
 	let trigger = $state<HTMLButtonElement | null>(null);
 	let row = $state<HTMLElement | null>(null);
 	/** A restored draft reopens the editor without taking focus from where the organizer is. */
@@ -398,10 +400,12 @@
 			placeholder={inputPlaceholder ?? placeholder}
 			aria-label={label}
 			aria-busy={saving}
+			aria-invalid={errorMessage ? true : undefined}
+			aria-describedby={errorMessage ? errorId : undefined}
 			class={cn('w-full min-w-0', title && 'h-9 text-xl font-[650] tracking-headline')}
 		/>
 		{#if errorMessage}
-			<p role="alert" class="text-sm text-state-error">{errorMessage}</p>
+			<p id={errorId} role="alert" class="text-sm text-state-error">{errorMessage}</p>
 		{/if}
 		<div class="flex items-center gap-2">
 			<Button
@@ -489,6 +493,8 @@
 					type="submit"
 					variant="ghost"
 					size="icon-xs"
+					tapTarget="wideCompact"
+					class="min-w-tap lg:min-w-6 coarse:min-w-tap"
 					aria-label={m.common_save()}
 					disabled={saving}
 				>
@@ -498,6 +504,8 @@
 					type="button"
 					variant="ghost"
 					size="icon-xs"
+					tapTarget="wideCompact"
+					class="min-w-tap lg:min-w-6 coarse:min-w-tap"
 					aria-label={m.common_cancel()}
 					onclick={cancel}
 					disabled={saving}
@@ -526,7 +534,9 @@
 				</span>
 			</button>
 			<!-- Its own reserved space, so the value truncates before it and never runs under it. -->
-			<span class="relative z-10 flex size-6 shrink-0 items-center justify-center">
+			<span
+				class="relative z-10 flex size-tap shrink-0 items-center justify-center lg:size-6 coarse:size-tap"
+			>
 				{@render trail?.()}
 			</span>
 		{/if}

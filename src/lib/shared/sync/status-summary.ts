@@ -11,7 +11,7 @@ export function syncDotClass(tone: SyncDotTone): string {
 		case 'success':
 			return 'bg-state-success';
 		case 'warning':
-			return 'bg-[var(--state-warning)]';
+			return 'bg-state-warning';
 		case 'error':
 			return 'bg-state-error';
 		case 'neutral':
