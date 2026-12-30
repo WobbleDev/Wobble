@@ -63,7 +63,7 @@ async function addTextField(page: Page, name: string) {
 	await addAttributeTrigger(column).click();
 	const form = addAttributeForm(column);
 	await form.getByLabel('Display name').fill(name);
-	await form.getByRole('button', { name: /^Attribute type: Single-Select/ }).click();
+	await form.getByRole('combobox', { name: /^Attribute type: Single-Select/ }).click();
 	await page.getByRole('option', { name: /^Text/ }).click();
 	await expect(form.getByText('One short text per Worker.').first()).toBeVisible();
 	await form.getByRole('button', { name: 'Add attribute', exact: true }).click();
@@ -182,7 +182,7 @@ test('grouping, Overview and bulk edit leave a text Attribute out', async ({ pag
 
 	await openMapping(page);
 	await page.getByRole('button', { name: 'Group', exact: true }).click();
-	await page.getByRole('button', { name: 'Group by' }).click();
+	await page.getByRole('combobox', { name: 'Group by' }).click();
 	await expect(page.getByRole('option', { name: 'Role' })).toBeVisible();
 	await expectHidden();
 

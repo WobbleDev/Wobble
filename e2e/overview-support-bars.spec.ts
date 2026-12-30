@@ -87,7 +87,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 		const card = page.getByRole('region', { name: 'By Department' });
 		await expect(card).toHaveAttribute('data-breakdown-ready', 'true');
 		for (const fixture of fixtures) {
-			await card.getByRole('button', { name: 'Department', exact: true }).focus();
+			await card.getByRole('combobox', { name: 'Department', exact: true }).focus();
 			await page.mouse.move(0, 0);
 			const row = card
 				.locator('[data-group-row]:not([inert])')

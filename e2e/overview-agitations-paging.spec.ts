@@ -207,7 +207,7 @@ test('turns pages with card-scoped Left and Right arrows', async ({ page, reques
 	await expect(position(page)).toHaveText(/^1 of \d+$/);
 
 	// Outside the card the arrows never page.
-	await byCard(page, 'Department').getByRole('button', { name: 'Department' }).focus();
+	await byCard(page, 'Department').getByRole('combobox', { name: 'Department' }).focus();
 	await page.keyboard.press('ArrowRight');
 	await expect(position(page)).toHaveText(/^1 of \d+$/);
 });
@@ -287,14 +287,14 @@ test('resets to the first page when the grouping changes and on reload', async (
 	// Changing the grouping resets to the first page.
 	await nextButton(page).click();
 	await expect(position(page)).toHaveText(/^2 of \d+$/);
-	await byCard(page, 'Department').getByRole('button', { name: 'Department' }).click();
+	await byCard(page, 'Department').getByRole('combobox', { name: 'Department' }).click();
 	await page.getByRole('option', { name: 'Role' }).click();
 	await appReady(page);
 	const roleControls = pageControls(page);
 	if ((await roleControls.count()) > 0) {
 		await expect(position(page)).toHaveText(/^1 of \d+$/);
 	}
-	await byCard(page, 'Role').getByRole('button', { name: 'Role' }).click();
+	await byCard(page, 'Role').getByRole('combobox', { name: 'Role' }).click();
 	await page.getByRole('option', { name: 'Department' }).click();
 	await appReady(page);
 	await expect(position(page)).toHaveText(/^1 of \d+$/);
@@ -511,7 +511,7 @@ test('support paging keeps keyboard focus reachable, refits on resize, and reset
 		await page.keyboard.press('ArrowLeft');
 		await expect(pager.locator('[data-page-position]')).toHaveText(/^1 of /, { timeout: 1000 });
 	}).toPass({ timeout: 10_000 });
-	await by.getByRole('button', { name: 'Department' }).click();
+	await by.getByRole('combobox', { name: 'Department' }).click();
 	await page.getByRole('option', { name: 'Role' }).click();
 	await appReady(page);
 	const rolePager = byCard(page, 'Role').locator('[data-group-pager]');
@@ -523,7 +523,7 @@ test('support paging keeps keyboard focus reachable, refits on resize, and reset
 	await expect(rolePager.getByRole('button', { name: 'Next support breakdown page' })).toHaveCount(
 		0
 	);
-	await byCard(page, 'Role').getByRole('button', { name: 'Role' }).click();
+	await byCard(page, 'Role').getByRole('combobox', { name: 'Role' }).click();
 	await page.getByRole('option', { name: 'Department' }).click();
 	await appReady(page);
 	await expect(breakdownPager(page).locator('[data-page-position]')).toHaveText(/^1 of /);

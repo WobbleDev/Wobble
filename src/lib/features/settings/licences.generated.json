@@ -617,7 +617,7 @@
 		},
 		{
 			"name": "bits-ui",
-			"version": "2.19.3",
+			"version": "2.24.3",
 			"ecosystem": "npm",
 			"license": "MIT",
 			"texts": [
@@ -4994,7 +4994,7 @@
 		},
 		{
 			"name": "svelte-toolbelt",
-			"version": "0.10.6",
+			"version": "0.10.7",
 			"ecosystem": "npm",
 			"license": "Unknown",
 			"texts": [
@@ -5099,7 +5099,7 @@
 		},
 		{
 			"name": "tabbable",
-			"version": "6.5.0",
+			"version": "6.5.3",
 			"ecosystem": "npm",
 			"license": "MIT",
 			"texts": [

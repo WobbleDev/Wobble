@@ -577,7 +577,7 @@ test('at 390x844 Overview fits the viewport and keeps its switcher and coverage 
 	await expectNoHorizontalOverflow(page);
 	await expectMobileHeader(page, { importable: true });
 	await expectTapTarget(
-		page.getByRole('button', { name: 'Department', exact: true }),
+		page.getByRole('combobox', { name: 'Department', exact: true }),
 		'Department switcher'
 	);
 	await expectTapTarget(

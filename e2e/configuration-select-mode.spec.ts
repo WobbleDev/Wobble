@@ -254,7 +254,7 @@ test('[folded from product-gap-02] Configuration names Single-Select and Multi-S
 	await closeAttributeEditor(page);
 
 	await workerColumn(page).getByTestId('add-attribute').click();
-	const addType = page.getByRole('button', {
+	const addType = page.getByRole('combobox', {
 		name: 'Attribute type: Single-Select. One value, or none'
 	});
 	await expect(addType).toBeVisible();
@@ -268,7 +268,7 @@ test('[folded from product-gap-02] Configuration names Single-Select and Multi-S
 	await expect(page.getByRole('option', { name: /One value, or none/ })).toBeVisible();
 	await page.getByRole('option', { name: /Multi-Select/ }).click();
 	await expect(
-		page.getByRole('button', { name: 'Attribute type: Multi-Select. Several values, or none' })
+		page.getByRole('combobox', { name: 'Attribute type: Multi-Select. Several values, or none' })
 	).toBeVisible();
 	await expect(
 		addAttributeForm(workerColumn(page)).getByText('Multi-Select takes several values, or none.')

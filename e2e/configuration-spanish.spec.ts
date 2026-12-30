@@ -75,9 +75,9 @@ test('edits an Attribute through Spanish labels and validation', async ({ page }
 		page.getByText('Selecciona Guardar todo después de agregar el atributo')
 	).toBeVisible();
 	await expect(
-		form.getByRole('button', { name: /Tipo de atributo: Selección única/ })
+		form.getByRole('combobox', { name: /Tipo de atributo: Selección única/ })
 	).toBeVisible();
-	await expect(form.getByRole('button', { name: /Alcance:/ })).toHaveCount(0);
+	await expect(form.getByRole('combobox', { name: /Alcance:/ })).toHaveCount(0);
 	await expect(
 		page.getByText(
 			'Define áreas de trabajo, roles y cualquier otro elemento que categorice a las personas en tu lugar de trabajo.'
