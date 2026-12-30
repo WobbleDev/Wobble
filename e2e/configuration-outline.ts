@@ -43,7 +43,7 @@ export async function addAttribute(
 	await form.getByLabel('Display name').fill(name);
 
 	if (options.type === 'multi') {
-		await form.getByRole('button', { name: /^Attribute type: Single-Select/ }).click();
+		await form.getByRole('combobox', { name: /^Attribute type: Single-Select/ }).click();
 		await page.getByRole('option', { name: /Multi-Select/ }).click();
 	}
 

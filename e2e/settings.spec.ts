@@ -35,7 +35,7 @@ const dispatchVisibilityChange = (page: Page) =>
 
 /** Opens a Select picker by its labelledby title and chooses one option. */
 const pick = async (page: Page, picker: string, choice: string) => {
-	await page.getByRole('button', { name: picker }).click();
+	await page.getByRole('combobox', { name: picker }).click();
 	await page.getByRole('option', { name: choice, exact: true }).click();
 };
 
@@ -472,7 +472,9 @@ test('Reduce motion freezes on reduce, animates on full, and paints before the a
 
 	await page.reload();
 	await appReady(page);
-	await expect(page.getByRole('button', { name: 'Reduce motion' })).toContainText('Always reduce');
+	await expect(page.getByRole('combobox', { name: 'Reduce motion' })).toContainText(
+		'Always reduce'
+	);
 	await expect.poll(() => transitionSeconds(page)).toBeLessThan(0.001);
 
 	// Back to the shared default, where the OS preference applies again.
@@ -495,7 +497,7 @@ test('Increase contrast strengthens rules and ink in both themes and paints befo
 	await page.goto('/settings');
 	await appReady(page);
 
-	const textSizePicker = page.getByRole('button', { name: 'Text size' });
+	const textSizePicker = page.getByRole('combobox', { name: 'Text size' });
 	await expect(page.locator('html')).not.toHaveAttribute('data-contrast');
 	await expect(textSizePicker).toHaveCSS('border-top-color', 'rgb(128, 128, 128)');
 
@@ -660,8 +662,8 @@ test('Date format and Time format shape the sample and a Note, and persist after
 	// Both choices are saved, so a reload reads them back and the sample keeps its shape.
 	await page.reload();
 	await appReady(page);
-	await expect(page.getByRole('button', { name: 'Date format' })).toContainText('2026-10-19');
-	await expect(page.getByRole('button', { name: 'Time format' })).toContainText(
+	await expect(page.getByRole('combobox', { name: 'Date format' })).toContainText('2026-10-19');
+	await expect(page.getByRole('combobox', { name: 'Time format' })).toContainText(
 		'12-hour (2:30 PM)'
 	);
 	await expect(sample).toContainText(/\d{4}-\d{2}-\d{2}, \d{1,2}:\d{2} (AM|PM)\.$/);
@@ -964,7 +966,7 @@ test.describe('Language persistence and the applied session', () => {
 		await appReady(page);
 		await expect(page.locator('html')).toHaveAttribute('lang', 'es-419');
 		await expect(page.getByRole('heading', { name: 'Ajustes', level: 1 })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Idioma' })).toContainText(
+		await expect(page.getByRole('combobox', { name: 'Idioma' })).toContainText(
 			'Español (Latinoamérica)'
 		);
 	});
@@ -1057,7 +1059,7 @@ test.describe('Language persistence and the applied session', () => {
 		await expect(page.getByRole('alert')).toContainText(
 			'Could not save settings. The last saved value has been restored.'
 		);
-		await expect(page.getByRole('button', { name: 'Language' })).toContainText(
+		await expect(page.getByRole('combobox', { name: 'Language' })).toContainText(
 			'Same as this computer'
 		);
 		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -1266,7 +1268,7 @@ test('Automatic backup turns on, copies beside the database, and Back up now add
 	await expect(toggle).toBeEnabled();
 	await expect(toggle).toHaveAttribute('aria-checked', 'false');
 	await expect(status).toContainText('No automatic backup has run yet.');
-	await expect(page.getByRole('button', { name: 'How often' })).toBeDisabled();
+	await expect(page.getByRole('combobox', { name: 'How often' })).toBeDisabled();
 	expect(copies()).toEqual([]);
 
 	// Turning it on writes the first copy at once, and the status says when.
@@ -1278,7 +1280,7 @@ test('Automatic backup turns on, copies beside the database, and Back up now add
 
 	// The frequency is a real choice, and Back up now ignores the schedule.
 	await pick(page, 'How often', 'Once a week');
-	await expect(page.getByRole('button', { name: 'How often' })).toContainText('Once a week');
+	await expect(page.getByRole('combobox', { name: 'How often' })).toContainText('Once a week');
 	await page.getByRole('button', { name: 'Back up now' }).click();
 	await expect.poll(() => copies().length).toBe(2);
 
@@ -1361,7 +1363,7 @@ test('@product-gap-14 disables unfinished operations and leaves live settings wo
 	await expect(page.getByRole('button', { name: 'Copy details' })).toBeEnabled();
 
 	// Language is live now that the locale session exists: it is not an unfinished operation.
-	await expect(page.getByRole('button', { name: 'Language' })).toBeEnabled();
+	await expect(page.getByRole('combobox', { name: 'Language' })).toBeEnabled();
 
 	// The live controls still save: Theme goes through the real PUT, then back to default.
 	const darkSave = waitForCall(page, 'saveSettings');
@@ -1374,7 +1376,7 @@ test('@product-gap-14 disables unfinished operations and leaves live settings wo
 	expect((await systemSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveClass(/dark/);
 
-	await expect(page.getByRole('button', { name: 'Date format' })).toBeEnabled();
+	await expect(page.getByRole('combobox', { name: 'Date format' })).toBeEnabled();
 	await expect(page.getByRole('button', { name: 'Copy path' })).toBeEnabled();
 });
 

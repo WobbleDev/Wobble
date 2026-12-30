@@ -162,7 +162,7 @@ test('bands each Department group with its support bar and coverage', async ({ p
 	await appReady(page);
 
 	const by = byCard(page, 'Department');
-	await expect(by.getByRole('button', { name: 'Department' })).toBeVisible();
+	await expect(by.getByRole('combobox', { name: 'Department' })).toBeVisible();
 	await expect(by).toContainText('Front of House');
 	await expect(by).toContainText('100%');
 	await expect(by.getByLabel('Front of House: Leaders 1 of 1')).toBeVisible();
@@ -365,7 +365,7 @@ test('keeps the chosen Attribute in by= over reload and falls back to Department
 	await page.goto('/overview');
 	await appReady(page);
 	await expect(byCard(page, 'Department')).toBeVisible();
-	await byCard(page, 'Department').getByRole('button', { name: 'Department' }).click();
+	await byCard(page, 'Department').getByRole('combobox', { name: 'Department' }).click();
 	await page.getByRole('option', { name: 'Role' }).click();
 	await expect(page).toHaveURL(/by=/);
 	expect(page.url()).toContain('by=' + seed.roleId);
@@ -649,7 +649,7 @@ test.describe('E6 folds product-gap-03 overview reading', () => {
 		const byDepartment = page.getByRole('region', { name: 'By Department' });
 		await expect(byDepartment).toBeVisible();
 		// The By choice offers the Single-Select Attributes by configured name.
-		await byDepartment.getByRole('button', { name: 'Department', exact: true }).click();
+		await byDepartment.getByRole('combobox', { name: 'Department', exact: true }).click();
 		await expect(page.getByRole('option')).toHaveText(['Department']);
 		// No type terminology survives in the reading.
 		await expect(page.getByText(/Category/)).toHaveCount(0);
