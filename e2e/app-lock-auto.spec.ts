@@ -32,9 +32,9 @@ test('idle auto-lock warns at 30s, ignores pointer movement, cancels on delibera
 		await expect(cover).toBeHidden();
 
 		// Set Lock after to 1 minute.
-		await page.getByRole('button', { name: 'Lock after' }).click();
+		await page.getByRole('combobox', { name: 'Lock after' }).click();
 		await page.getByRole('option', { name: '1 minute', exact: true }).click();
-		await expect(page.getByRole('button', { name: 'Lock after' })).toContainText('1 minute');
+		await expect(page.getByRole('combobox', { name: 'Lock after' })).toContainText('1 minute');
 
 		// 29s elapsed -> no warning yet.
 		await page.clock.runFor(29_000);
