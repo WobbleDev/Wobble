@@ -2713,41 +2713,6 @@ test('New Worker does not drag the page sideways while the card slides in', asyn
 		};
 		requestAnimationFrame(sample);
 	});
-	await page.evaluate(() => {
-		const s = document.querySelector('[data-testid="tab-scroll-viewport"]') as HTMLElement;
-		const log: string[] = [];
-		(window as unknown as { __log: string[] }).__log = log;
-		const start = performance.now();
-		const name = (el: Element | null) =>
-			el ? `${el.tagName}[${el.getAttribute('aria-label') ?? el.id}]` : '-';
-		const note = (what: string) => {
-			const card = document.querySelector('[data-testid="record-panel"]');
-			log.push(
-				`${Math.round(performance.now() - start)} ${what} left=${s.scrollLeft} over=${s.scrollWidth - s.clientWidth} card=${card ? Math.round(card.getBoundingClientRect().x) : '-'} active=${name(document.activeElement)}`
-			);
-		};
-		const wrap = (proto: object, method: string) => {
-			const target = proto as Record<string, (...args: unknown[]) => unknown>;
-			const original = target[method];
-			target[method] = function (this: Element, ...args: unknown[]) {
-				note(`${method} ${name(this)} ${JSON.stringify(args)}`);
-				return original.apply(this, args);
-			};
-		};
-		wrap(HTMLElement.prototype, 'focus');
-		wrap(HTMLInputElement.prototype, 'select');
-		wrap(Element.prototype, 'scrollIntoView');
-		wrap(Element.prototype, 'scrollTo');
-		wrap(Element.prototype, 'scrollBy');
-		s.addEventListener('scroll', () => note('SCROLL'));
-		document.addEventListener('focusin', () => note('focusin'));
-		let frames = 0;
-		const tick = () => {
-			note('frame');
-			if (++frames < 20) requestAnimationFrame(tick);
-		};
-		requestAnimationFrame(tick);
-	});
 	await page.getByRole('button', { name: 'New Worker', exact: true }).click();
 	await expect(inspector(page, 'Unnamed worker').getByLabel('Name')).toBeFocused();
 	await page.waitForFunction(
@@ -2756,11 +2721,6 @@ test('New Worker does not drag the page sideways while the card slides in', asyn
 	const seen = await page.evaluate(
 		() => (window as unknown as { __slide: { maxScrollLeft: number } }).__slide
 	);
-	if (seen.maxScrollLeft !== 0)
-		console.log(
-			'BAD\n' +
-				(await page.evaluate(() => (window as unknown as { __log: string[] }).__log)).join('\n')
-		);
 	expect(seen.maxScrollLeft).toBe(0);
 });
 
