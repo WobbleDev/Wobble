@@ -1,5 +1,5 @@
 {
-	"count": 678,
+	"count": 675,
 	"packages": [
 		{
 			"name": "@floating-ui/core",
@@ -199,18 +199,17 @@
 		},
 		{
 			"name": "@tauri-apps/api",
-			"version": "2.12.4",
+			"version": "2.13.0",
 			"ecosystem": "npm",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
 				"4bf96504d6e8",
-				"89ff9689dcf9",
-				"7c667b0cf986"
+				"89ff9689dcf9"
 			]
 		},
 		{
 			"name": "@tauri-apps/plugin-dialog",
-			"version": "2.8.3",
+			"version": "2.9.0",
 			"ecosystem": "npm",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -578,7 +577,7 @@
 		},
 		{
 			"name": "bit-set",
-			"version": "0.8.0",
+			"version": "0.11.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -588,7 +587,7 @@
 		},
 		{
 			"name": "bit-vec",
-			"version": "0.8.0",
+			"version": "0.10.2",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -781,7 +780,7 @@
 		},
 		{
 			"name": "cargo_metadata",
-			"version": "0.19.2",
+			"version": "0.23.1",
 			"ecosystem": "cargo",
 			"license": "MIT",
 			"texts": [
@@ -790,7 +789,7 @@
 		},
 		{
 			"name": "cargo-platform",
-			"version": "0.1.9",
+			"version": "0.3.5",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -1143,7 +1142,7 @@
 		},
 		{
 			"name": "cssparser",
-			"version": "0.37.0",
+			"version": "0.38.0",
 			"ecosystem": "cargo",
 			"license": "MPL-2.0",
 			"texts": [
@@ -1566,7 +1565,7 @@
 		},
 		{
 			"name": "dom_query",
-			"version": "0.28.0",
+			"version": "0.30.1",
 			"ecosystem": "cargo",
 			"license": "MIT",
 			"texts": [
@@ -2388,7 +2387,7 @@
 		},
 		{
 			"name": "html5ever",
-			"version": "0.39.0",
+			"version": "0.40.1",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -2799,7 +2798,7 @@
 		},
 		{
 			"name": "json-patch",
-			"version": "4.2.0",
+			"version": "5.0.0",
 			"ecosystem": "cargo",
 			"license": "MIT/Apache-2.0",
 			"texts": [
@@ -2809,7 +2808,7 @@
 		},
 		{
 			"name": "jsonptr",
-			"version": "0.7.1",
+			"version": "0.8.2",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -3089,7 +3088,7 @@
 		},
 		{
 			"name": "markup5ever",
-			"version": "0.39.0",
+			"version": "0.40.0",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -3208,7 +3207,7 @@
 		},
 		{
 			"name": "muda",
-			"version": "0.20.0",
+			"version": "0.22.3",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -3499,6 +3498,13 @@
 			"texts": []
 		},
 		{
+			"name": "objc2-uniform-type-identifiers",
+			"version": "0.3.2",
+			"ecosystem": "cargo",
+			"license": "Zlib OR Apache-2.0 OR MIT",
+			"texts": []
+		},
+		{
 			"name": "objc2-web-kit",
 			"version": "0.3.2",
 			"ecosystem": "cargo",
@@ -3671,25 +3677,7 @@
 		},
 		{
 			"name": "phf",
-			"version": "0.13.1",
-			"ecosystem": "cargo",
-			"license": "MIT",
-			"texts": [
-				"ec5d7c323662"
-			]
-		},
-		{
-			"name": "phf",
 			"version": "0.14.0",
-			"ecosystem": "cargo",
-			"license": "MIT",
-			"texts": [
-				"ec5d7c323662"
-			]
-		},
-		{
-			"name": "phf_generator",
-			"version": "0.13.1",
 			"ecosystem": "cargo",
 			"license": "MIT",
 			"texts": [
@@ -3707,25 +3695,7 @@
 		},
 		{
 			"name": "phf_macros",
-			"version": "0.13.1",
-			"ecosystem": "cargo",
-			"license": "MIT",
-			"texts": [
-				"ec5d7c323662"
-			]
-		},
-		{
-			"name": "phf_macros",
 			"version": "0.14.0",
-			"ecosystem": "cargo",
-			"license": "MIT",
-			"texts": [
-				"ec5d7c323662"
-			]
-		},
-		{
-			"name": "phf_shared",
-			"version": "0.13.1",
 			"ecosystem": "cargo",
 			"license": "MIT",
 			"texts": [
@@ -4231,7 +4201,7 @@
 		},
 		{
 			"name": "rfd",
-			"version": "0.16.1",
+			"version": "0.18.0",
 			"ecosystem": "cargo",
 			"license": "MIT",
 			"texts": [
@@ -4490,7 +4460,7 @@
 		},
 		{
 			"name": "selectors",
-			"version": "0.38.0",
+			"version": "0.41.0",
 			"ecosystem": "cargo",
 			"license": "MPL-2.0",
 			"texts": []
@@ -4680,7 +4650,7 @@
 		},
 		{
 			"name": "servo_arc",
-			"version": "0.4.3",
+			"version": "0.5.0",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -4941,7 +4911,7 @@
 		},
 		{
 			"name": "string_cache",
-			"version": "0.9.0",
+			"version": "0.11.0",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -5156,7 +5126,7 @@
 		},
 		{
 			"name": "tao",
-			"version": "0.37.2",
+			"version": "0.38.0",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0",
 			"texts": [
@@ -5185,7 +5155,7 @@
 		},
 		{
 			"name": "tauri",
-			"version": "2.12.5",
+			"version": "2.13.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5195,7 +5165,7 @@
 		},
 		{
 			"name": "tauri-codegen",
-			"version": "2.7.4",
+			"version": "2.8.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5205,7 +5175,7 @@
 		},
 		{
 			"name": "tauri-macros",
-			"version": "2.7.4",
+			"version": "2.8.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5215,7 +5185,7 @@
 		},
 		{
 			"name": "tauri-plugin-dialog",
-			"version": "2.8.3",
+			"version": "2.9.0",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5226,7 +5196,7 @@
 		},
 		{
 			"name": "tauri-plugin-fs",
-			"version": "2.7.1",
+			"version": "2.8.0",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5248,7 +5218,7 @@
 		},
 		{
 			"name": "tauri-plugin-window-state",
-			"version": "2.5.0",
+			"version": "2.5.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5259,7 +5229,7 @@
 		},
 		{
 			"name": "tauri-runtime",
-			"version": "2.12.2",
+			"version": "2.13.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5269,7 +5239,7 @@
 		},
 		{
 			"name": "tauri-runtime-wry",
-			"version": "2.12.3",
+			"version": "2.14.0",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5279,7 +5249,7 @@
 		},
 		{
 			"name": "tauri-utils",
-			"version": "2.10.2",
+			"version": "2.11.1",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -5850,7 +5820,7 @@
 		},
 		{
 			"name": "tray-icon",
-			"version": "0.25.1",
+			"version": "0.27.0",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -6087,7 +6057,7 @@
 		},
 		{
 			"name": "web_atoms",
-			"version": "0.2.6",
+			"version": "0.3.0",
 			"ecosystem": "cargo",
 			"license": "MIT OR Apache-2.0",
 			"texts": [
@@ -6161,7 +6131,7 @@
 		},
 		{
 			"name": "wry",
-			"version": "0.57.1",
+			"version": "0.58.2",
 			"ecosystem": "cargo",
 			"license": "Apache-2.0 OR MIT",
 			"texts": [
@@ -6550,7 +6520,6 @@
 		"7a60359529f1": "MIT License\n\nCopyright (c) 2019 - 2020 Matt Hunzinger\nCopyright (c) 2021 Max Inden\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
 		"7a8093fb4a93": "Copyright (c) 2013-2025 The rust-url developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
 		"7bdd5c5e8ad0": "Copyright (c) 2015 Steven Allen\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
-		"7c667b0cf986": "SPDXVersion: SPDX-2.1\nDataLicense: CC0-1.0\nPackageName: tauri\nDataFormat: SPDXRef-1\nPackageSupplier: Organization: The Tauri Programme in the Commons Conservancy\nPackageHomePage: https://tauri.app\nPackageLicenseDeclared: Apache-2.0\nPackageLicenseDeclared: MIT\nPackageCopyrightText: 2019-2025, The Tauri Programme in the Commons Conservancy\nPackageSummary: <text>Tauri is a rust project that enables developers to make secure\nand small desktop applications using a web frontend.\n                </text>\nPackageComment: <text>The package includes the following libraries; see\nRelationship information.\n                </text>\nCreated: 2019-05-20T09:00:00Z\nPackageDownloadLocation: git://github.com/tauri-apps/tauri\nPackageDownloadLocation: git+https://github.com/tauri-apps/tauri.git\nPackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git\nCreator: Person: Daniel Thompson-Yvetot",
 		"7d4bef28325e": "Minimal-lexical is dual licensed under the Apache 2.0 license as well as the MIT\nlicense. See the LICENCE-MIT and the LICENCE-APACHE files for the licenses.\n\n---\n\n`src/bellerophon.rs` is loosely based off the Golang implementation,\nfound [here](https://github.com/golang/go/blob/b10849fbb97a2244c086991b4623ae9f32c212d0/src/strconv/extfloat.go).\nThat code (used if the `compact` feature is enabled) is subject to a\n[3-clause BSD license](https://github.com/golang/go/blob/b10849fbb97a2244c086991b4623ae9f32c212d0/LICENSE):\n\nCopyright (c) 2009 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google Inc. nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
 		"7d9f551458e8": "Copyright (c) 2018-2023 RustCrypto Developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
 		"7dc2f6402447": "Copyright Mozilla Foundation\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
