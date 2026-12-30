@@ -7,22 +7,14 @@ import {
 	TIE_MIN_GAP,
 	TIE_MIN_LENGTH,
 	TIE_SAMPLES,
-	TIE_BOWS,
 	MIN_PITCH,
 	type PlotAssessment
 } from './bullseye-shared.ts';
 
-/**
- * A tie is a hairline that stops short of both dots, so it reads as a spoke
- * between them rather than a stroke running through either. It is straight
- * unless that would run it over a dot in `around` it does not join, which only
- * a tie along one band's row can do; then it bows outward, away from the
- * centre, by the least amount that clears every such dot.
- */
+/** A clear spoke stops short of the halos at both ends. */
 export function tiePath(
 	start: { cx: number; cy: number },
-	end: { cx: number; cy: number },
-	around: { cx: number; cy: number }[] = []
+	end: { cx: number; cy: number }
 ): string {
 	const dx = end.cx - start.cx;
 	const dy = end.cy - start.cy;
@@ -33,45 +25,10 @@ export function tiePath(
 		Math.min(DOT_FOOTPRINT + TIE_DOT_GAP, (distance - TIE_MIN_LENGTH) / 2)
 	);
 	if (distance <= trim * 2) return `M ${start.cx} ${start.cy} L ${end.cx} ${end.cy}`;
-	// The normal pointing away from the centre, for the bow.
-	const midX = (start.cx + end.cx) / 2;
-	const midY = (start.cy + end.cy) / 2;
-	const side = Math.sign(-dy * (midX - CHART_CENTER) + dx * (midY - CHART_CENTER)) || 1;
-	const nx = (-dy / distance) * side;
-	const ny = (dx / distance) * side;
-	const others = around.filter(
-		(dot) =>
-			Math.hypot(dot.cx - start.cx, dot.cy - start.cy) > 0.01 &&
-			Math.hypot(dot.cx - end.cx, dot.cy - end.cy) > 0.01
-	);
-	const f = (n: number) => +n.toFixed(2);
-	for (const bow of TIE_BOWS) {
-		const px = midX + nx * bow;
-		const py = midY + ny * bow;
-		const at = (t: number) => ({
-			x: (1 - t) ** 2 * start.cx + 2 * (1 - t) * t * px + t ** 2 * end.cx,
-			y: (1 - t) ** 2 * start.cy + 2 * (1 - t) * t * py + t ** 2 * end.cy
-		});
-		const samples = Array.from({ length: TIE_SAMPLES + 1 }, (_, i) => i / TIE_SAMPLES);
-		const t0 = samples.find((t) => Math.hypot(at(t).x - start.cx, at(t).y - start.cy) >= trim);
-		const t1 = samples.findLast((t) => Math.hypot(at(t).x - end.cx, at(t).y - end.cy) >= trim);
-		if (t0 === undefined || t1 === undefined || t1 <= t0) continue;
-		const visible = samples.filter((t) => t >= t0 && t <= t1).map(at);
-		const clear = others.every((dot) =>
-			visible.every((p) => Math.hypot(p.x - dot.cx, p.y - dot.cy) > DOT_FOOTPRINT + TIE_MIN_GAP)
-		);
-		if (!clear && bow !== TIE_BOWS.at(-1)) continue;
-		const from = at(t0);
-		const to = at(t1);
-		if (bow === 0) return `M ${f(from.x)} ${f(from.y)} L ${f(to.x)} ${f(to.y)}`;
-		// The stretch of the curve between t0 and t1, as a curve of its own.
-		const cx =
-			(1 - t0) * (1 - t1) * start.cx + ((1 - t0) * t1 + t0 * (1 - t1)) * px + t0 * t1 * end.cx;
-		const cy =
-			(1 - t0) * (1 - t1) * start.cy + ((1 - t0) * t1 + t0 * (1 - t1)) * py + t0 * t1 * end.cy;
-		return `M ${f(from.x)} ${f(from.y)} Q ${f(cx)} ${f(cy)} ${f(to.x)} ${f(to.y)}`;
-	}
-	return `M ${start.cx} ${start.cy} L ${end.cx} ${end.cy}`;
+	const t = trim / distance;
+	const at = (fraction: number) =>
+		[start.cx + fraction * dx, start.cy + fraction * dy].map((n) => +n.toFixed(2)).join(' ');
+	return 'M ' + at(t) + ' L ' + at(1 - t);
 }
 
 export const byId = (a: Worker, b: Worker): number => a.id.localeCompare(b.id);

@@ -65,6 +65,45 @@ const edge = (page: Page) =>
 const column = (page: Page) => page.locator('[data-committee-column]');
 const members = (page: Page) => page.locator('[data-committee-member]');
 
+test('a crowded committee draws every tie before hover or focus', async ({ page, request }) => {
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
+	const activists: string[] = [];
+	for (let i = 0; i < 8; i++) {
+		activists.push(await createWorker(request, { name: 'Activist ' + i, assessment: 'Activist' }));
+	}
+	for (let i = 0; i < 8; i++) {
+		await createWorker(request, {
+			name: 'Leader ' + i,
+			assessment: 'Leader',
+			relationships: activists
+		});
+	}
+	await page.setViewportSize({ width: 1440, height: 874 });
+	await page.goto('/overview');
+	await appReady(page);
+	await edge(page).click();
+	await expect(column(page)).toHaveCSS('opacity', '1');
+	const ties = page.locator('path.tie');
+	await expect(ties).toHaveCount(64);
+	const visibleRoutes = () =>
+		ties.evaluateAll((paths) => {
+			const drawn = paths.filter((path) => {
+				const style = getComputedStyle(path);
+				return (
+					style.visibility === 'visible' &&
+					Number(style.opacity) > 0 &&
+					style.stroke !== 'none' &&
+					path.getClientRects().length > 0
+				);
+			});
+			return new Set(drawn.map((path) => path.getAttribute('d'))).size;
+		});
+	await expect.poll(visibleRoutes).toBe(64);
+	await members(page).first().click();
+	await expect(page.locator('path.tie:not(.dimmed)')).toHaveCount(8);
+	await expect.poll(visibleRoutes).toBe(64);
+});
+
 test('lists the Leaders beside the focused bullseye, and hides at rest', async ({
 	page,
 	request
