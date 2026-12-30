@@ -148,7 +148,7 @@
 		rows={expanded ? 3 : 1}
 		class={expanded
 			? 'max-h-60 border-rule-strong bg-transparent transition-[max-height,min-height] duration-(--motion-base)'
-			: 'max-h-10 min-h-0 resize-none border-rule-strong bg-transparent py-2 leading-5 transition-[max-height,min-height] duration-(--motion-base)'}
+			: 'max-h-10 min-h-0 resize-none border-edge border-b-rule-strong bg-toolbar py-2 leading-5 transition-[max-height,min-height] duration-(--motion-base)'}
 		placeholder={m.workers_note_placeholder()}
 		aria-label={m.workers_note_aria()}
 		disabled={saving}
@@ -177,7 +177,8 @@
 		<Button
 			type="button"
 			size="sm"
-			class="min-h-tap justify-self-start focus-visible:border-transparent lg:min-h-8"
+			tapTarget="wideCompact"
+			class="justify-self-start focus-visible:border-transparent"
 			disabled={saving || !typed}
 			aria-busy={saving}
 			onclick={() => void commit()}

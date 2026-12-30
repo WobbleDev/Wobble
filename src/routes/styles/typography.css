@@ -1,13 +1,10 @@
 @theme inline {
 	/* Two roles, one family each. The sans carries names, prose and the values
 	   an organizer reads; the mono carries every label, key, count and time. */
-	/* System-first, with Public Sans as a local fallback: the reference's stack.
-	   The @font-face fallback blocks above still hold the line box at every size. */
-	/* `--font-sans-first` is unset in the app, so the system fonts lead. The browser
-	   tests set it (e2e/font.ts) to draw with the same font on every machine. */
+	/* The bundled faces keep the same letterforms across webviews. The
+	   browser fixture may still explicitly select a first face. */
 	--font-sans:
-		var(--font-sans-first, ui-sans-serif, system-ui, -apple-system, 'Segoe UI'),
-		'Public Sans Variable', 'Public Sans Fallback', sans-serif;
+		var(--font-sans-first, 'Public Sans Variable'), 'Public Sans Fallback', system-ui, sans-serif;
 	--font-mono:
 		'Roboto Mono Variable', 'Mono Fallback', ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -35,13 +32,20 @@
 	/* Tracking belongs to a role, not a size: a heading tightens as it grows, a
 	   mono label opens as it shrinks. The label needs the opening more than the
 	   heading needs the tightening — at 11px its counters close without it. */
-	--tracking-display: -0.022em;
-	--tracking-headline: -0.018em;
-	--tracking-title: -0.01em;
-	--tracking-key: 0.08em;
+	--tracking-display: -0.04em;
+	--tracking-headline: -0.032em;
+	--tracking-title: -0.024em;
+	--tracking-key: 0.05em;
 }
 
 @layer utilities {
+	.wordmark {
+		font-family: var(--font-sans);
+		font-size: 1.5rem;
+		line-height: 1.75rem;
+		font-weight: 720;
+		letter-spacing: -0.056em;
+	}
 	/* Figures that line up in a column. */
 	.num,
 	.tabular {
@@ -69,7 +73,7 @@
 		font-family: var(--font-sans);
 		font-size: var(--text-lg);
 		line-height: var(--text-lg--line-height);
-		font-weight: 600;
+		font-weight: 650;
 		letter-spacing: var(--tracking-title);
 		color: var(--ink);
 	}
@@ -83,10 +87,8 @@
 		text-transform: uppercase;
 		color: var(--ink-3);
 	}
-	/* A key standing on the toolbar fill steps up one ink stop: ink-3 measures
-	   4.19:1 there and clears nothing, while ink-2 clears 4.5:1 in both themes.
-	   Scoped to the fill rather than redefining the role, because a key on a
-	   panel or an inset is fine where it is. */
+	/* Toolbar keys use the stronger secondary ink so column labels stay
+	   distinct from the values beneath them in either theme. */
 	.bg-toolbar .key {
 		color: var(--ink-2);
 	}

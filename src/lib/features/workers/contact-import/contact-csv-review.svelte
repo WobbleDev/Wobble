@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { importStepHeading } from '#lib/features/workers/contact-import/import-styles.ts';
 	import { fade } from 'svelte/transition';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { MOTION_MS, transitionParams } from '#lib/shell/motion-tokens.ts';
@@ -148,11 +149,7 @@
 
 <div class="grid min-w-0 gap-4">
 	<div class="grid gap-1">
-		<h2
-			bind:this={headingEl}
-			tabindex="-1"
-			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
-		>
+		<h2 bind:this={headingEl} tabindex="-1" class={importStepHeading}>
 			{m.workers_import_review_step()}
 		</h2>
 		<p class="truncate text-sm font-medium" title={fileName}>{fileName}</p>
@@ -275,7 +272,8 @@
 					<Button
 						type="button"
 						size="sm"
-						class="min-h-tap tabular-nums md:min-h-8"
+						tapTarget="compact"
+						class="tabular-nums"
 						variant={filter === 'pending' ? 'secondary' : 'outline'}
 						aria-pressed={filter === 'pending'}
 						onclick={() => onFilter('pending')}
@@ -288,7 +286,8 @@
 				type="button"
 				size="sm"
 				variant="outline"
-				class="min-h-tap md:ms-auto md:min-h-8"
+				tapTarget="compact"
+				class="md:ms-auto"
 				disabled={problemRowCount === 0}
 				onclick={onDownloadProblems}
 			>

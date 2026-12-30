@@ -1,4 +1,10 @@
 <script lang="ts">
+	import {
+		outlineMarker,
+		outlineDisclosure,
+		outlineRing,
+		outlineRail
+	} from '#lib/features/configuration/outline-styles.ts';
 	import { tick, untrack } from 'svelte';
 	import type { AnswerReorder } from './answer-reorder.svelte.ts';
 	import { createAttributeNameEdit } from './attribute-name-edit.svelte.ts';
@@ -374,8 +380,8 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${position}`}
 	>
-		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
-		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
+		<span class={outlineMarker}></span>
+		<span class="h-0.5 flex-1 rounded-control bg-action"></span>
 	</span>
 {/snippet}
 
@@ -457,8 +463,7 @@
 				: `${rowColumns} gap-2 px-1`,
 			// List and detail: no dropdown arrow; the whole row selects and a soft fill marks the pick.
 			detail && (expanded ? 'bg-inset font-semibold' : 'hover:bg-hover'),
-			placement.isDestination(attribute.id, '') &&
-				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong'
+			placement.isDestination(attribute.id, '') && outlineRing
 		)}
 		onclick={selectFromRow}
 	>
@@ -518,7 +523,7 @@
 			{:else}
 				<button
 					type="button"
-					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:size-tap coarse:size-tap"
+					class={outlineDisclosure}
 					aria-label={m.configuration_attribute_toggle({ name: displayName })}
 					aria-expanded={expanded}
 					aria-controls={`${attribute.id}-answers`}
@@ -537,13 +542,13 @@
 				<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
 					{@render nameEditor(false)}
 					{#if !nameEdit.editing && typeOptions.length === 1}
-						<span class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2">
+						<span class="shrink-0 rounded-control bg-inset px-2.5 text-xs leading-6 text-ink-2">
 							{attributeType}
 						</span>
 					{:else if !nameEdit.editing}
 						<button
 							type="button"
-							class="shrink-0 rounded-full bg-inset px-2.5 text-xs leading-6 text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
+							class="shrink-0 rounded-control bg-inset px-2.5 text-xs leading-6 text-ink-2 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
 							aria-label={m.configuration_attribute_type_toggle({
 								current: attributeType,
 								next: attributeTypeLabel(nextType)
@@ -631,14 +636,20 @@
 			{:else if detail}
 				<div
 					aria-hidden="true"
-					class="mt-4 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
+					class="mt-4 grid grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_var(--worker-count-w)_var(--row-actions-w)] items-center gap-1 border-b border-rule pb-1"
 				>
 					<span></span>
 					<span class="key min-w-0 truncate">{m.configuration_values_heading()}</span>
-					<span class="key text-center" data-testid="abbreviation-header">
+					<span
+						class="key min-w-0 text-center leading-tight wrap-anywhere hyphens-auto"
+						data-testid="abbreviation-header"
+					>
 						{m.configuration_column_abbreviation()}
 					</span>
-					<span class="key text-right" data-testid="worker-count-header">
+					<span
+						class="key min-w-0 text-right leading-tight wrap-anywhere hyphens-auto"
+						data-testid="worker-count-header"
+					>
 						{m.configuration_column_workers()}
 					</span>
 					<span></span>
@@ -650,9 +661,7 @@
 					id={`${attribute.id}-answers`}
 					role="group"
 					data-testid="attribute-answers"
-					class={cn(
-						!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
-					)}
+					class={cn(!detail && outlineRail)}
 				>
 					{#each roots as answer (answer.id)}
 						<AnswerOutline

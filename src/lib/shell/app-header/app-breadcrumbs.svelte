@@ -21,11 +21,11 @@
 
 <Breadcrumb.Root class="label">
 	<Breadcrumb.List
-		class="min-w-0 flex-nowrap items-center text-[0.75rem] tracking-[0.04em] text-ink-2"
+		class="min-w-0 flex-nowrap items-center font-mono text-[0.75rem] font-normal tracking-[0.04em] text-ink-3"
 	>
 		{#if onSettings}
 			<Breadcrumb.Item class="shrink-0">
-				<Breadcrumb.Page>{currentTitle}</Breadcrumb.Page>
+				<Breadcrumb.Page class="font-semibold">{currentTitle}</Breadcrumb.Page>
 			</Breadcrumb.Item>
 		{:else}
 			{#if worksiteName}
@@ -55,11 +55,11 @@
 				</Breadcrumb.Item>
 				<Breadcrumb.Separator class="shrink-0" />
 				<Breadcrumb.Item class="shrink-0">
-					<Breadcrumb.Page>{m.overview_committee_title()}</Breadcrumb.Page>
+					<Breadcrumb.Page class="font-semibold">{m.overview_committee_title()}</Breadcrumb.Page>
 				</Breadcrumb.Item>
 			{:else}
 				<Breadcrumb.Item class="shrink-0">
-					<Breadcrumb.Page>{currentTitle}</Breadcrumb.Page>
+					<Breadcrumb.Page class="font-semibold">{currentTitle}</Breadcrumb.Page>
 				</Breadcrumb.Item>
 			{/if}
 		{/if}

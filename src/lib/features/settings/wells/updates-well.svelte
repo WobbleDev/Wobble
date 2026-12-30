@@ -3,6 +3,7 @@
 	import { isDesktopApp } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { rowInset } from '../row-styles.ts';
 	import type { RuntimeReading } from '../runtime-details.ts';
 	import SettingsRow from '../settings-row.svelte';
 	import SettingsWell from '../settings-well.svelte';
@@ -97,7 +98,7 @@
 		</SettingsRow>
 	{/if}
 	{#if errorCopy}
-		<div class="border-t border-rule px-6 py-3">
+		<div class="border-t {rowInset}">
 			<p role="alert" class="text-sm font-medium text-state-error">{errorCopy}</p>
 		</div>
 	{/if}

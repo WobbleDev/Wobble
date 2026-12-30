@@ -157,10 +157,7 @@
 	<!-- A scroller needs a tab stop, or a keyboard reader can neither reach nor scroll it. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
-		class={[
-			'dashboard grid min-h-0 flex-1 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 px-4 pt-0 pb-4 lg:px-5 lg:pt-0 lg:pb-5',
-			view.shown && 'lg:pr-8'
-		]}
+		class="dashboard grid min-h-0 flex-1 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] grid-rows-[auto_minmax(0,1fr)] gap-3 px-4 pb-4 lg:pl-(--shell-title-lead)"
 		data-dashboard
 		onpointerover={(event) => (pointerGroup = groupAt(event.target))}
 		onpointerleave={() => (pointerGroup = undefined)}
@@ -240,7 +237,8 @@
 	<Button
 		variant="outline"
 		size="sm"
-		class="pointer-events-auto z-10 mt-2 min-h-tap self-end lg:fixed lg:right-6 lg:bottom-6 lg:mt-0 lg:min-h-8"
+		tapTarget="wideCompact"
+		class="pointer-events-auto z-10 mt-2 self-end lg:fixed lg:right-6 lg:bottom-6 lg:mt-0"
 		onclick={() => view.setZoom(1)}
 	>
 		{m.overview_reset_zoom()}
@@ -256,7 +254,7 @@
 		[data-dashboard-root]:not(.fitted-dashboard)
 			.dashboard:not([data-scroll-region])
 			> :global(section:nth-child(n + 3)) {
-			max-height: var(--reading-height);
+			max-height: calc(var(--reading-height) * 1.25);
 		}
 	}
 	.dashboard.empty {
@@ -265,7 +263,7 @@
 		justify-content: center;
 	}
 	.dashboard {
-		--overview-figure-size: clamp(1.75rem, 3.2vw, 3rem);
+		--overview-figure-size: clamp(2rem, 4.25vw, 3.5rem);
 	}
 	.dashboard :global(.dashboard-card-header) {
 		display: grid;
@@ -277,14 +275,15 @@
 	}
 	.dashboard :global(.panel) {
 		container-type: inline-size;
-		/* The card is translucent over the bullseye's rings, which are white where the card
-		   ends, so a plain rule hairline washes out there; a step toward the ink keeps the
-		   edge whole at the right of the page, where the rings reach it. */
-		border: 1px solid color-mix(in oklab, var(--ink) 12%, var(--rule));
-		border-radius: 0.625rem;
+		border: 1px solid var(--edge);
+		border-radius: var(--radius-surface);
 		background: color-mix(in oklab, var(--panel) 84%, transparent);
 		backdrop-filter: blur(8px);
 		padding: 1rem 1.125rem;
+	}
+	.dashboard :global(.summary-panel) {
+		border-top-color: var(--ink);
+		box-shadow: inset 0 1px var(--ink);
 	}
 	@media (width >= 64rem) and (height >= 40rem) {
 		.fitted-dashboard .dashboard {

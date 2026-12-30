@@ -174,6 +174,9 @@
 			rows[Math.min(index, rows.length - 1)]?.focus();
 		});
 	}
+
+	const vocabularyRegion =
+		'content-start overscroll-none pt-0 md:max-h-[max(20rem,45dvh)] md:overflow-y-auto';
 </script>
 
 <div class="flex flex-1 flex-col gap-6" data-worker-population={workers.length}>
@@ -284,10 +287,7 @@
 		</SectionCard>
 
 		<div class="grid gap-4 md:grid-cols-2">
-			<SectionCard
-				data-testid="agitations-card"
-				class="content-start overscroll-none pt-0 md:max-h-[max(20rem,45dvh)] md:overflow-y-auto"
-			>
+			<SectionCard data-testid="agitations-card" class={vocabularyRegion}>
 				<AgitationsEditor
 					agitations={draftState.agitations.visible}
 					allAgitations={draftState.agitations.draft}
@@ -302,10 +302,7 @@
 					onMerge={(foldedId, survivorId) => draftState.agitations.merge(foldedId, survivorId)}
 				/>
 			</SectionCard>
-			<SectionCard
-				data-testid="languages-card"
-				class="content-start overscroll-none pt-0 md:max-h-[max(20rem,45dvh)] md:overflow-y-auto"
-			>
+			<SectionCard data-testid="languages-card" class={vocabularyRegion}>
 				<LanguagesEditor
 					languages={draftState.languages.visible}
 					allLanguages={draftState.languages.draft}
@@ -385,11 +382,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				variant="destructive"
-				class="bg-state-error text-on-action hover:bg-state-error/90"
-				onclick={confirmDeleteAttribute}
-			>
+			<AlertDialog.Action variant="solidDestructive" onclick={confirmDeleteAttribute}>
 				{m.configuration_delete_attribute_action()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

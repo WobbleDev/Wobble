@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { syncAction } from '#lib/features/configuration/sync-styles.ts';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { page } from '$app/state';
 	import { getContext, onMount, tick } from 'svelte';
@@ -125,7 +126,7 @@
 					<div>
 						<Button
 							variant="outline"
-							class="h-auto min-h-9 max-w-full py-2 whitespace-normal max-md:min-h-tap"
+							class="{syncAction} max-md:min-h-tap"
 							onclick={(event) => joinHost.request('join', event.currentTarget)}
 						>
 							{m.sync_join_coworker()}
@@ -150,16 +151,12 @@
 							{activeSyncReadout(status, ui.now)}
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
-							<Button
-								class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
-								disabled={form.busy}
-								onclick={ui.openInvite}
-							>
+							<Button class={syncAction} disabled={form.busy} onclick={ui.openInvite}>
 								{m.sync_invite_coworker()}
 							</Button>
 							<Button
 								variant="outline"
-								class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+								class={syncAction}
 								disabled={form.busy}
 								onclick={() => (ui.turnOffOpen = true)}
 							>

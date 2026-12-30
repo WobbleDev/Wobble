@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { syncAction } from '#lib/features/configuration/sync-styles.ts';
 	import type { SyncAccount } from '#lib/client/generated/SyncAccount.ts';
 	import type { SyncInvitation } from '#lib/client/generated/SyncInvitation.ts';
 	import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
@@ -50,6 +51,8 @@
 					? m.sync_keep()
 					: undefined
 	);
+
+	const decisionPanel = 'grid min-w-0 content-start gap-2 rounded-control border border-rule p-4';
 </script>
 
 {#if decisions.length > 0 && status && status.mode !== 'off'}
@@ -58,7 +61,7 @@
 			<li class="grid min-w-0 gap-2" data-sync-decision="blocker_relink">
 				<div class="flex flex-wrap items-center gap-2">
 					<Button
-						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+						class={syncAction}
 						data-sync-decision-action
 						disabled={form.busy}
 						onclick={async () => {
@@ -70,7 +73,7 @@
 					</Button>
 					<Button
 						variant="outline"
-						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+						class={syncAction}
 						disabled={form.busy}
 						onclick={() => (ui.turnOffOpen = true)}
 					>
@@ -86,12 +89,12 @@
 					proposedAction={restoreProposedAction}
 				/>
 				<div class="grid min-w-0 gap-3 md:grid-cols-3">
-					<div class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4">
+					<div class={decisionPanel}>
 						<h3 class="text-sm font-medium">{m.sync_keep()}</h3>
 						<p class="text-sm text-ink-3">{m.sync_local_body()}</p>
 						<Button
 							variant="outline"
-							class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+							class={syncAction}
 							data-sync-decision-action
 							disabled={form.busy}
 							onclick={async () => {
@@ -103,12 +106,12 @@
 							{m.sync_keep()}
 						</Button>
 					</div>
-					<div class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4">
+					<div class={decisionPanel}>
 						<h3 class="text-sm font-medium">{m.sync_reconnect()}</h3>
 						<p class="text-sm text-ink-3">{m.sync_reconnect_body()}</p>
 						<Button
 							variant="outline"
-							class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+							class={syncAction}
 							data-sync-decision-action
 							disabled={form.busy}
 							onclick={(event) => {
@@ -119,12 +122,12 @@
 							{m.sync_reconnect()}
 						</Button>
 					</div>
-					<div class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4">
+					<div class={decisionPanel}>
 						<h3 class="text-sm font-medium">{m.sync_start()}</h3>
 						<p class="text-sm text-ink-3">{m.sync_start_body()}</p>
 						<Button
 							variant="outline"
-							class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+							class={syncAction}
 							data-sync-decision-action
 							disabled={form.busy}
 							aria-expanded={ui.restoredChoice === 'new'}
@@ -155,10 +158,7 @@
 					{#each status.conflictBranches as branch, index (branch.branchId)}
 						{@const letter = String.fromCharCode(65 + index)}
 						{@const label = m.sync_branch_name({ letter })}
-						<div
-							class="grid min-w-0 content-start gap-2 rounded-control border border-rule p-4"
-							data-conflict-branch
-						>
+						<div class={decisionPanel} data-conflict-branch>
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<h3 class="text-sm font-semibold">{label}</h3>
 								<SafetyNumber value={branch.safetyNumber} />
@@ -171,7 +171,7 @@
 							</p>
 							{#if branch.canAdopt && status.review}
 								<Button
-									class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+									class={syncAction}
 									data-sync-decision-action
 									disabled={form.busy}
 									onclick={() => ui.openAdoption(branch)}
@@ -185,7 +185,7 @@
 				<div class="min-w-0">
 					<Button
 						variant="outline"
-						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+						class={syncAction}
 						data-sync-decision-action
 						disabled={form.busy}
 						onclick={async () => {
@@ -201,7 +201,7 @@
 			<li class="grid min-w-0 gap-2" data-sync-decision="blocker_revoked">
 				<div class="min-w-0">
 					<Button
-						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+						class={syncAction}
 						data-sync-decision-action
 						disabled={form.busy}
 						onclick={async () => {
@@ -216,7 +216,7 @@
 		{:else if active && status.needsSetup}
 			<li class="flex min-w-0 flex-wrap items-center gap-2" data-sync-decision="blocker_setup">
 				<Button
-					class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+					class={syncAction}
 					data-sync-decision-action
 					disabled={form.busy}
 					onclick={async () => {
@@ -228,7 +228,7 @@
 				</Button>
 				<Button
 					variant="outline"
-					class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+					class={syncAction}
 					disabled={form.busy}
 					onclick={() => (ui.turnOffOpen = true)}
 				>
@@ -245,7 +245,7 @@
 				<p class="text-sm">{m.sync_proof_help()}</p>
 				<Button
 					variant="outline"
-					class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+					class={syncAction}
 					data-sync-decision-action
 					disabled={form.busy}
 					onclick={() => void form.run({ action: 'exportEvidence' })}
@@ -266,7 +266,7 @@
 						spellcheck={false}
 					/>
 					<Button
-						class="h-auto min-h-9 max-w-full py-2 whitespace-normal"
+						class={syncAction}
 						disabled={form.busy || !evidence.trim()}
 						onclick={() => void form.run({ action: 'checkEvidence', proof: evidence.trim() })}
 					>

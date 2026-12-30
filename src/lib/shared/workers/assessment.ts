@@ -5,13 +5,22 @@
  */
 import type { Worker } from '#lib/domain-vocabulary.ts';
 
+export const assessmentTokens: Readonly<Record<Lowercase<Worker['assessment']>, string>> = {
+	leader: '--assess-leader',
+	activist: '--assess-activist',
+	supporter: '--assess-supporter',
+	disengaged: '--assess-disengaged',
+	hostile: '--assess-hostile',
+	unassessed: '--assess-unassessed'
+};
+
 const assessmentColors: Record<Worker['assessment'], string> = {
-	Unassessed: 'var(--assess-unassessed)',
-	Leader: 'var(--assess-leader)',
-	Activist: 'var(--assess-activist)',
-	Supporter: 'var(--assess-supporter)',
-	Disengaged: 'var(--assess-disengaged)',
-	Hostile: 'var(--assess-hostile)'
+	Unassessed: `var(${assessmentTokens.unassessed})`,
+	Leader: `var(${assessmentTokens.leader})`,
+	Activist: `var(${assessmentTokens.activist})`,
+	Supporter: `var(${assessmentTokens.supporter})`,
+	Disengaged: `var(${assessmentTokens.disengaged})`,
+	Hostile: `var(${assessmentTokens.hostile})`
 };
 
 export function isSupportAssessment(assessment: Worker['assessment']): boolean {

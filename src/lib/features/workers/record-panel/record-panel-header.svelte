@@ -53,7 +53,7 @@
 	}
 </script>
 
-<header class="shrink-0 border-b border-rule px-4 pt-3 pb-2">
+<header class="shrink-0 border-b border-edge px-4 pt-3 pb-2">
 	<!-- One editor per Worker: a selection change closes whoever's was open. -->
 	{#key worker.id}
 		<WorkerIdentity name={worker.name} assessment={worker.assessment} wrapActions>
@@ -109,7 +109,7 @@
 				</div>
 			{/snippet}
 			{#snippet assessmentSlot()}
-				<!-- The cell's own control, colour dots included. `px-2`
+				<!-- The cell's own control, colour marks included. `px-2`
 				     absorbs the trigger's negative margin, so the value lines up with the
 				     Name above it and the button never widens the header. -->
 				<DataTableOptionCell

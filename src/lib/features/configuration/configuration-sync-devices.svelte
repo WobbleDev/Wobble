@@ -1,6 +1,5 @@
 <script lang="ts">
-	import Check from '@lucide/svelte/icons/check';
-	import Copy from '@lucide/svelte/icons/copy';
+	import CopyLabel from '#lib/shared/ui/copy-label.svelte';
 	import type { SyncInvitation } from '#lib/client/generated/SyncInvitation.ts';
 	import type { SyncPeer } from '#lib/client/generated/SyncPeer.ts';
 	import type { SyncStatus } from '#lib/client/generated/SyncStatus.ts';
@@ -173,17 +172,11 @@
 										variant="outline"
 										onclick={() => void ui.copyInvite(invite.inviteId, invite.ticket)}
 									>
-										<span class="inline-grid size-4 shrink-0 place-items-center" aria-hidden="true">
-											{#if ui.copiedInviteId === invite.inviteId}
-												<Check class="size-4 text-state-success" />
-											{:else}
-												<Copy class="size-4" />
-											{/if}
-										</span>
-										<span>{m.sync_copy()}</span>
-										<span class="sr-only" role="status" aria-live="polite">
-											{ui.copiedInviteId === invite.inviteId ? m.sync_copied() : ''}
-										</span>
+										<CopyLabel
+											copied={ui.copiedInviteId === invite.inviteId}
+											label={m.sync_copy()}
+											copiedLabel={m.sync_copied()}
+										/>
 									</Button>
 								{/if}
 								<Button

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { outlineMarker } from '#lib/features/configuration/outline-styles.ts';
 	import { animateOutline, snapshotOutline } from './outline-motion.ts';
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { tick, untrack } from 'svelte';
@@ -301,7 +302,7 @@
   being placed can also be made an Attribute of its own from the promote zone under the tree.
 -->
 <div
-	class="grid min-w-0 gap-0.5 [--abbr-w:7.5rem] [--row-actions-w:3.75rem] coarse:[--row-actions-w:5.75rem]"
+	class="grid min-w-0 gap-0.5 [--abbr-w:7.5rem] [--row-actions-w:3.75rem] [--worker-count-w:5.25rem] coarse:[--row-actions-w:5.75rem]"
 	bind:this={column}
 	bind:clientWidth={columnWidth}
 >
@@ -397,8 +398,8 @@
 					data-testid="placement-drop-indicator"
 					class="pointer-events-none mx-3 mb-1 flex items-center gap-1"
 				>
-					<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
-					<span class="h-0.5 flex-1 rounded-full bg-action"></span>
+					<span class={outlineMarker}></span>
+					<span class="h-0.5 flex-1 rounded-control bg-action"></span>
 				</span>
 			{/if}
 		</div>

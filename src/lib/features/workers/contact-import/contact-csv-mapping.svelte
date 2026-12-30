@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { importStepHeading } from '#lib/features/workers/contact-import/import-styles.ts';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import CsvColumnSelect from './csv-column-select.svelte';
@@ -39,15 +40,13 @@
 			? m.workers_import_columns_mapped_one({ mapped: mappedCount })
 			: m.workers_import_columns_mapped_many({ mapped: mappedCount, total: headers.length })
 	);
+
+	const mappingColumns = 'grid grid-cols-1 gap-4 sm:grid-cols-3';
 </script>
 
 <div class="grid min-w-0 gap-4">
 	<div class="grid gap-1">
-		<h2
-			bind:this={headingEl}
-			tabindex="-1"
-			class="text-base font-medium outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
-		>
+		<h2 bind:this={headingEl} tabindex="-1" class={importStepHeading}>
 			{m.workers_import_step_mapping()}
 		</h2>
 		<p class="truncate text-sm font-medium" title={fileName}>{fileName}</p>
@@ -61,7 +60,7 @@
 		<p class="text-xs font-medium text-ink-3 tabular-nums">{mappedSummary}</p>
 	</div>
 
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+	<div class={mappingColumns}>
 		<CsvColumnSelect
 			label={m.workers_import_name_required()}
 			{headers}
@@ -86,11 +85,7 @@
 	</div>
 
 	{#if attributes.length > 0}
-		<div
-			role="group"
-			aria-label={m.workers_import_attributes_group()}
-			class="grid grid-cols-1 gap-4 sm:grid-cols-3"
-		>
+		<div role="group" aria-label={m.workers_import_attributes_group()} class={mappingColumns}>
 			{#each attributes as attribute (attribute.id)}
 				<CsvColumnSelect
 					label={attribute.name}

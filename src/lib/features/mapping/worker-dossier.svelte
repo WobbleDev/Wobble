@@ -72,11 +72,17 @@
 		preview: (id) => onPreview(id)
 	});
 	$effect(scroll.attach);
+
+	const metadataRow = 'flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5';
+
+	const metadataKey = 'label prose-value min-w-0 text-ink-3';
+
+	const metadataValue = 'prose-value min-w-0 text-sm text-ink';
 </script>
 
 <section
 	in:fly={{ x: 10, ...transitionParams(MOTION_MS.base, reducedMotion()) }}
-	class="dossier flex max-h-[45%] shrink-0 flex-col gap-3 border-t border-rule bg-panel p-4 lg:absolute lg:top-(--dock-top) lg:right-3 lg:z-20 lg:max-h-[calc(100%-var(--dock-top)-var(--dock-bottom))] lg:w-80 lg:overflow-hidden lg:rounded-surface lg:border-0 lg:shadow-surface"
+	class="dossier flex max-h-[45%] shrink-0 flex-col gap-3 border-t border-rule bg-panel p-4 lg:absolute lg:top-(--dock-top) lg:right-3 lg:z-20 lg:max-h-[calc(100%-var(--dock-top)-var(--dock-bottom))] lg:w-80 lg:overflow-hidden lg:rounded-surface lg:border-0 lg:shadow-inspector"
 	aria-label={m.mapping_worker_record()}
 	style:--dock-top="{dockTop}px"
 	style:--dock-bottom="{dockBottom}px"
@@ -84,7 +90,7 @@
 	<header class="shrink-0">
 		<WorkerIdentity name={worker.name} assessment={worker.assessment}>
 			{#snippet assessmentSlot()}
-				<p class="label num flex items-center gap-2 text-ink-3">
+				<p class="num flex items-center gap-2 text-[0.8125rem] text-current">
 					<SwatchDot color={assessmentColorFor(worker.assessment)} />
 					{neighbours.length === 1
 						? m.mapping_worker_meta_one({
@@ -122,16 +128,16 @@
 	>
 		<dl class="flex flex-col gap-2">
 			{#each attributes as attribute (attribute.id)}
-				<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-					<dt class="label prose-value min-w-0 text-ink-3">{attribute.name}</dt>
-					<dd class="prose-value min-w-0 text-sm text-ink">
+				<div class={metadataRow}>
+					<dt class={metadataKey}>{attribute.name}</dt>
+					<dd class={metadataValue}>
 						{answerValueReading(attribute, answerDisplay(attribute, worker.attributes))}
 					</dd>
 				</div>
 			{/each}
-			<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-				<dt class="label prose-value min-w-0 text-ink-3">{m.domain_languages()}</dt>
-				<dd class="prose-value min-w-0 text-sm text-ink">
+			<div class={metadataRow}>
+				<dt class={metadataKey}>{m.domain_languages()}</dt>
+				<dd class={metadataValue}>
 					{#if recordedLanguages.length > 0}
 						{recordedLanguages.join(', ')}
 					{:else}
@@ -141,13 +147,16 @@
 			</div>
 		</dl>
 
-		<div class="mt-3 flex flex-col gap-2 border-t border-rule pt-3">
+		<div class="mt-3 flex flex-col gap-2 border-t border-ink pt-3">
 			<p class="label flex items-baseline gap-1.5 text-ink-3">
 				<span>{m.domain_relationships()}</span>
 				<span class="num" data-testid="dossier-relationship-count">{neighbours.length}</span>
 			</p>
 			{#if neighbours.length > 0}
-				<ul bind:this={relationshipsList} class="flex flex-col gap-1">
+				<ul
+					bind:this={relationshipsList}
+					class="flex flex-col gap-1 [&>li]:shadow-[inset_0_-1px_var(--rule)]"
+				>
 					{#each neighbours as neighbour (neighbour.id)}
 						<li>
 							<!-- Kept raw: a full-width neighbour row with a swatch and a trailing count; no ui control is a list row. -->

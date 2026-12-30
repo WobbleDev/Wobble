@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overlayTitle } from '#lib/components/ui/overlay-styles.ts';
 	import { Dialog as SheetPrimitive } from 'bits-ui';
 	import { cn } from '#lib/utils.ts';
 
@@ -12,6 +13,6 @@
 <SheetPrimitive.Title
 	bind:ref
 	data-slot="sheet-title"
-	class={cn('text-[1.125rem] leading-[1.35] font-semibold tracking-tight text-ink', className)}
+	class={cn(overlayTitle, 'text-ink', className)}
 	{...restProps}
 />

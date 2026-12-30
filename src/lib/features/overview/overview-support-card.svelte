@@ -144,7 +144,7 @@
 
 {#if overall.total === 0}
 	<section
-		class="panel empty-support flex w-full max-w-lg flex-col items-center gap-5 text-center"
+		class="panel summary-panel empty-support flex w-full max-w-lg flex-col items-center gap-5 text-center"
 		aria-label={m.overview_support_title()}
 	>
 		<h2 class="text-xl font-semibold tracking-headline">{m.overview_support_empty()}</h2>
@@ -159,16 +159,16 @@
 	</section>
 {:else}
 	<section
-		class="panel col-span-2 grid grid-cols-[auto_1fr] items-center gap-x-8"
+		class="panel summary-panel col-span-2 grid grid-cols-[auto_1fr] items-center gap-x-8"
 		aria-label={m.overview_support_title()}
 	>
-		<div>
+		<div class="self-start">
 			<div class="dashboard-card-header">
 				<h2 class="section-title min-w-0 truncate">{m.overview_support_title()}</h2>
 			</div>
 			<Tooltip.Root>
 				<Tooltip.Trigger
-					class="block cursor-default rounded-sm text-start text-[length:var(--overview-figure-size,clamp(2rem,28cqw,3.75rem))] leading-none font-semibold tracking-headline tabular-nums focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+					class="block cursor-default rounded-sm text-start text-[length:var(--overview-figure-size,clamp(2rem,28cqw,3.75rem))] leading-none font-[620] tracking-[-0.065em] tabular-nums focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 					aria-label="{supportFinal}% — {m.overview_support_count({
 						support: overall.support,
 						total: overall.total
@@ -182,10 +182,10 @@
 				</Tooltip.Content>
 			</Tooltip.Root>
 		</div>
-		<div class="self-center">
+		<div class="self-center sm:mt-4">
 			<OverviewSegmentBar
 				{counts}
-				height="h-9 text-xl"
+				height="h-12 text-sm"
 				labelled
 				hrefFor={(option) => segmentHref(undefined, option)}
 				linkLabel={(option, count) =>
@@ -200,7 +200,7 @@
 	</section>
 
 	<section
-		class="panel flex flex-col overflow-hidden"
+		class="panel summary-panel flex flex-col overflow-hidden"
 		aria-label={m.domain_committee_coverage()}
 		data-coverage-card
 	>
@@ -243,7 +243,7 @@
 					/>
 				{/if}
 			</div>
-			<div class="relative mt-1.5 min-h-0 flex-1">
+			<div class="relative mt-2 min-h-0 flex-1">
 				<CoverageMarks
 					fit
 					leaders={coverage.leaders}
@@ -254,7 +254,7 @@
 				/>
 			</div>
 			<p
-				class="mt-1 h-5 shrink-0 truncate text-xs leading-5 text-ink-3"
+				class="mt-2 h-5 shrink-0 truncate text-xs leading-5 text-ink-3 @[12rem]:mt-1"
 				title={activeGroupCoverage ? coverageCaptionText : undefined}
 				data-coverage-caption
 			>
@@ -278,11 +278,8 @@
 		height: var(--coverage-card-h);
 		align-self: start;
 	}
-	/* The sign rides at the figure's cap height, a step down, so the number leads. */
+	/* The percent sign shares the baseline and cap height of the figure. */
 	.pct-sign {
-		font-size: 0.55em;
-		vertical-align: 0.62em;
-		margin-inline-start: 0.04em;
 		font-weight: 500;
 	}
 </style>

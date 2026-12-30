@@ -133,7 +133,7 @@
 <main class="boot flex min-h-dvh items-start justify-center bg-page px-5 pb-8 text-ink">
 	<div class="grid w-full max-w-md min-w-0 gap-5">
 		<header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-			<p class="text-lg font-semibold tracking-headline text-ink">{m.app_name()}</p>
+			<p class="wordmark text-ink">{m.app_name()}</p>
 			<div role="group" aria-label={copy.language} class="flex flex-wrap justify-end gap-1">
 				<Button
 					type="button"
@@ -190,7 +190,8 @@
 					</p>{/if}
 				<Button
 					type="button"
-					class="min-h-tap justify-self-start md:min-h-9"
+					tapTarget="regular"
+					class="justify-self-start"
 					onclick={() => recovery.retry()}
 				>
 					{copy.retry}
@@ -314,7 +315,7 @@
 						<FileReceipt path={form.recoveryPath} />
 					</div>{/if}
 				<div class="grid gap-2">
-					<Button type="submit" disabled={form.busy} class="min-h-tap w-full md:min-h-9">
+					<Button type="submit" disabled={form.busy} tapTarget="regular" class="w-full">
 						{copy.action}
 					</Button>
 					{#if touchIdReady && !newCredential && !form.status.appLocked}
@@ -322,7 +323,8 @@
 							type="button"
 							variant="outline"
 							disabled={form.busy}
-							class="min-h-tap w-full md:min-h-9"
+							tapTarget="regular"
+							class="w-full"
 							onclick={async () => {
 								const ok = await form.unlockWithTouchId();
 								if (!ok) {

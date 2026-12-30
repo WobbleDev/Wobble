@@ -1,9 +1,10 @@
 <script lang="ts" module>
+	import { panelSurface } from './panel-styles.ts';
 	import { tv } from 'tailwind-variants';
 
 	// Settings uses the same surface on its own section so scoped state styles still apply.
 	export const sectionSurface = tv({
-		base: 'grid rounded-surface bg-panel shadow-surface',
+		base: ['grid', panelSurface],
 		variants: {
 			spacing: {
 				normal: 'gap-4 p-6',

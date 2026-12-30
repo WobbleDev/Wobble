@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { menuScrollBody, menuChoiceRow } from '#lib/features/workers/data-table/menu-styles.ts';
+	import { menuHeader, menuTitle } from '#lib/shared/ui/menu-styles.ts';
 	/**
 	 * The desktop Columns control, at the right of the toolbar: a tick-list
 	 * (as the filter dropdowns) of the optional columns. Below `lg` the same toggles sit in the Filters sheet
@@ -26,7 +28,8 @@
 				{...props}
 				variant="outline"
 				size="sm"
-				class="hidden min-h-tap shrink-0 md:inline-flex lg:min-h-8"
+				tapTarget="wideCompact"
+				class="hidden shrink-0 md:inline-flex"
 			>
 				{m.workers_column_columns()}
 			</Button>
@@ -36,16 +39,16 @@
 		align="end"
 		class="grid max-h-[min(32rem,70vh)] w-[min(20rem,calc(100vw-24px))] grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0"
 	>
-		<div class="flex min-h-9 items-center border-b border-rule px-3 py-1.5">
-			<span class="text-sm font-semibold text-ink">{m.workers_column_columns()}</span>
+		<div class={menuHeader}>
+			<span class={menuTitle}>{m.workers_column_columns()}</span>
 		</div>
-		<div class="min-h-0 overflow-y-auto overscroll-contain">
+		<div class={menuScrollBody}>
 			<DropdownMenu.Group aria-label={m.workers_column_columns()}>
 				{#each visibilityOptions as option (option.id)}
 					{@const column = table.getColumn(option.id)}
 					{#if column}
 						<DropdownMenu.CheckboxItem
-							class="min-h-8 gap-2 [@media(pointer:coarse)]:min-h-11"
+							class={menuChoiceRow}
 							checked={column.getIsVisible()}
 							onCheckedChange={(checked) => column.toggleVisibility(checked === true)}
 							closeOnSelect={false}

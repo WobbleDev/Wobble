@@ -265,6 +265,9 @@
 
 		column.setFilterValue(value || undefined);
 	}
+
+	const toolbarActionSlot =
+		'col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none';
 </script>
 
 <!-- When enlarged controls wrap, keep the grid header and a row reachable. -->
@@ -284,7 +287,7 @@
 		/>
 		<span
 			data-testid="worker-count"
-			class="toolbar-count num inline-grid shrink-0 items-center text-sm whitespace-nowrap text-ink-2"
+			class="toolbar-count num inline-grid shrink-0 items-center font-mono text-xs font-medium whitespace-nowrap text-ink-3"
 			role={hasSelection ? 'status' : undefined}
 			aria-live={hasSelection ? 'polite' : undefined}
 		>
@@ -339,14 +342,15 @@
 			<DataTableColumnsPopover {table} {visibilityOptions} />
 			<div class="grid max-w-full min-w-0 shrink-0 items-center">
 				<div
-					class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+					class={toolbarActionSlot}
 					class:opacity-0={hasSelection}
 					class:pointer-events-none={hasSelection}
 					inert={hasSelection || undefined}
 				>
 					<Button
 						size="sm"
-						class="min-h-tap shrink-0 whitespace-nowrap lg:h-8 lg:min-h-8"
+						tapTarget="wideCompact"
+						class="shrink-0 whitespace-nowrap lg:h-8"
 						data-new-worker-trigger
 						onclick={() => editModel.requestNewWorker()}
 					>
@@ -355,7 +359,7 @@
 				</div>
 				{#if bulkActions}
 					<div
-						class="col-start-1 row-start-1 flex justify-end transition-opacity duration-(--motion-fast) ease-out motion-reduce:transition-none"
+						class={toolbarActionSlot}
 						class:opacity-0={!hasSelection}
 						class:pointer-events-none={!hasSelection}
 						inert={!hasSelection || undefined}
@@ -381,7 +385,7 @@
 					data-choice={condition.choice}
 					data-missing={condition.missing ? 'true' : undefined}
 					data-exact={condition.exact ? 'true' : undefined}
-					class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-rule bg-inset py-0.5 pr-0.5 pl-2 text-xs [overflow-wrap:anywhere]"
+					class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-control border border-rule bg-inset py-0.5 pr-0.5 pl-2 text-xs [overflow-wrap:anywhere]"
 				>
 					<span class="font-medium">{condition.label}</span>
 					{#if condition.description}
@@ -389,7 +393,7 @@
 					{/if}
 					<button
 						type="button"
-						class="grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-ink/10 hover:text-ink"
+						class="grid size-6 shrink-0 place-items-center rounded-control text-ink-3 hover:bg-ink/10 hover:text-ink"
 						aria-label={m.workers_remove_condition({
 							label:
 								condition.label + (condition.description ? ' (' + condition.description + ')' : '')

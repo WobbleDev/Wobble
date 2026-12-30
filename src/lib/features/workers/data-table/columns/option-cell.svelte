@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { menuMessage } from '#lib/shared/ui/menu-styles.ts';
 	import { confirmChange } from '#lib/shared/ui/confirm-change.ts';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -217,7 +218,7 @@
 			{#if props.selected}
 				{#if props.swatch}
 					<span class="flex min-w-0 items-start gap-1.5">
-						<SwatchDot color={props.swatch} class="mt-1.5" />
+						<SwatchDot color={props.swatch} class="mt-1" />
 						<!-- No `min-w-0`: an Assessment word stays whole, using the cell padding if it
 						     must, rather than breaking mid-word. -->
 						<span
@@ -254,7 +255,7 @@
 				{#each props.selected.slice(0, 2) as value (value)}
 					<span
 						title={labelOf(value)}
-						class="h-5 min-w-0 truncate rounded-item bg-inset px-1.5 text-sm leading-5 whitespace-nowrap"
+						class="h-5 min-w-0 truncate rounded-item bg-inset px-1.5 text-sm leading-5 whitespace-nowrap only:bg-transparent only:px-0"
 						data-cell-text
 					>
 						{labelOf(value)}
@@ -318,7 +319,7 @@
 				The Workers table is not where that list is written, so point at the view
 				that owns it rather than leaving the menu blank.
 			-->
-				<div class="grid gap-0.5 px-2 py-1.5">
+				<div class={menuMessage}>
 					<p class="text-sm text-ink-3">{m.workers_filter_nothing_set_up()}</p>
 					<p class="text-sm text-ink-3">
 						{m.workers_filter_add_in_configuration({ label: props.label })}

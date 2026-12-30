@@ -12,6 +12,7 @@
 		DOT_FOOTPRINT,
 		DOT_RADIUS,
 		DOT_STROKE_WIDTH,
+		TIE_GAP_RADIUS,
 		DRAWN_ASSESSMENTS
 	} from './bullseye-shared.ts';
 	import { bullseyeLayout } from './bullseye-lanes.ts';
@@ -135,9 +136,6 @@
 	   may ask the bands for room. */
 	const layout = $derived(bullseyeLayout(workers, assessmentCounts, ringNames));
 	const ringGeometry = $derived(layout.bands);
-
-	/** The break a lane run keeps under a leg crossing it, as a circle's radius. */
-	const TIE_GAP_RADIUS = 1.3;
 
 	/**
 	 * The chart's names' type and their halo, in interface pixels. All of them are
@@ -463,43 +461,40 @@
 		     Each tie leaves its inner dot straight out, runs along a circular
 		     lane between two bands' rows and turns straight out to the outer
 		     dot, so ties only cross at right angles; where one does, the lane
-		     run breaks under the leg through a mask. A tie that found no lane is
-		     drawn only while one of its ends is active. -->
+		     run breaks under the leg through a mask. Every tie is drawn before interaction. -->
 	{#each relationshipLines as line, index (line.id)}
 		{@const active = line.from === activeDotId || line.to === activeDotId}
-		{#if !line.revealOnly || active}
-			{#if line.gaps.length > 0}
-				<defs>
-					<mask
-						id={`${id}-tie-gap-${index}`}
-						maskUnits="userSpaceOnUse"
-						x="0"
-						y="0"
-						width="256"
-						height="256"
-					>
-						<rect x="0" y="0" width="256" height="256" fill="white" />
-						{#each line.gaps as gap, gapIndex (gapIndex)}
-							<circle cx={gap.x} cy={gap.y} r={TIE_GAP_RADIUS} fill="black" />
-						{/each}
-					</mask>
-				</defs>
-			{/if}
-			<path
-				class={[
-					'tie',
-					activeDotId && (active ? 'tie-active' : 'tie-idle'),
-					selectedDotId && line.from !== selectedDotId && line.to !== selectedDotId && 'dimmed'
-				]}
-				d={line.d}
-				style={tieStyleFor(line.from)}
-				fill="none"
-				stroke="var(--rule-strong)"
-				stroke-width="1"
-				vector-effect="non-scaling-stroke"
-				mask={line.gaps.length > 0 ? `url(#${id}-tie-gap-${index})` : undefined}
-			/>
+		{#if line.gaps.length > 0}
+			<defs>
+				<mask
+					id={`${id}-tie-gap-${index}`}
+					maskUnits="userSpaceOnUse"
+					x="0"
+					y="0"
+					width="256"
+					height="256"
+				>
+					<rect x="0" y="0" width="256" height="256" fill="white" />
+					{#each line.gaps as gap, gapIndex (gapIndex)}
+						<circle cx={gap.x} cy={gap.y} r={TIE_GAP_RADIUS} fill="black" />
+					{/each}
+				</mask>
+			</defs>
 		{/if}
+		<path
+			class={[
+				'tie',
+				activeDotId && (active ? 'tie-active' : 'tie-idle'),
+				selectedDotId && line.from !== selectedDotId && line.to !== selectedDotId && 'dimmed'
+			]}
+			d={line.d}
+			style={tieStyleFor(line.from)}
+			fill="none"
+			stroke="var(--rule-strong)"
+			stroke-width="1"
+			vector-effect="non-scaling-stroke"
+			mask={line.gaps.length > 0 ? `url(#${id}-tie-gap-${index})` : undefined}
+		/>
 	{/each}
 
 	{#if labelSize > 0}

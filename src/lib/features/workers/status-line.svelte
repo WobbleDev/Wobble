@@ -41,6 +41,9 @@
 				? m.workers_status_try_undo_again()
 				: m.common_undo()
 	);
+
+	const statusAction =
+		'inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none disabled:opacity-60 lg:min-h-0';
 </script>
 
 <div
@@ -67,7 +70,7 @@
 		<button
 			type="button"
 			data-testid="status-show-edited-worker"
-			class="inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none disabled:opacity-60 lg:min-h-0"
+			class={statusAction}
 			onclick={() => editModel.status?.showEditedWorker?.()}
 		>
 			{m.workers_show_edited_worker()}
@@ -77,7 +80,7 @@
 		<!-- Kept raw: matches Undo's inline link style in the fixed status line. -->
 		<button
 			type="button"
-			class="inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none disabled:opacity-60 lg:min-h-0"
+			class={statusAction}
 			disabled={editModel.refreshPending || editModel.undoPending}
 			aria-busy={editModel.refreshPending}
 			onclick={() => void editModel.retryRefresh()}
@@ -89,7 +92,7 @@
 		<!-- Kept raw: a text link with its own hover tint and focus ring; the ui Button adds a fixed height and a border. -->
 		<button
 			type="button"
-			class="inline-flex min-h-tap items-center rounded-item px-1.5 py-0.5 font-medium text-action hover:bg-action/10 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none disabled:opacity-60 lg:min-h-0"
+			class={statusAction}
 			disabled={editModel.undoPending || editModel.refreshPending}
 			aria-busy={editModel.undoPending}
 			onclick={() => editModel.undo()}

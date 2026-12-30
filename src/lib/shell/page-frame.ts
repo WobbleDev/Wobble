@@ -48,17 +48,16 @@ export function viewportClassesFor(layout: PageLayout): string {
 }
 
 /**
- * Outer page-frame gutter and height classes matching the established desktop floor
- * geometry (`x=260` Overview support after Overview's `-mx-6` + `px-5`, `x=244` for
- * Workers/Mapping/Configuration/Settings) with an unclipped ancestor chain for
- * `document` sticky controls.
+ * Align every page with the title (x=244 at standard desktop density). Overview
+ * applies its gutter inside the animated dashboard. The roster reserves space
+ * for its panel outline. Keep document ancestors unclipped for sticky controls.
  */
 export function frameClassesFor(layout: PageLayout): string {
 	switch (layout) {
 		case 'dashboard':
 			return 'flex min-h-full flex-col pt-3 lg:pt-4 no-scroll-fill';
 		case 'canvas':
-			return 'flex min-h-full flex-col px-2 pt-3 pb-2 lg:px-4 lg:pt-4 lg:pb-4 lg:pl-(--shell-title-lead) no-scroll-fill mapping-fill';
+			return 'flex min-h-full flex-col px-4 pt-3 pb-4 lg:pt-4 lg:pl-(--shell-title-lead) no-scroll-fill mapping-fill';
 		case 'roster':
 			return 'flex h-full min-h-0 flex-col px-3 pt-3 pb-4 lg:pt-4 lg:pl-0';
 		case 'document':

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { helpTrigger } from '#lib/features/overview/help-styles.ts';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import CircleHelpIcon from '@lucide/svelte/icons/circle-help';
 	import type { WorkerAttributeDefinition } from '#lib/domain-vocabulary.ts';
@@ -45,6 +46,14 @@
 
 	// Refit when the grouping or font measurement changes the column minimum.
 	$effect(() => card.refit(agitationScroller));
+
+	const columnAlignment =
+		'flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0';
+
+	const wrappingLabel = 'min-w-0 [overflow-wrap:anywhere] whitespace-normal';
+
+	const heatCellAction =
+		'flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none';
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -65,7 +74,7 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger
 					data-agitations-help
-					class="pointer-events-auto inline-flex size-tap shrink-0 items-center justify-center rounded-full text-ink-3 hover:text-ink focus-visible:text-ink lg:size-7 [@media(pointer:coarse)]:size-tap"
+					class={helpTrigger}
 					aria-label={m.overview_agitations_help_label()}
 				>
 					<CircleHelpIcon class="size-4" aria-hidden="true" />
@@ -103,11 +112,7 @@
 				<tr>
 					<th></th>
 					<th class="label text-center align-bottom leading-tight">
-						<span
-							class="flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0"
-						>
-							{m.overview_dashboard_all()} ({workerCount})
-						</span>
+						<span class={columnAlignment}>{m.overview_dashboard_all()} ({workerCount})</span>
 					</th>
 					{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 						{@const label = card.headers.pageLabels.get(row.answerId) ?? row.value}
@@ -118,31 +123,23 @@
 							class="agitation-group-header label px-1 text-center align-bottom leading-tight"
 							title={row.value}
 						>
-							<div
-								class="flex min-h-6 items-end justify-center pb-1 lg:min-h-8 lg:items-center lg:pb-0"
-							>
+							<div class={columnAlignment}>
 								{#if !semantic && label !== row.value}
 									<Tooltip.Root>
 										<Tooltip.Trigger
 											aria-label={`${row.value} (${row.workers})`}
-											class="inline-flex max-w-full min-w-0 items-baseline gap-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+											class="inline-flex max-w-full min-w-0 flex-wrap items-baseline justify-center gap-x-1 rounded-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 										>
-											<span
-												class="min-w-0 [overflow-wrap:anywhere] whitespace-normal"
-												data-group-name
-											>
-												{label}
-											</span>
+											<span class={wrappingLabel} data-group-name>{label}</span>
 											<span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 										</Tooltip.Trigger>
 										<Tooltip.Content>{row.value}</Tooltip.Content>
 									</Tooltip.Root>
 								{:else}
-									<span class="inline-flex max-w-full min-w-0 items-baseline gap-1">
-										<span
-											class="min-w-0 [overflow-wrap:anywhere] whitespace-normal"
-											data-group-name
-										>
+									<span
+										class="inline-flex max-w-full min-w-0 flex-wrap items-baseline justify-center gap-x-1"
+									>
+										<span class={wrappingLabel} data-group-name>
 											{semantic ? row.value : label}
 										</span><span class="shrink-0 whitespace-nowrap">({row.workers})</span>
 									</span>
@@ -170,7 +167,7 @@
 			<!-- The frame's hairlines mark the scrollport edges in every state;
 			     the rows bounce locally inside it (the global contain rule). -->
 			<div
-				class="flex min-h-0 flex-1 flex-col border-t border-rule"
+				class="flex min-h-0 flex-1 flex-col border-t border-ink"
 				class:border-b={!card.showFooter}
 			>
 				<div
@@ -180,6 +177,7 @@
 				>
 					<table
 						aria-describedby={agitationsDescriptionId}
+						style:--matrix-rows={matrix.columns.length}
 						class="agitations-matrix agitations-body w-full table-fixed border-separate border-spacing-x-1 border-spacing-y-1 text-sm"
 					>
 						{@render agitationColumns()}
@@ -193,7 +191,7 @@
 									>
 										{column.text}
 									</th>
-									<td class="rounded-[3px] text-center font-mono font-medium tabular-nums">
+									<td class="text-center font-mono font-semibold tabular-nums">
 										<a
 											href={matrixAllHref(column.id, attributes)}
 											aria-label={(column.count === 1
@@ -202,7 +200,7 @@
 												count: column.count,
 												agitation: column.text
 											})}
-											class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
+											class={heatCellAction}
 										>
 											{column.count}
 										</a>
@@ -210,7 +208,7 @@
 									{#each card.visibleRows as row (agitationGroupIdentityKey(row))}
 										{@const n = row.counts[i]}
 										<td
-											class="rounded-[3px] text-center font-mono tabular-nums"
+											class="text-center font-mono tabular-nums"
 											data-reading-id={row.answerId}
 											data-group-identity={agitationGroupIdentityKey(row)}
 											class:reading-active={activeGroup === row.answerId}
@@ -226,7 +224,7 @@
 														agitation: column.text,
 														group: row.value
 													})}
-													class="flex h-full w-full items-center justify-center rounded-[inherit] text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset focus-visible:outline-none"
+													class={heatCellAction}
 												>
 													{n}
 												</a>{:else}{n}{/if}
@@ -280,6 +278,20 @@
 	}
 	td.reading-active {
 		box-shadow: inset 0 0 0 1px var(--ink-3);
+	}
+	/* Use spare space without blowing up a short list or shrinking the hit areas. */
+	@media (width >= 64rem) and (height >= 40rem) {
+		.agitations-body {
+			height: min(100%, calc(var(--matrix-rows) * 3.25rem));
+		}
+	}
+	.agitations-body tbody th {
+		box-shadow: inset 0 -1px var(--rule-soft);
+	}
+	.agitations-body tbody td:first-of-type {
+		box-shadow:
+			inset 0 -1px var(--rule-soft),
+			inset -1px 0 var(--rule);
 	}
 	.agitations-matrix td {
 		position: relative;

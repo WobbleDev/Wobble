@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import CopyLabel from './copy-label.svelte';
+	import CopyLabel from '#lib/shared/ui/copy-label.svelte';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import { isDesktopApp } from '#lib/client/call.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -25,7 +25,11 @@
 		tapTarget="regular"
 		onclick={() => void receipt.copy.copy(path)}
 	>
-		<CopyLabel copied={receipt.copy.copied} label={m.settings_copy_path()} />
+		<CopyLabel
+			copiedLabel={m.settings_copied()}
+			copied={receipt.copy.copied}
+			label={m.settings_copy_path()}
+		/>
 	</Button>
 	{#if isDesktopApp()}
 		<Button

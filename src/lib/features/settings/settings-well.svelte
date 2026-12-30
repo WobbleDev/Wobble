@@ -22,7 +22,7 @@
 	aria-labelledby="{id}-heading"
 	class={sectionSurface({ spacing: 'rows', class: 'min-w-0 scroll-mt-16 lg:scroll-mt-6' })}
 >
-	<header class="grid gap-1 rounded-t-surface px-6 pt-5 pb-4">
+	<header class="grid gap-1 rounded-t-surface px-6 pt-5 pb-4 shadow-[inset_0_1px_var(--ink)]">
 		<h2 id="{id}-heading" class="section-title">{title}</h2>
 		{#if description}
 			<p class="max-w-prose text-sm text-ink-3">{description}</p>

@@ -86,7 +86,7 @@
 				<Select.Trigger
 					size="sm"
 					aria-label={attribute.name}
-					class="section-title breakdown-selector h-auto min-h-tap min-w-tap justify-self-end border-0 bg-transparent px-1 py-0 !text-ink shadow-none lg:min-h-7 lg:min-w-0 [&_*]:!text-ink [@media(pointer:coarse)]:min-h-tap [@media(pointer:coarse)]:min-w-tap"
+					class="breakdown-selector h-auto min-h-tap min-w-tap justify-self-end border border-rule-strong bg-panel px-2 py-0 text-[0.8125rem] font-medium !text-ink shadow-none lg:min-h-7 lg:min-w-0 [&_*]:!text-ink [@media(pointer:coarse)]:min-h-tap [@media(pointer:coarse)]:min-w-tap"
 				>
 					{attribute?.name}
 				</Select.Trigger>
@@ -101,10 +101,11 @@
 	<div class="breakdown-pages relative flex min-h-0 flex-1 flex-col" bind:this={breakdownBody}>
 		<ul
 			bind:this={breakdownList}
-			class="relative min-h-0 flex-1 overflow-hidden border-t border-rule"
+			class="relative min-h-0 flex-1 overflow-hidden border-t border-ink"
 			class:border-b={!card.showFooter}
 			class:empty-breakdown={!attribute || groups.length === 0}
 			data-breakdown-rows
+			style:--group-count={Math.max(1, groups.length)}
 		>
 			{#if !attribute}
 				<li class="text-sm text-ink-3">{m.overview_no_grouping_message()}</li>
@@ -156,7 +157,7 @@
 								<a
 									href={groupHref(group)}
 									aria-describedby={group.needed > 0 ? descId : undefined}
-									class="min-w-0 truncate text-base font-semibold text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+									class="min-w-0 truncate text-base font-medium text-inherit hover:underline focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
 									title={group.value}
 								>
 									{group.value}
@@ -237,10 +238,20 @@
 	.breakdown-row {
 		transition: background-color var(--motion-fast) var(--ease-out);
 	}
+	/* Size retained rows from the same list, including those off page. Keep the
+	   5.5rem minimum used for paging and spend only spare height on leading. */
+	@media (width >= 64rem) and (height >= 40rem) {
+		[data-breakdown-rows]:not(.empty-breakdown) {
+			container-type: size;
+		}
+		.breakdown-row {
+			min-height: clamp(5.5rem, 100cqh / var(--group-count), 7.25rem);
+		}
+	}
 	.breakdown-row.reading-active {
 		background-color: color-mix(in oklab, var(--hover) 55%, transparent);
 	}
-	@container (width < 16rem) {
+	@container (width < 14rem) {
 		.breakdown-header :global(.breakdown-selector) {
 			grid-column: 1 / -1;
 			justify-self: start;

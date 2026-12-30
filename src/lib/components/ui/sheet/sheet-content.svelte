@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+	import { overlayClosePosition } from '#lib/components/ui/overlay-styles.ts';
 	import { Dialog as SheetPrimitive } from 'bits-ui';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -48,12 +49,7 @@
 		{#if showCloseButton}
 			<SheetPrimitive.Close data-slot="sheet-close">
 				{#snippet child({ props })}
-					<Button
-						variant="ghost"
-						class="absolute top-[calc(var(--overlay-inset)-0.25rem)] right-(--overlay-inset) size-8"
-						size="icon-sm"
-						{...props}
-					>
+					<Button variant="ghost" class={overlayClosePosition} size="icon-sm" {...props}>
 						<XIcon class="size-4" />
 						<span class="sr-only">Close</span>
 					</Button>

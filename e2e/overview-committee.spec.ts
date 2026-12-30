@@ -65,6 +65,45 @@ const edge = (page: Page) =>
 const column = (page: Page) => page.locator('[data-committee-column]');
 const members = (page: Page) => page.locator('[data-committee-member]');
 
+test('a crowded committee draws every tie before hover or focus', async ({ page, request }) => {
+	expect((await call(request, 'saveAttributes', wireDefinitions([]))).ok()).toBeTruthy();
+	const activists: string[] = [];
+	for (let i = 0; i < 8; i++) {
+		activists.push(await createWorker(request, { name: 'Activist ' + i, assessment: 'Activist' }));
+	}
+	for (let i = 0; i < 8; i++) {
+		await createWorker(request, {
+			name: 'Leader ' + i,
+			assessment: 'Leader',
+			relationships: activists
+		});
+	}
+	await page.setViewportSize({ width: 1440, height: 874 });
+	await page.goto('/overview');
+	await appReady(page);
+	await edge(page).click();
+	await expect(column(page)).toHaveCSS('opacity', '1');
+	const ties = page.locator('path.tie');
+	await expect(ties).toHaveCount(64);
+	const visibleRoutes = () =>
+		ties.evaluateAll((paths) => {
+			const drawn = paths.filter((path) => {
+				const style = getComputedStyle(path);
+				return (
+					style.visibility === 'visible' &&
+					Number(style.opacity) > 0 &&
+					style.stroke !== 'none' &&
+					path.getClientRects().length > 0
+				);
+			});
+			return new Set(drawn.map((path) => path.getAttribute('d'))).size;
+		});
+	await expect.poll(visibleRoutes).toBe(64);
+	await members(page).first().click();
+	await expect(page.locator('path.tie:not(.dimmed)')).toHaveCount(8);
+	await expect.poll(visibleRoutes).toBe(64);
+});
+
 test('lists the Leaders beside the focused bullseye, and hides at rest', async ({
 	page,
 	request
@@ -332,6 +371,7 @@ test('the coverage card carries the way in, flies in as the column head, and the
 				]
 			};
 		});
+	const origin = (await page.locator('[data-dashboard] > section').first().boundingBox())!;
 	const before = await look();
 	expect(before.card[0]!.split('/')[0]).toBe(before.head[0]!.split('/')[0]);
 	expect(before.card[1]).toBe(before.head[1]);
@@ -340,6 +380,14 @@ test('the coverage card carries the way in, flies in as the column head, and the
 	// Check the visible handoff, independent of how the browser animates it.
 	await expect(column(page).locator('li').first()).toHaveCSS('opacity', '1');
 	await expect(column(page)).toHaveCSS('opacity', '1');
+
+	// The column should land flush with the same left and top edges as Overall support.
+	await expect
+		.poll(async () => {
+			const box = (await column(page).boundingBox())!;
+			return Math.max(Math.abs(box.x - origin.x), Math.abs(box.y - origin.y));
+		})
+		.toBeLessThanOrEqual(1);
 
 	// The page names where it is, and the trail's Overview crumb is a way back.
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('My Committee');
@@ -486,7 +534,7 @@ test('the Committee column takes glass, the label floor and a 2px focus outline'
 
 	const columnBox = column(page);
 	await expect(columnBox).toHaveAttribute('data-material', 'glass');
-	await expect(columnBox).toHaveCSS('border-radius', '8px');
+	await expect(columnBox).toHaveCSS('border-radius', '0px');
 
 	await edge(page).focus();
 	await page.keyboard.press('Enter');

@@ -1392,9 +1392,9 @@ test('the inspector reads the whole record and the page never overflows sideways
 	// Name as the region's heading, then the sections in order.
 	await expect(ada.locator('h2')).toHaveText('Ada Lovelace');
 	const name = ada.locator('h2 .prose-value');
-	await expect(name).toHaveCSS('font-size', '20px');
-	await expect(name).toHaveCSS('font-weight', '600');
-	await expect(name).toHaveCSS('letter-spacing', '-0.2px');
+	await expect(name).toHaveCSS('font-size', '24px');
+	await expect(name).toHaveCSS('font-weight', '650');
+	await expect(name).toHaveCSS('letter-spacing', '-0.96px');
 	await expect(ada.getByText('Supporter', { exact: true })).toBeVisible();
 	// Contact reads as two lines under the Assessment, ahead of the sections.
 	const contact = ada.getByRole('group', { name: 'Contact' });

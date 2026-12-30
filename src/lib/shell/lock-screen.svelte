@@ -150,7 +150,7 @@
 		<div class="lock-inner flex min-h-dvh items-start justify-center px-5 pb-8">
 			<div class="grid w-full max-w-md min-w-0 gap-5">
 				<header class="flex items-center justify-between gap-4">
-					<p class="text-lg font-semibold tracking-headline text-ink">{m.app_name()}</p>
+					<p class="wordmark text-ink">{m.app_name()}</p>
 				</header>
 				<hr class="border-rule" />
 				<h1
@@ -192,7 +192,7 @@
 						{/if}
 					</div>
 					<div class="grid gap-2">
-						<Button type="submit" disabled={appLock.busy} class="min-h-tap w-full md:min-h-9">
+						<Button type="submit" disabled={appLock.busy} tapTarget="regular" class="w-full">
 							{appLock.busy ? m.boot_opening() : m.boot_unlock_action()}
 						</Button>
 						{#if appLock.showTouchId}
@@ -200,7 +200,8 @@
 								type="button"
 								variant="outline"
 								disabled={appLock.busy}
-								class="min-h-tap w-full md:min-h-9"
+								tapTarget="regular"
+								class="w-full"
 								onclick={async () => {
 									const unlocked = await appLock.unlockWithTouchId();
 									if (!unlocked) passwordInput?.focus({ preventScroll: true });

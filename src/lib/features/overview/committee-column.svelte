@@ -117,26 +117,28 @@
 		function measure() {
 			const root = document.querySelector('[data-dashboard-root]');
 			const frame = parent?.getBoundingClientRect();
-			if (!root || !frame) {
+			const dashboard = root?.querySelector<HTMLElement>('[data-dashboard]');
+			if (!root || !frame || !dashboard) {
 				box = null;
 				return;
 			}
 			// Both cards share a grid. Their layout offsets stay stable through a
 			// reversal, even while their screen positions are changing.
-			const dashboard = root.querySelector<HTMLElement>('[data-dashboard]');
-			const card = dashboard?.querySelector<HTMLElement>('[data-coverage-card]');
-			const first = dashboard?.querySelector<HTMLElement>('section');
-			if (dashboard && card && first) {
+			const card = dashboard.querySelector<HTMLElement>('[data-coverage-card]');
+			const first = dashboard.querySelector<HTMLElement>('section');
+			if (card && first) {
 				dashboard.style.setProperty('--coverage-shift', first.offsetLeft - card.offsetLeft + 'px');
 			}
 			const units = root.querySelector('[data-coverage-units]');
 			figureSize = units ? getComputedStyle(units).fontSize : undefined;
 			const rect = root.getBoundingClientRect();
-			const inset = parseFloat(getComputedStyle(document.documentElement).fontSize) * 1.25;
+			// Land on the dashboard's content edge, even mid-transition or at a different density.
+			const style = getComputedStyle(dashboard);
+			const top = parseFloat(style.paddingTop);
 			box = {
-				top: rect.top - frame.top + inset,
-				left: rect.left - frame.left + inset,
-				height: Math.max(0, rect.height - inset * 2)
+				top: rect.top - frame.top + top,
+				left: rect.left - frame.left + parseFloat(style.paddingLeft),
+				height: Math.max(0, rect.height - top - parseFloat(style.paddingBottom))
 			};
 		}
 		measure();
@@ -150,7 +152,7 @@
 
 <aside
 	bind:this={column}
-	class="committee-column absolute z-[4] flex w-[min(21rem,calc(100%-2rem))] flex-col rounded-surface border border-rule px-[1.125rem] py-4"
+	class="committee-column absolute z-[4] flex w-[min(21rem,calc(100%-2rem))] flex-col rounded-surface border border-edge border-t-ink px-[1.125rem] py-4 shadow-[inset_0_1px_var(--ink)]"
 	data-material="glass"
 	class:is-focused={focus.focused}
 	style={box
@@ -204,7 +206,7 @@
 			{/if}
 		</div>
 		{#if reading.coverage.needed > 0}
-			<div class="mt-2 flex items-center justify-between gap-3">
+			<div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
 				<CoverageMarks
 					leaders={reading.coverage.leaders}
 					needed={reading.coverage.needed}
@@ -281,7 +283,7 @@
 									data-committee-member={member.id}
 									onclick={() => focus.togglePin(member.id)}
 								>
-									<SwatchDot color={assessmentColorFor('Leader')} class="size-2.5" />
+									<SwatchDot color={assessmentColorFor('Leader')} />
 									<span class="min-w-0 flex-1">
 										<span
 											class="block truncate text-sm leading-5 font-medium text-ink"
@@ -300,7 +302,7 @@
 														class="inline-flex items-center gap-1"
 														title={ringCount(ring.assessment, ring.count)}
 													>
-														<SwatchDot color={assessmentColorFor(ring.assessment)} class="size-2" />
+														<SwatchDot color={assessmentColorFor(ring.assessment)} />
 														<span class="sr-only">{ringCount(ring.assessment, ring.count)}</span>
 														<span aria-hidden="true">{ring.count}</span>
 													</span>

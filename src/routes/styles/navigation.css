@@ -1,36 +1,36 @@
-/* =====================================================================
-   The navigation
-   ---------------------------------------------------------------------
-   The navigation is the outermost stop in the ramp — z8 in light, z0 in dark
-   — so it sits outside the page rather than on it, and it flips with the
-   theme because the stop it reads flips.
+[data-slot='sidebar-header'] .wordmark::after {
+	content: '';
+	position: absolute;
+	inset-inline: 0;
+	bottom: -0.375rem;
+	height: 2px;
+	background: currentColor;
+}
 
-   The three item states are tints of the one ink, so they step in a single
-   direction and flip with the theme with no per-theme values. The panel
-   stop cannot carry them: it reads about 1.03:1 against the navigation, so
-   a panel-coloured fill is nearly invisible, and it left hover and active
-   looking the same. Hover is the faintest tint, pressed one step stronger,
-   and the active item the strongest at rest.
-
-   With no rule or marker, the active tint is the only fill cue, so it sits
-   clearly above hover and press, and the item also takes medium weight and
-   aria-current="page" so the state is not tone alone.
-   ===================================================================== */
 [data-slot='sidebar-menu-button'] {
+	gap: 0.625rem;
+	font-size: max(0.8125rem, 12px);
+	font-weight: 450;
+	letter-spacing: -0.01em;
 	transition: background-color var(--motion-immediate) var(--ease-out);
 }
 [data-slot='sidebar-menu-button']:not([data-active='true']):hover {
-	background-color: color-mix(in srgb, var(--ink) 5%, transparent);
+	background-color: var(--hover);
 	color: var(--ink);
 }
 [data-slot='sidebar-menu-button']:not([data-active='true']):active {
-	background-color: color-mix(in srgb, var(--ink) 9%, transparent);
+	background-color: var(--chip);
 }
-[data-slot='sidebar-menu-button'][data-active='true'],
-[data-slot='sidebar-menu-button'][data-active='true']:hover {
-	background-color: color-mix(in srgb, var(--ink) 11%, transparent);
-	color: var(--ink);
+[data-slot='sidebar-menu-button'][data-active='true'] {
+	font-weight: 600;
+	color: var(--on-action);
+	background-color: var(--action);
 }
+[data-slot='sidebar-menu-button'][data-active='true']:focus-visible {
+	outline: 2px solid var(--on-action);
+	outline-offset: -3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	html:not([data-motion='full']) [data-slot='sidebar-menu-button'] {
 		transition: none;
@@ -59,22 +59,37 @@ html[data-motion='reduce'] [data-slot='sidebar-menu-button'] {
 [data-nav-group-list] {
 	position: relative;
 	isolation: isolate;
+	background-color: var(--nav);
 	--nav-gap: 0.125rem;
 	gap: var(--nav-gap);
 }
 [data-nav-marker] {
 	position: absolute;
-	inset-inline: 0;
+	inset-inline: -0.5rem;
 	top: 0;
 	z-index: -1;
 	border-radius: var(--radius-md);
-	background: color-mix(in srgb, var(--ink) 11%, transparent);
+	background: var(--action);
 	opacity: 0;
 	pointer-events: none;
 }
 [data-nav-group-list] [data-slot='sidebar-menu-button'][data-active='true'],
 [data-nav-group-list] [data-slot='sidebar-menu-button'][data-active='true']:hover {
 	background-color: transparent;
+}
+/* Invert the glyphs against the moving marker as it passes through a
+   label. The isolated list supplies an opaque, theme-aware backdrop. */
+@media (forced-colors: none) {
+	[data-nav-group-list] [data-slot='sidebar-menu-button'] > :is(svg, span) {
+		color: white;
+		mix-blend-mode: difference;
+	}
+}
+@media (forced-colors: active) {
+	[data-nav-marker] {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
 }
 @media (prefers-reduced-motion: reduce) {
 	html:not([data-motion='full']) [data-nav-marker] {

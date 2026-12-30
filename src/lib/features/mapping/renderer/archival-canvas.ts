@@ -1337,7 +1337,7 @@ export class ArchivalMapRenderer {
 			ctx.fill();
 
 			if (node.assessment === 'unassessed' && radiusPx >= 3.5) {
-				ctx.strokeStyle = state.theme === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(20,22,26,0.16)';
+				ctx.strokeStyle = tokens.unassessedOutline;
 				ctx.lineWidth = 0.85 * invZ;
 				ctx.stroke();
 			}
@@ -1366,8 +1366,7 @@ export class ArchivalMapRenderer {
 					ctx.fill();
 				}
 				if (batch.outlines.length) {
-					ctx.strokeStyle =
-						state.theme === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(20,22,26,0.16)';
+					ctx.strokeStyle = tokens.unassessedOutline;
 					ctx.lineWidth = 0.85 * invZ;
 					circles(ctx, batch.outlines, 'r');
 					ctx.stroke();
@@ -1443,7 +1442,7 @@ export class ArchivalMapRenderer {
 				ctx.save();
 				ctx.textBaseline = 'middle';
 				ctx.lineJoin = 'round';
-				ctx.font = `${isTop ? 600 : 500} ${fontPx * invZ}px "Public Sans", system-ui, sans-serif`;
+				ctx.font = `${isTop ? 600 : 500} ${fontPx * invZ}px "Public Sans Variable", system-ui, sans-serif`;
 
 				let nameW = ctx.measureText(nameText).width;
 				let countW = ctx.measureText(countText).width;
@@ -1454,7 +1453,7 @@ export class ArchivalMapRenderer {
 					const maxAllowedW = Math.max(40 * invZ, plateW + (overview ? 20 : -4) * invZ);
 					if (totalW > maxAllowedW) {
 						fontPx = 12;
-						ctx.font = `600 ${fontPx * invZ}px "Public Sans", system-ui, sans-serif`;
+						ctx.font = `600 ${fontPx * invZ}px "Public Sans Variable", system-ui, sans-serif`;
 						nameW = ctx.measureText(nameText).width;
 						countW = ctx.measureText(countText).width;
 						totalW = nameW + countW;
@@ -1462,7 +1461,7 @@ export class ArchivalMapRenderer {
 					if (totalW > maxAllowedW) {
 						fontPx = 10.5;
 						countText = `·${shown}`;
-						ctx.font = `600 ${fontPx * invZ}px "Public Sans", system-ui, sans-serif`;
+						ctx.font = `600 ${fontPx * invZ}px "Public Sans Variable", system-ui, sans-serif`;
 						nameW = ctx.measureText(nameText).width;
 						countW = ctx.measureText(countText).width;
 						totalW = nameW + countW;
@@ -1716,7 +1715,7 @@ export class ArchivalMapRenderer {
 
 			const fontSize = (isFocused ? 12.6 : lbl.is_hub ? 12.0 : 11.4) * invZ;
 			const weight = isFocused ? 600 : 500;
-			ctx.font = `${weight} ${fontSize}px "Public Sans", system-ui, sans-serif`;
+			ctx.font = `${weight} ${fontSize}px "Public Sans Variable", system-ui, sans-serif`;
 			const textW = ctx.measureText(lbl.text).width + 6 * invZ;
 			const textH = 14.5 * invZ;
 

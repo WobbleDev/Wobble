@@ -17,10 +17,12 @@
 	let { worker, selection }: { worker?: Worker; selection?: WorkersSelection } = $props();
 	/** Whether Shift was held on the click that is about to fire `change`. */
 	let shift = false;
+
+	const selectionTarget = 'flex size-tap items-center justify-center lg:size-auto';
 </script>
 
 {#if worker}
-	<label class="flex size-tap items-center justify-center lg:size-auto">
+	<label class={selectionTarget}>
 		<!-- Kept raw: a native checkbox with the accent colour; the vendored Checkbox draws a different control, which would change the pixels. -->
 		<input
 			type="checkbox"
@@ -39,7 +41,7 @@
 		/>
 	</label>
 {:else}
-	<label class="flex size-tap items-center justify-center lg:size-auto">
+	<label class={selectionTarget}>
 		<!-- Kept raw: the header checkbox sets indeterminate on the native element and reverts a refused change, as the row checkbox does. -->
 		<input
 			type="checkbox"

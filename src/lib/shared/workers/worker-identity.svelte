@@ -38,7 +38,7 @@
 		{@render nameSlot()}
 	{:else}
 		<h2
-			class="min-w-0 text-[1.25rem] leading-tight font-semibold [overflow-wrap:anywhere] text-ink"
+			class="min-w-0 text-[1.25rem] leading-tight font-[650] tracking-headline [overflow-wrap:anywhere] text-ink"
 		>
 			{name}
 		</h2>
@@ -57,7 +57,9 @@
 {/snippet}
 
 {#if wrapActions}
-	<div class="flex flex-wrap items-start gap-x-2 gap-y-1">
+	<div
+		class="identity-heading -mx-4 -mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 px-4 pt-1.5 pb-1.5 lg:gap-x-2"
+	>
 		<div class="min-w-[10rem] flex-1">
 			{@render nameContent()}
 		</div>
@@ -69,7 +71,9 @@
 		{@render assessmentContent()}
 	</div>
 {:else}
-	<div class="flex min-w-0 items-start justify-between gap-2">
+	<div
+		class="identity-heading -mx-4 -mt-4 -mb-1 flex min-w-0 items-start justify-between gap-2 px-4 pt-3 pb-2"
+	>
 		<div class="flex min-w-0 flex-1 flex-col gap-[6px]">
 			{@render nameContent()}
 			{@render assessmentContent()}
@@ -81,3 +85,17 @@
 		{/if}
 	</div>
 {/if}
+
+<style>
+	/* Invert only the existing title and its controls. Popover editors
+	   render into a portal and keep the normal form colours. */
+	.identity-heading {
+		background-color: var(--action);
+		color: var(--on-action);
+		--ink: var(--on-action);
+		--ink-2: var(--on-action);
+		--ink-3: var(--on-action);
+		--hover: var(--action-hover);
+		--focus: var(--on-action);
+	}
+</style>

@@ -1,20 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readLayoutCss } from '#lib/testing/layout-css.ts';
 
-// The eleven named grayscale stops still carry --data-other and every direct
-// stop reference, and this file still pins the ramp's shape. What changed at
-// ticket 02 (cool Vellum tokens): the sixteen chrome roles are approved cool
-// literals declared once per theme, not ramp aliases — so the relationships
-// that now matter are that every role exists in both themes and the theme
-// still moves it, that the risk-axis pairs keep their measured contrast, and
-// that the six material roles and the glass utility ship as specified.
+// Check the shared ramp and the two sets of neutral surface and ink roles.
 const css = readLayoutCss();
 
 // A role name can be declared twice, once in :root and once in the dark
 // override, and the dark declaration is the one that holds there, so the block
 // is part of the lookup rather than an afterthought.
-function blockAt(selector: string): string {
-	const start = css.indexOf(`${selector} {`);
+function blockAt(selector: string, from = 0): string {
+	const start = css.indexOf(`${selector} {`, from);
 	if (start === -1) throw new Error(`layout.css has no ${selector} block.`);
 
 	let depth = 0;
@@ -39,11 +33,8 @@ function declaredIn(block: string, name: string): string | undefined {
 /** The eleven named stops of the ramp. */
 const rampStops = ['z0', 'z1', 'z2', 'z3', 'z4', 'z5', 'z6', 'z7', 'z8', 'z9', 'z10'];
 
-/** The sixteen cool semantic roles. Replaces the old `chromeRoles` stop-alias
- *  list: the roles carry approved cool literals now, so each must exist in
- *  both themes and differ between them (ticket 02). `--data-other` is not
- *  here — it still reads a ramp stop by decision. */
-const vellumRoles = [
+/** Surface, typography, divider and action colours for both themes. */
+const neutralRoles = [
 	'page',
 	'panel',
 	'inset',
@@ -54,7 +45,9 @@ const vellumRoles = [
 	'ink-2',
 	'ink-3',
 	'ink-inverse',
+	'edge',
 	'rule',
+	'rule-soft',
 	'rule-strong',
 	'action',
 	'action-hover',
@@ -62,7 +55,7 @@ const vellumRoles = [
 	'focus'
 ];
 
-/** The seven shared material roles, declared in both themes. */
+/** The shared material roles, declared in both themes. */
 const materialRoles = [
 	'surface-glass',
 	'surface-glass-solid',
@@ -70,6 +63,7 @@ const materialRoles = [
 	'surface-edge',
 	'surface-shadow',
 	'rail-shadow',
+	'inspector-shadow',
 	'wash'
 ];
 
@@ -151,16 +145,9 @@ describe('the eleven-step ramp', () => {
 });
 
 describe('the semantic roles', () => {
-	// CHANGED (ticket 02): replaces "alias a stop rather than carrying a literal,
-	// in both themes". The cool Vellum reference re-points these sixteen roles at
-	// approved hex literals instead of ramp stops, so the alias relationship is
-	// retired. What must hold now: every role is declared in both themes and the
-	// theme still moves it — otherwise dark is the light theme with a class on it.
 	it('are declared in both themes, each with a value its dark theme differs from', () => {
-		for (const role of vellumRoles) {
+		for (const role of neutralRoles) {
 			const [light, darkValue] = pairOf(role);
-			// The hairline is drawn in neither theme: the rule is transparent in both.
-			if (role === 'rule') continue;
 			expect(light, `:root ${role} differs from .dark ${role}`).not.toBe(darkValue);
 		}
 	});
@@ -174,11 +161,6 @@ describe('the semantic roles', () => {
 });
 
 describe('the action role', () => {
-	// CHANGED (ticket 02): both former tests ("is the ramp's own extreme, not a
-	// hue" and "carries no chroma of its own") pinned stop aliases and a
-	// chroma-free spelling the cool reference no longer uses. What those tests
-	// protected was the primary control's and body text's legibility, so the
-	// replacements measure the contrast directly instead of pinning the syntax.
 	it('--action clears 4.5:1 against --on-action in both themes', () => {
 		for (const theme of ['light', 'dark'] as const) {
 			const block = theme === 'light' ? root : dark;
@@ -225,30 +207,30 @@ describe('the material roles', () => {
 describe('the Dark Mode open surface ladder', () => {
 	it('declares the approved tones for the page, panel, navigation and inset', () => {
 		for (const [role, value] of Object.entries({
-			page: '#0e0f10',
-			panel: '#1c1d1f',
-			nav: '#1c1d1f',
-			inset: '#141517',
-			hover: '#26282b',
-			toolbar: '#141517',
-			rule: '#2a2c2f',
-			wash: '#0a0b0c'
+			page: '#131313',
+			panel: '#202020',
+			nav: '#202020',
+			inset: '#343434',
+			hover: '#303030',
+			toolbar: '#292929',
+			edge: '#454545',
+			rule: '#414141',
+			'rule-soft': '#343434',
+			wash: '#171717'
 		})) {
 			expect(declaredIn(dark, role), `.dark ${role}`).toBe(value);
 		}
 
-		expect(declaredIn(dark, 'surface-glass-solid')).toBe('#1c1d1f');
-		expect(declaredIn(dark, 'surface-glass')).toBe('color-mix(in srgb, #1c1d1f 80%, transparent)');
+		expect(declaredIn(dark, 'surface-glass-solid')).toBe('#202020');
+		expect(declaredIn(dark, 'surface-glass')).toBe('color-mix(in srgb, #202020 96%, transparent)');
 	});
 
 	it('composes the soft top-edge highlight into the elevation stacks only', () => {
 		expect(declaredIn(dark, 'surface-edge')).toBe('inset 0 1px 0 rgba(255, 255, 255, 0.055)');
-		// Light stays pixel-identical: its layer paints nothing and its shadows keep
-		// their old stacks.
 		expect(declaredIn(root, 'surface-edge')).toBe('0 0 #0000');
 		expect(declaredIn(root, 'surface-shadow')).not.toContain('surface-edge');
 		expect(declaredIn(root, 'rail-shadow')).not.toContain('surface-edge');
-		for (const role of ['surface-shadow', 'rail-shadow']) {
+		for (const role of ['surface-shadow', 'rail-shadow', 'inspector-shadow']) {
 			expect(declaredIn(dark, role), `.dark ${role}`).toMatch(/^var\(--surface-edge\), /);
 		}
 	});
@@ -334,8 +316,9 @@ describe('the rail card', () => {
 		const rule = /[^}]*\[data-slot='sidebar-inner'\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
 		expect(rule, 'the rail card rule exists').not.toBe('');
 
-		expect(rule, 'the rail radius').toMatch(/border-radius:\s*0\.875rem/);
-		expect(rule, 'the ring layer survives').toMatch(/0 0 0 1px var\(--rule\)/);
+		expect(declaredIn(root, 'radius-base')).toBe('0px');
+		expect(rule, 'the rail radius').toMatch(/border-radius:\s*var\(--radius-surface\)/);
+		expect(rule, 'the ring layer survives').toMatch(/0 0 0 1px var\(--edge\)/);
 		expect(rule, 'the rail shadow layer survives').toMatch(/var\(--rail-shadow\)/);
 	});
 });
@@ -343,12 +326,16 @@ describe('the rail card', () => {
 describe('the glass rails', () => {
 	it('keeps the hairline and elevation together beside the Workers table and canvas', () => {
 		const rule = blockAt("[data-material='glass'][data-rail]");
-		expect(rule, 'the ring layer survives').toMatch(/0 0 0 1px var\(--rule\)/);
-		expect(rule, 'the elevation layer survives').toMatch(/var\(--rail-shadow\)/);
+		expect(rule, 'the ring layer survives').toMatch(/0 0 0 1px var\(--edge\)/);
+		expect(rule, 'the elevation layer survives').toMatch(/var\(--inspector-shadow\)/);
+		expect(rule).toContain('background-color: var(--surface-glass-solid)');
 	});
 
 	it('keeps a system-colour edge when forced colors removes box shadows', () => {
-		const forced = blockAt('@media (forced-colors: active)');
+		const forced = blockAt(
+			'@media (forced-colors: active)',
+			css.indexOf("[data-material='glass']")
+		);
 		expect(forced).toContain("[data-material='glass'][data-rail]");
 		expect(forced).toContain("[data-slot='sidebar-inner']");
 		expect(forced).toMatch(/outline:\s*1px solid CanvasText/);
@@ -417,7 +404,7 @@ describe('the Increase contrast override', () => {
 		light: blockAt("html[data-contrast='on']"),
 		dark: blockAt(".dark[data-contrast='on']")
 	};
-	const surfaces = { light: '#ffffff', dark: '#1c1d1f' };
+	const surfaces = { light: '#ffffff', dark: '#202020' };
 
 	it('declares the rule and ink roles in both themes', () => {
 		for (const theme of ['light', 'dark'] as const) {

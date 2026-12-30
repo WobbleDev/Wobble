@@ -517,7 +517,8 @@ test('Increase contrast strengthens rules and ink in both themes and paints befo
 	await option(page, 'Dark').click();
 	expect((await darkSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).toHaveClass(/dark/);
-	await expect.poll(() => rootVariable(page, '--rule-strong')).toBe('#a0a0a0');
+	await expect.poll(() => rootVariable(page, '--rule-strong')).toBe('#b0b0b0');
+	await expect(textSizePicker).toHaveCSS('border-top-color', 'rgb(176, 176, 176)');
 	// Chromium serialises the custom property's repeated hex pair as #ccc.
 	await expect.poll(() => rootVariable(page, '--ink-3')).toBe('#ccc');
 	await expect(page.locator('html')).toHaveAttribute('data-contrast', 'on');
@@ -526,7 +527,8 @@ test('Increase contrast strengthens rules and ink in both themes and paints befo
 	await toggleSwitch(page, 'Increase contrast');
 	expect((await offSave).ok()).toBeTruthy();
 	await expect(page.locator('html')).not.toHaveAttribute('data-contrast');
-	await expect.poll(() => rootVariable(page, '--rule-strong')).toBe('#717171');
+	await expect.poll(() => rootVariable(page, '--rule-strong')).toMatch(/^#999(?:999)?$/);
+	await expect(textSizePicker).toHaveCSS('border-top-color', 'rgb(153, 153, 153)');
 
 	const systemSave = waitForCall(page, 'saveSettings');
 	await option(page, 'System').click();

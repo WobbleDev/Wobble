@@ -29,6 +29,12 @@
 </script>
 
 <script lang="ts">
+	import {
+		outlineMarker,
+		outlineDisclosure,
+		outlineRing,
+		outlineRail
+	} from '#lib/features/configuration/outline-styles.ts';
 	import { tick } from 'svelte';
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -125,17 +131,18 @@
 	const rowColumns =
 		'grid-cols-[1.5rem_minmax(0,1fr)_3.5rem_var(--row-actions-w)] @max-[20rem]:grid-cols-[2.75rem_minmax(0,1fr)_3rem_var(--row-actions-w)]';
 	/** The table's columns: grip, value, Short form, Workers, actions. */
-	const detailColumns = 'grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_4rem_var(--row-actions-w)]';
+	const detailColumns =
+		'grid-cols-[1.5rem_minmax(0,1fr)_var(--abbr-w)_var(--worker-count-w)_var(--row-actions-w)]';
 	/** Sub-values indent only the first track, so the fixed columns stay aligned. */
 	const indent = $derived(`${Math.max(0, depth - 2) * 1.25}rem`);
 	const rowStyle = $derived(
 		detail
-			? `calc(1.5rem + ${indent}) minmax(0,1fr) var(--abbr-w) 4rem var(--row-actions-w)`
+			? `calc(1.5rem + ${indent}) minmax(0,1fr) var(--abbr-w) var(--worker-count-w) var(--row-actions-w)`
 			: undefined
 	);
 	const remainderStyle = $derived(
 		detail
-			? `calc(1.5rem + ${(depth - 1) * 1.25}rem) minmax(0,1fr) var(--abbr-w) 4rem var(--row-actions-w)`
+			? `calc(1.5rem + ${(depth - 1) * 1.25}rem) minmax(0,1fr) var(--abbr-w) var(--worker-count-w) var(--row-actions-w)`
 			: undefined
 	);
 
@@ -316,7 +323,7 @@
 		)}
 		style:padding-left={detail ? `calc(1.5rem + ${(depth - 1) * 1.25}rem)` : undefined}
 		style:padding-right={detail
-			? 'calc(var(--abbr-w) + 4rem + var(--row-actions-w) + 1rem)'
+			? 'calc(var(--abbr-w) + var(--worker-count-w) + var(--row-actions-w) + 1rem)'
 			: undefined}
 		data-testid="add-child-composer"
 	>
@@ -355,7 +362,7 @@
 		data-testid="placement-drop-indicator"
 		class={`pointer-events-none absolute right-2 -bottom-1 z-10 flex items-center gap-1 ${left}`}
 	>
-		<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+		<span class={outlineMarker}></span>
 		<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 	</span>
 {/snippet}
@@ -381,8 +388,7 @@
 		data-reorder-attribute={attributeId}
 		class={cn(
 			'group/row relative grid min-h-9 items-center gap-2 coarse:min-h-tap',
-			placement.isDestination(attributeId, answer.id) &&
-				'rounded-item bg-inset ring-1 ring-inset ring-rule-strong',
+			placement.isDestination(attributeId, answer.id) && outlineRing,
 			detail
 				? `${detailColumns} min-h-[2.375rem] border-b border-rule`
 				: `${rowColumns} rounded-item px-1`
@@ -397,7 +403,7 @@
 				data-testid="placement-drop-indicator"
 				class={`pointer-events-none absolute right-2 z-10 flex items-center gap-1 ${detail ? 'left-[calc(2rem+var(--answer-indent))]' : 'left-[2.25rem]'} ${placement.dropEdge(answer.id) === 'top' ? '-top-1' : '-bottom-1'}`}
 			>
-				<span class="size-2 shrink-0 rounded-full border-2 border-action bg-panel"></span>
+				<span class={outlineMarker}></span>
 				<span class="h-0.5 flex-1 rounded-full bg-action"></span>
 			</span>
 		{/if}
@@ -439,7 +445,7 @@
 			{#if expandable}
 				<button
 					type="button"
-					class="flex size-6 items-center justify-center rounded-sm p-0 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:size-tap coarse:size-tap"
+					class={outlineDisclosure}
 					aria-label={m.configuration_answer_toggle({ name: label })}
 					aria-expanded={expanded}
 					aria-controls={`${answer.id}-answers`}
@@ -508,9 +514,7 @@
 			in:fold={{ floating: detail, reduced: reducedMotion() }}
 			id={`${answer.id}-answers`}
 			role="group"
-			class={cn(
-				!detail && 'ml-4 border-l border-rule pt-2 pl-2 @max-[28rem]:ml-1 @max-[28rem]:pl-1'
-			)}
+			class={cn(!detail && outlineRail)}
 		>
 			{#each children as child (child.id)}
 				<Self

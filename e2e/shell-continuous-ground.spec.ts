@@ -39,28 +39,24 @@ test('PageFrame preserves desktop floor coordinates and explicit layouts across 
 		{
 			path: '/overview',
 			layout: 'dashboard',
-			locator: '[data-dashboard] > section',
-			expectedX: 260
+			locator: '[data-dashboard] > section'
 		},
 		{
 			path: '/workers',
 			layout: 'roster',
-			locator: '[data-testid="workers-toolbar"]',
-			expectedX: 244
+			locator: '[data-testid="workers-toolbar"]'
 		},
 		{
 			path: '/mapping',
 			layout: 'canvas',
-			locator: '[data-testid="relationship-map-surface"]',
-			expectedX: 244
+			locator: '[data-testid="relationship-map-surface"]'
 		},
 		{
 			path: '/configuration',
 			layout: 'document',
-			locator: '[data-testid="worksite-card"]',
-			expectedX: 244
+			locator: '[data-testid="worksite-card"]'
 		},
-		{ path: '/settings', layout: 'document', locator: '.settings-page', expectedX: 244 }
+		{ path: '/settings', layout: 'document', locator: '.settings-page' }
 	] as const;
 
 	for (const route of routes) {
@@ -84,9 +80,9 @@ test('PageFrame preserves desktop floor coordinates and explicit layouts across 
 						return rect.left + padLeft;
 					})
 				: box.x;
-		expect(Math.abs(actualX - route.expectedX), `${route.path} x=${actualX}`).toBeLessThanOrEqual(
-			1
-		);
+		const title = (await page.getByRole('heading', { level: 1 }).first().boundingBox())!;
+		expect(Math.abs(actualX - 244), `${route.path} x=${actualX}`).toBeLessThanOrEqual(1);
+		expect(Math.abs(actualX - title.x), `${route.path} title alignment`).toBeLessThanOrEqual(1);
 	}
 });
 

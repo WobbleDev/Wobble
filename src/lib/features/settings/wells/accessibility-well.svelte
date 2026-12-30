@@ -93,7 +93,7 @@
 	>
 		<span aria-hidden="true" class="flex items-center gap-1.5">
 			{#each ['leader', 'activist', 'supporter', 'disengaged', 'hostile', 'unassessed'] as tone (tone)}
-				<SwatchDot color={`var(--assess-${tone})`} class="size-3" />
+				<SwatchDot color={`var(--assess-${tone})`} />
 			{/each}
 		</span>
 		<SettingsSwitch
