@@ -26,6 +26,29 @@ export function createRailHandoff(host: () => RailHandoffHost) {
 	let railReveal = $state(false);
 	let menuReveal = $state(false);
 	let revealTimer: ReturnType<typeof setTimeout> | undefined;
+	let held: HTMLElement | null = null;
+
+	// Crossing the breakpoint hides the rail with CSS, and the browser can drop its focus
+	// before `sync` runs. Remember which element lost focus that way.
+	function onFocusIn(event: FocusEvent) {
+		held = event.target instanceof HTMLElement ? event.target : null;
+	}
+
+	function onFocusOut(event: FocusEvent) {
+		// Focus that leaves an element still on screen was moved on purpose.
+		if (event.target === held && held && held.getClientRects().length > 0) held = null;
+	}
+
+	if (typeof document !== 'undefined') {
+		document.addEventListener('focusin', onFocusIn);
+		document.addEventListener('focusout', onFocusOut);
+	}
+
+	function focusedElement(): HTMLElement | null {
+		const active = document.activeElement;
+		if (active instanceof HTMLElement && active !== document.body) return active;
+		return held?.isConnected && held.getClientRects().length === 0 ? held : null;
+	}
 
 	function cancelPending() {
 		if (pendingFrame !== null) {
@@ -79,7 +102,7 @@ export function createRailHandoff(host: () => RailHandoffHost) {
 			cancelPending();
 
 			if (typeof document === 'undefined') return;
-			const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+			const active = focusedElement();
 			const focusInSidebar = Boolean(active?.closest('[data-slot="sidebar"]'));
 			const activeNavId =
 				active?.closest<HTMLElement>('[data-nav-item-id]')?.dataset.navItemId ?? null;
@@ -132,6 +155,10 @@ export function createRailHandoff(host: () => RailHandoffHost) {
 		},
 		dispose() {
 			cancelPending();
+			if (typeof document !== 'undefined') {
+				document.removeEventListener('focusin', onFocusIn);
+				document.removeEventListener('focusout', onFocusOut);
+			}
 		}
 	};
 }

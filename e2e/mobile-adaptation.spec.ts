@@ -745,6 +745,26 @@ test('at 390x844 Settings search results meet the tap floor with no route overfl
 	expect(await tapTargetOffenders(results)).toEqual([]);
 });
 
+// CSS hides the rail before the breakpoint handler runs, and the browser may drop the rail's
+// focus in between. Hiding it first makes that order certain.
+test('hands focus to the menu button when the rail lost it before the crossing', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.goto('/workers');
+	await appReady(page);
+
+	const sidebar = page.locator('[data-slot="sidebar"]');
+	const mappingLink = sidebar.getByRole('link', { name: 'Mapping', exact: true });
+	await mappingLink.focus();
+	await expect(mappingLink).toBeFocused();
+	await page.addStyleTag({ content: '[data-slot="sidebar"] { display: none !important; }' });
+	await page.waitForFunction(() => document.activeElement === document.body);
+
+	await page.setViewportSize({ width: 1023, height: 640 });
+	await expect(page.locator('[data-nav-menu-trigger]')).toBeFocused();
+});
+
 test('keeps desktop navigation and Workers grid active at short desktop heights while preserving mobile crossings', async ({
 	page,
 	request
