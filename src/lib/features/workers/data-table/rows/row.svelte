@@ -192,7 +192,7 @@
 	bind:ref={rowRef}
 	data-index={virtualIndex}
 	aria-rowindex={grid ? rowIndex : undefined}
-	aria-selected={grid ? checked : undefined}
+	aria-selected={checked}
 	aria-current={open ? 'true' : undefined}
 	aria-expanded={grid ? (open ? 'true' : 'false') : undefined}
 	aria-controls={grid && open ? `worker-${row.original.id}-details` : undefined}

@@ -482,7 +482,7 @@
 				class="absolute inset-0 z-[1] rounded-item focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
 				aria-label={m.configuration_attribute_toggle({ name: displayName })}
 				aria-expanded={expanded}
-				aria-controls={expanded ? `${attribute.id}-answers` : undefined}
+				aria-controls={`${attribute.id}-answers`}
 				disabled={saving}
 				onclick={() => onToggleExpanded(attribute.id)}
 			></button>
@@ -529,7 +529,7 @@
 					class={outlineDisclosure}
 					aria-label={m.configuration_attribute_toggle({ name: displayName })}
 					aria-expanded={expanded}
-					aria-controls={expanded ? `${attribute.id}-answers` : undefined}
+					aria-controls={`${attribute.id}-answers`}
 					disabled={saving}
 					onpointerdown={(event) => event.stopPropagation()}
 					onclick={() => onToggleExpanded(attribute.id)}

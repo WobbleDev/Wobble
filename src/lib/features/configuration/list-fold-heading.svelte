@@ -2,7 +2,6 @@
 	import { reducedMotion } from '#lib/shell/motion.svelte.ts';
 	import { tick } from 'svelte';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import { m } from '#lib/paraglide/messages.js';
 	import OutlineCount from './outline-count.svelte';
 
 	/**
@@ -27,8 +26,7 @@
 			type="button"
 			class="-ms-2 flex min-h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus max-md:min-h-tap max-md:min-w-tap coarse:min-h-tap"
 			aria-expanded={open}
-			aria-controls={open ? controls : undefined}
-			aria-label={m.configuration_list_toggle({ name: title })}
+			aria-controls={controls}
 			onclick={() => {
 				const opening = !open;
 				onToggle();

@@ -60,7 +60,7 @@
 					data-shell-icon-button
 					variant="ghost"
 					size="icon"
-					class="inline-grid size-tap shrink-0 place-items-center p-0 lg:hidden coarse:size-tap"
+					class="inline-grid size-11 min-h-tap min-w-tap shrink-0 place-items-center p-0 lg:hidden coarse:size-tap"
 					aria-label={m.shell_open_navigation()}
 					aria-expanded={rail.openMobile}
 					onclick={() => rail.toggle()}
@@ -122,7 +122,7 @@
 						data-shell-icon-button
 						variant="ghost"
 						size="sm"
-						class="inline-grid size-tap shrink-0 place-items-center p-0 text-[0.8125rem] whitespace-nowrap text-ink-3 lg:inline-flex lg:h-9 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:min-h-tap"
+						class="inline-grid size-11 min-h-tap min-w-tap shrink-0 place-items-center p-0 text-[0.8125rem] whitespace-nowrap text-ink-3 lg:inline-flex lg:h-9 lg:min-h-0 lg:w-auto lg:min-w-0 lg:px-3 coarse:lg:min-h-tap"
 						aria-label={m.shell_import_contacts()}
 						onclick={() => (importOpen = true)}
 					>

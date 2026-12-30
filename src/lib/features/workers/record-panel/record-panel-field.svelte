@@ -534,7 +534,9 @@
 				</span>
 			</button>
 			<!-- Its own reserved space, so the value truncates before it and never runs under it. -->
-			<span class="relative z-10 flex size-6 shrink-0 items-center justify-center">
+			<span
+				class="relative z-10 flex size-tap shrink-0 items-center justify-center lg:size-6 coarse:size-tap"
+			>
 				{@render trail?.()}
 			</span>
 		{/if}

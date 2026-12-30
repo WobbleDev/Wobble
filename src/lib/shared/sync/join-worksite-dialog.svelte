@@ -222,21 +222,10 @@
 				{/each}
 			</ol>
 		</Dialog.Header>
-		<p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
-			{currentStep === 'open'
-				? progress.activationFailed
-					? m.sync_error()
-					: m.sync_join_step_open()
-				: currentStep === 'done'
-					? m.sync_join_opened()
-					: pending
-						? m.sync_request_sent()
-						: ''}
-		</p>
 		{#key currentStep}
 			<div class="join-stage grid min-h-0 gap-4 overflow-y-auto px-6 py-1">
 				{#if currentStep === 'open'}
-					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4">
+					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
 						<p class="text-sm font-medium">{m.sync_join_step_open()}</p>
 						{#if progress.activationFailed}
 							<p class="text-sm text-state-error" role="alert">{m.sync_error()}</p>
@@ -245,7 +234,7 @@
 						{/if}
 					</div>
 				{:else if currentStep === 'done'}
-					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4">
+					<div class="grid gap-2 rounded-control border border-rule bg-inset p-4" role="status">
 						<p class="text-sm font-medium text-state-success">{m.sync_join_opened()}</p>
 						<p class="text-sm text-ink-3" data-join-delivery-status>{sync.label}</p>
 					</div>

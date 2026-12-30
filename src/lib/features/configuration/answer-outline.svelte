@@ -451,7 +451,7 @@
 					class={outlineDisclosure}
 					aria-label={m.configuration_answer_toggle({ name: label })}
 					aria-expanded={expanded}
-					aria-controls={expanded ? `${answer.id}-answers` : undefined}
+					aria-controls={`${answer.id}-answers`}
 					{disabled}
 					onpointerdown={(event) => event.stopPropagation()}
 					onclick={() => onToggleExpanded(answer.id)}
