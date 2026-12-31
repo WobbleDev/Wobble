@@ -73,7 +73,11 @@ export function createSettingsSync(initial: AppSettings) {
 	let isSaving = $state(false);
 	let saveError = $state('');
 	let syncError = $state(false);
-	let systemPrefersDark = $state(false);
+	/* Read now, not in start(): the appearance effect runs before start(), and a false
+	   here would paint a dark system light for one pass. */
+	let systemPrefersDark = $state(
+		globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+	);
 	let localChangeRevision = 0;
 	/* Clicks waiting for the write in flight; not rendered, so not reactive. */
 	let pendingUpdates: AppSettingsUpdate[] = [];

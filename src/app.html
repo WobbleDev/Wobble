@@ -68,19 +68,26 @@
 			// one theme and motion preference that needs a media query; resolve it
 			// here, synchronously. Only allowlisted values reach an attribute, so a
 			// stale or hand-edited cache paints the defaults rather than inventing one.
+			// A first launch has no cache, so the theme follows the system, the default:
+			// the start-up screen and the passphrase screen are both drawn before any
+			// settings can be read.
 			// Keep the key in step with src/lib/client/appearance-cache.ts and the
 			// mapping in src/lib/shell/appearance-attributes.ts.
 			try {
-				const cached = JSON.parse(localStorage.getItem('wobble.appearance') ?? 'null');
+				let cached = null;
+				try {
+					cached = JSON.parse(localStorage.getItem('wobble.appearance') ?? 'null');
+				} catch {}
 				const root = document.documentElement;
+				let theme = 'system';
 				if (cached && typeof cached.theme === 'string') {
-					root.dataset.theme = cached.theme;
-					if (
-						cached.theme === 'dark' ||
-						(cached.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
-					) {
-						root.classList.add('dark');
-					}
+					theme = root.dataset.theme = cached.theme;
+				}
+				if (
+					theme === 'dark' ||
+					(theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+				) {
+					root.classList.add('dark');
 				}
 				if (cached && typeof cached.density === 'string') {
 					root.dataset.density = cached.density;
@@ -148,21 +155,6 @@
 					transparent 60%
 				);
 				color: #b9b9b9;
-			}
-			/* A first launch has no cached theme: follow the system until the app knows. */
-			@media (prefers-color-scheme: dark) {
-				html:not([data-theme]) {
-					background: #131313;
-				}
-				html:not([data-theme]) #splash {
-					background-color: #131313;
-					background-image: radial-gradient(
-						80rem 60rem at 0% 0%,
-						color-mix(in srgb, #171717 55%, transparent),
-						transparent 60%
-					);
-					color: #b9b9b9;
-				}
 			}
 			/* Leaving: the content goes first (100ms), then the ground fades (150ms), so
 			   the spinner never ghosts over the app showing through. */
