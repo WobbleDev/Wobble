@@ -517,3 +517,43 @@ for (const density of densityCases) {
 		}
 	});
 }
+
+// The floating keys can be measured a few pixels late on a fresh load. A map that framed itself
+// with the early size must frame itself again, or Reset lands somewhere else (#768).
+test('Mapping reframes when a floating key is measured late', async ({ page, request }) => {
+	const populated = await populateWorksite(request, ringWorksite());
+	await page.addInitScript(() => {
+		localStorage.removeItem('wobble.appearance');
+		const Observer = window.ResizeObserver;
+		window.ResizeObserver = class extends Observer {
+			constructor(callback: ResizeObserverCallback) {
+				super((entries, observer) => {
+					const late = entries.some(
+						(entry) => (entry.target as HTMLElement).dataset.testid === 'mapping-dot-key'
+					);
+					if (late) setTimeout(() => callback(entries, observer), 1000);
+					else callback(entries, observer);
+				});
+			}
+		};
+	});
+	await page.setViewportSize({ width: 1024, height: 640 });
+	await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+	try {
+		const saved = await call(request, 'saveSettings', { density: 'compact' });
+		expect(saved.ok(), await saved.text()).toBeTruthy();
+		await page.goto(`/mapping?group=${populated.attributeIds.get('Department')}`);
+		await waitForMapReady(page);
+		await waitForSceneReady(page);
+		// Outlast the delayed measurement before reading the framing.
+		await page.waitForTimeout(1500);
+		const initial = await settled(() => readNames(page));
+		const beforeReset = await cameraRevision(page);
+		await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
+		await waitForSceneReady(page, { cameraAfter: beforeReset });
+		expect((await settled(() => readNames(page))).camera).toBe(initial.camera);
+	} finally {
+		const restored = await call(request, 'saveSettings', { density: 'standard' });
+		expect(restored.ok(), await restored.text()).toBeTruthy();
+	}
+});
