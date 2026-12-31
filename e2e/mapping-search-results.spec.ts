@@ -72,6 +72,22 @@ test('search results tell same-named Workers apart and name their visibility', a
 	expect(page.url()).not.toMatch(/[?&](sel|q|worker)=/);
 });
 
+test('results stay open when focus moves to an ancestor of the search', async ({
+	page,
+	request
+}) => {
+	await seed(request);
+	await page.goto('/mapping');
+	await waitForMapInteraction(page);
+
+	await page.getByRole('searchbox', { name: 'Find a worker' }).fill('worker 08');
+	const result = page.locator('[data-search-result]').first();
+	await expect(result).toBeVisible();
+	// What a mouse press on a result does in macOS WebKit, which other engines do not.
+	await page.locator('#main-content').focus();
+	await expect(result).toBeVisible();
+});
+
 test('a hidden result opens in Workers without changing the map conditions', async ({
 	page,
 	request

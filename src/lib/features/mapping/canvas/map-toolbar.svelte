@@ -369,10 +369,13 @@
 	<div
 		class="search pointer-events-auto relative min-w-0"
 		onfocusout={(event) => {
+			// macOS WebKit does not focus a clicked button: focus goes to the nearest focusable
+			// ancestor (`main`), and closing then would swallow the click on a result.
 			if (
 				search.resultsOpen &&
 				event.relatedTarget instanceof Node &&
-				!event.currentTarget.contains(event.relatedTarget)
+				!event.currentTarget.contains(event.relatedTarget) &&
+				!event.relatedTarget.contains(event.currentTarget)
 			) {
 				search.closeResults();
 			}
