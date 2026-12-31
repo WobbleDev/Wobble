@@ -16,6 +16,8 @@ const previewDialog = (page: import('@playwright/test').Page) =>
 	page.getByTestId('configuration-preview-dialog');
 const saveAll = (page: import('@playwright/test').Page) =>
 	page.getByRole('button', { name: 'Save all', exact: true });
+/** Confirming closes the preview at once; Save all stays until the write has landed. */
+const saved = (page: import('@playwright/test').Page) => expect(saveAll(page)).toHaveCount(0);
 
 async function fixture(request: import('@playwright/test').APIRequestContext) {
 	const suffix = randomUUID().slice(0, 8);
@@ -110,6 +112,7 @@ test('relocation preserves child identities and resolves a direct parent holder'
 	await expect(preview).toBeVisible();
 	await choose(preview.getByLabel(`Resolution for ${alexName} Worker value`), ids.storeA);
 	await preview.getByRole('button', { name: 'Save and discard values' }).click();
+	await saved(page);
 
 	const after = await worksiteDataset(request);
 	const job = after.attributes.find((attribute: { id: string }) => attribute.id === ids.job)!;
@@ -171,6 +174,7 @@ test('whole-branch removal is a separate choice and resolves every removed holde
 	await choose(preview.getByLabel(`Resolution for ${alexName} Worker value`), '__none__');
 	await choose(preview.getByLabel(`Resolution for ${blairName} Worker value`), '__none__');
 	await preview.getByRole('button', { name: 'Save and discard values' }).click();
+	await saved(page);
 
 	const after = await worksiteDataset(request);
 	const job = after.attributes.find((attribute: { id: string }) => attribute.id === ids.job)!;
@@ -351,7 +355,7 @@ test('@ticket-12 a Worker-scoped parent removal resolves the saved value and bot
 	await choose(preview.getByLabel(`Resolution for ${danaName} Unsaved worker draft`), ids.north);
 	await choose(preview.getByLabel(`Resolution for ${danaName} Draft starting values`), '__none__');
 	await preview.getByRole('button', { name: 'Save and discard values' }).click();
-	await expect(preview).toHaveCount(0);
+	await saved(page);
 
 	const after = await worksiteDataset(request);
 	const role = after.attributes.find((attribute: { id: string }) => attribute.id === ids.role)!;
