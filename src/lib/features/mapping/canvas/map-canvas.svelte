@@ -747,15 +747,14 @@
 			}
 			if (!activeBounds || viewport.cssWidth <= 1 || viewport.cssHeight <= 1) return;
 			if (camera.animating) return;
+			// Any difference counts: the chrome can settle a few pixels after the first fit, and a
+			// fitted map must hold the framing that Reset would give it (#768).
 			if (
-				didNotifyReady &&
 				lastAppliedInsets &&
-				Math.max(
-					Math.abs(currentInsets.top - lastAppliedInsets.top),
-					Math.abs(currentInsets.bottom - lastAppliedInsets.bottom),
-					Math.abs(currentInsets.left - lastAppliedInsets.left),
-					Math.abs(currentInsets.right - lastAppliedInsets.right)
-				) <= 14
+				currentInsets.top === lastAppliedInsets.top &&
+				currentInsets.bottom === lastAppliedInsets.bottom &&
+				currentInsets.left === lastAppliedInsets.left &&
+				currentInsets.right === lastAppliedInsets.right
 			) {
 				return;
 			}
