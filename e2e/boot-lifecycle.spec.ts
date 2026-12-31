@@ -176,3 +176,39 @@ test('legacy conversion shows verified encrypted paths before loading any datase
 		await app.dispose();
 	}
 });
+
+test('a first launch on a dark system is dark from the passphrase screen into the app', async ({
+	page
+}) => {
+	await page.emulateMedia({ colorScheme: 'dark' });
+	// Records every time the document is left without the dark class.
+	await page.addInitScript(() => {
+		const state = window as unknown as { lightPasses: number };
+		state.lightPasses = 0;
+		new MutationObserver((records) => {
+			for (const record of records) {
+				const before = record.oldValue?.split(' ') ?? [];
+				if (before.includes('dark') && !document.documentElement.classList.contains('dark'))
+					state.lightPasses += 1;
+			}
+		}).observe(document, {
+			subtree: true,
+			attributeFilter: ['class'],
+			attributeOldValue: true
+		});
+	});
+	await page.goto('/configuration');
+	const passphraseField = page.getByLabel('Passphrase', { exact: true });
+	await expect(passphraseField).toBeVisible();
+	await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+	await passphraseField.fill(passphrase);
+	await page.getByLabel('Confirm passphrase', { exact: true }).fill(passphrase);
+	await page.getByRole('button', { name: 'Create passphrase', exact: true }).click();
+	await expect(page.getByRole('navigation').first()).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
+	await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+	expect(
+		await page.evaluate(() => (window as unknown as { lightPasses: number }).lightPasses)
+	).toBe(0);
+});
