@@ -106,7 +106,8 @@ impl MemberRegistry {
                         && kept.x25519_public_key == peer.x25519_public_key
                 })
         });
-        // By value: Loro versions write the same cutoff's entries in different orders.
+        // By value, as the merge check does: Loro versions write the same cutoff's entries in
+        // different orders. Nothing re-encodes a kept cutoff today; it is copied.
         let preserved = self.cutoffs.iter().all(|(id, vv)| {
             next.cutoffs.get(id).is_some_and(|kept| {
                 loro::VersionVector::decode(kept).ok() == loro::VersionVector::decode(vv).ok()
@@ -184,7 +185,33 @@ mod tests {
         let stored = with(cutoff(&[(2, 5), (1, 3)]));
         let reordered = with(cutoff(&[(1, 3), (2, 5)]));
         assert!(stored.validate_successor(&reordered, &[]).is_ok());
-        let changed = with(cutoff(&[(1, 3), (2, 6)]));
-        assert!(stored.validate_successor(&changed, &[]).is_err());
+        for (case, entries) in [
+            ("a higher count", &[(1, 3), (2, 6)][..]),
+            ("a lower count", &[(1, 2), (2, 5)]),
+            ("a missing peer", &[(1, 3)]),
+            ("an extra peer", &[(1, 3), (2, 5), (3, 1)]),
+            ("another peer", &[(1, 3), (3, 5)]),
+        ] {
+            let changed = with(cutoff(entries));
+            assert!(stored.validate_successor(&changed, &[]).is_err(), "{case}");
+        }
+        let unreadable = with(vec![9]);
+        assert!(stored.validate_successor(&unreadable, &[]).is_err());
+        assert!(unreadable.validate_successor(&unreadable, &[]).is_err());
+        let mut dropped = stored.clone();
+        dropped.cutoffs.clear();
+        assert!(stored.validate_successor(&dropped, &[]).is_err());
+    }
+
+    /// Pins what the comparison by value lets through that a byte comparison did not.
+    #[test]
+    fn trailing_bytes_do_not_change_a_cutoff() {
+        let stored = cutoff(&[(1, 3)]);
+        let mut padded = stored.clone();
+        padded.push(0);
+        assert_eq!(
+            loro::VersionVector::decode(&stored).unwrap(),
+            loro::VersionVector::decode(&padded).unwrap()
+        );
     }
 }
