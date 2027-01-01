@@ -106,10 +106,12 @@ impl MemberRegistry {
                         && kept.x25519_public_key == peer.x25519_public_key
                 })
         });
-        let preserved = self
-            .cutoffs
-            .iter()
-            .all(|(id, vv)| next.cutoffs.get(id) == Some(vv));
+        // By value: Loro versions write the same cutoff's entries in different orders.
+        let preserved = self.cutoffs.iter().all(|(id, vv)| {
+            next.cutoffs.get(id).is_some_and(|kept| {
+                loro::VersionVector::decode(kept).ok() == loro::VersionVector::decode(vv).ok()
+            })
+        });
         if next.revoked_device_ids != expected
             || !kept
             || !preserved
@@ -156,4 +158,33 @@ pub(super) fn validate_device_id(device_id: &str) -> Result<()> {
         return Err(Error::coded("sync_invalid_device_id", "Invalid device id."));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A version vector as Loro stores it: entry count, then (peer, counter zigzag) pairs.
+    fn cutoff(entries: &[(u8, u8)]) -> Vec<u8> {
+        let mut bytes = vec![entries.len() as u8];
+        for (peer, counter) in entries {
+            bytes.extend([*peer, counter * 2]);
+        }
+        bytes
+    }
+
+    #[test]
+    fn a_kept_cutoff_may_list_its_entries_in_another_order() {
+        let with = |bytes: Vec<u8>| {
+            let mut registry = MemberRegistry::default();
+            registry.revoked_device_ids.insert("gone".into());
+            registry.cutoffs.insert("gone".into(), bytes);
+            registry
+        };
+        let stored = with(cutoff(&[(2, 5), (1, 3)]));
+        let reordered = with(cutoff(&[(1, 3), (2, 5)]));
+        assert!(stored.validate_successor(&reordered, &[]).is_ok());
+        let changed = with(cutoff(&[(1, 3), (2, 6)]));
+        assert!(stored.validate_successor(&changed, &[]).is_err());
+    }
 }
