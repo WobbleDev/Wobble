@@ -168,3 +168,36 @@ describe('createAppLock and a lock from the Mac', () => {
 		}
 	);
 });
+
+describe('createAppLock and a lock still on its way', () => {
+	it.each(['passphrase', 'Touch ID'])(
+		'sends a %s unlock only after the lock has been answered',
+		async (way) => {
+			let answerLock = () => {};
+			const lockCore = () => new Promise<void>((resolve) => (answerLock = resolve));
+			const unlockCore = vi.fn().mockResolvedValue({ state: 'open', encrypted: true });
+			const unlockTouchId = vi.fn().mockResolvedValue('unlocked');
+			const appLock = createAppLock({
+				canLock: () => true,
+				lockCore,
+				unlockCore,
+				touchIdEnabled: () => true,
+				unlockTouchId
+			});
+			const locking = appLock.lock();
+
+			appLock.passphrase = 'synthetic passphrase';
+			const unlocking = way === 'passphrase' ? appLock.unlock() : appLock.unlockWithTouchId();
+			await new Promise((done) => setTimeout(done));
+			expect(unlockCore).not.toHaveBeenCalled();
+			expect(unlockTouchId).not.toHaveBeenCalled();
+
+			answerLock();
+			await locking;
+			expect(await unlocking).toBe(true);
+			expect(appLock.locked).toBe(false);
+
+			appLock.dispose();
+		}
+	);
+});

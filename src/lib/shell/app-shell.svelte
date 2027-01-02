@@ -90,9 +90,11 @@
 	let touchIdAvailable = $state(false);
 	const appLock = createAppLock({
 		canLock: () => data.boot?.state === 'open' && Boolean(data.boot.encrypted),
-		lockCore: () => {
-			// Typing not yet autosaved goes first: the core refuses it once locked.
-			storeTyping();
+		lockCore: async () => {
+			// Typing not yet autosaved is stored first: the core refuses it once locked. Waited
+			// for, because a draft write can still be queued, and calls are handled in no promised
+			// order. The wait is short, and the cover is already up.
+			await settleDraftWrites(1000);
 			return core.lock(null);
 		},
 		unlockCore: (passphrase) => core.unlockApp({ passphrase }),

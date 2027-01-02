@@ -55,6 +55,9 @@ export function createAppLock(host: AppLockHost) {
 	   Mac locked again after it was asked for. */
 	let nativeLocks = 0;
 
+	/* The lock on its way to the core. An unlock waits for it, or it could land second. */
+	let locking: Promise<unknown> = Promise.resolve();
+
 	activeLockReaders += 1;
 
 	function setLocked(next: boolean) {
@@ -71,7 +74,9 @@ export function createAppLock(host: AppLockHost) {
 		quitBlocked = null;
 		host.clearSelection?.();
 		try {
-			await host.lockCore();
+			const sent = host.lockCore();
+			locking = sent.catch(() => {});
+			await sent;
 		} catch (error) {
 			if (!isAppLockedError(error)) {
 				setLocked(false);
@@ -108,6 +113,7 @@ export function createAppLock(host: AppLockHost) {
 		busy = true;
 		const before = nativeLocks;
 		try {
+			await locking;
 			await host.unlockCore(submitted);
 			if (await relockedSince(before)) return false;
 			setLocked(false);
@@ -129,6 +135,7 @@ export function createAppLock(host: AppLockHost) {
 		busy = true;
 		const before = nativeLocks;
 		try {
+			await locking;
 			const outcome = await host.unlockTouchId();
 			if (outcome === 'unlocked') {
 				if (await relockedSince(before)) return false;
