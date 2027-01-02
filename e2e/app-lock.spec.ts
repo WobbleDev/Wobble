@@ -200,6 +200,13 @@ test('a lock keeps open record editors as they are and keeps what was just typed
 			.getByRole('row', { name: /Ada Example/ })
 			.getByRole('gridcell', { name: /^Name for Ada/ })
 			.click();
+		// A slow read of the stored draft: typing that lands meanwhile is saved only after it
+		// answers, which is where a lock could once get in ahead of the save.
+		let slowRead = true;
+		await onCall(page, 'readDraft', async (route) => {
+			if (slowRead) await new Promise((done) => setTimeout(done, 500));
+			return route.fallback();
+		});
 		const panel = page.getByTestId('record-panel');
 		const sent: string[] = [];
 		for (const name of ['saveDraft', 'lock'] as const) {
@@ -230,7 +237,7 @@ test('a lock keeps open record editors as they are and keeps what was just typed
 		// could simply run after unlocking and hide a lost one.
 		await sentEmail;
 		// Sent ahead of the lock, so it is stored even if the app is quit while locked.
-		expect(sent.slice(0, 2)).toEqual(['saveDraft', 'lock']);
+		await expect.poll(() => sent.slice(0, 2)).toEqual(['saveDraft', 'lock']);
 		await unlock();
 		await expect(email).toHaveValue('ada.typed@example.test');
 		await expect(page.locator('[role="alert"]')).toHaveCount(0);
@@ -238,6 +245,7 @@ test('a lock keeps open record editors as they are and keeps what was just typed
 			.poll(async () => (await call(app.request, 'readDraft', undefined, { id })).text())
 			.toContain('ada.typed@example.test');
 		await panel.getByRole('button', { name: 'Cancel' }).click();
+		slowRead = false;
 
 		// The Name editor is a popover, with its own way of seeing a click away.
 		await panel.getByRole('button', { name: /edit name/i }).click();
